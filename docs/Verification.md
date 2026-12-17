@@ -1,38 +1,40 @@
 # Verification record
 
-Run on Fedora 44 x86-64 with GCC 16.2.1, Clang 22.1.8 and CMake 4.3.0. Each run includes 34 executable cases and three design checks. Windows were hidden. The editor test feeds ImGui input events and uses the actual GL viewport, editor commands, file writer and player process. It does not automate the desktop compositor.
+Run on Fedora 44 x86-64 with GCC 16.2.1, Clang 22.1.8 and CMake 4.3.0. Each run includes 48 executable cases and three design checks. All four runs used SDL offscreen and completed with zero skips. The editor test feeds ImGui input events and uses the actual GL viewport, editor commands, file writer and player process. It does not automate the desktop compositor.
 
 | Configuration | Observed renderer | Result and local JUnit record |
 |---|---|---|
-| GCC Debug, SDL offscreen | Mesa llvmpipe 26.2.8 | [37 passed](../build/model-headless.xml) |
-| GCC Release, SDL Wayland | Radeon RX 9060 XT, Mesa 26.2.8, OpenGL 4.6 | [37 passed](../build/model-wayland.xml) |
-| GCC Release, SDL offscreen | Quadro K620, NVIDIA 580.196.07, OpenGL 3.3 | [37 passed](../build/model-quadro.xml) |
-| Clang Debug, ASan, LSan and UBSan, Mesa kept loaded | Radeon RX 9060 XT, OpenGL 4.6 | [37 passed](../build/model-sanitize.xml) |
+| GCC Debug | Mesa llvmpipe 26.2.8 | [51 passed](../build/alignment-headless.xml) |
+| GCC Release | Radeon RX 9060 XT, Mesa 26.2.8, OpenGL 4.6 | [51 passed](../build/alignment-mesa.xml) |
+| GCC Release | Quadro K620, NVIDIA 580.196.07, OpenGL 3.3 | [51 passed](../build/alignment-quadro.xml) |
+| Clang Debug, ASan, LSan and UBSan, Mesa kept loaded | Mesa llvmpipe 26.2.8 | [51 passed](../build/alignment-sanitize.xml) |
 
-WebKit clang-format validation and Doxygen with warnings treated as errors passed. The examples were also tested through a separate CMake consumer and a player built with the optional Pulse module.
+WebKit clang-format validation and Doxygen with warnings treated as errors passed. Earlier runs also exercised a separate CMake consumer and a player built with the optional Pulse module.
 
 ## Evidence by requirement
 
 | ID | Suite | Main evidence |
 |---|---|---|
-| R01 | Hierarchy | Identity, cycle rejection, composition, inherited visibility, subtree copy and deletion |
-| R02 | Edits | Gesture grouping, saved state, redo invalidation, 64-entry undo limit |
-| R03 | Modules | Real linked behaviours, missing and duplicate key handling |
-| R04 | SimulationChecks | Input, independent instances, pause, step, stop, stall cap and 600 ticks over ten seconds at nine frame rates |
-| R05 | Assets | Convex face triangulation, negative indices, invalid and degenerate data, primitive normals |
-| R06 | Persistence | Empty and populated files, invalid hierarchy and input, failed save, relative paths and shared geometry |
-| R07 | Extraction | Camera choice, fallback, hierarchy visibility and point lights |
+| R01 | Hierarchy | Nonzero unique IDs, cycle rejection, local scale and XYZ Euler order, inherited visibility, branch copy and deletion |
+| R02 | Edits | Gesture grouping, saved state, redo invalidation and 64 steps in both directions |
+| R03 | Modules | Duplicate and missing keys, Move under nested scales, Spin in degrees per second and Bob amplitude and frequency |
+| R04 | SimulationChecks | Pause, step, resume with retained time and callback state, stop, eight-tick cap and 600 ticks over ten seconds at nine frame rates |
+| R05 | Assets | Both windings, relative indices, extreme coordinate scales, unit normals and rejection of malformed, concave, nonplanar and self-crossing faces |
+| R06 | Persistence | Project round trips, invalid input, shared assets, relative paths and file replacement verified using a hard link |
+| R07 | Extraction | Camera choice, fallback, vertical projection angle, local −Z, mesh lifetime, visibility and point lights |
 | R08 | Raster | Actual colour and ID readbacks, depth, grid, resize, light contribution and top-left coordinates |
-| R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save and run the result |
+| R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus and run the result |
 | R10 | Standalone | Three frames in an independent player and nonzero exit for a missing project |
-| R11 | WorldSystems | Spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |
+| R11 | WorldSystems | Registration order, spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |
 | R12 | ModelProtocol | Lifecycle, schema discovery, notification handling, malformed, oversized and deep input recovery |
-| R13 | ModelEditing | Dry runs, atomic edits, undo, stale or busy requests, component validation and branch operations |
-| R14 | ModelPreview | Camera validation, selection, deterministic movement and isolation from authoring data |
-| R15 | ModelHost | Bound save path, real editor process over stdin/stdout, PNG response, save and disconnect |
-| R16 | ModelLaunch | Session-only launcher settings, sibling resolution, quoted paths and extension checks |
+| R13 | ModelEditing | 64-edit limit, pagination, dry runs, full candidate validation, material and lens limits, undo and rejection of stale or busy requests |
+| R14 | ModelPreview | Camera and input validation, movement in world metres under a transformed parent, resumption and draft isolation |
+| R15 | ModelHost | Bound save path and a real editor over stdio returning different PNG captures before and after a mesh edit |
+| R16 | ModelLaunch | Session-only settings, sibling resolution, quoted paths, extension checks and rejection of multiple project arguments |
 
-[Core tests](../tests/CoreTests.cpp), [data tests](../tests/DataTests.cpp), [graphics tests](../tests/GraphicsTests.cpp), [process tests](../tests/HostTests.cpp), [model tests](../tests/ControlTests.cpp) and [stdio integration](../tests/Mcp.cmake) are the executable specifications. The [trace check](../cmake/Trace.cmake) scans the project's textual convention and compares requirement links with compiled GoogleTest suite names. It will fail on a missing link. A matching name alone says nothing about test sufficiency.
+[Core tests](../tests/CoreTests.cpp), [data tests](../tests/DataTests.cpp), [graphics tests](../tests/GraphicsTests.cpp), [process tests](../tests/HostTests.cpp), [model tests](../tests/ControlTests.cpp) and [stdio integration](../tests/Mcp.cmake) are the executable specifications.
+
+The [trace check](../cmake/Trace.cmake) ignores comments and checks the project's one-to-one mapping between requirement usages, allocations, verification objectives and active GoogleTest suites. It also checks the declared quantity types, unit references, history bounds and clock limits against the assumptions exercised above. Changing those assumptions requires reviewing both the declarations and the corresponding behavioural tests. The check is specific to this model's textual conventions.
 
 ## Client interoperability
 
@@ -43,20 +45,22 @@ The official Python MCP SDK 1.30.0 connected to the release editor in both MCP m
 Run at the project root after building the presets in the [README](../README.md). The two graphics vendors are selected explicitly here for the dual-GPU Fedora installation. The normal editor uses the desktop default.
 
 ```sh
-ctest --preset headless --output-junit "$PWD/build/model-headless.xml"
-SDL_VIDEODRIVER=wayland ctest --preset release --output-junit "$PWD/build/model-wayland.xml"
-SDL_VIDEODRIVER=offscreen \
-  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json \
-  ctest --preset release --output-junit "$PWD/build/model-quadro.xml"
-cmake --preset sanitize
-cmake --build --preset sanitize
+ctest --preset headless --output-junit "$PWD/build/alignment-headless.xml"
 SDL_VIDEODRIVER=offscreen MESA_SHADER_CACHE_DISABLE=true \
   __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  ctest --preset release --output-junit "$PWD/build/alignment-mesa.xml"
+SDL_VIDEODRIVER=offscreen \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json \
+  ctest --preset release --output-junit "$PWD/build/alignment-quadro.xml"
+cmake --preset sanitize
+cmake --build --preset sanitize
+SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DISABLE=true \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
   LD_PRELOAD=/usr/lib64/libgallium-26.2.8.so \
-  ctest --preset sanitize --output-junit "$PWD/build/model-sanitize.xml"
+  ctest --preset sanitize --output-junit "$PWD/build/alignment-sanitize.xml"
 ```
 
-The Gallium filename is specific to the installed Mesa version. This command keeps the driver loaded through leak analysis. It does not disable leak detection or suppress reports. The EGL loader emitted device-probing warnings before it successfully selected the Radeon.
+The Gallium filename is specific to the installed Mesa version. This command keeps the driver loaded through leak analysis. It does not disable leak detection or suppress reports. LeakSanitizer required a run outside the process tracer. The renderer string in each JUnit record identifies the selected device.
 
 ### Shutdown investigation
 

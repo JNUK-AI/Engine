@@ -101,6 +101,10 @@ void automate(int frame, ImVec2 center)
             io.AddMouseButtonEvent(0, false);
         return;
     }
+    if (frame >= 31) {
+        io.AddKeyEvent(ImGuiKey_F, frame == 31);
+        return;
+    }
     if (frame >= 25) {
         constexpr ImGuiKey finalKeys[] = { ImGuiKey_Z, ImGuiKey_Y, ImGuiKey_S };
         io.AddKeyEvent(ImGuiMod_Ctrl, frame % 2);
@@ -140,8 +144,13 @@ void Editor::checkSmoke(int frame) const
     bool hasCube = frame >= 3 && (frame < 5 || frame >= 7);
     bool playing = frame >= 9 && frame < 13;
     bool paused = frame >= 11 && frame < 13;
+    auto& draft = m_document.draft();
+    if (draft.entities().size() != (hasCube ? 1u : 0u))
+        throw std::runtime_error("Unexpected entity count at frame " + std::to_string(frame));
     if (frame >= 19 && !m_selected)
         throw std::runtime_error("Viewport picking failed");
+    if (frame >= 31 && glm::distance(m_view.target, draft.at(m_selected).transform.position) > .0001f)
+        throw std::runtime_error("Focus missed the translated cube");
     if (frame == 22 || frame == 23)
         return;
     bool edited = (hasCube && frame < 15) || frame == 24 || frame == 27 || frame == 28;
@@ -181,7 +190,7 @@ try {
     }
     using Clock = std::chrono::steady_clock;
     auto last = Clock::now();
-    for (int frame = 0; !editor.closed() && (!smoke || frame < 31); ++frame) {
+    for (int frame = 0; !editor.closed() && (!smoke || frame < 33); ++frame) {
         events(editor);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();

@@ -68,6 +68,10 @@ TEST(ModelProtocol, NegotiationDiscoveryAndErrors)
     EXPECT_EQ(Json::parse(client.server.request("{"))["error"]["code"], -32700);
     EXPECT_TRUE(client.server.request(R"({"jsonrpc":"2.0","method":"notifications/cancelled"})").empty());
     client.connect();
+    Json notification = { { "jsonrpc", "2.0" }, { "method", "tools/call" },
+        { "params", { { "name", "engine_edit" }, { "arguments", batch(cube) } } } };
+    EXPECT_TRUE(client.server.request(notification.dump()).empty());
+    EXPECT_TRUE(client.document.draft().entities().empty());
     EXPECT_EQ(client.request("ping")["id"], "abc");
     auto tools = client.request("tools/list").at("result").at("tools");
     EXPECT_EQ(tools.size(), 7u);
@@ -152,6 +156,108 @@ TEST(ModelPreview, ControlsTheRuntimeAndLeavesDraftUnchanged)
     client.success("engine_preview", { { "action", "pause" } });
     client.success("engine_preview", { { "action", "stop" } });
     EXPECT_EQ(client.success("engine_inspect")["entities"][0]["position"][0], 0);
+}
+
+TEST(ModelPreview, WorldMovementSurvivesParentTransformAndPlayResumes)
+{
+    Client client;
+    client.connect();
+    auto& draft = client.document.draft();
+    auto parent = draft.create("parent");
+    draft.at(parent).transform = { { 4, 1, 0 }, { 0, 90, 0 }, { 2, 3, 4 } };
+    auto child = draft.create("child");
+    ASSERT_TRUE(draft.reparent(child, parent));
+    draft.at(child).scripts.push_back(client.registry.script("Move"));
+    client.document.markSaved();
+    auto original = draft;
+    EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "movement", { 1, 1, 0 } } })["isError"]);
+    EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "movement", { 1, .003, 0 } } })["isError"]);
+    EXPECT_FALSE(client.simulation.active());
+    client.success("engine_preview", { { "action", "step" }, { "ticks", 60 }, { "movement", { 1, 0, 0 } } });
+    auto state = client.success("engine_inspect");
+    auto position = state.at("entities").at(1).at("worldPosition");
+    EXPECT_NEAR(position[0].get<float>(), 7, .0001);
+    EXPECT_NEAR(position[1].get<float>(), 1, .0001);
+    EXPECT_NEAR(position[2].get<float>(), 0, .0001);
+    auto paused = client.simulation.world();
+    auto reply = client.call("engine_preview", { { "action", "play" } });
+    EXPECT_EQ(reply["isError"], false) << reply;
+    EXPECT_FALSE(client.simulation.paused());
+    EXPECT_EQ(client.simulation.world(), paused);
+    EXPECT_EQ(client.call("engine_preview", { { "action", "play" } })["isError"], true);
+    client.success("engine_preview", { { "action", "stop" } });
+    EXPECT_EQ(draft, original);
+    EXPECT_FALSE(client.document.dirty());
+}
+
+TEST(ModelEditing, Accepts64EditsAsOneCommitAndRejects65)
+{
+    Client client;
+    client.connect();
+    Json edits = Json::array();
+    for (int i = 0; i < 64; ++i)
+        edits.push_back(cube);
+    auto created = client.success("engine_edit", { { "edits", edits } });
+    EXPECT_EQ(created["count"], 64);
+    auto page = client.success("engine_inspect");
+    EXPECT_EQ(page["entities"].size(), 32u);
+    auto next = client.success("engine_inspect", { { "after", page.at("nextAfter") } });
+    EXPECT_EQ(next["entities"].size(), 32u);
+    EXPECT_EQ(next["entities"].front()["id"], created["ids"][32]);
+    EXPECT_FALSE(next.contains("nextAfter"));
+    EXPECT_EQ(client.success("engine_history", { { "action", "undo" } })["count"], 0);
+    edits.push_back(cube);
+    EXPECT_EQ(client.call("engine_edit", { { "edits", edits } })["isError"], true);
+    EXPECT_TRUE(client.document.draft().entities().empty());
+    EXPECT_EQ(client.success("engine_history", { { "action", "redo" } })["count"], 64);
+}
+
+TEST(ModelEditing, PreservesMaterialLightAndCameraUnitsAtTheBounds)
+{
+    Client client;
+    client.connect();
+    Json edit = cube;
+    edit.update({ { "color", { .25, .5, 1 } }, { "metallic", 1 }, { "roughness", 0 },
+        { "light", { { "color", { 0, .5, 1 } }, { "intensity", 2.5 } } }, { "camera", { { "verticalFov", 5 } } } });
+    client.success("engine_edit", batch(edit));
+    auto entity = client.success("engine_inspect").at("entities").at(0);
+    for (auto key : { "color", "metallic", "roughness", "light", "camera" })
+        EXPECT_EQ(entity.at(key), edit.at(key));
+    client.success("engine_edit", batch({ { "op", "update" }, { "id", 1 }, { "camera", { { "verticalFov", 150 } } } }));
+    EXPECT_EQ(client.document.draft().at(1).camera->verticalFov, 150);
+    auto before = client.document.draft();
+    for (auto fields : { R"({"color":[-0.1,0,1]})", R"({"metallic":1.01})", R"({"roughness":-0.01})",
+             R"({"camera":{"verticalFov":4.99}})", R"({"camera":{"verticalFov":150.01}})", R"({"light":{"color":[0,0,2]}})" }) {
+        Json update { { "op", "update" }, { "id", 1 } };
+        update.update(Json::parse(fields));
+        EXPECT_EQ(client.call("engine_edit", batch(update))["isError"], true);
+        EXPECT_EQ(client.document.draft(), before);
+    }
+}
+
+TEST(ModelEditing, ValidateTheEntireCandidateBeforeDryRunOrCommit)
+{
+    Client client;
+    client.connect();
+    auto& draft = client.document.draft();
+    auto existing = draft.create("existing");
+    draft.at(existing).transform.scale.z = 0;
+    client.document.commit();
+    auto before = draft;
+    for (bool dry : { true, false }) {
+        auto request = batch(cube);
+        request["dryRun"] = dry;
+        EXPECT_EQ(client.call("engine_edit", request)["isError"], true);
+        EXPECT_EQ(draft, before);
+        EXPECT_EQ(client.selected, 0u);
+    }
+    auto repair = batch({ { "op", "update" }, { "id", existing }, { "scale", { 1, 1, 1 } } });
+    client.success("engine_edit", repair);
+    EXPECT_EQ(draft.at(existing).transform.scale.z, 1);
+    ASSERT_TRUE(client.document.undo());
+    EXPECT_EQ(draft, before);
+    ASSERT_TRUE(client.document.undo());
+    EXPECT_TRUE(draft.entities().empty());
 }
 
 TEST(ModelHost, SaveIsBoundToTheLaunchPath)

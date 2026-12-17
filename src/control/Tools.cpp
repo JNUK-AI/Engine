@@ -177,7 +177,6 @@ namespace {
         if (edit.contains("scale"))
             entity.transform.scale = coordinates(edit["scale"]);
         components(entity, edit, registry);
-        validateEntity(entity);
         return id;
     }
 
@@ -196,6 +195,9 @@ namespace {
                 throw std::invalid_argument("edits[" + std::to_string(ids.size()) + "]: " + error.what());
             }
         }
+        // The candidate includes untouched entities and branches copied by duplicate.
+        for (const auto& [id, entity] : candidate.entities())
+            validateEntity(entity);
         Json result { { "ids", ids }, { "dryRun", dry }, { "candidateCount", candidate.entities().size() } };
         if (!dry) {
             doc.draft() = std::move(candidate);
@@ -236,12 +238,11 @@ namespace {
         auto action = args.at("action").get<std::string>();
         if (action != "step")
             require(!args.contains("ticks") && !args.contains("movement"), "Input and ticks apply only to step");
-        if (action == "play") {
-            require(!session.active(), "Already in preview");
+        if (action == "play")
             session.play(target.document.draft(), target.registry);
-        } else if (action == "step") {
+        else if (action == "step") {
             auto movement = args.contains("movement") ? coordinates(args["movement"]) : glm::vec3(0);
-            require(glm::length(movement) <= 1.00001f, "Movement length must be at most one");
+            require(glm::length(movement) <= 1.f, "Movement length must be at most one");
             if (!session.active())
                 session.play(target.document.draft(), target.registry);
             session.pause(true);

@@ -57,11 +57,11 @@ An inspector drag may update the draft over many frames. Committing a changed ge
 
 ### Simulation and extensions
 
-[Simulation.cpp](src/core/Simulation.cpp) copies the authored world on Play. Real-time advancement runs at 60 Hz with at most eight ticks per call. Paused sessions can advance one tick explicitly. Each tick has three ordered phases.
+[Simulation.cpp](src/core/Simulation.cpp) copies the authored world on the first Play. Play resumes a paused session with its clock and callbacks intact. A second Play while running fails. Stop releases the copy before a new session starts. Real-time advancement runs at 60 Hz with at most eight ticks per call. Paused sessions can advance one tick explicitly. Each tick has three ordered phases.
 
 1. Run world systems in registration order. Systems may create, remove or reparent entities.
 2. Reconcile behaviour instances by entity ID, attachment index and behaviour key. Changing parameters preserves callback state. New attachments can run in this tick.
-3. Dispatch visible entities in ID order and their behaviours in attachment order. Each callback receives the entity, parameter snapshot, movement input and simulation time.
+3. Dispatch visible entities in ID order and their behaviours in attachment order. Each callback receives the entity, parameter snapshot, world-axis movement input and simulation time. The Step also supplies the inverse linear transform of the parent so Move can apply a world displacement to a local position.
 
 The registry is the extension point for reusable meshes, behaviours and systems. The inspector and model tools discover registered names and defaults. Projects persist keys and values. A matching compiled module supplies the implementation. See the [extension guide](docs/Extensions.md) and [Pulse example](examples/Pulse.cpp).
 
@@ -79,7 +79,7 @@ The normal editor runs without a model connection. With `--mcp`, the editor serv
 
 1. [ModelChannel](editor/ModelChannel.cpp) reads bounded, newline-delimited messages and queues replies. [Control.cpp](src/control/Control.cpp) negotiates the session and dispatches known tools.
 2. [Schema.cpp](src/control/Schema.cpp) defines the schemas used for discovery and validation. The adapter checks whether the editor is busy and compares any supplied revision against the observed authoring state.
-3. [Tools.cpp](src/control/Tools.cpp) stages edits in a candidate world. A successful batch commits once to the shared document. A rejected batch or dry run leaves history untouched. During preview, inspection reads runtime state and authoring operations are blocked.
+3. [Tools.cpp](src/control/Tools.cpp) stages edits and validates every entity in the candidate world, including untouched entities. A successful batch commits once to the shared document. A rejected batch or dry run leaves history untouched. During preview, inspection reads runtime state and authoring operations are blocked.
 4. [Capture.cpp](editor/Capture.cpp) renders a clean 640 × 360 PNG for the client. Saving is explicit and limited to the original launch project while it remains current.
 
 The revision tracks observed document changes within a session. It provides no external file locking. Compiled extensions run with host privileges. The [model control guide](docs/ModelControl.md) covers the seven tools, client configuration and limits.
@@ -91,7 +91,7 @@ The revision tracks observed document changes within a session. It provides no e
 | R01–R04 and R11 | [Graph, history, registration, fixed steps and systems](tests/CoreTests.cpp) |
 | R05–R07 | [Mesh input, persistence and extraction](tests/DataTests.cpp) |
 | R08 and linked module coverage for R03 | [Real OpenGL readback and project behaviours](tests/GraphicsTests.cpp) |
-| R09–R10 | [Editor interaction and independent player processes](tests/HostTests.cpp) |
+| R09–R10 and R16 | [Editor interaction, independent player processes and launcher arguments](tests/HostTests.cpp) |
 | R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
 
-[Trace.cmake](cmake/Trace.cmake) checks that model objectives map to compiled suites. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
+[Trace.cmake](cmake/Trace.cmake) checks the links between requirements, allocations, verification objectives and active test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.

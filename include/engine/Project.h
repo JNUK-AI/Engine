@@ -3,7 +3,8 @@
 #include <istream>
 
 namespace Engine {
-/// Parse convex OBJ faces, generating flat normals and ignoring UV and normal channels.
+/// Parse planar convex OBJ faces in either winding, generating flat unit normals.
+/// Ignore UV and normal channels. Throw std::runtime_error for invalid geometry.
 Mesh readObj(std::istream&);
 /// Link to an existing mesh on disk. Resolution errors include the offending path.
 Surface importObj(const std::filesystem::path&);

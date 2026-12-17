@@ -76,8 +76,9 @@ if(BUILD_TESTING)
         gtest_discover_tests(graphics_tests DISCOVERY_MODE PRE_TEST)
         add_executable(host_tests tests/HostTests.cpp)
         target_link_libraries(host_tests PRIVATE engine_core GTest::gtest_main engine_options)
-        target_compile_definitions(host_tests PRIVATE EDITOR_PATH="$<TARGET_FILE:editor>" PLAYER_PATH="$<TARGET_FILE:player>")
-        add_dependencies(host_tests editor player)
+        target_compile_definitions(host_tests PRIVATE EDITOR_PATH="$<TARGET_FILE:editor>"
+            PLAYER_PATH="$<TARGET_FILE:player>" LAUNCHER_PATH="$<TARGET_FILE:engine-codex>")
+        add_dependencies(host_tests editor player engine-codex)
         gtest_discover_tests(host_tests DISCOVERY_MODE PRE_TEST)
         add_test(NAME ModelHost.EditorOverStdio COMMAND ${CMAKE_COMMAND}
             -DEDITOR=$<TARGET_FILE:editor> -P ${PROJECT_SOURCE_DIR}/tests/Mcp.cmake)

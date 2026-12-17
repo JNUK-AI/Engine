@@ -28,7 +28,9 @@ Choose unique, stable keys and avoid the editor creation labels Empty, Camera an
 4. Visible entities dispatch in ID order, then attachment order. A behaviour receives its own entity, a parameter snapshot and the step. Use systems for changes that span entities.
 5. Host code extracts a frame. Stop releases the runtime world, systems and callbacks. The editor's document and undo history survive.
 
-Do not retain references into a world across edits, session restarts or history operations. Throwing from a normal preview tick stops preview and surfaces the error in the editor. Native extensions run in the same process as the host.
+`Step::input` is dimensionless and uses world axes. To move at a speed in metres per second, multiply input by speed and `Step::seconds`, then apply `step.worldToParent` to the resulting displacement before adding it to the local position. The matrix is the identity for root entities and world systems. [Move](../extensions/Project.cpp) shows this conversion.
+
+`Simulation::play` resumes a paused session. Calling it while already running throws `std::logic_error`. Call `stop()` before starting again from a fresh copy. Do not retain references into a world across edits, session restarts or history operations. Throwing from a normal preview tick stops preview and surfaces the error in the editor. Native extensions run in the same process as the host.
 
 ## Embed the libraries
 

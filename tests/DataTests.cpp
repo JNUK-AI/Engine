@@ -24,6 +24,35 @@ TEST(Assets, RejectsEmptyMalformedAndDegenerateMeshes)
     }
 }
 
+TEST(Assets, RejectsInvalidPolygonsBeforeTriangulation)
+{
+    const char* points = "v 0 0 0\nv 3 0 0\nv 3 3 0\nv 0 3 0\nv 1 1 0\nv 0 3 1\n";
+    for (auto indices : { "1 2 5 4", "1 3 2 4", "1 2 3 6", "1 2 3 4 2 3 4" }) {
+        SCOPED_TRACE(indices);
+        std::istringstream source(std::string(points) + "f " + indices);
+        EXPECT_THROW(readObj(source), std::runtime_error);
+    }
+    std::istringstream malformed("v 0 0 0\nv 1 0 0\nv 0 1 0oops\nf 1 2 3");
+    EXPECT_THROW(readObj(malformed), std::runtime_error);
+    std::istringstream star("v 0 3 0\nv 3 1 0\nv 2 -2 0\nv -2 -2 0\nv -3 1 0\nf 1 3 5 2 4");
+    EXPECT_THROW(readObj(star), std::runtime_error);
+    std::istringstream straightEdge("v 0 0 0\nv 1 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nf 1 2 3 4 5");
+    EXPECT_EQ(readObj(straightEdge)->size(), 6u);
+}
+
+TEST(Assets, PreservesWindingAndUnitNormalsAcrossCoordinateScales)
+{
+    for (auto size : { "1e-12", "1", "1e12" }) {
+        SCOPED_TRACE(size);
+        std::stringstream source;
+        source << "v 0 0 0\nv " << size << " 0 0\nv " << size << ' ' << size << " 0\nv 0 " << size << " 0\nf 4 3 2 1";
+        auto mesh = readObj(source);
+        ASSERT_EQ(mesh->size(), 6u);
+        for (auto& vertex : *mesh)
+            EXPECT_FLOAT_EQ(vertex.normal.z, -1);
+    }
+}
+
 TEST(Assets, PrimitivesContainFiniteNonzeroNormals)
 {
     Registry registry;
@@ -99,6 +128,20 @@ TEST_F(Persistence, InvalidSavePreservesExistingFile)
     EXPECT_EQ(loadProject(file, registry).at(id).transform.scale.x, 1);
 }
 
+TEST_F(Persistence, PublishReplacesTheDirectoryEntryAndPreservesTheOldFile)
+{
+    World world;
+    auto id = world.create("original");
+    saveProject(file, world);
+    auto old = root / "previous.world";
+    std::filesystem::create_hard_link(file, old);
+    world.at(id).name = "updated";
+    saveProject(file, world);
+    EXPECT_FALSE(std::filesystem::equivalent(file, old));
+    EXPECT_EQ(loadProject(old, registry).at(id).name, "original");
+    EXPECT_EQ(loadProject(file, registry).at(id).name, "updated");
+}
+
 TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
 {
     Registry registry;
@@ -123,6 +166,28 @@ TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
     EXPECT_TRUE(extract(world, fallback).draws.empty());
     EXPECT_TRUE(extract(world, fallback).lights.empty());
     EXPECT_EQ(extract(world, fallback).view.eye.x, 10);
+}
+
+TEST(Extraction, FrameRetainsGeometryAndUsesVerticalDegreesAndNegativeZ)
+{
+    World world;
+    auto id = world.create("camera");
+    world.at(id).camera = Lens { 90 };
+    world.at(id).transform.rotation.y = 90;
+    auto second = world.create("second");
+    world.at(second).camera = Lens { 45 };
+    world.at(second).surface = Registry().surface("Cube");
+    auto frame = extract(world, { });
+    world.erase(second);
+    ASSERT_EQ(frame.draws.size(), 1u);
+    ASSERT_TRUE(frame.draws.front().surface.mesh);
+    EXPECT_EQ(frame.draws.front().surface.mesh->size(), 36u);
+    EXPECT_NEAR(frame.view.target.x, -1, .0001);
+    EXPECT_NEAR(frame.view.target.z, 0, .0001);
+    auto projection = frame.view.projection(2);
+    EXPECT_NEAR(projection[0][0], .5f, .0001);
+    EXPECT_NEAR(projection[1][1], 1, .0001);
+    EXPECT_EQ(extract(world, View(), false).view.verticalFov, View().verticalFov);
 }
 
 TEST_F(Persistence, RejectsCyclesMissingModulesAndBrokenLinks)

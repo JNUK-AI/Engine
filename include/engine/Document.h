@@ -10,6 +10,8 @@ public:
     explicit Document(World = { });
     /// Mutable authoring state, independent of preview.
     World& draft() { return m_draft; }
+    /// Inspect the authored world without editing it.
+    const World& draft() const { return m_draft; }
     /// Compare against the last successfully loaded or written snapshot.
     bool dirty() const { return m_saved != m_draft; }
     /// Establish a clean point after a successful save.

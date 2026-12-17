@@ -48,3 +48,8 @@ TEST(Standalone, OpenProjectAndRejectMissingFile)
     std::filesystem::remove(path);
     EXPECT_EQ(run(PLAYER_PATH, "--smoke", path), 1);
 }
+
+TEST(ModelLaunch, RejectsMultipleProjectsBeforeStartingTheClient)
+{
+    EXPECT_EQ(run(LAUNCHER_PATH, "first.world", "second.world"), 2);
+}

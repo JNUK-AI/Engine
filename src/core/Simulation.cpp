@@ -23,6 +23,12 @@ void Registry::addSystem(std::string key, System system)
 
 void Simulation::play(const World& source, const Registry& registry)
 {
+    if (paused()) {
+        pause(false);
+        return;
+    }
+    if (active())
+        throw std::logic_error("Simulation is already running");
     Simulation candidate;
     candidate.m_world = source;
     for (auto& [key, behaviour] : registry.behaviours())
@@ -93,8 +99,14 @@ void Simulation::update(glm::vec3 input)
     for (auto& [id, slots] : m_instances) {
         if (!m_world->visible(id))
             continue;
+        auto entityStep = tick;
+        if (auto parent = m_world->parent(id)) {
+            // The determinant can underflow in float even for an invertible parent.
+            auto basis = glm::dmat3(m_world->matrix(parent));
+            entityStep.worldToParent = glm::mat3(glm::inverse(basis));
+        }
         for (auto& slot : slots)
-            slot.tick(m_world->at(id), slot.parameters, tick);
+            slot.tick(m_world->at(id), slot.parameters, entityStep);
     }
     ++m_ticks;
 }

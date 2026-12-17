@@ -12,6 +12,9 @@ TEST(Hierarchy, StartsEmptyAndComposesLocalTransforms)
     auto parent = world.create("parent");
     auto child = world.create("child");
     EXPECT_NE(parent, 0u);
+    EXPECT_THROW(world.create("zero", 0), std::invalid_argument);
+    EXPECT_THROW(world.create("duplicate", child), std::invalid_argument);
+    EXPECT_EQ(world.at(child).name, "child");
     world.at(parent).transform.position.x = 2;
     world.at(parent).transform.rotation.y = 90;
     world.at(child).transform.position.z = 3;
@@ -48,6 +51,16 @@ TEST(Hierarchy, DuplicateAndRemoveEntireBranch)
     EXPECT_GT(world.create("C"), copy);
 }
 
+TEST(Hierarchy, LocalPoseScalesThenRotatesXYZInDegreesThenTranslates)
+{
+    Transform pose { { 10, 20, 30 }, { 90, 90, 90 }, { 2, 3, 4 } };
+    // (2, 6, 12) -> (2, -12, 6) -> (6, -12, -2) -> (12, 6, -2).
+    auto result = pose.matrix() * glm::vec4(1, 2, 3, 1);
+    EXPECT_NEAR(result.x, 22, .0001);
+    EXPECT_NEAR(result.y, 26, .0001);
+    EXPECT_NEAR(result.z, 28, .0001);
+}
+
 TEST(Edits, CommitGroupsChangesAndBranchClearsRedo)
 {
     Document document;
@@ -81,6 +94,10 @@ TEST(Edits, HistoryHasFiniteDepth)
         EXPECT_TRUE(document.undo());
     EXPECT_FALSE(document.undo());
     EXPECT_EQ(document.draft().entities().size(), 8u);
+    for (int i = 0; i < 64; ++i)
+        ASSERT_TRUE(document.redo());
+    EXPECT_FALSE(document.redo());
+    EXPECT_EQ(document.draft().entities().size(), 72u);
 }
 
 TEST(Modules, RejectDuplicateAndMissingKeys)
@@ -146,6 +163,53 @@ TEST(SimulationChecks, BoundsCatchUpAndSkipsDisabledSubtrees)
     EXPECT_EQ(simulation.world().at(b).transform.rotation.x, 0);
 }
 
+TEST(SimulationChecks, PlayResumesThePausedWorldClockAndCallbacks)
+{
+    Registry registry;
+    registry.addBehaviour("Clock", { }, [count = 0](Entity& entity, const Parameters&, const Step& step) mutable {
+        entity.transform.position = { ++count, step.time, step.input.x };
+    });
+    World draft;
+    auto id = draft.create("probe");
+    draft.at(id).scripts.push_back(registry.script("Clock"));
+    Simulation session;
+    session.play(draft, registry);
+    session.advance(1.5 / 60, { 1, 0, 0 });
+    session.pause(true);
+    session.advance(1, { });
+    session.step({ -1, 0, 0 });
+    session.play(draft, registry);
+    EXPECT_FALSE(session.paused());
+    EXPECT_THROW(session.play(draft, registry), std::logic_error);
+    EXPECT_EQ(session.world().at(id).transform.position.x, 2);
+    session.advance(.5 / 60, { .25f, 0, 0 });
+    auto position = session.world().at(id).transform.position;
+    EXPECT_EQ(position.x, 3);
+    EXPECT_NEAR(position.y, 2. / 60, 1e-7);
+    EXPECT_EQ(position.z, .25f);
+    session.stop();
+    EXPECT_EQ(draft.at(id).transform.position, glm::vec3(0));
+}
+
+TEST(WorldSystems, SystemsRunInRegistrationOrderBeforeBehavioursOnEveryTick)
+{
+    Registry registry;
+    std::string calls;
+    registry.addSystem("Z", [&](World&, const Step&) { calls += 'Z'; });
+    registry.addSystem("A", [&](World&, const Step&) { calls += 'A'; });
+    registry.addBehaviour("Listen", { }, [&](Entity&, const Parameters&, const Step& step) {
+        EXPECT_EQ(step.input, glm::vec3(.5f, 0, 0));
+        calls += 'B';
+    });
+    World world;
+    auto id = world.create("probe");
+    world.at(id).scripts.push_back(registry.script("Listen"));
+    Simulation simulation;
+    simulation.play(world, registry);
+    simulation.advance(2. / 60, { .5f, 0, 0 });
+    EXPECT_EQ(calls, "ZABZAB");
+}
+
 TEST(WorldSystems, SpawnAndRemoveAreVisibleToTheSameTick)
 {
     Registry registry;
@@ -169,6 +233,8 @@ TEST(WorldSystems, SpawnAndRemoveAreVisibleToTheSameTick)
         simulation.advance(Step::seconds, { });
         EXPECT_EQ(calls, pass);
         EXPECT_TRUE(simulation.world().entities().empty());
+        simulation.stop();
+        EXPECT_FALSE(simulation.active());
     }
 }
 

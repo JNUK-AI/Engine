@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <engine/Project.h>
 #include <fstream>
@@ -10,13 +12,58 @@ namespace {
     using Point = glm::vec3;
     using Triangles = std::vector<Vertex>;
 
-    /// Reject zero-area triangles before normalisation produces NaNs.
+    /// Float cross products can underflow or overflow even for finite OBJ coordinates.
     void triangle(Triangles& out, Point a, Point b, Point c)
     {
-        auto normal = glm::normalize(glm::cross(b - a, c - a));
-        if (!std::isfinite(glm::length(normal)))
+        auto cross = glm::cross(glm::dvec3(b) - glm::dvec3(a), glm::dvec3(c) - glm::dvec3(a));
+        auto area = glm::length(cross);
+        if (!(area > 0) || !std::isfinite(area))
             throw std::runtime_error("Invalid or degenerate triangle");
+        Point normal(cross / area);
         out.insert(out.end(), { { a, normal }, { b, normal }, { c, normal } });
+    }
+
+    /// A fan is valid only for a planar, convex boundary traversed once.
+    void triangulate(Triangles& out, const std::vector<Point>& face)
+    {
+        if (face.size() < 3)
+            throw std::runtime_error("Incomplete face");
+        if (face.size() == 3)
+            return triangle(out, face[0], face[1], face[2]);
+
+        // Work relative to the first point so the tolerance scales with the face.
+        auto offset = [&](size_t i) { return glm::dvec3(face[i]) - glm::dvec3(face.front()); };
+        glm::dvec3 area(0);
+        double extent = 0;
+        for (size_t i = 1; i < face.size(); ++i) {
+            area += glm::cross(offset(i - 1), offset(i));
+            extent = std::max(extent, glm::length(offset(i)));
+        }
+        if (glm::length(area) == 0)
+            throw std::runtime_error("Degenerate face");
+        auto normal = glm::normalize(area);
+        double turning = 0;
+        std::vector<Point> corners;
+        for (size_t i = 0; i < face.size(); ++i) {
+            auto point = offset(i);
+            if (std::abs(glm::dot(normal, point)) > extent * 1e-6)
+                throw std::runtime_error("Nonplanar face");
+            auto incoming = point - offset(i ? i - 1 : face.size() - 1);
+            auto outgoing = offset((i + 1) % face.size()) - point;
+            double cross = glm::dot(normal, glm::cross(incoming, outgoing));
+            double dot = glm::dot(incoming, outgoing);
+            if (cross < 0 || (cross == 0 && dot <= 0))
+                throw std::runtime_error("Concave or degenerate face");
+            if (cross == 0)
+                continue; // Redundant point along a straight edge.
+            turning += std::atan2(cross, dot);
+            corners.push_back(face[i]);
+        }
+        // A star can turn in the same direction at every vertex but wind twice.
+        if (corners.size() < 3 || std::abs(turning - glm::two_pi<double>()) > 1e-5)
+            throw std::runtime_error("Invalid face winding");
+        for (size_t i = 2; i < corners.size(); ++i)
+            triangle(out, corners[0], corners[i - 1], corners[i]);
     }
 
     void quad(Triangles& out, Point a, Point b, Point c, Point d)
@@ -130,18 +177,17 @@ Mesh readObj(std::istream& stream)
         fields >> kind;
         if (kind == "v") {
             Point point;
-            if (!(fields >> point.x >> point.y >> point.z) || !std::isfinite(glm::length(point)))
-                throw std::runtime_error("Invalid vertex position");
+            for (int i = 0; i < 3; ++i) {
+                if (!(fields >> point[i]) || !std::isfinite(point[i]) || (!fields.eof() && !std::isspace(fields.peek())))
+                    throw std::runtime_error("Invalid vertex position");
+            }
             points.push_back(point);
         } else if (kind == "f") {
             std::vector<Point> face;
             std::string token;
             while (fields >> token)
                 face.push_back(position(points, token));
-            if (face.size() < 3)
-                throw std::runtime_error("Incomplete face");
-            for (size_t i = 2; i < face.size(); ++i)
-                triangle(*data, face[0], face[i - 1], face[i]);
+            triangulate(*data, face);
         }
     }
     if (stream.bad() || data->empty())

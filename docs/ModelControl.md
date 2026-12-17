@@ -49,11 +49,13 @@ Each server process owns one project session. Avoid concurrent writers to the sa
 | `engine_edit` | Stages 1–64 edits. Set `dryRun` to validate without publishing. Returns the affected IDs in order and the candidate count |
 | `engine_history` | Use `action` of `undo` or `redo`. This includes changes made by the user |
 | `engine_view` | Set `eye`, `target`, `select` and/or `focus` in edit mode. Selection 0 clears it. Focus aims at the selected origin |
-| `engine_preview` | Play, pause, resume, step or stop the isolated runtime. Step accepts 1–300 ticks at 60 Hz and optional XYZ movement with length at most one. It leaves the preview paused |
+| `engine_preview` | Play starts a preview or resumes a paused one. A second Play while running fails. Step accepts 1–300 ticks at 60 Hz and optional world-axis movement with length at most one. It leaves the preview paused |
 | `engine_capture` | Returns an actual 640 × 360 PNG of the current 3D view without the grid or editor panels. Vision-capable clients can inspect it. Play uses the runtime camera or player fallback |
 | `engine_save` | Atomically writes the authored document only to the launch file. Opening or saving as a different path disables model saves until the bound file is current again |
 
-The world is right-handed, with +Y up, distances in metres and angles in degrees. Read the JSON schemas from `tools/list` and registered component names from `engine_inspect`. Read again after local edits. Use the returned `revision` as `expectedRevision` on edits, history and saves. The revision compares the observed authoring state, independent of preview time. It is not an external file lock.
+The world is right-handed, with +Y up, distances in metres and angles in degrees. Move uses world metres per second even under a rotated or scaled parent. Spin uses degrees per second. Bob takes a local height in metres and a frequency in hertz. Light intensity is a relative multiplier.
+
+Read the JSON schemas from `tools/list` and registered component names from `engine_inspect`. Read again after local edits. Use the returned `revision` as `expectedRevision` on edits, history and saves. The revision compares the observed authoring state, independent of preview time. It is not an external file lock.
 
 ### Example tool arguments
 

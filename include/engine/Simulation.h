@@ -11,6 +11,8 @@ struct Step {
     glm::vec3 input;
     /// Elapsed simulation seconds at the start of this tick.
     double time;
+    /// Convert a world displacement to the entity's parent space. Identity for roots and world systems.
+    glm::mat3 worldToParent { 1 };
 };
 
 /// Copied once per attachment on Play. Capture per-instance state by value.
@@ -60,7 +62,8 @@ void registerProject(Registry&);
 /// Owns a disposable copy of the authored world. A stopped session has no world.
 class Simulation {
 public:
-    /// Bind all attachments before replacing the current session.
+    /// Copy the draft and bind attachments, or resume a paused session in place.
+    /// Throws std::logic_error if already running. Stop before starting a fresh copy.
     void play(const World&, const Registry&);
     /// Release all callback instances and runtime changes.
     void stop();

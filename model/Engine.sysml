@@ -139,7 +139,8 @@ package EngineDesign {
     }
     item def Play {
         doc /* Start a session from a copy of the authored world or resume the
-               existing session from its paused state. */
+               existing session from its paused state. Reject Play while running
+               to preserve the current session. */
     }
     item def Pause {
         doc /* Suspend automatic ticks while keeping the runtime world available
@@ -318,8 +319,9 @@ package EngineDesign {
 
     verification def ModelLaunch {
         subject sut : Engine;
-        doc /* Check that the launcher selects its sibling editor, quotes project
-               paths correctly and rejects files without the .world extension. */
+        doc /* Check that the launcher selects its sibling editor, quotes paths
+               correctly and rejects multiple projects or a file without the
+               .world extension. */
         objective { verify clientLaunch; }
     }
     verification def ModelProtocol {
@@ -331,21 +333,22 @@ package EngineDesign {
     }
     verification def ModelEditing {
         subject sut : Engine;
-        doc /* Undo a batch in one step. Check that dry runs, busy or stale
-               requests and failures midway through a batch leave the draft
-               and undo history intact. */
+        doc /* Undo 64 edits in one step and reject a 65th edit in the same batch.
+               Check the complete candidate before publishing. Dry runs, busy
+               or stale requests and invalid edits preserve the draft and history. */
         objective { verify modelEditing; }
     }
     verification def ModelPreview {
         subject sut : Engine;
-        doc /* Select an entity and set the view. Step with known movement input
-               and inspect the runtime position. After stopping, check that the
-               entity still has its original position in the draft. */
+        doc /* Select an entity and set the view. Check movement in world metres
+               under a rotated and scaled parent. Resume the paused copy with
+               Play and check that Stop leaves the authored transform intact. */
         objective { verify modelPreview; }
     }
     verification def ModelHost {
         subject sut : Engine;
-        doc /* Save to the launch project and reload it. Reject saves when the
+        doc /* Compare rendered PNG captures before and after creating a mesh.
+               Save to the launch project and reload it. Reject saves when the
                client supplies a path, the launch path is absent or the editor
                has switched projects. */
         objective { verify modelHost; }
@@ -373,22 +376,24 @@ package EngineDesign {
     }
     verification def Modules {
         subject sut : Engine;
-        doc /* Resolve a registered mesh, reject duplicate and missing keys
-               and run the linked project's movement and rotation behaviours. */
+        doc /* Resolve a registered mesh and reject duplicate and missing keys.
+               Measure Move in world metres per second, Spin in degrees per
+               second and Bob in local metres at its specified frequency. */
         objective { verify modules; }
     }
     verification def SimulationChecks {
         subject sut : Engine;
         doc /* Compare tick counts across display rates and after a stall.
                Check independent attachment state, disabled subtrees, paused
-               stepping and isolation of the authored world across sessions. */
+               stepping and resumption without resetting the runtime world
+               or elapsed time. Check isolation across sessions. */
         objective { verify simulation; }
     }
     verification def Assets {
         subject sut : Engine;
-        doc /* Import convex OBJ faces with relative indices, reject malformed
-               or degenerate geometry and check that primitive normals have
-               unit length. */
+        doc /* Import convex OBJ faces in either winding with positive or relative
+               indices. Reject malformed, concave, nonplanar and degenerate faces
+               and check that generated normals have unit length. */
         objective { verify assets; }
     }
     verification def Persistence {
@@ -414,9 +419,9 @@ package EngineDesign {
     }
     verification def Interaction {
         subject sut : Engine;
-        doc /* Drive the editor through creation, preview, picking, dragging,
-               undo, redo and save. Check the saved transform and run the
-               project in the player. */
+        doc /* Start empty and drive the editor through creation, preview,
+               picking, dragging, undo, redo, save and focus. Check the saved
+               transform and run the project in the player. */
         objective { verify interaction; }
     }
     verification def Standalone {

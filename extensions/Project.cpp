@@ -11,7 +11,8 @@ void registerProject(Registry& registry)
         yaw = std::fmod(yaw + fields.at("Degrees per second") * float(Step::seconds), 360.f);
     });
     registry.addBehaviour("Move", { { "Metres per second", 3 } }, [](Entity& entity, const Parameters& fields, const Step& step) {
-        entity.transform.position += step.input * fields.at("Metres per second") * float(Step::seconds);
+        auto displacement = step.input * fields.at("Metres per second") * float(Step::seconds);
+        entity.transform.position += step.worldToParent * displacement;
     });
     registry.addBehaviour("Bob", { { "Height", .5f }, { "Frequency", 1 } }, [origin = std::optional<float>()](Entity& entity, const Parameters& fields, const Step& step) mutable {
         auto& y = entity.transform.position.y;

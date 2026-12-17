@@ -29,6 +29,11 @@ TEST(Raster, NearestPixelSurvivesResizeAndDrawOrder)
         auto rgba = renderer.pixel(size / 2, size / 2);
         EXPECT_GT(rgba.r, rgba.g);
         EXPECT_NE(renderer.texture(), 0u);
+        auto reversed = extract(world, view);
+        std::swap(reversed.draws.at(0), reversed.draws.at(1));
+        renderer.render(reversed, size, size);
+        EXPECT_EQ(renderer.pick(size / 2, size / 2), near);
+        EXPECT_EQ(renderer.pixel(size / 2, size / 2), rgba);
     }
     world.erase(near);
     renderer.render(extract(world, view), 128, 128);
@@ -66,9 +71,47 @@ TEST(Modules, LinkedProjectModuleCanMoveAndSpin)
     world.at(id).scripts = { registry.script("Spin"), registry.script("Move") };
     Simulation simulation;
     simulation.play(world, registry);
-    simulation.advance(Step::seconds, { 1, 0, 0 });
-    EXPECT_GT(simulation.world().at(id).transform.rotation.y, 0);
-    EXPECT_GT(simulation.world().at(id).transform.position.x, 0);
+    for (int i = 0; i < 60; ++i)
+        simulation.advance(1. / 60, { 1, 0, 0 });
+    EXPECT_NEAR(simulation.world().at(id).transform.rotation.y, 60, .0001);
+    EXPECT_NEAR(simulation.world().at(id).transform.position.x, 3, .0001);
+}
+
+TEST(Modules, BobUsesLocalMetresAndCyclesPerSecond)
+{
+    Registry registry;
+    registerProject(registry);
+    World world;
+    auto id = world.create("probe");
+    world.at(id).transform.position.y = 4;
+    world.at(id).scripts.push_back({ "Bob", { { "Height", 2 }, { "Frequency", .5f } } });
+    Simulation simulation;
+    simulation.play(world, registry);
+    // Tick zero samples the starting height. The first peak follows half a second later.
+    for (int i = 0; i <= 30; ++i)
+        simulation.advance(1. / 60, { });
+    EXPECT_NEAR(simulation.world().at(id).transform.position.y, 6, .0001);
+}
+
+TEST(Modules, MoveKeepsItsWorldSpeedAcrossNestedScales)
+{
+    Registry registry;
+    registerProject(registry);
+    World world;
+    Id parent = 0;
+    for (int level = 0; level < 4; ++level) {
+        auto id = world.create("scaled");
+        world.at(id).transform.scale = glm::vec3(.0001f);
+        ASSERT_TRUE(world.reparent(id, parent));
+        parent = id;
+    }
+    auto child = world.create("moving");
+    ASSERT_TRUE(world.reparent(child, parent));
+    world.at(child).scripts.push_back(registry.script("Move"));
+    Simulation simulation;
+    simulation.play(world, registry);
+    simulation.advance(1. / 60, { 1, 0, 0 });
+    EXPECT_NEAR(simulation.world().matrix(child)[3].x, .05f, .00001);
 }
 
 TEST(Raster, AdditionalPointLightChangesTheVisibleMaterial)
