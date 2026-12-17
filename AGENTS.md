@@ -11,7 +11,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for ownership and dependencies. Use the 
 3. **Implement and refactor.** Make the smallest coherent change that passes the test. Keep the public contract, editor, player and model tools consistent wherever they expose the same behaviour.
 4. **Verify and report.** Run the focused cases and the relevant broader checks. Report the requirements touched, commands run, failures and remaining gaps. Distinguish software rendering, physical GPU runs and sanitizer results.
 
-[Trace.cmake](cmake/Trace.cmake) matches the model's textual conventions against compiled suite names. Follow the existing `requirement <R…>`, `satisfy … by editor` or `player`, and `objective { verify …; }` patterns. If adding a test executable, include it in both CTest discovery and the trace check. A matching name establishes coverage of the link. The assertions establish behaviour.
+[Trace.cmake](cmake/Trace.cmake) matches the model's textual conventions against compiled suite names. Follow the existing `requirement <R…>`, `assert satisfy … by editor;` or `assert satisfy … by player;`, and `objective { verify …; }` patterns. If adding a test executable, include it in both CTest discovery and the trace check. A matching name establishes coverage of the link. The assertions establish behaviour.
 
 For documentation-only work, check claims, commands and relative links against the current tree. Update [verification records](docs/Verification.md) only with evidence from actual runs.
 

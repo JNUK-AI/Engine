@@ -1,26 +1,63 @@
 package EngineDesign {
 
+    attribute def Unitless :> MeasurementReferences::DimensionOneValue {
+        doc /* Dimensionless scalar expressed in units of one. Each use defines
+               its own range, so a scale factor can exceed one. */
+        attribute :>> mRef = MeasurementReferences::one;
+    }
+
     item def Transform {
-        doc /* Right handed, +Y up, camera down -Z. Local T * Rz * Ry * Rx * S.
-               Angles are in degrees. Scale components are strictly positive. */
-        attribute translation : ScalarValues::Real[3];
-        attribute rotation : ScalarValues::Real[3];
-        attribute scale : ScalarValues::Real[3];
+        doc /* Right-handed coordinates with +Y up and cameras looking along -Z.
+               Each triple follows X, Y, Z order. Translation is in parent-space
+               metres, Euler angles in degrees and scale factors strictly positive.
+               The local transform composes as T * Rz * Ry * Rx * S. */
+        attribute translation : ISQ::LengthValue[3] ordered nonunique {
+            attribute :>> mRef = SI::metre;
+        }
+        attribute rotation : ISQ::AngularMeasureValue[3] ordered nonunique {
+            attribute :>> mRef = SI::degree;
+        }
+        attribute scale : Unitless[3] ordered nonunique;
     }
     item def Surface {
+        doc /* A registry key or linked OBJ file supplies the mesh. The material
+               uses display-encoded RGB, metallic and roughness values from 0 to 1. */
         attribute geometry : ScalarValues::String;
-        attribute baseColor : ScalarValues::Real[3];
-        attribute metallic : ScalarValues::Real;
-        attribute roughness : ScalarValues::Real;
+        attribute baseColor : Unitless[3] ordered nonunique;
+        attribute metallic : Unitless;
+        attribute roughness : Unitless;
     }
-    item def Lens { attribute verticalFov : ScalarValues::Real; }
-    item def Light { attribute color : ScalarValues::Real[3]; attribute intensity : ScalarValues::Real; }
-    item def Parameter { attribute key : ScalarValues::String; attribute value : ScalarValues::Real; }
+    item def Lens {
+        doc /* Perspective camera looking along the entity's local -Z axis.
+               The vertical field of view ranges from 5 to 150 degrees. */
+        attribute verticalFov : ISQ::AngularMeasureValue {
+            attribute :>> mRef = SI::degree;
+        }
+    }
+    item def Light {
+        doc /* Point source at the entity's transformed origin. Linear RGB weights
+               range from 0 to 1. Intensity is a relative brightness multiplier
+               applied before inverse-square falloff. */
+        attribute color : Unitless[3] ordered nonunique;
+        attribute intensity : Unitless;
+    }
+    item def Parameter {
+        doc /* The registered behaviour supplies the key and default value.
+               The unit is implicit in the behaviour and key. Spin uses degrees
+               per second and Move uses metres per second. Bob uses metres for
+               Height and hertz for Frequency. */
+        attribute key : ScalarValues::String;
+        attribute value : Quantities::ScalarQuantityValue;
+    }
     item def Behaviour {
+        doc /* An attachment identifies a registered update by name. Each attachment
+               gets its own callback state when the simulation binds it. */
         attribute typeName : ScalarValues::String;
         item parameters : Parameter[0..*];
     }
     item def Entity {
+        doc /* A stable ID distinguishes entities even when labels repeat. Disabling
+               an entity suppresses rendering and behaviour updates for its subtree. */
         attribute identifier : ScalarValues::Integer;
         attribute label : ScalarValues::String;
         attribute enabled : ScalarValues::Boolean;
@@ -31,18 +68,33 @@ package EngineDesign {
         item lamp : Light[0..1];
         item scripts : Behaviour[0..*];
     }
-    item def World { item entities : Entity[0..*]; }
-    item def InputSample { attribute movement : ScalarValues::Real[3]; }
+    item def World {
+        doc /* Owns an acyclic hierarchy of entities. IDs are unique within this
+               world. Each root measures its local pose from the world origin. */
+        item entities : Entity[0..*];
+    }
+    item def InputSample {
+        doc /* Dimensionless input along the world X, Y and Z axes. The desktop
+               and MCP supply a vector of length at most one. All fixed ticks
+               in one call to advance receive the same sample. */
+        attribute movement : Unitless[3] ordered nonunique;
+    }
     item def Frame {
-        doc /* Visible surfaces, model matrices, pick identifiers, lights and view. */
+        doc /* Snapshot of the view, visible surfaces, model matrices, picking IDs
+               and point lights. Shared mesh references keep the geometry alive
+               even if the world changes before drawing. */
     }
     part def Registry {
-        doc /* Capitalised names are not reserved. Registrations precede loading. */
+        doc /* Project modules register meshes, behaviour defaults and callbacks
+               before loading a world. Modules may use capitalised names.
+               World systems run in registration order. */
         action registerMesh;
         action registerBehaviour;
         action registerWorldSystem;
     }
     part def Document {
+        doc /* Owns the editor draft and its history. Committing a changed gesture
+               records one undo entry. The last saved snapshot determines dirty state. */
         item authored : World;
         item undoHistory : World[0..64];
         item redoHistory : World[0..64];
@@ -51,13 +103,20 @@ package EngineDesign {
         action redoEdit;
     }
     part def ProjectStore {
+        doc /* Resolves registered components and linked meshes in a candidate world
+               before replacing the live project. Saves replace the destination
+               by renaming a temporary file in the same directory. */
         action saveProject { in item data : World; }
         action loadProject { out item validated : World; }
     }
     part def Simulation {
+        doc /* Owns the runtime world, clock and callbacks for one Play session.
+               The clock runs at 60 Hz with at most eight ticks per real-time
+               advance. Each tick runs world systems before binding attachments
+               so newly created entities can receive updates in that tick. */
         item playingCopy : World[0..1];
-        attribute stepsPerSecond : ScalarValues::Integer = 60;
-        attribute maxStepsPerFrame : ScalarValues::Integer = 8;
+        attribute stepsPerSecond : ISQ::FrequencyValue = 60 [SI::hertz];
+        attribute maxStepsPerFrame : MeasurementReferences::CountValue = 8 [MeasurementReferences::one];
         action advance {
             in item sampled : InputSample;
             action updateSystems;
@@ -78,23 +137,40 @@ package EngineDesign {
             transition first paused accept Stop then editing;
         }
     }
-    item def Play;
-    item def Pause;
-    item def Stop;
+    item def Play {
+        doc /* Start a session from a copy of the authored world or resume the
+               existing session from its paused state. */
+    }
+    item def Pause {
+        doc /* Suspend automatic ticks while keeping the runtime world available
+               for inspection and single stepping. */
+    }
+    item def Stop {
+        doc /* Discard the runtime world and callback state and return to editing
+               with the authored world unchanged. */
+    }
     part def Renderer {
+        doc /* Resolves visible components into a frame and draws colour and entity
+               IDs with a shared depth buffer. Picking returns zero for a miss. */
         action extractFrame { in item data : World; out item renderData : Frame; }
         action draw { in item renderData : Frame; }
         action pick { out attribute identifier : ScalarValues::Integer; }
     }
     part def Host {
+        doc /* Owns the desktop window and graphics context, samples movement
+               input and presents completed frames by swapping buffers. */
         action poll { out item sampled : InputSample; }
         action present;
     }
     item def ToolRequest {
+        doc /* An MCP client selects an advertised tool by name and supplies
+               JSON arguments that the editor validates against its schema. */
         attribute toolName : ScalarValues::String;
         attribute arguments : ScalarValues::String;
     }
     item def ToolResult {
+        doc /* Reports the tool outcome and the document revision observed in
+               this session. Clients can use that revision to guard later edits. */
         attribute success : ScalarValues::Boolean;
         attribute revision : ScalarValues::Integer;
         attribute content : ScalarValues::String;
@@ -121,6 +197,9 @@ package EngineDesign {
         action captureView;
     }
     part def Engine {
+        doc /* The editor and player share the registry, project store, simulation,
+               renderer and desktop host. Only the editor owns an authoring
+               document and can expose it to an MCP client. */
         part catalog : Registry;
         part files : ProjectStore;
         part workspace : Document[0..1];
@@ -220,37 +299,130 @@ package EngineDesign {
                stdio configuration for its sibling editor and at most one .world path.
                It shall not install a global server configuration. */
     }
-    satisfy clientLaunch by editor;
-    satisfy modelProtocol by editor;
-    satisfy modelEditing by editor;
-    satisfy modelPreview by editor;
-    satisfy modelHost by editor;
-    satisfy worldSystems by player;
-    satisfy hierarchy by editor;
-    satisfy edits by editor;
-    satisfy modules by editor;
-    satisfy simulation by editor;
-    satisfy assets by editor;
-    satisfy persistence by editor;
-    satisfy extraction by player;
-    satisfy raster by player;
-    satisfy interaction by editor;
-    satisfy standalone by player;
+    assert satisfy clientLaunch by editor;
+    assert satisfy modelProtocol by editor;
+    assert satisfy modelEditing by editor;
+    assert satisfy modelPreview by editor;
+    assert satisfy modelHost by editor;
+    assert satisfy worldSystems by player;
+    assert satisfy hierarchy by editor;
+    assert satisfy edits by editor;
+    assert satisfy modules by editor;
+    assert satisfy simulation by editor;
+    assert satisfy assets by editor;
+    assert satisfy persistence by editor;
+    assert satisfy extraction by player;
+    assert satisfy raster by player;
+    assert satisfy interaction by editor;
+    assert satisfy standalone by player;
 
-    verification def ModelLaunch { subject sut : Engine; objective { verify clientLaunch; } }
-    verification def ModelProtocol { subject sut : Engine; objective { verify modelProtocol; } }
-    verification def ModelEditing { subject sut : Engine; objective { verify modelEditing; } }
-    verification def ModelPreview { subject sut : Engine; objective { verify modelPreview; } }
-    verification def ModelHost { subject sut : Engine; objective { verify modelHost; } }
-    verification def WorldSystems { subject sut : Engine; objective { verify worldSystems; } }
-    verification def Hierarchy { subject sut : Engine; objective { verify hierarchy; } }
-    verification def Edits { subject sut : Engine; objective { verify edits; } }
-    verification def Modules { subject sut : Engine; objective { verify modules; } }
-    verification def SimulationChecks { subject sut : Engine; objective { verify simulation; } }
-    verification def Assets { subject sut : Engine; objective { verify assets; } }
-    verification def Persistence { subject sut : Engine; objective { verify persistence; } }
-    verification def Extraction { subject sut : Engine; objective { verify extraction; } }
-    verification def Raster { subject sut : Engine; objective { verify raster; } }
-    verification def Interaction { subject sut : Engine; objective { verify interaction; } }
-    verification def Standalone { subject sut : Engine; objective { verify standalone; } }
+    verification def ModelLaunch {
+        subject sut : Engine;
+        doc /* Check that the launcher selects its sibling editor, quotes project
+               paths correctly and rejects files without the .world extension. */
+        objective { verify clientLaunch; }
+    }
+    verification def ModelProtocol {
+        subject sut : Engine;
+        doc /* Exercise MCP negotiation and tool discovery. Send malformed,
+               oversized and deeply nested messages, then check that the session
+               still answers valid requests. */
+        objective { verify modelProtocol; }
+    }
+    verification def ModelEditing {
+        subject sut : Engine;
+        doc /* Undo a batch in one step. Check that dry runs, busy or stale
+               requests and failures midway through a batch leave the draft
+               and undo history intact. */
+        objective { verify modelEditing; }
+    }
+    verification def ModelPreview {
+        subject sut : Engine;
+        doc /* Select an entity and set the view. Step with known movement input
+               and inspect the runtime position. After stopping, check that the
+               entity still has its original position in the draft. */
+        objective { verify modelPreview; }
+    }
+    verification def ModelHost {
+        subject sut : Engine;
+        doc /* Save to the launch project and reload it. Reject saves when the
+               client supplies a path, the launch path is absent or the editor
+               has switched projects. */
+        objective { verify modelHost; }
+    }
+    verification def WorldSystems {
+        subject sut : Engine;
+        doc /* Create and remove entities in a world system and count callbacks
+               in the same tick. Check that parameter edits preserve callback
+               state and a fresh session resets system state. */
+        objective { verify worldSystems; }
+    }
+    verification def Hierarchy {
+        subject sut : Engine;
+        doc /* Compose parent and child transforms, test inherited visibility
+               and reject cycles. Delete the original branch and check that
+               its duplicate retains its own children and components. */
+        objective { verify hierarchy; }
+    }
+    verification def Edits {
+        subject sut : Engine;
+        doc /* Group successive changes into one commit, undo to the saved state
+               and check the history limit. Confirm that a new edit after undo
+               clears the redo history. */
+        objective { verify edits; }
+    }
+    verification def Modules {
+        subject sut : Engine;
+        doc /* Resolve a registered mesh, reject duplicate and missing keys
+               and run the linked project's movement and rotation behaviours. */
+        objective { verify modules; }
+    }
+    verification def SimulationChecks {
+        subject sut : Engine;
+        doc /* Compare tick counts across display rates and after a stall.
+               Check independent attachment state, disabled subtrees, paused
+               stepping and isolation of the authored world across sessions. */
+        objective { verify simulation; }
+    }
+    verification def Assets {
+        subject sut : Engine;
+        doc /* Import convex OBJ faces with relative indices, reject malformed
+               or degenerate geometry and check that primitive normals have
+               unit length. */
+        objective { verify assets; }
+    }
+    verification def Persistence {
+        subject sut : Engine;
+        doc /* Save and reload hierarchies, components and shared mesh links.
+               Check that a failed load preserves the live world and an invalid
+               save preserves the existing file. */
+        objective { verify persistence; }
+    }
+    verification def Extraction {
+        subject sut : Engine;
+        doc /* Inspect the frame for inherited transforms, visible lights and
+               camera selection. Disable the parent and check that its subtree
+               disappears and the fallback view returns. */
+        objective { verify extraction; }
+    }
+    verification def Raster {
+        subject sut : Engine;
+        doc /* Read back colour and entity IDs from overlapping meshes before
+               and after resizing. Check top-left picking coordinates, empty
+               grid pixels and the colour change from a point light. */
+        objective { verify raster; }
+    }
+    verification def Interaction {
+        subject sut : Engine;
+        doc /* Drive the editor through creation, preview, picking, dragging,
+               undo, redo and save. Check the saved transform and run the
+               project in the player. */
+        objective { verify interaction; }
+    }
+    verification def Standalone {
+        subject sut : Engine;
+        doc /* Run the player on a saved project with a registered behaviour.
+               Remove the file and check that the player reports failure. */
+        objective { verify standalone; }
+    }
 }
