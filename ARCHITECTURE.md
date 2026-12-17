@@ -34,7 +34,7 @@ flowchart TD
 | `player` | [Player loop](player/Main.cpp) loads a project, advances the simulation and presents frames directly. |
 | `Engine::Control` | [ModelControl](include/engine/Control.h) accepts JSON-RPC messages and borrows host state. The editor supplies transport and image capture. |
 
-[CMake](CMakeLists.txt) builds the core and graphics libraries in both standalone and embedded builds. `ENGINE_BUILD_HOSTS` defaults on for a top-level build and off when embedded. The host option also controls the MCP adapter, project module and launcher. The independent [media processor](processor/README.md) has its own build and verification path.
+[CMake](CMakeLists.txt) builds the core and graphics libraries in both standalone and embedded builds. `ENGINE_BUILD_HOSTS` defaults on for a top-level build and off when embedded. The host option also controls the MCP adapter, project module and launcher.
 
 ## State ownership
 
