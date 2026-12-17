@@ -1,0 +1,97 @@
+# Engine architecture
+
+Engine has two desktop hosts. The **editor** owns an editable document and can run a disposable preview. The **player** runs a saved project using the same simulation, registered extensions and renderer. An optional Model Context Protocol (MCP) client operates the editor's live state. The client supplies the language model.
+
+The [SysML model](model/Engine.sysml) defines requirements and verification objectives. This guide maps them to the running code. See [design decisions](docs/Design.md) for trade-offs and [AGENTS.md](AGENTS.md) for the change workflow.
+
+## Build boundaries
+
+Arrows show the main dependencies between targets. The launcher starts a client process that communicates with the editor over standard I/O.
+
+```mermaid
+flowchart TD
+    Launcher["engine-codex"] -.->|starts| Client["MCP client"]
+    Client -.->|stdio| Editor["editor"]
+    Editor --> UI["engine_ui"]
+    Editor --> Control["engine_control"]
+    Editor --> Desktop["engine_desktop"]
+    Editor --> Module["project_module"]
+    Player["player"] --> Desktop
+    Player --> Module
+    Desktop --> Graphics["engine_graphics"]
+    Graphics --> Core["engine_core"]
+    Control --> Core
+    Module --> Core
+```
+
+| Boundary | Responsibility and entry points |
+|---|---|
+| `Engine::Core` | [World and components](include/engine/World.h), [document history](include/engine/Document.h), [simulation](include/engine/Simulation.h), [project files](include/engine/Project.h) and [frame extraction](include/engine/Frame.h). Uses GLM for maths and yaml-cpp for persistence. |
+| `Engine::Graphics` | [Renderer](src/graphics/Renderer.cpp) and [shaders](src/graphics/Shaders.h). Converts a frame into OpenGL colour, depth and picking data. |
+| `engine_desktop` | [Desktop](src/desktop/Desktop.cpp) owns the SDL window and GL context, samples movement and swaps buffers. |
+| `project_module` | [Project registration](extensions/Project.cpp) installs the same compiled behaviours and optional extension in both hosts. |
+| `editor` and `engine_ui` | [Editor host](editor/Main.cpp), [commands and document](editor/Editor.cpp), [inspector](editor/Inspector.cpp) and [viewport](editor/Viewport.cpp). Dear ImGui and ImGuizmo provide panels and transform handles. |
+| `player` | [Player loop](player/Main.cpp) loads a project, advances the simulation and presents frames directly. |
+| `Engine::Control` | [ModelControl](include/engine/Control.h) accepts JSON-RPC messages and borrows host state. The editor supplies transport and image capture. |
+
+[CMake](CMakeLists.txt) builds the core and graphics libraries in both standalone and embedded builds. `ENGINE_BUILD_HOSTS` defaults on for a top-level build and off when embedded. The host option also controls the MCP adapter, project module and launcher. The independent [media processor](processor/README.md) has its own build and verification path.
+
+## State ownership
+
+| Owner | State | Lifetime |
+|---|---|---|
+| `Registry` | Mesh definitions, behaviour defaults, callback prototypes and ordered systems | Populated before loading project data. Both hosts register the same project module. |
+| `World` | Entities and their parent links | One authored or simulated world. IDs are local to that world. Zero means no parent, selection or pixel hit. |
+| `Document` | Draft, last committed state, saved state and bounded undo/redo history | One editor project. Replacing a snapshot invalidates references into the previous world. |
+| `Simulation` | Runtime world, system copies, per-attachment callbacks and clock | One Play session. Stop releases the copy and its callback state. |
+| `Frame` | View, draw records and point lights | One extracted submission. Shared immutable mesh references keep vertices alive. |
+| `Renderer` | GL programs, framebuffer attachments and geometry cache | One current GL context. Destroy the renderer before the context on the host thread. |
+
+### Authoring and persistence
+
+[World.cpp](src/core/World.cpp) implements both the entity hierarchy and document history. Reparenting rejects cycles and preserves the local pose. Ancestors contribute to the world transform and inherited visibility. Duplicate and delete operate on whole branches.
+
+An inspector drag may update the draft over many frames. Committing a changed gesture adds one undo entry, retains up to 64 prior states and clears redo. Dirty state compares the draft with the last saved snapshot. Undoing back to the saved state clears the dirty indicator.
+
+[Project.cpp](src/core/Project.cpp) writes versioned YAML. Loading creates a candidate world, resolves registered components and linked OBJ geometry, then connects parents after all IDs exist. A failed load leaves the active document intact. Linked paths are relative to the project on disk. Repeated references share geometry during load. Saving validates data, writes and synchronises a temporary sibling, then renames it over the destination.
+
+### Simulation and extensions
+
+[Simulation.cpp](src/core/Simulation.cpp) copies the authored world on Play. Real-time advancement runs at 60 Hz with at most eight ticks per call. Paused sessions can advance one tick explicitly. Each tick has three ordered phases.
+
+1. Run world systems in registration order. Systems may create, remove or reparent entities.
+2. Reconcile behaviour instances by entity ID, attachment index and behaviour key. Changing parameters preserves callback state. New attachments can run in this tick.
+3. Dispatch visible entities in ID order and their behaviours in attachment order. Each callback receives the entity, parameter snapshot, movement input and simulation time.
+
+The registry is the extension point for reusable meshes, behaviours and systems. The inspector and model tools discover registered names and defaults. Projects persist keys and values. A matching compiled module supplies the implementation. See the [extension guide](docs/Extensions.md) and [Pulse example](examples/Pulse.cpp).
+
+### Rendering and picking
+
+Coordinates are right-handed, with metres, +Y up and cameras looking down local −Z. Local transforms compose as `T × Rz × Ry × Rx × S` with angles in degrees. A child's world matrix is its parent's world matrix multiplied by its local matrix.
+
+[Frame extraction](src/core/Frame.cpp) resolves visibility and transforms without touching OpenGL. Editing uses a separate navigation view. Preview and player choose the first visible camera by ID, falling back to the default view. The renderer uses a studio light and up to eight point lights.
+
+The OpenGL 3.3 backend writes colour and integer entity IDs against the same depth buffer. Picking reads the visible ID and converts top-left UI coordinates to the GL origin. The editor displays the colour texture and adds manipulation handles. The player blits colour to the window. The geometry cache uses weak mesh ownership so expired entries can be evicted on the next draw.
+
+## LLM control
+
+The normal editor runs without a model connection. With `--mcp`, the editor services requests alongside local input. With `--mcp-headless`, it waits on the pipe while idle and retains an OpenGL context for captures. Both modes run tool operations on the host thread.
+
+1. [ModelChannel](editor/ModelChannel.cpp) reads bounded, newline-delimited messages and queues replies. [Control.cpp](src/control/Control.cpp) negotiates the session and dispatches known tools.
+2. [Schema.cpp](src/control/Schema.cpp) defines the schemas used for discovery and validation. The adapter checks whether the editor is busy and compares any supplied revision against the observed authoring state.
+3. [Tools.cpp](src/control/Tools.cpp) stages edits in a candidate world. A successful batch commits once to the shared document. A rejected batch or dry run leaves history untouched. During preview, inspection reads runtime state and authoring operations are blocked.
+4. [Capture.cpp](editor/Capture.cpp) renders a clean 640 × 360 PNG for the client. Saving is explicit and limited to the original launch project while it remains current.
+
+The revision tracks observed document changes within a session. It provides no external file locking. Compiled extensions run with host privileges. The [model control guide](docs/ModelControl.md) covers the seven tools, client configuration and limits.
+
+## Verification map
+
+| Requirements | Where to look |
+|---|---|
+| R01–R04 and R11 | [Graph, history, registration, fixed steps and systems](tests/CoreTests.cpp) |
+| R05–R07 | [Mesh input, persistence and extraction](tests/DataTests.cpp) |
+| R08 and linked module coverage for R03 | [Real OpenGL readback and project behaviours](tests/GraphicsTests.cpp) |
+| R09–R10 | [Editor interaction and independent player processes](tests/HostTests.cpp) |
+| R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
+
+[Trace.cmake](cmake/Trace.cmake) checks that model objectives map to compiled suites. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.

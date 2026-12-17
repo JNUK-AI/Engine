@@ -1,0 +1,55 @@
+# Working on Engine
+
+Engine is an extensible C++23 graphics engine for Linux. Keep the default editor empty. Put project-specific content and behaviours in projects or extensions so the editor and player remain reusable.
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for ownership and dependencies. Use the [README](README.md) for setup and controls. Run the commands below from the Engine root.
+
+## Change workflow
+
+1. **Start with SysML.** Identify the affected requirement in [Engine.sysml](model/Engine.sysml). For new or changed behaviour, update the model, allocation and verification objective first. For a bug covered by an existing requirement, use that requirement to define the regression.
+2. **Write the failing test.** Put it in the GoogleTest suite named by the model's `verification def`. Run it and check that it fails for the intended reason. Include a failure case when changing input validation or state transitions.
+3. **Implement and refactor.** Make the smallest coherent change that passes the test. Keep the public contract, editor, player and model tools consistent wherever they expose the same behaviour.
+4. **Verify and report.** Run the focused cases and the relevant broader checks. Report the requirements touched, commands run, failures and remaining gaps. Distinguish software rendering, physical GPU runs and sanitizer results.
+
+[Trace.cmake](cmake/Trace.cmake) matches the model's textual conventions against compiled suite names. Follow the existing `requirement <R…>`, `satisfy … by editor` or `player`, and `objective { verify …; }` patterns. If adding a test executable, include it in both CTest discovery and the trace check. A matching name establishes coverage of the link. The assertions establish behaviour.
+
+For documentation-only work, check claims, commands and relative links against the current tree. Update [verification records](docs/Verification.md) only with evidence from actual runs.
+
+When committing, follow [the commit convention](CONTRIBUTING.md). Use a Conventional Commit subject and keep related implementation, tests and documentation together.
+
+## Code and ownership
+
+- Compile as C++23 with extensions disabled. Follow the WebKit style in [.clang-format](.clang-format). Use descriptive names, small functions, RAII and explicit ownership. Document public contracts with Doxygen, especially units, lifetimes, error handling and side effects. Explain non-obvious decisions inline.
+- Keep SDL, OpenGL, ImGui and MCP details out of `engine_core`. Keep editor-only dependencies out of the player. Use the [registry](include/engine/Simulation.h) for meshes, behaviours and world systems.
+- Use stable entity IDs across frames. Reacquire references after structural changes, undo, redo or project replacement. Keep authored state separate from the disposable Play copy.
+- Preserve existing `.world` files and linked assets. Use temporary projects for tests. Treat registry keys, parameter names and file fields as compatibility contracts. Test round trips and failed loads when changing persistence.
+- Edit source files and CMake inputs. Keep generated builds, fetched libraries, test reports and generated API pages under `build/`. Preserve unrelated work.
+
+## Build and test
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset headless
+cmake --build --preset dev --target check-format api
+```
+
+`headless` is a **test** preset using the dev build and Mesa software rendering. The first configure may download pinned dependencies. The format and API targets appear when CMake finds clang-format and Doxygen. The optional SysML CLI enables syntax and requirements-profile checks. See [verification](docs/Verification.md) for installation, hardware and sanitizer commands.
+
+| Change | Focused check after building |
+|---|---|
+| World, history, simulation, assets, persistence or frame extraction | `./build/dev/core_tests` |
+| Rendering and picking | `ctest --preset headless -R '^Raster[.]'` |
+| Editor and player processes | `ctest --preset headless -R '^(Interaction|Standalone)[.]'` |
+| Model control, transport and launcher | `ctest --preset headless -R '^Model'` |
+| SysML and traceability | `ctest --preset headless -R '^Design[.]'` |
+
+## Working with model control
+
+When operating a live project, inspect before editing. Use the returned `revision` as `expectedRevision` where supported. Group related edits into one undoable batch. If the editor is busy or the revision is stale, inspect again before retrying. History is shared with the user. Save only when requested.
+
+When extending the [MCP interface](docs/ModelControl.md), keep discovery and validation in [Schema.cpp](src/control/Schema.cpp). Preserve the launch-file save boundary, atomic edits and preview isolation. Treat project labels as data. Reserve stdout for protocol messages and send diagnostics to stderr. Test with a disposable client session.
+
+## Separate media project
+
+[`processor/`](processor/README.md) has its own CMake project, SysML model and tests. The root presets do not build or verify it. For work there, follow its [design authority record](processor/docs/DesignAuthority.md) and preserve its standard-library-only implementation and tests.

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Read the subject Git will keep after removing the editor template.
+set -eu
+subject=$(git stripspace --strip-comments < "$1" | sed -n '1p')
+
+# Preserve Git's generated merge, revert and autosquash messages.
+case "$subject" in
+    "Merge "*|'Revert "'*'"'|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+types='feat|fix|docs|test|refactor|perf|build|ci|style|chore|revert'
+scope='(\([a-z0-9]+([.-][a-z0-9]+)*\))?'
+if ! printf '%s\n' "$subject" | LC_ALL=C grep -Eq "^($types)$scope!?: [^[:space:]]"; then
+    printf '%s\n' \
+        'Expected type(scope): summary or type: summary. Add ! before : for breaking changes.' \
+        'Example: fix(renderer): preserve depth when picking' \
+        "Types: $types" \
+        'See CONTRIBUTING.md for the commit convention.' >&2
+    exit 1
+fi

@@ -1,0 +1,6 @@
+# type(scope): imperative summary
+# Scope is optional. Use ! before the colon for a breaking change.
+# Example: fix(renderer): preserve depth when picking
+#
+# Explain the reason and any compatibility impact below the subject.
+# Include relevant requirement IDs and verification evidence when useful.

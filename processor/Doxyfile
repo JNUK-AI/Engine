@@ -1,0 +1,14 @@
+PROJECT_NAME           = "Engine Processor"
+OUTPUT_DIRECTORY       = build/doxygen
+INPUT                  = include src tests examples
+RECURSIVE              = YES
+FILE_PATTERNS          = *.h *.cpp
+EXTRACT_STATIC         = YES
+EXTRACT_ANON_NSPACES   = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+QUIET                  = YES
+EXTRACT_PRIVATE        = YES

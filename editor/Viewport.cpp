@@ -1,0 +1,174 @@
+#include "Editor.h"
+#include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+namespace Studio {
+namespace UI = ImGui;
+
+/// Frame bounds in world space, including off-centre OBJ meshes.
+void Editor::focus()
+{
+    if (!m_selected) {
+        m_view = { };
+        return;
+    }
+    auto model = world().matrix(m_selected);
+    auto& entity = world().at(m_selected);
+    auto direction = glm::normalize(m_view.eye - m_view.target);
+    glm::vec3 center(model[3]);
+    float distance = 4;
+    if (entity.surface) {
+        auto& vertices = *entity.surface->mesh;
+        glm::vec3 low(model * glm::vec4(vertices.front().position, 1));
+        auto high = low;
+        for (auto& v : vertices) {
+            glm::vec3 p(model * glm::vec4(v.position, 1));
+            high = glm::max(high, p);
+            low = glm::min(low, p);
+        }
+        center = (low + high) * .5f;
+        distance = glm::clamp(glm::length(high - low) * 1.6f, .2f, 1500.f);
+    }
+    m_view.target = center;
+    m_view.eye = center + direction * distance;
+}
+
+/// Preserve a stable up vector at grazing angles. Pan speed follows orbit distance.
+void Editor::navigate(double seconds, glm::vec3 movement)
+{
+    auto& io = UI::GetIO();
+    auto& eye = m_view.eye;
+    auto& target = m_view.target;
+    float distance = glm::clamp(glm::length(eye - target) * std::exp(-io.MouseWheel * .14f), .08f, 1800.f);
+    auto forward = glm::normalize(target - eye);
+    auto right = glm::normalize(glm::cross(forward, m_view.up));
+    auto up = glm::cross(right, forward);
+    bool fly = UI::IsMouseDown(ImGuiMouseButton_Right);
+    if (fly || (io.KeyAlt && UI::IsMouseDown(ImGuiMouseButton_Left))) {
+        float yaw = std::atan2(forward.x, -forward.z) + io.MouseDelta.x * .005f;
+        float pitch = std::clamp(std::asin(forward.y) - io.MouseDelta.y * .005f, -1.55f, 1.55f);
+        forward = { std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch) };
+    }
+    if (fly) {
+        eye += (right * movement.x + m_view.up * movement.y - forward * movement.z) * float(std::min(seconds, .1)) * (io.KeyShift ? 15.f : 4.f);
+        target = eye + forward * distance;
+    } else {
+        if (UI::IsMouseDown(ImGuiMouseButton_Middle))
+            target += (up * io.MouseDelta.y - right * io.MouseDelta.x) * distance * .0015f;
+        eye = target - forward * distance;
+    }
+}
+
+void Editor::manipulate(ImVec2 origin, ImVec2 size)
+{
+    auto model = world().matrix(m_selected);
+    auto view = m_view.view();
+    auto projection = m_view.projection(size.x / size.y);
+    ImGuizmo::SetDrawlist();
+    ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
+    float increment = m_tool == ImGuizmo::ROTATE ? 15.f : m_tool == ImGuizmo::SCALE ? .1f
+                                                                                    : .25f;
+    glm::vec3 snap(increment);
+    if (!ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), m_tool,
+            m_local || m_tool == ImGuizmo::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
+            glm::value_ptr(model), nullptr, m_snap ? glm::value_ptr(snap) : nullptr))
+        return;
+
+    // Project only the edited channel back into the local TRS representation.
+    auto local = glm::inverse(world().matrix(world().parent(m_selected))) * model;
+    Transform candidate;
+    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(local), glm::value_ptr(candidate.position), glm::value_ptr(candidate.rotation), glm::value_ptr(candidate.scale));
+    auto& pose = world().at(m_selected).transform;
+    if (m_tool == ImGuizmo::TRANSLATE)
+        pose.position = candidate.position;
+    else if (m_tool == ImGuizmo::ROTATE)
+        pose.rotation = candidate.rotation;
+    else
+        pose.scale = glm::max(candidate.scale, glm::vec3(.0001f));
+}
+
+/// Show non-renderable components without adding any geometry to the project.
+void Editor::markers(const Frame& frame, ImVec2 origin, ImVec2 size)
+{
+    auto vp = frame.view.projection(size.x / size.y) * frame.view.view();
+    auto draw = UI::GetWindowDrawList();
+    for (auto& [id, entity] : world().entities()) {
+        if (entity.surface || !world().visible(id))
+            continue;
+        auto clip = vp * world().matrix(id)[3];
+        if (clip.w <= 0)
+            continue;
+        auto p = glm::vec2(clip) / clip.w;
+        ImVec2 center(origin.x + (.5f + .5f * p.x) * size.x, origin.y + (.5f - .5f * p.y) * size.y);
+        auto color = entity.light ? IM_COL32(255, 210, 108, 255) : IM_COL32(129, 214, 248, 255);
+        draw->AddCircle(center, 6, color, 16, 2);
+        draw->AddText({ center.x + 11, center.y - 9 }, color, entity.name.c_str());
+    }
+}
+
+void Editor::viewport(double seconds, glm::vec3 movement)
+{
+    if (!UI::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        UI::End();
+        return;
+    }
+    bool playing = m_simulation.active();
+    if (!playing) {
+        for (auto [tool, name] : { std::pair(ImGuizmo::TRANSLATE, "Move"), std::pair(ImGuizmo::ROTATE, "Rotate"), std::pair(ImGuizmo::SCALE, "Scale") }) {
+            if (tool == m_tool)
+                UI::PushStyleColor(ImGuiCol_Button, ImVec4(.10f, .39f, .35f, 1));
+            bool clicked = UI::Button(name);
+            if (tool == m_tool)
+                UI::PopStyleColor();
+            if (clicked)
+                m_tool = tool;
+            UI::SameLine();
+        }
+        UI::Checkbox("Local", &m_local);
+        UI::SameLine();
+        UI::Checkbox("Snap", &m_snap);
+        UI::SameLine();
+        UI::Checkbox("Grid", &m_grid);
+    } else
+        UI::TextDisabled("%s    /    WASD + Q/E to move    /    Esc to stop", m_simulation.paused() ? "Paused" : "Playing");
+
+    auto size = UI::GetContentRegionAvail();
+    size.y -= UI::GetTextLineHeightWithSpacing();
+    if (size.x > 1 && size.y > 1) {
+        auto origin = UI::GetCursorScreenPos();
+        m_center = { origin.x + size.x * .5f, origin.y + size.y * .5f };
+        auto& io = UI::GetIO();
+        int width = std::max(1, int(size.x * io.DisplayFramebufferScale.x));
+        int height = std::max(1, int(size.y * io.DisplayFramebufferScale.y));
+        auto frame = playing ? extract(m_simulation.world(), View()) : extract(world(), m_view, false);
+        m_triangles = 0;
+        for (auto& draw : frame.draws)
+            m_triangles += draw.surface.mesh->size() / 3;
+        m_renderer.render(frame, width, height, m_grid && !playing, playing ? 0 : m_selected);
+        UI::Image(m_renderer.texture(), size, { 0, 1 }, { 1, 0 });
+        bool hovered = UI::IsItemHovered();
+        if (!playing) {
+            UI::PushClipRect(origin, { origin.x + size.x, origin.y + size.y }, true);
+            markers(frame, origin, size);
+            bool handles = m_selected && !io.KeyAlt && world().visible(m_selected);
+            if (handles)
+                manipulate(origin, size);
+            UI::PopClipRect();
+            if (hovered && !ImGuizmo::IsUsing()) {
+                navigate(seconds, movement);
+                if (!io.KeyAlt && UI::IsMouseClicked(0) && (!handles || !ImGuizmo::IsOver())) {
+                    auto x = int((io.MousePos.x - origin.x) * width / size.x);
+                    auto y = int((io.MousePos.y - origin.y) * height / size.y);
+                    select(m_renderer.pick(x, y));
+                    if (UI::IsMouseDoubleClicked(0))
+                        focus();
+                }
+            }
+            UI::TextDisabled("Alt + drag   Orbit      MMB   Pan      RMB + WASD   Fly      F   Focus");
+        } else
+            UI::TextDisabled("Runtime camera");
+    }
+    UI::End();
+}
+}

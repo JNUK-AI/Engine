@@ -1,0 +1,142 @@
+#include <engine/Document.h>
+#include <glm/gtc/matrix_transform.hpp>
+#include <limits>
+#include <stdexcept>
+
+namespace Engine {
+glm::mat4 Transform::matrix() const
+{
+    auto result = glm::translate(glm::mat4(1), position);
+    auto radians = glm::radians(rotation);
+    result = glm::rotate(result, radians.z, { 0, 0, 1 });
+    result = glm::rotate(result, radians.y, { 0, 1, 0 });
+    result = glm::rotate(result, radians.x, { 1, 0, 0 });
+    return glm::scale(result, scale);
+}
+
+Id World::create(std::string name, std::optional<Id> restored)
+{
+    auto id = restored.value_or(m_next);
+    if (!id || id == std::numeric_limits<Id>::max() || contains(id))
+        throw std::invalid_argument("Invalid or duplicate entity ID");
+    m_entities[id].name = std::move(name);
+    m_parents[id] = 0;
+    m_next = std::max(m_next, id + 1);
+    return id;
+}
+
+bool World::reparent(Id child, Id target)
+{
+    if (!contains(child) || (target && !contains(target)))
+        return false;
+    for (auto ancestor = target; ancestor; ancestor = parent(ancestor)) {
+        if (ancestor == child)
+            return false;
+    }
+    m_parents.at(child) = target;
+    return true;
+}
+
+/// Breadth-first order guarantees each cloned parent exists before its children.
+std::vector<Id> World::branch(Id root) const
+{
+    if (!contains(root))
+        throw std::out_of_range("Unknown entity");
+    std::multimap<Id, Id> children;
+    for (auto [id, ancestor] : m_parents)
+        children.emplace(ancestor, id);
+    std::vector<Id> result { root };
+    for (size_t i = 0; i < result.size(); ++i) {
+        auto [it, end] = children.equal_range(result[i]);
+        for (; it != end; ++it)
+            result.push_back(it->second);
+    }
+    return result;
+}
+
+Id World::duplicate(Id root)
+{
+    std::map<Id, Id> copies;
+    for (Id source : branch(root)) {
+        auto copy = create(at(source).name);
+        at(copy) = at(source);
+        copies[source] = copy;
+        m_parents.at(copy) = source == root ? parent(source) : copies.at(parent(source));
+    }
+    at(copies.at(root)).name += " copy";
+    return copies.at(root);
+}
+
+void World::erase(Id root)
+{
+    for (auto id : branch(root)) {
+        m_entities.erase(id);
+        m_parents.erase(id);
+    }
+}
+
+glm::mat4 World::matrix(Id id) const
+{
+    glm::mat4 result(1);
+    for (; id; id = parent(id))
+        result = at(id).transform.matrix() * result;
+    return result;
+}
+
+bool World::visible(Id id) const
+{
+    for (; id; id = parent(id)) {
+        if (!at(id).enabled)
+            return false;
+    }
+    return true;
+}
+
+Document::Document(World world)
+    : m_draft(std::move(world))
+    , m_committed(m_draft)
+    , m_saved(m_draft)
+{
+}
+
+void Document::markSaved()
+{
+    commit();
+    m_saved = m_draft;
+}
+
+void Document::commit()
+{
+    if (m_committed == m_draft)
+        return;
+    m_past.push_back(std::move(m_committed));
+    if (m_past.size() > 64)
+        m_past.pop_front();
+    m_committed = m_draft;
+    m_future.clear();
+}
+
+bool Document::undo()
+{
+    commit();
+    if (m_past.empty())
+        return false;
+    m_future.push_back(std::move(m_committed));
+    m_committed = std::move(m_past.back());
+    m_past.pop_back();
+    m_draft = m_committed;
+    return true;
+}
+
+bool Document::redo()
+{
+    commit();
+    if (m_future.empty())
+        return false;
+    m_past.push_back(std::move(m_committed));
+    m_committed = std::move(m_future.back());
+    m_future.pop_back();
+    m_draft = m_committed;
+    return true;
+}
+}

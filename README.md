@@ -1,0 +1,83 @@
+# Engine
+
+A C++23 3D engine for Linux with a native editor, a standalone player and reusable CMake targets. Start with an empty project. The grid, navigation camera and manipulation handles are editor tools. Nothing is added to a project until you create it.
+
+## Run on this PC
+
+From the Engine directory, run the release build.
+
+```sh
+./build/release/editor
+```
+
+1. Click **Cube** in **Create**, then press **F** to frame the selection. Drag the arrows or type values in **Inspector**.
+2. Choose **Add component → Spin**. Set the rotation speed. **Play** or **F5** starts a disposable copy. Use **F6** to pause, **Step** for one update, then **F5** to return to editing.
+3. Press **Ctrl+S**, enter a path such as `Test.world` and save. Open the same project in either executable.
+
+```sh
+./build/release/editor Test.world
+./build/release/player Test.world
+```
+
+The player uses the first enabled camera in ID order. Without a camera, it uses the initial view of the origin. Create a **Camera** to capture the current editor viewpoint. The editor's free camera does not change a saved camera.
+
+## Control the editor with an LLM
+
+Start a Codex terminal session with an editor attached.
+
+```sh
+./build/release/engine-codex Workshop.world
+```
+
+Try asking Codex to use the engine tools to inspect the project, edit an object, step the preview and show the rendered image. The editor shares its undo history with the model. Saving requires an explicit tool call and is limited to the launch project. The normal editor runs without model control.
+
+See [LLM control](docs/ModelControl.md) for other MCP clients, hidden mode, exact operations, privacy and session limits.
+
+## Controls
+
+| Action | Control |
+|---|---|
+| Orbit, pan, zoom | Alt + left drag, middle drag, wheel |
+| Fly | Hold right mouse and use WASD with Q/E for down/up. Shift speeds up |
+| Select or focus | Click a mesh or hierarchy row. Double-click or press F to focus |
+| Move, rotate, scale | W, E, R. Use Local for object axes and Snap for increments |
+| Set precise values | Drag inspector numbers or Ctrl+click to type |
+| Parent an entity | Choose Parent in Inspector. The local pose stays the same |
+| Create a cube, duplicate a branch, delete a branch | Ctrl+1, Ctrl+D, Delete |
+| Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
+| New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+| Link an asset | Drop an OBJ or press Ctrl+I. A dropped project opens it |
+| Move in Play | Attach Move to an entity, then use WASD and Q/E on world axes |
+| Stop | Esc or F5 in the editor. Esc exits the player and Space pauses it |
+
+The panels dock and resize. **View → Reset layout** restores their initial arrangement.
+
+## Build and check
+
+Fedora dependencies on this machine include GCC, Clang, CMake, Ninja, OpenGL headers, SDL2 compatibility headers, yaml-cpp, zlib, GoogleTest, Doxygen and clang-format. No system packages were changed for this build.
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset headless
+cmake --build --preset dev --target check-format api
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+```
+
+The presets target Fedora's `/usr/bin/g++` and `/usr/bin/clang++`. On a fresh machine the first configure downloads pinned GLM, Dear ImGui, ImGuizmo and nlohmann/json source archives. [Dependency checksums](cmake/Dependencies.cmake) are verified across presets. Cached archives in `build/downloads` allow offline rebuilds. The optional SysML CLI enables two additional model checks. See [verification](docs/Verification.md) for the exact commands.
+
+## Extend
+
+* [Contributing](CONTRIBUTING.md) covers the commit convention and local Git setup.
+* [Public headers](include/engine) expose the data model, update loop, file format, frame extraction and renderer. [Generated Doxygen reference](build/api/html/index.html) is local to the build.
+* [Extension guide](docs/Extensions.md) covers linking a C++ project into the hosts or embedding the libraries in an application.
+* [SysML model](model/Engine.sysml) and [architecture](docs/Design.md) describe ownership, lifecycle, requirements and decisions.
+* [Test evidence](docs/Verification.md) distinguishes executable checks from design claims.
+
+## Scope of this first release
+
+The renderer supports opaque triangles, material colour, metallic and roughness controls, a studio key and up to eight point lights. It has one OpenGL backend. The OBJ reader uses positions and convex polygon faces, generates flat normals and ignores UVs, external materials and supplied normals. Linked assets stay on disk and resolve relative to the project. Move them with the project.
+
+The initial engine has no texture pipeline, skeletal animation, physics, networking, live code reload or large-world streaming. Its source-level module contract requires a rebuild. Performance and memory budgets for large projects have yet to be established.
