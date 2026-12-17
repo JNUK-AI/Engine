@@ -81,3 +81,7 @@ The presets target Fedora's `/usr/bin/g++` and `/usr/bin/clang++`. On a fresh ma
 The renderer supports opaque triangles, material colour, metallic and roughness controls, a studio key and up to eight point lights. It has one OpenGL backend. The OBJ reader uses positions and convex polygon faces, generates flat normals and ignores UVs, external materials and supplied normals. Linked assets stay on disk and resolve relative to the project. Move them with the project.
 
 The initial engine has no texture pipeline, skeletal animation, physics, networking, live code reload or large-world streaming. Its source-level module contract requires a rebuild. Performance and memory budgets for large projects have yet to be established.
+
+## License
+
+Engine is available under the [MIT License](LICENSE). Third-party dependencies retain their own licenses.
