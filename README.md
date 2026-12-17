@@ -2,6 +2,10 @@
 
 A C++23 3D engine for Linux with a native editor, a standalone player and reusable CMake targets. Start with an empty project. The grid, navigation camera and manipulation handles are editor tools. Nothing is added to a project until you create it.
 
+[![Engine editor showing a mechanical orrery with Saturn selected in the hierarchy, move handles in the viewport, and material and Spin settings in the Inspector](docs/images/editor.png)](docs/images/editor.png)
+
+*In this example, Saturn’s rings are linked OBJ meshes. During Play, the Spin behaviour rotates the planet and its rings together at 24° per second.*
+
 ## Run on this PC
 
 From the Engine directory, run the release build.
