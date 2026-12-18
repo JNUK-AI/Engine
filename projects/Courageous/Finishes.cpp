@@ -84,6 +84,15 @@ namespace Texture {
     /// @return Display tint multipliers, surface response and local height.
     static Sample sample(Finish finish, float u, float v)
     {
+        if (finish == Finish::PlantRoom) {
+            // Off-screen reflections see dark deck plates, a painted dado,
+            // pale bulkheads and rows of warm overhead strip lights.
+            Point wall = glm::mix(Point(.045f, .06f, .065f), Point(.46f, .47f, .44f), glm::smoothstep(.48f, .5f, v));
+            Point room = glm::mix(wall, Point(.095f), glm::smoothstep(.61f, .64f, v));
+            float strip = 1 - glm::smoothstep(.012f, .022f, std::abs(v - .73f));
+            float lamp = strip * (1 - glm::smoothstep(.24f, .28f, std::abs(std::remainder(u * 8, 1.f))));
+            return { room + Point(1.88f, 1.65f, 1.24f) * lamp, 1, 0 };
+        }
         if (finish == Finish::Panorama) {
             // Match the Atlantic sky bands at their angular elevations.
             float elevation = (v - .5f) * glm::pi<float>();
@@ -113,6 +122,14 @@ namespace Texture {
         float grit = grain(unsigned(u * size), unsigned(v * size));
         float broad = noise(u, v, 5, 7);
         float wear = .5f * broad + .3f * noise(u, v, 19, 23) + .2f * noise(u, v, 73, 71);
+        if (finish == Finish::MachineEnamel)
+            return { Point(1 + .08f * wear + .02f * grit), .37f + .1f * wear, .07f * wear + .02f * grit };
+        if (finish == Finish::MachinedSteel) {
+            float brush = noise(u, v, 8, 212);
+            return { Point(1 + .09f * brush + .06f * wear), .31f + .11f * brush, .055f * brush, .84f };
+        }
+        if (finish == Finish::PolishedBrass)
+            return { Point(1 + .06f * wear), .23f + .09f * wear, .025f * wear + .01f * grit, .95f };
         if (finish == Finish::Alloy)
             return { Point(.99f + .12f * wear + .04f * grit), .38f + .24f * wear, .12f * wear + .025f * grit, .48f };
         if (finish >= Finish::WingUnderside && finish <= Finish::Airframe) {
@@ -266,6 +283,22 @@ namespace Texture {
             }
         }
         return layer;
+    }
+
+    std::shared_ptr<const Engine::DetailMaps> machineryLibrary()
+    {
+        static const std::shared_ptr<const Engine::DetailMaps> maps = [] {
+            auto result = std::make_shared<Engine::DetailMaps>();
+            result->size = size;
+            result->environment = unsigned(Finish::PlantRoom);
+            result->diffuseFill = library()->diffuseFill;
+            const std::vector<Engine::DetailLayer>& layers = library()->layers;
+            result->layers.assign(layers.begin(), layers.begin() + result->environment);
+            for (Finish layer : { Finish::MachineEnamel, Finish::MachinedSteel, Finish::PolishedBrass })
+                result->reflectiveLayers |= 1u << (unsigned(layer) - 1);
+            return result;
+        }();
+        return maps;
     }
 
     std::shared_ptr<const Engine::DetailMaps> library()

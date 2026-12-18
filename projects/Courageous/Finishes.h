@@ -10,6 +10,10 @@ enum class Finish : unsigned {
     Deck,
     Timber,
     Brass,
+    MachineEnamel,
+    MachinedSteel,
+    PolishedBrass,
+    PlantRoom,
     Cloth,
     Sea,
     Sky,
@@ -47,6 +51,11 @@ namespace Texture {
     /// @param y Vertical lattice position.
     /// @return Signed intensity in [-1,1].
     float grain(unsigned x, unsigned y);
+
+    /// @brief Supply the machinery spaces with a below-deck reflection environment.
+    /// @details Shares the ship's layer numbering through the plant room panorama.
+    /// @return Immutable tiles and reflection settings for the plant.
+    std::shared_ptr<const Engine::DetailMaps> machineryLibrary();
 
     /// @brief Build the common library for the ship and its surroundings.
     /// @details Generate in layer order once per process, independently of the GL context.

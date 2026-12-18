@@ -1,4 +1,5 @@
 #define GLM_ENABLE_EXPERIMENTAL
+#include "Geometry.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -1690,6 +1691,50 @@ TEST_F(DeckWalk, LiftClearance)
     session.pause(true);
     session.step({ }, Controls { .actions = 2 });
     EXPECT_GT(walk({ 0, 0, -1 }, 300).z, -10.5f);
+}
+
+/// @brief Inspect the finishes on each type of machinery.
+/// @details Sample a representative unit on each deck, including the pump end cap.
+TEST_F(DeckWalk, MachineryFinishes)
+{
+    Surface surface = registry.surface("Machinery spaces");
+    ASSERT_NE(surface.details->environment, 0u);
+    EXPECT_NE(surface.details, registry.surface("Flight deck").details);
+    const DetailMaps& maps = *surface.details;
+    std::vector<glm::vec2> response(1);
+    for (const DetailLayer& layer : maps.layers) {
+        glm::vec2 sum(0);
+        for (size_t i = 0; i < layer.colour.size(); ++i)
+            sum += glm::vec2(layer.colour[i].a, layer.response[i].b);
+        response.push_back(sum / (255.f * layer.colour.size()));
+    }
+    for (glm::vec3 base : { glm::vec3(2.4f, -22.1f, -35), { 2.4f, -22.1f, -31 },
+             { 2.4f, -19, -35 }, { 4.8f, -16, -36 }, { 5, -22.1f, -21 }, { 4.8f, -22.1f, 18 } }) {
+        SCOPED_TRACE(testing::Message() << base.y << ", " << base.z);
+        bool painted = false, steel = false, brass = false, bed = false;
+        bool pump = base.z == -35 && base.y < -20;
+        float extent = base.z == 18 ? 4.51f : pump ? 1.71f
+                                                   : 2.71f;
+        for (const Vertex& vertex : *surface.mesh) {
+            glm::vec3 p = vertex.position - base;
+            if (std::abs(p.x) > 1.86f || p.y < 0 || p.y > 2.9f || std::abs(p.z) > extent || !vertex.detail)
+                continue;
+            glm::vec2 finish = response.at(vertex.detail);
+            bool reflective = maps.reflectiveLayers & (1u << (vertex.detail - 1));
+            if (vertex.tint == Courageous::dark && p.y < .4f)
+                bed |= !reflective && finish.x > .6f;
+            if (!reflective || finish.x > .5f)
+                continue;
+            float metal = finish.y;
+            painted |= (vertex.tint == Courageous::grey || vertex.tint == Courageous::teal) && metal < .15f;
+            steel |= vertex.tint == Courageous::steel && metal > .6f;
+            brass |= vertex.tint == Courageous::brass.tint && metal > .8f && (!pump || p.y < 1.4f);
+        }
+        EXPECT_TRUE(painted);
+        EXPECT_TRUE(steel);
+        EXPECT_TRUE(brass);
+        EXPECT_TRUE(bed);
+    }
 }
 
 /// @brief Check exposed surfaces for weather-dependent gloss.

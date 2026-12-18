@@ -120,6 +120,11 @@ static void machineryDoor(Geometry& g, Passage& path, float z, const char* fore,
     }
 }
 
+static const Paint casing { grey, Finish::MachineEnamel };
+static const Paint drivePaint { teal, Finish::MachineEnamel };
+static const Paint machined { steel, Finish::MachinedSteel };
+static const Paint polished { rgb(0xe4ac53), Finish::PolishedBrass };
+
 /// @brief Build a bank of three boilers and its common exhaust hood.
 /// @details The transverse section shows a central uptake fed from both sides.
 /// The raised drums, furnace doors and pressure dials face the forward firing aisle.
@@ -131,21 +136,21 @@ static void boilerBank(Geometry& g, Passage& path, float z)
     for (float x : { -5.f, 0.f, 5.f }) {
         path.block(machineryFloor, x, z, 3.7f, 5.4f);
         g.raised({ dark, Finish::Plate }, { x, machineryFloor, z }, { 3.7f, .38f, 5.4f });
-        g.raised({ steel, Finish::Plate }, { x, machineryFloor + .38f, z }, { 3.4f, 2.2f, 4.8f });
+        g.raised(machined, { x, machineryFloor + .38f, z }, { 3.4f, 2.2f, 4.8f });
         Point drum(x, machineryFloor + 2.55f, z);
         // Recess the drum ends 40 mm behind the casing so their lower halves
         // cannot compete with the flat firing and rear plates for depth.
         constexpr float drumHalf = 2.4f - .04f;
-        g.tube(grey, drum - Point(0, 0, drumHalf), drum + Point(0, 0, drumHalf), 1.24f, 16);
+        g.tube(casing, drum - Point(0, 0, drumHalf), drum + Point(0, 0, drumHalf), 1.24f, 16);
         for (float offset : { -1.8f, 1.8f })
             g.tube(dark, drum + Point(0, 0, offset - .08f), drum + Point(0, 0, offset + .08f), 1.29f, 16);
         for (float offset : { -.84f, .84f }) {
             Point hatch(x + offset, machineryFloor + 1.17f, z - 2.39f);
-            g.disc(steel, hatch, hatch - Point(0, 0, .18f), .56f, 12, { { .46f, black } });
-            g.box(grey, hatch - Point(0, 0, .21f), { .81f, .09f, .1f });
+            g.disc(machined, hatch, hatch - Point(0, 0, .18f), .56f, 12, { { .46f, black } });
+            g.box(casing, hatch - Point(0, 0, .21f), { .81f, .09f, .1f });
         }
         Point dial = drum - Point(0, 0, 2.53f);
-        g.disc(brass, drum - Point(0, 0, drumHalf - .01f), dial, .27f, 12, { { .22f, white } });
+        g.disc(polished, drum - Point(0, 0, drumHalf - .01f), dial, .27f, 12, { { .22f, white } });
         g.tube(black, dial - Point(0, 0, .01f), dial + Point(.12f, .12f, -.01f), .022f, 5);
         g.tube({ steel, Finish::Plate }, drum + Point(0, .8f, 0), { x * .45f, -17.38f, z }, .84f, 8);
     }
@@ -167,25 +172,25 @@ static void machineSet(Geometry& g, Passage& path, Point base, bool turbine)
     path.block(base.y, base.x, base.z, width, bedLength);
     g.raised({ dark, Finish::Plate }, base, { width, .36f, bedLength });
     auto axis = [&](float fraction) { return base + Point(0, r + .34f, bedLength * fraction); };
-    g.tube(teal, axis(-.44f), axis(.08f), r * .72f, 16, r);
+    g.tube(drivePaint, axis(-.44f), axis(.08f), r * .72f, 16, r);
     for (int i = 0; i < 5; ++i) {
         float t = -.42f + i * .12f;
-        g.tube(steel, axis(t), axis(t + .018f), r * (.79f + .065f * i), 16);
+        g.tube(machined, axis(t), axis(t + .018f), r * (.79f + .065f * i), 16);
     }
-    g.tube(brass, axis(.07f), axis(.25f), r * .31f, 10);
-    g.disc(grey, axis(.24f), axis(.46f), r, 16, { { .84f * r, steel }, { .38f * r, grey } });
+    g.tube(polished, axis(.07f), axis(.25f), r * .31f, 10);
+    g.disc(casing, axis(.24f), axis(.46f), r, 16, { { .84f * r, machined }, { .38f * r, casing } });
     for (float t : { -.34f, .35f })
-        g.raised(steel, base + Point(0, .36f, t * bedLength), { 2 * r, r, .52f });
+        g.raised(machined, base + Point(0, .36f, t * bedLength), { 2 * r, r, .52f });
     if (turbine) {
         // Stop the split flange 50 mm short of each circular end plate.
-        g.box(grey, axis(-.18f), { 2.14f * r, .16f, bedLength * .52f - .1f });
-        g.tube(grey, axis(-.34f), axis(-.34f) + Point(0, 2.34f, 0), .37f);
+        g.box(casing, axis(-.18f), { 2.14f * r, .16f, bedLength * .52f - .1f });
+        g.tube(casing, axis(-.34f), axis(-.34f) + Point(0, 2.34f, 0), .37f);
         Point inlet = axis(-.34f) + Point(0, 2.32f, 0);
         Point outlet = inlet + Point(0, 0, bedLength * .62f);
-        g.tube(grey, inlet, outlet, .34f);
-        g.tube(grey, outlet, axis(.28f), .37f);
+        g.tube(casing, inlet, outlet, .34f);
+        g.tube(casing, outlet, axis(.28f), .37f);
         for (float offset : { .56f, 4.98f })
-            g.tube(steel, inlet + Point(0, 0, offset), inlet + Point(0, 0, offset + .13f), .44f, 12);
+            g.tube(machined, inlet + Point(0, 0, offset), inlet + Point(0, 0, offset + .13f), .44f, 12);
     } else {
         g.box(dark, axis(-.13f) + Point(0, .82f, 0), { .76f, .44f, .92f });
         for (float x : { -.18f, .18f })
@@ -205,20 +210,20 @@ static void fuelPump(Geometry& g, Passage& path, float x)
     path.block(machineryFloor, x, -34.5f, 1.45f, 2.4f);
     g.raised(dark, { x, machineryFloor, -34.5f }, { 1.45f, .32f, 2.4f });
     Point hub(x, machineryFloor + 1.1f, -35);
-    g.disc(grey, hub - Point(0, 0, .28f), hub + Point(0, 0, .42f), .64f, 16, { { .5f, steel }, { .24f, brass.tint } });
-    g.tube(steel, hub, hub + Point(0, 0, 2.1f), .22f);
-    g.tube(teal, hub, hub + Point(0, 1.7f, 0), .16f);
+    g.disc(casing, hub - Point(0, 0, .28f), hub + Point(0, 0, .42f), .64f, 16, { { .5f, machined }, { .24f, polished } });
+    g.tube(machined, hub, hub + Point(0, 0, 2.1f), .22f);
+    g.tube(drivePaint, hub, hub + Point(0, 1.7f, 0), .16f);
     Point valve = hub + Point(0, .9f, 0);
     Point wheel = valve - Point(0, 0, .46f);
-    g.tube(brass, valve, wheel, .09f);
+    g.tube(polished, valve, wheel, .09f);
     auto rim = [&](int i) {
         float a = i * glm::two_pi<float>() / 12;
         return wheel + Point(.31f * std::cos(a), .31f * std::sin(a), 0);
     };
     for (int i = 0; i < 12; ++i) {
-        g.tube(signal, rim(i), rim(i + 1), .033f, 5);
+        g.tube({ signal, Finish::MachineEnamel }, rim(i), rim(i + 1), .033f, 5);
         if (i % 3 == 0)
-            g.tube(signal, wheel, rim(i), .024f, 5);
+            g.tube({ signal, Finish::MachineEnamel }, wheel, rim(i), .024f, 5);
     }
 }
 

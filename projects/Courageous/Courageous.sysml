@@ -113,9 +113,20 @@ package CourageousDesign {
     }
     assert satisfy swordfishSortie by editor;
     assert satisfy swordfishSortie by player;
+    requirement <R09> machineryFinishes {
+        subject system : Walkthrough;
+        doc /* Give pumps, motor drives, dynamos, generators, boilers and turbines
+               reflective enamel casings, machined steel and polished brass fittings.
+               Reflect the room and its lamps below decks.
+               Retain the rough finish of the supporting beds. */
+    }
+    assert satisfy machineryFinishes by editor;
+    assert satisfy machineryFinishes by player;
     verification def DeckWalk {
         subject sut : Walkthrough;
-        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; verify swordfishSortie; }
+        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; verify swordfishSortie; verify machineryFinishes; }
+        doc /* Sample each machine for reflective paint and metal response,
+               including the concentric pump hub and rough foundations. */
         doc /* Cross both former port wells on level planking and walk through
                the single side door to the upper hangar and bridge and back.
                Check the bridge outline and glazing, the closed aft wall,

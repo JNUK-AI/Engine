@@ -201,10 +201,10 @@ public:
         box(colour, base + glm::vec3(0, size.y / 2, 0), size, 0, Caps::Top);
     }
 
-    /// @brief Describe a concentric change in cap colour.
-    /// @details Each pair gives the radius in metres and the tint inside that boundary. Supply radii from
+    /// @brief Describe a concentric change in cap material.
+    /// @details Each pair gives the radius in metres and the paint inside that boundary. Supply radii from
     /// largest to smallest.
-    using Inset = std::pair<float, glm::vec3>;
+    using Inset = std::pair<float, Paint>;
 
     /// @brief Add a disc with patterned end faces.
     /// @details A constant-radius tube gives both end faces the same concentric markings.
@@ -245,10 +245,10 @@ public:
             curved(colour, { a + last * radiusA, a + next * radiusA, b + next * radiusB, b + last * radiusB }, last, next);
             auto cap = [&](glm::vec3 centre, float outer, glm::vec3 first, glm::vec3 second) {
                 Paint paint = colour;
-                for (auto [inner, tint] : insets) {
+                for (auto [inner, inset] : insets) {
                     quad(paint, centre + first * outer, centre + second * outer, centre + second * inner, centre + first * inner);
                     outer = inner;
-                    paint = tint;
+                    paint = inset;
                 }
                 triangle(paint, centre, centre + first * outer, centre + second * outer);
             };
