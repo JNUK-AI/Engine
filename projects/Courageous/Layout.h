@@ -1,6 +1,7 @@
 #pragma once
 #include <engine/Character.h>
 #include <engine/Navigation.h>
+#include <vector>
 
 namespace Courageous {
 /// @brief Choose the initial arrangement at process startup.
@@ -51,7 +52,8 @@ constexpr float stairHalf = 1.15f;
 constexpr float run = 6;
 
 constexpr float wingRoot = 1.08f;
-constexpr Point hinges[] = { { -wingRoot, 0, 1 }, { wingRoot, 0, 1 } };
+constexpr float hingeZ = .62f;
+constexpr Point hinges[] = { { -wingRoot, 0, hingeZ }, { wingRoot, 0, hingeZ } };
 constexpr float hangarStands[] = { -38, 68.25f };
 
 // Keep stations in bow-to-stern order on each level so gallery runs can
@@ -138,9 +140,24 @@ constexpr Platform decks[] = {
     { bridge, { 6.85f, 15, -32, -20 } },
 };
 
+/// @brief Locate both lower panels in the ship's walking frame.
+/// @details Both panels rotate by the same angle in opposite directions.
+struct WingPair {
+    Point origin; ///< Aircraft position in ship metres.
+    float degrees; ///< Fold angle from spread to 90 degrees aft.
+
+    /// @brief Test the sailor against the current lower wing outline.
+    /// @details Mirror to starboard and undo the panel rotation before testing the walker disc.
+    /// @param eye Walker eye position in ship metres.
+    /// @return Whether the sailor touches either panel on this deck.
+    bool blocks(Point eye) const;
+};
+
 /// @brief Constrain a walking camera to the ship.
 /// @details The project records solid footprints alongside visible fittings as it builds the ship.
 struct Passage : Engine::CollisionMap {
+    std::vector<WingPair> wings; ///< Current aircraft poses shared by walking and camera probes.
+
     /// @brief Attempt a short step with deck and stair clearance.
     /// @details Matches the current floor height before entering an incline and blocks lateral exits from
     /// stairwells. Intended for displacements up to 7 cm per tick.

@@ -246,5 +246,6 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     if (camera)
         sailor.update(world, camera, path, tick.time);
     path.solids.resize(fixed);
+    path.wings.clear();
 }
 }

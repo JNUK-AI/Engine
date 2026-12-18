@@ -52,9 +52,26 @@ package CourageousDesign {
     }
     assert satisfy driveSound by editor;
     assert satisfy driveSound by player;
+    requirement <R04> wingFold {
+        subject system : Walkthrough;
+        doc /* Each Swordfish shall expose upper and lower pinned joints on
+               both sides. Fixed struts shall brace both centre sections to the
+               fuselage while crossed wires stay with each folding root bay.
+               The outer wings and their bracing shall swing aft together
+               around the fixed pins and return along the same arc.
+               The exposed fixed and folding root ribs shall have solid faces.
+               Walking clearance shall follow the lower wings through both strokes.
+               Pause before touching the walker and resume when clear. */
+    }
+    assert satisfy wingFold by editor;
+    assert satisfy wingFold by player;
     verification def DeckWalk {
         subject sut : Walkthrough;
-        objective { verify sailorView; verify underway; verify driveSound; }
+        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; }
+        doc /* Check continuous fixed and moving rib faces on both sides at both wing levels. */
+        doc /* Check fixed root struts, moving cross wires and hinge barrels on both wing levels,
+               alignment during partial and full travel, reversal, passage beside
+               folded wings and escape from an obstructed stroke. */
         doc /* Compare simultaneous sources at different ranges, speed changes,
                reversal, end stops, blocked movement and automatic resumption. */
         doc /* Check water coverage, aft drift, independent swell phase,

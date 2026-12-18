@@ -3,13 +3,19 @@
 #include <cmath>
 
 namespace Courageous {
+/// @brief Ease the mirrored wing stroke.
+/// @details Use the same angle for rendering, obstruction checks and walking.
+/// @param ticks Completed fixed steps since fully spread.
+/// @return Positive aft rotation in degrees.
+static float foldAngle(int ticks)
+{
+    return 90 * glm::smoothstep(0.f, 1.f, float(ticks) / Aircraft::duration);
+}
+
 void Aircraft::block(Passage& path, Point p) const
 {
     float level = std::abs(p.y - upper) < .04f ? upper : p.y;
-    if (fold == 0)
-        path.block(level, p.x, p.z, 13.87f, 2.12f);
-    else
-        path.block(level, p.x, p.z + 3, fold == duration ? 7.3f : 15, 8);
+    path.wings.push_back({ p, foldAngle(fold) });
     path.block(level, p.x, p.z - .96f, 3.1f, 4.08f);
     path.block(level, p.x, p.z + 3, 1.38f, 6);
     path.block(level, p.x, p.z + 7, 4.76f, 2.18f);
@@ -100,10 +106,11 @@ void Handling::update(Engine::World& world, const Point* eye, unsigned actions)
         int next = std::clamp(plane.fold + (plane.closing ? 1 : -1), 0, Aircraft::duration);
         if (next == plane.fold)
             continue;
-        if (eye && std::abs(eye->y - eyes - p.y) < .05f && std::abs(eye->x - p.x) < 7.8f && eye->z - p.z > -1.3f && eye->z - p.z < 7.3f)
+        WingPair proposed { p, foldAngle(next) };
+        if (eye && proposed.blocks(*eye))
             continue;
         plane.fold = next;
-        float angle = 90 * glm::smoothstep(0.f, 1.f, float(next) / Aircraft::duration);
+        float angle = proposed.degrees;
         world.at(plane.panels[0]).transform.rotation.y = angle;
         world.at(plane.panels[1]).transform.rotation.y = -angle;
     }

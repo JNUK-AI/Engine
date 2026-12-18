@@ -553,6 +553,54 @@ TEST_F(DeckWalk, AircraftStopsWalkerAtStarboardWing)
     EXPECT_LT(wing.z, 24);
 }
 
+/// @brief Walk alongside the folded lower wing and up to its leading edge.
+/// @details Start ahead of the aircraft and cross the former rectangular exclusion area.
+TEST_F(DeckWalk, FoldedWingClearance)
+{
+    session.stop();
+    draft.at(1).transform.position = { 8.3f, 1.65f, 18 };
+    session.play(draft, registry);
+    session.pause(true);
+    press(8, 180);
+    EXPECT_NEAR(walk(-forward, 200).z, 23, .03f);
+    EXPECT_NEAR(walk(port, 80).x, 7.99f, .03f);
+    EXPECT_NEAR(walk(-port, 40).x, 8.99f, .03f);
+}
+
+/// @brief Stop the moving wing short of the sailor and let the sailor walk out.
+/// @details The stroke must advance until obstructed and finish automatically after withdrawal.
+TEST_F(DeckWalk, WingPausesAtWalker)
+{
+    session.stop();
+    draft.at(1).transform.position = { 9, 1.65f, 23 };
+    session.play(draft, registry);
+    session.pause(true);
+    press(8, 180);
+    const World& live = session.world();
+    Id panel = 0;
+    for (const auto& [id, entity] : live.entities())
+        if (entity.surface && entity.surface->key == "Swordfish starboard" && live.at(live.parent(id)).transform.position.y == 0)
+            panel = id;
+    ASSERT_NE(panel, 0u);
+    float angle = live.at(panel).transform.rotation.y;
+    EXPECT_LT(angle, 0);
+    EXPECT_GT(angle, -90);
+    press(0, 10);
+    EXPECT_FLOAT_EQ(live.at(panel).transform.rotation.y, angle);
+    EXPECT_NEAR(walk(-forward, 200).z, 28, .03f);
+    press(0, 180);
+    EXPECT_FLOAT_EQ(live.at(panel).transform.rotation.y, -90);
+
+    // Walk back into the sweep and withdraw sideways during spreading.
+    EXPECT_NEAR(walk(forward, 200).z, 23, .03f);
+    press(8, 180);
+    EXPECT_GT(live.at(panel).transform.rotation.y, -90);
+    EXPECT_LT(live.at(panel).transform.rotation.y, 0);
+    EXPECT_NEAR(walk(-port, 160).x, 13, .03f);
+    press(0, 180);
+    EXPECT_FLOAT_EQ(live.at(panel).transform.rotation.y, 0);
+}
+
 /// @brief Check bridge glazing and access.
 /// @details Samples finite sightlines through the panes and the open entrance.
 TEST_F(DeckWalk, BridgeWindowsHaveSingleSeeThroughPanesAndAnOpenEntrance)
@@ -1440,6 +1488,78 @@ TEST_F(DeckWalk, SwordfishAirfoil)
     }
     EXPECT_GT(sloping, 10);
     EXPECT_GT(reflective, 10);
+}
+
+/// @brief Verify solid root faces on the Courageous Swordfish.
+/// @details Probe both mating faces along the chord in their respective mesh frames.
+/// Short transverse segments exclude internal fittings and the opposite rib.
+TEST_F(DeckWalk, SwordfishSolidRootRibs)
+{
+    for (float side : { -1.f, 1.f }) {
+        const char* panel = side < 0 ? "Swordfish port" : "Swordfish starboard";
+        glm::vec3 hinge(side * 1.08f, 0, .62f);
+        glm::vec3 probe(.003f, 0, 0);
+        for (glm::vec3 centre : { glm::vec3(0, 3.63f, -.57f), glm::vec3(0, 1.43f, 0) }) {
+            for (float z : { -.74f, -.60f, -.46f, -.32f, -.18f, -.04f, .1f, .21f, .32f }) {
+                glm::vec3 fixed = centre + glm::vec3(side * 1.071f, .023f, z);
+                glm::vec3 moving = centre + glm::vec3(side * 1.089f, .023f, z) - hinge;
+                EXPECT_TRUE(crosses("Swordfish body", fixed - probe, fixed + probe));
+                EXPECT_TRUE(crosses(panel, moving - probe, moving + probe));
+            }
+        }
+    }
+}
+
+/// @brief Verify the supports exposed by folding both Swordfish wings.
+/// @details Probe the two legs of each lower V and the upper cabane diagonal
+/// on the body, then both crossed stays in the rotating panels' local frames.
+TEST_F(DeckWalk, SwordfishRootSupports)
+{
+    for (float side : { -1.f, 1.f }) {
+        for (glm::vec3 p : { glm::vec3(.85f, 1.84f, -.64f), glm::vec3(.87f, 1.84f, -.03f), glm::vec3(.75f, 3.04f, -.56f) }) {
+            p.x *= side;
+            glm::vec3 probe(.09f, 0, 0);
+            EXPECT_TRUE(crosses("Swordfish body", p - probe, p + probe));
+        }
+        const char* panel = side < 0 ? "Swordfish port" : "Swordfish starboard";
+        for (float z : { -.393f, -1.019f })
+            EXPECT_TRUE(crosses(panel, { -.02f * side, 2.025f, z }, { .16f * side, 2.025f, z }));
+    }
+}
+
+/// @brief Check the four Swordfish hinges.
+/// @details Find the fixed cheeks and moving knuckles by their circular rims in metres.
+/// Verify that the knuckles stay centred on the pins at mid-travel, fully folded and on return.
+TEST_F(DeckWalk, SwordfishJoints)
+{
+    const World& live = session.world();
+    Surface body = registry.surface("Swordfish body");
+    for (float angle : { 45.f, 90.f, 0.f }) {
+        press(angle == 90 ? 0 : 8, angle == 0 ? 180 : 90);
+        int checked = 0;
+        for (const auto& [id, entity] : live.entities()) {
+            if (!entity.surface || (entity.surface->key != "Swordfish port" && entity.surface->key != "Swordfish starboard"))
+                continue;
+            if (live.at(live.parent(id)).transform.position.y != 0)
+                continue;
+            EXPECT_FLOAT_EQ(entity.transform.rotation.y, entity.surface->key == "Swordfish port" ? angle : -angle);
+            Surface panel = registry.surface(entity.surface->key);
+            for (float height : { 1.43f, 3.63f }) {
+                glm::vec3 pin = entity.transform.position + glm::vec3(0, height, 0);
+                auto rim = [&](const Surface& surface, glm::mat4 transform, float offset) {
+                    return std::count_if(surface.mesh->begin(), surface.mesh->end(), [&](const Vertex& vertex) {
+                        glm::vec3 d = glm::vec3(transform * glm::vec4(vertex.position, 1)) - pin;
+                        return std::abs(d.y - offset) < .001f && std::abs(glm::length(glm::vec2(d.x, d.z)) - .05f) < .001f;
+                    });
+                };
+                for (float offset : { -.075f, .075f })
+                    EXPECT_GE(rim(body, glm::mat4(1), offset), 12);
+                EXPECT_GE(rim(panel, entity.transform.matrix(), .032f), 12);
+                ++checked;
+            }
+        }
+        EXPECT_EQ(checked, 4);
+    }
 }
 
 /// @brief Fold the deck aircraft and transfer it to a clear hangar stand.

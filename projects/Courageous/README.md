@@ -72,6 +72,8 @@ In third person the camera pulls closer near obstacles and returns to eye level 
 
 From the normal flight-deck start, face the parked aircraft and use the top-row keys.
 
+You can walk beside the folded wings. If a lower wing reaches you while folding or spreading, both wings pause. Step away from the moving edge to resume, or press **4** to reverse.
+
 1. Press **4** and allow three seconds for both wing pairs and their bracing to swing aft.
 2. Press **5**. The aircraft travels to the forward lift at 2 m/s, taking about 20 seconds. Walk alongside it on the port side. Stay about five metres left of the centre line to keep the tow path clear.
 3. When the aircraft stops, stand on the wide part of the lift beside it. Press **2** and ride down for five seconds.

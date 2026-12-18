@@ -14,7 +14,7 @@ struct Aircraft {
     static constexpr int duration = 180; ///< Ticks for a three-second stroke.
 
     /// @brief Register the current footprint for the walker.
-    /// @details Reserve the sweep while the wings travel and release the tips when parked folded.
+    /// @details Use the rendered fold angle for the moving lower panels and fixed footprints for the body.
     /// @param path Current tick's walking constraints.
     /// @param p Body origin in ship metres.
     void block(Passage& path, Point p) const;

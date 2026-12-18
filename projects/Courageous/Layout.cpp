@@ -56,7 +56,8 @@ Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
             inside = z >= -length / 2 + radius && std::abs(x) < forecastleHalf(z) - radius;
         if (deck.level == bridge && z > -20 - radius)
             inside = std::abs(x - 8) <= stairHalf - radius && z <= -20;
-        if (!inside || blocked(deck.level, x, z, radius))
+        if (!inside || blocked(deck.level, x, z, radius)
+            || std::ranges::any_of(wings, [&](const WingPair& wing) { return wing.blocks(proposed); }))
             return from;
         return { x, deck.level + eyes, z };
     }
