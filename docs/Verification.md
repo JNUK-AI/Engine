@@ -200,7 +200,14 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, multisample colour and nearest ID resolve, 8 mm depth separation at 120 m and 350 m in either draw order, grid, resize, light contribution, directional and point-light shadows, per-view culling and reuse, ambient occlusion and top-left coordinates |
 | R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus, sample selection and invalid launch arguments |
 | R10 | Standalone | Three frames in an independent player, sample selection and rejection of invalid counts and missing projects |
-| R11 | WorldSystems | Registration order, spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |
+| R11 | WorldSystems | Registration order, same-tick creation and removal, parameter edits, session reset, seven action edges and aperture updates |
+| R20 | FlightMotion | Cue boundaries, restart, transitions, path tangency, climb rates, banking and tracking offsets |
+| R21 | PayloadMotion | Rejected releases, independent payloads, wave contact, splash drift and expiry |
+| R22 | BipedMotion | Heading, joint angles, footfall events, planted feet, running cadence, turns, diagonal transitions, stair approaches and single or double tread contacts |
+| R23 | CameraFollow | Headroom, stair sightlines, pitch preservation, bounded yaw, reversal and decay |
+| R24 | SurfaceClearance | Rotated stairs, rail endpoints, lateral exits and convex edges and corners in either winding order |
+| R25 | DoorAndLift | Door hysteresis and obstruction, reversal, unequal lift intervals, intermediate starts, passenger clearance, shaft protection and disconnected legs |
+| R26 | WalkerDynamics | Thin wall crossings, sliding, corners, posts, overhead clearance, free fall, landing and reset |
 | R12 | ModelProtocol | Lifecycle, schema discovery, notification handling, malformed, oversized and deep input recovery |
 | R13 | ModelEditing | 64-edit limit, pagination, dry runs, full candidate validation, material and lens limits, undo and rejection of stale or busy requests |
 | R14 | ModelPreview | Camera, look and fast input validation, movement in world metres under a transformed parent, resumption and draft isolation |

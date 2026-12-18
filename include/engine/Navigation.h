@@ -14,6 +14,53 @@ struct WalkerShape {
     float clearance; ///< Required free height under a descending lift.
 };
 
+/// @brief Represent a vertical barrier with rounded ends.
+/// @details Endpoints share world XZ metres. Equal endpoints define a post.
+struct WalkerBarrier {
+    glm::vec2 a; ///< First endpoint.
+    glm::vec2 b; ///< Second endpoint.
+    float bottom; ///< Lower elevation in metres.
+    float top; ///< Upper elevation in metres.
+    float radius; ///< Nonnegative half-thickness in metres.
+};
+
+/// @brief Test body clearance at a proposed resting position.
+/// @details Vertical contact at the feet or above the head is allowed.
+/// @param barriers Nearby barriers borrowed for this query.
+/// @param body Walker dimensions including total clearance height.
+/// @param position Horizontal centre in world XZ metres.
+/// @param floor Elevation at the feet in metres.
+/// @return True when at least one solid penetrates the walker.
+bool walkerBlocked(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor);
+
+/// @brief Sweep a circular walker and retain tangential movement at contact.
+/// @details Resolve up to four successive hits at constant elevation. Allow
+/// movement out of initial overlap. The caller supplies floor support.
+/// @param barriers Barriers covering the entire path including slides.
+/// @param body Walker dimensions in metres.
+/// @param position Initial world XZ centre in metres.
+/// @param floor Elevation at the feet in metres.
+/// @param travel Requested horizontal displacement in metres.
+/// @return Resolved world XZ centre in metres.
+glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor, glm::vec2 travel);
+
+/// @brief Track vertical motion for a supported walker.
+/// @details Keep one per character. Reset to a fresh value after teleportation.
+class WalkerFall {
+public:
+    /// @brief Integrate one fixed tick of descent at 9.81 metres per second squared.
+    /// @details Grounded steps down within the snap distance follow the floor.
+    /// The caller checks permitted upward steps before advancing.
+    /// @param feet Current foot elevation in metres.
+    /// @param support Target floor elevation in metres.
+    /// @param snap Maximum grounded step down in metres.
+    /// @return New foot elevation, clamped on landing.
+    float advance(float feet, float support, float snap);
+
+private:
+    float speed = 0; ///< Downward speed in metres per second.
+};
+
 /// @brief Bound an axis-aligned rectangle in the XZ plane.
 /// @details Limits are inclusive and expressed in metres.
 struct Footprint {

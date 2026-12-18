@@ -69,7 +69,7 @@ TEST(Modules, InteriorBake)
 
 /// @brief Open a hinged door on a raised floor.
 /// @details Proximity hysteresis holds it open and contact arrests the next increment.
-TEST(WorldSystems, HingedEntrance)
+TEST(DoorAndLift, HingedEntrance)
 {
     WalkerShape shape { 1.5f, .2f, .1f, 2 };
     HingedDoor door { { 0, 4, 0 }, 2, .1f, 0, 90, 2, 3, 4 };
@@ -93,7 +93,7 @@ TEST(WorldSystems, HingedEntrance)
 
 /// @brief Move through unequal storeys without skipping intermediate stops.
 /// @details Start in the middle, reverse below it and protect both open shafts and the pit.
-TEST(WorldSystems, LiftRoute)
+TEST(DoorAndLift, LiftRoute)
 {
     constexpr Footprint floor[] = { { -1, 1, -1, 1 } };
     Lift legs[] = { { { 0, 9, 0 }, 5, floor }, { { 0, 5, 0 }, 2, floor }, { { 0, 2, 0 }, -2, floor, .02f } };

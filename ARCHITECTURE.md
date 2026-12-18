@@ -114,6 +114,7 @@ The revision tracks observed document changes within a session. It provides no e
 
 | Requirements | Where to look |
 |---|---|
+| R20–R26 | [Flight, payloads, bipeds, cameras, clearance and walker dynamics](tests/CoreTests.cpp) and [door and lift components](tests/ComponentTests.cpp) |
 | R01–R04 and R11 | [Graph, history, registration, fixed steps and systems](tests/CoreTests.cpp) |
 | R05–R07 | [Mesh input, persistence and extraction](tests/DataTests.cpp) |
 | R08 and linked module coverage for R03 | [Real OpenGL readback and project behaviours](tests/GraphicsTests.cpp) |

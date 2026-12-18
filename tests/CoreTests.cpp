@@ -440,7 +440,7 @@ TEST(Modules, PrimitiveAssemblies)
 
 /// @brief Walk, animate and restore a root camera independently of the project.
 /// @details Hold the toggle across ticks, obstruct the view and release before switching back.
-TEST(WorldSystems, CharacterMotion)
+TEST(BipedMotion, CharacterMotion)
 {
     Transform eye;
     Step tick { { 0, 0, -1 }, 0, glm::mat3(1), { { 90, 0 }, true } };
@@ -473,7 +473,7 @@ TEST(WorldSystems, CharacterMotion)
 
 /// @brief Resolve footprint and stair collisions without a project.
 /// @details Check clearance, a lateral exit, a different floor and a rotated stair.
-TEST(WorldSystems, FloorAndStairClearance)
+TEST(SurfaceClearance, FloorAndStairClearance)
 {
     CollisionMap map;
     map.block(2, 3, 4, 2, 2);
@@ -497,7 +497,7 @@ TEST(WorldSystems, FloorAndStairClearance)
 
 /// @brief Check rail faces on an X-aligned flight and its approaches.
 /// @details The walker can leave both ends at the same offset used on the slope.
-TEST(WorldSystems, StairRailClearance)
+TEST(SurfaceClearance, StairRailClearance)
 {
     WalkerShape shape { 1.5f, .25f, .1f, 2 };
     StairFlight stair { { 1, 0, 3 }, { 5, 2, 3 }, 1 };
@@ -515,7 +515,7 @@ TEST(WorldSystems, StairRailClearance)
 
 /// @brief Check a circular walker against a convex obstacle in local coordinates.
 /// @details Test both windings, exact contact, a repeated vertex and an empty outline.
-TEST(WorldSystems, ConvexObstacleClearance)
+TEST(SurfaceClearance, ConvexObstacleClearance)
 {
     std::array<glm::vec2, 5> outline { { { 0, 0 }, { 2, 0 }, { 2, 2 }, { 0, 2 }, { 0, 0 } } };
     for (int i = 0; i < 2; ++i) {
@@ -530,7 +530,7 @@ TEST(WorldSystems, ConvexObstacleClearance)
 
 /// @brief Stop closing leaves at a walker and resume from the same tick.
 /// @details Exercise partial travel, reversal, endpoint clamping and invalid durations.
-TEST(WorldSystems, SlidingDoorDrive)
+TEST(DoorAndLift, SlidingDoorDrive)
 {
     EXPECT_THROW(TravelDrive(0), std::invalid_argument);
     TravelDrive drive(4, true);
@@ -556,7 +556,7 @@ TEST(WorldSystems, SlidingDoorDrive)
 
 /// @brief Carry a passenger and protect both lift landings.
 /// @details Check open shafts and a blocked descent in translated coordinates.
-TEST(WorldSystems, PassengerLift)
+TEST(DoorAndLift, PassengerLift)
 {
     constexpr Footprint sections[] = { { -2, 2, -1, 1 } };
     Lift lift { { 5, 4, 6 }, 0, sections };
@@ -600,7 +600,7 @@ TEST(Modules, EllipticalLoft)
 
 /// @brief Match landing reports to the articulated shoe.
 /// @details Count only the first grounded tick following a swing.
-TEST(WorldSystems, Footfall)
+TEST(BipedMotion, Footfall)
 {
     World world;
     Biped figure;
@@ -627,7 +627,7 @@ TEST(WorldSystems, Footfall)
 
 /// @brief Measure running and stair motion relative to the walking plane.
 /// @details Count contacts and airborne frames, then verify recovery after stopping.
-TEST(WorldSystems, RunningAndStairBounce)
+TEST(BipedMotion, RunningAndStairBounce)
 {
     StairFlight flight { { 0, 0, 0 }, { 0, 5.18f, -6 }, 1 };
     for (int slope : { 0, 1, -1 }) {
@@ -683,7 +683,7 @@ TEST(WorldSystems, RunningAndStairBounce)
 
 /// @brief Check joint hierarchy and direction-dependent foot placement.
 /// @details Compare successive sole positions over multiple steps, then stop on a rising platform.
-TEST(WorldSystems, BipedFootPlacement)
+TEST(BipedMotion, BipedFootPlacement)
 {
     Registry registry;
     Surface cube = registry.surface("Cube");
@@ -742,7 +742,7 @@ TEST(WorldSystems, BipedFootPlacement)
 
 /// @brief Keep feet ordered and the stance shoe fixed through turns and reversals.
 /// @details Track a toe and heel on each sole during short changes of direction.
-TEST(WorldSystems, BipedSteering)
+TEST(BipedMotion, BipedSteering)
 {
     World world;
     Registry registry;
@@ -778,7 +778,7 @@ TEST(WorldSystems, BipedSteering)
 
 /// @brief Follow discrete steps along a flight oriented across the world X axis.
 /// @details Verify stationary support through both directions and at rest between landings.
-TEST(WorldSystems, BipedStairContacts)
+TEST(BipedMotion, BipedStairContacts)
 {
     World world;
     Registry registry;
@@ -831,7 +831,7 @@ TEST(WorldSystems, BipedStairContacts)
 /// @brief Check fast stair contacts and the return to walking.
 /// @details Count tread intervals at steady speed on steep and shallow flights.
 /// Change speed mid-flight and verify the next completed strides follow suit.
-TEST(WorldSystems, FastStairContacts)
+TEST(BipedMotion, FastStairContacts)
 {
     for (float rise : { 5.18f, 2.8f, -5.18f, -2.8f }) {
         StairFlight stairs { { 0, 0, 0 }, { 0, rise, -6 }, 1 };
@@ -886,7 +886,7 @@ TEST(WorldSystems, FastStairContacts)
 /// @brief Keep the hips above the landing when a run meets a stair flight.
 /// @details Vary the approach by one tick through a full running cycle.
 /// Measure both hips against the incline from either end through the exit.
-TEST(WorldSystems, RunningStairApproach)
+TEST(BipedMotion, RunningStairApproach)
 {
     StairFlight stairs { { 0, 0, 0 }, { 0, 5.18f, -6 }, 1 };
     for (float sign : { 1.f, -1.f }) {
@@ -917,7 +917,7 @@ TEST(WorldSystems, RunningStairApproach)
 
 /// @brief Keep a normal deck stride until the next step reaches a stair.
 /// @details Compare identical walks with and without a nearby flight at both ends.
-TEST(WorldSystems, StairApproach)
+TEST(BipedMotion, StairApproach)
 {
     Registry registry;
     Surface cube = registry.surface("Cube");
@@ -947,7 +947,7 @@ TEST(WorldSystems, StairApproach)
 
 /// @brief Maintain follow framing in low overhead clearance.
 /// @details The camera draws closer along the requested viewing ray.
-TEST(WorldSystems, FollowHeadroom)
+TEST(CameraFollow, FollowHeadroom)
 {
     FollowCamera camera;
     Transform eye;
@@ -961,7 +961,7 @@ TEST(WorldSystems, FollowHeadroom)
 
 /// @brief Shorten a follow boom pointing uphill without affecting unrelated floors.
 /// @details Test a rotated flight and ignore stairs behind another deck or ahead of the walker.
-TEST(WorldSystems, FollowAboveStairs)
+TEST(CameraFollow, FollowAboveStairs)
 {
     StairFlight stairs { { 0, 0, 0 }, { 4, 3, 0 }, 1 };
     Transform eye;
@@ -983,7 +983,7 @@ TEST(WorldSystems, FollowAboveStairs)
 
 /// @brief Keep planted shoes within a natural angle during continuous steering.
 /// @details Turn through the yaw wrap in both directions, with a planted foot on every tick.
-TEST(WorldSystems, BipedRapidTurn)
+TEST(BipedMotion, BipedRapidTurn)
 {
     World world;
     Registry registry;
@@ -1015,7 +1015,7 @@ TEST(WorldSystems, BipedRapidTurn)
 
 /// @brief Limit each tick independently and stop turning on release.
 /// @details Check direct control, saturation, fine correction, reversal and perspective changes.
-TEST(WorldSystems, FollowTurn)
+TEST(CameraFollow, FollowTurn)
 {
     FollowCamera camera;
     Transform eye;
@@ -1043,7 +1043,7 @@ TEST(WorldSystems, FollowTurn)
 
 /// @brief Smooth capped follow input with a short exponential release.
 /// @details Check decay, reversal, reset and independence from excess input.
-TEST(WorldSystems, FollowTurnDecay)
+TEST(CameraFollow, FollowTurnDecay)
 {
     FollowCamera camera;
     Transform eye;
@@ -1079,7 +1079,7 @@ TEST(WorldSystems, FollowTurnDecay)
 
 /// @brief Bound shoe travel and leg extension as diagonal input changes mid-step.
 /// @details Sweep the transition across the stride, checking each side and both directions.
-TEST(WorldSystems, BipedDiagonalTransitions)
+TEST(BipedMotion, BipedDiagonalTransitions)
 {
     Registry registry;
     Surface cube = registry.surface("Cube");
@@ -1122,7 +1122,7 @@ TEST(WorldSystems, BipedDiagonalTransitions)
 
 /// @brief Keep one foot planted while stepping around a stationary pivot.
 /// @details Check tiny adjustments, yaw wrap, reversal and the final stance using toe and heel positions.
-TEST(WorldSystems, BipedPivot)
+TEST(BipedMotion, BipedPivot)
 {
     World world;
     Registry registry;
@@ -1171,7 +1171,7 @@ TEST(WorldSystems, BipedPivot)
 
 /// @brief Verify sequence timing and flight sampling independently of any project.
 /// @details Cross a cue between steps, restart, then join a straight leg to a banked left turn.
-TEST(WorldSystems, MotionSequence)
+TEST(FlightMotion, MotionSequence)
 {
     Sequence sequence;
     sequence.advance();
@@ -1217,7 +1217,7 @@ TEST(WorldSystems, MotionSequence)
 
 /// @brief Release a child under a rotated parent and follow water entry.
 /// @details Check failed release, inherited velocity, gravity, a single contact and splash expiry.
-TEST(WorldSystems, MotionRelease)
+TEST(PayloadMotion, MotionRelease)
 {
     World world;
     Id parent = world.create("Carrier");
@@ -1263,4 +1263,58 @@ TEST(WorldSystems, MotionRelease)
     MeshBuilder<> mesh;
     mesh.splash(glm::vec3(1), glm::vec3(1));
     EXPECT_FALSE(mesh.release()->empty());
+}
+
+/// @brief Sweep through walls and posts and resolve the remaining motion.
+/// @details Test high-speed contact, tangent travel, escape, corner constraints
+/// and gaps above and below a walker.
+TEST(WalkerDynamics, BarrierSweep)
+{
+    WalkerShape body { 1.65f, .3f, .42f, 1.85f };
+    std::array<WalkerBarrier, 2> obstacles { WalkerBarrier { { 2, -5 }, { 2, 5 }, 0, 3, 0 }, WalkerBarrier { { 0, 3 }, { 5, 3 }, 0, 3, 0 } };
+    auto move = [&](glm::vec2 start, glm::vec2 travel) { return slideWalker(obstacles, body, start, 0, travel); };
+    glm::vec2 p = move({ 0, 0 }, { 20, 1 });
+    EXPECT_NEAR(p.x, 1.7, .002);
+    EXPECT_NEAR(p.y, 1, .002);
+    EXPECT_NEAR(move(p, { -1, 0 }).x, .7, .002);
+    p = move({ 0, 0 }, { 10, 10 });
+    EXPECT_NEAR(p.x, 1.7, .002);
+    EXPECT_NEAR(p.y, 2.7, .002);
+    obstacles[0] = { { 2, 0 }, { 2, 0 }, 0, 3, .25 };
+    EXPECT_NEAR(move({ 0, 0 }, { 7, 0 }).x, 1.45, .002);
+    EXPECT_TRUE(walkerBlocked(obstacles, body, { 2, 0 }, 0));
+    EXPECT_FALSE(walkerBlocked(obstacles, body, { 2, 0 }, 3));
+    EXPECT_EQ(slideWalker(obstacles, body, { 0, 0 }, -2, { 7, 0 }), glm::vec2(7, 0));
+    obstacles[0] = { { 0, 2 }, { 2, 0 }, 0, 3, 0 };
+    p = move({ 0, 0 }, { 2, 1 });
+    EXPECT_NEAR((2 - p.x - p.y) / std::sqrt(2.f), .3, .002);
+    EXPECT_NEAR(p.x - p.y, 1, .002);
+
+    // At kilometre offsets, a tick ending at contact can round into the wall.
+    obstacles[0] = { { 1542.296, 1340.025 }, { 1552.279, 1321.431 }, 0, 3, 0 };
+    glm::vec2 along = glm::normalize(glm::vec2(9.983, -18.594));
+    glm::vec2 normal(along.y, -along.x);
+    p = glm::vec2(1547.2875, 1330.728) + 1.6f * normal;
+    for (int tick = 0; tick < 60; ++tick) {
+        p = move(p, .1f * glm::normalize(.4f * along - normal));
+        ASSERT_FALSE(walkerBlocked(obstacles, body, p, 0));
+    }
+}
+
+/// @brief Integrate a fall until touchdown.
+/// @details Check gravity at half a second and recovery after landing or reset.
+TEST(WalkerDynamics, WalkerGravity)
+{
+    WalkerFall fall;
+    float y = 3;
+    for (int i = 0; i < 30; ++i)
+        y = fall.advance(y, 0, .16f);
+    EXPECT_NEAR(y, 3 - 9.81 * .125, .001);
+    for (int i = 0; i < 30; ++i)
+        y = fall.advance(y, 0, .16f);
+    EXPECT_EQ(y, 0);
+    EXPECT_EQ(fall.advance(.12f, 0, .16f), 0);
+    EXPECT_GT(fall.advance(2, 0, .16f), 1.99f);
+    fall = { };
+    EXPECT_GT(fall.advance(2, 0, .16f), 1.99f);
 }

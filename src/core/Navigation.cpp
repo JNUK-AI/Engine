@@ -1,9 +1,115 @@
 #include <algorithm>
 #include <cmath>
 #include <engine/Navigation.h>
+#include <engine/Simulation.h>
 #include <stdexcept>
 
 namespace Engine {
+namespace {
+    /// @brief Find the vector from a barrier to the walker.
+    /// @details Clamp the closest point to the finite segment.
+    /// @param wall Segment or post in survey metres.
+    /// @param p Horizontal centre in metres.
+    /// @return Outward separation in metres, excluding radii.
+    glm::vec2 separation(const WalkerBarrier& wall, glm::vec2 p)
+    {
+        glm::vec2 edge = wall.b - wall.a;
+        float squared = glm::dot(edge, edge);
+        glm::vec2 offset = p - wall.a;
+        return squared > 0 ? offset - edge * std::clamp(glm::dot(offset, edge) / squared, 0.f, 1.f) : offset;
+    }
+}
+
+bool walkerBlocked(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor)
+{
+    for (const WalkerBarrier& wall : barriers)
+        if (wall.top > floor && wall.bottom < floor + body.clearance && glm::length(separation(wall, position)) < body.radius + wall.radius)
+            return true;
+    return false;
+}
+
+glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor, glm::vec2 travel)
+{
+    for (int pass = 0; pass < 4; ++pass) {
+        float length = glm::length(travel);
+        if (length < .00001f)
+            break;
+        glm::vec2 direction = travel / length;
+        float first = length;
+        glm::vec2 normal(0);
+        auto hit = [&](float distance, glm::vec2 outward) {
+            if (distance >= 0 && distance < first && glm::dot(direction, outward) < -.00001f) {
+                first = distance;
+                normal = outward;
+            }
+        };
+        for (const WalkerBarrier& wall : barriers) {
+            if (wall.top <= floor || wall.bottom >= floor + body.clearance)
+                continue;
+            // Include a millimetre of rounding clearance even if contact
+            // falls exactly at the end of a tick at kilometre offsets.
+            float radius = body.radius + wall.radius + .001f;
+            glm::vec2 gap = separation(wall, position);
+            float near = glm::length(gap);
+            if (near >= length + radius)
+                continue;
+            if (near <= radius) {
+                if (near > 0)
+                    hit(0, gap / near);
+                continue;
+            }
+            // Intersect the expanded segment's straight faces.
+            glm::vec2 edge = wall.b - wall.a;
+            float span = glm::length(edge);
+            if (span > 0) {
+                glm::vec2 axis = edge / span;
+                glm::vec2 side(-axis.y, axis.x);
+                if (glm::dot(direction, side) > 0)
+                    side = -side;
+                float closing = -glm::dot(direction, side);
+                if (closing > 0) {
+                    glm::vec2 start = position - wall.a;
+                    float t = (glm::dot(start, side) - radius) / closing;
+                    float along = glm::dot(start + t * direction, axis);
+                    if (along >= 0 && along <= span)
+                        hit(t, side);
+                }
+            }
+            // The remaining boundary consists of the two round caps.
+            for (glm::vec2 centre : { wall.a, wall.b }) {
+                glm::vec2 start = position - centre;
+                float ahead = -glm::dot(start, direction);
+                if (ahead <= 0)
+                    continue;
+                float lateral = start.x * direction.y - start.y * direction.x;
+                float disc = radius * radius - lateral * lateral;
+                if (disc <= 0)
+                    continue;
+                float t = ahead - std::sqrt(disc);
+                hit(t, glm::normalize(start + t * direction));
+            }
+        }
+        if (first == length)
+            return position + travel;
+        position += direction * first;
+        travel = direction * (length - first);
+        travel -= normal * glm::dot(travel, normal);
+    }
+    return position;
+}
+
+float WalkerFall::advance(float feet, float support, float snap)
+{
+    constexpr float dt = float(Step::seconds);
+    float next = feet - (speed + 4.905f * dt) * dt;
+    if (next <= support || (speed == 0 && feet - support <= snap)) {
+        speed = 0;
+        return support;
+    }
+    speed += 9.81f * dt;
+    return next;
+}
+
 bool Footprint::contains(float x, float z, float margin) const
 {
     return x >= left + margin && x <= right - margin && z >= minZ + margin && z <= maxZ - margin;

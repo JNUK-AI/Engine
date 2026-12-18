@@ -382,46 +382,76 @@ package EngineDesign {
         subject system : Engine;
         doc /* Each play session shall own its system state. World systems may create and
                erase entities before each fixed tick. New behaviours shall run that tick.
-               Removed entities shall receive no subsequent updates. Deliver seven numbered
-               action presses once on the next fixed tick, including short frames.
-               Share runtime aperture fractions with behaviours after system updates.
-               Provide fixed-step animation cues, eased transitions, continuous
-               straight and banked flight legs with climb rates and level tracking cameras.
-               Released objects shall preserve their world pose, inherit velocity
-               and fall independently under gravity. Water entry shall trigger
-               one drifting splash on a moving wave surface.
-               Provide reusable heading-relative walking, articulated biped motion and
-               a switchable follow camera that preserves the walker pose when obstructed.
-               Report the landing position once per completed jointed step.
-               Jointed bipeds shall bend elbows and knees and step according to
-               resolved displacement, keeping the supporting foot level and
-               stationary on a flat floor throughout its stance. At running speed,
-               lengthen forward strides, lean into the run, flex the elbows
-               and allow brief airborne phases. Limit vertical body oscillation
-               on runs and inclines. On stair flights, plant each foot
-               independently on discrete treads. At fast stair speeds, take
-               two treads per step where reach and remaining travel permit.
-               Keep the walking viewpoint on the continuous incline. Retain level
-               strides on approach until the step onto the flight. Limit follow
-               distance for headroom and rising stairs behind the walker
-               without changing the requested pitch. Support rate-limited
-               follow yaw with immediate reversal and optional exponential
-               smoothing of bounded input. Decay to rest without queuing excess yaw.
-               Keep swing motion continuous and stance reach bounded when
-               switching between straight and diagonal travel.
-               Bound foot twist during sustained moving turns. When turning
-               in place, alternate small steps while keeping the supporting
-               shoe fixed, then settle both feet without translating the walker.
-               Projects shall compose floor obstacles, stair flights, sliding doors
-               and passenger lifts. A hinged door shall respond to proximity with
-               distinct opening and closing distances and pause before contact.
-               A multi-stop lift shall move one leg per request, reverse in transit,
-               protect intermediate wells and preserve rider clearance at each stop.
-               Walking queries shall account for finite rail
-               thickness on stairs and at landing entries and detect contact
-               between a circular walker and a convex obstacle outline.
-               Reversible drives shall pause at obstructions
-               and carry riders without allowing entry into an open shaft. */
+               Removed entities shall receive no subsequent updates. Deliver seven
+               numbered action presses once on the next fixed tick, including short
+               frames. Share runtime aperture fractions with behaviours after system
+               updates. */
+    }
+
+    requirement <R20> flightMotion {
+        subject system : Engine;
+        doc /* Provide fixed-step animation cues, eased transitions, continuous straight
+               and banked flight legs with climb rates and level tracking cameras. */
+    }
+
+    requirement <R21> payloadMotion {
+        subject system : Engine;
+        doc /* Released objects shall preserve their world pose, inherit velocity and fall
+               independently under gravity. Water entry shall trigger one drifting splash
+               on a moving wave surface. */
+    }
+
+    requirement <R22> bipedMotion {
+        subject system : Engine;
+        doc /* Provide heading-relative walking and articulated biped motion. Report the
+               landing position once per completed jointed step. Jointed bipeds shall bend
+               elbows and knees and step according to resolved displacement, keeping the
+               supporting foot level and stationary on a flat floor throughout its stance.
+               At running speed, lengthen forward strides, lean into the run, flex the
+               elbows and allow brief airborne phases. Limit vertical body oscillation on
+               runs and inclines. On stair flights, plant each foot independently on
+               discrete treads. At fast stair speeds, take two treads per step where reach
+               and remaining travel permit. Keep the walking viewpoint on the continuous
+               incline. Retain level strides on approach until the step onto the flight.
+               Keep swing motion continuous and stance reach bounded when switching
+               between straight and diagonal travel. Bound foot twist during sustained
+               moving turns. When turning in place, alternate small steps while keeping
+               the supporting shoe fixed, then settle both feet without translating the
+               walker. */
+    }
+
+    requirement <R23> cameraFollow {
+        subject system : Engine;
+        doc /* A switchable follow camera shall preserve the walker pose when obstructed.
+               Limit follow distance for headroom and rising stairs behind the walker
+               without changing the requested pitch. Support rate-limited follow yaw with
+               immediate reversal and optional exponential smoothing of bounded input.
+               Decay to rest without queuing excess yaw. */
+    }
+
+    requirement <R24> surfaceClearance {
+        subject system : Engine;
+        doc /* Projects shall compose floor obstacles and stair flights. Walking queries
+               shall account for finite rail thickness on stairs and at landing entries
+               and detect contact between a circular walker and a convex obstacle outline.
+               */
+    }
+
+    requirement <R25> doorAndLift {
+        subject system : Engine;
+        doc /* Projects shall compose sliding doors and passenger lifts. A hinged door
+               shall respond to proximity with distinct opening and closing distances and
+               pause before contact. A multi-stop lift shall move one leg per request,
+               reverse in transit, protect intermediate wells and preserve rider clearance
+               at each stop. Reversible drives shall pause at obstructions and carry
+               riders without allowing entry into an open shaft. */
+    }
+
+    requirement <R26> walkerDynamics {
+        subject system : Engine;
+        doc /* Sweep a circular walker against finite walls and posts within body height.
+               Stop at the first contact and slide along it. Integrate unsupported descent
+               under gravity in fixed ticks and stop on the supporting floor. */
     }
 
     requirement <R12> modelProtocol {
@@ -479,6 +509,13 @@ package EngineDesign {
     assert satisfy modelPreview by editor;
     assert satisfy modelHost by editor;
     assert satisfy worldSystems by player;
+    assert satisfy flightMotion by player;
+    assert satisfy payloadMotion by player;
+    assert satisfy bipedMotion by player;
+    assert satisfy cameraFollow by player;
+    assert satisfy surfaceClearance by player;
+    assert satisfy doorAndLift by player;
+    assert satisfy walkerDynamics by player;
     assert satisfy hierarchy by editor;
     assert satisfy edits by editor;
     assert satisfy modules by editor;
@@ -545,23 +582,53 @@ package EngineDesign {
     }
     verification def WorldSystems {
         subject sut : Engine;
-        doc /* Check cue boundaries and restart, path tangency, climb rates and banking,
-               tracking offsets, independent payload motion, rejected releases,
-               wave height, splash contact, drift and expiry. */
-        doc /* Check walking direction, opposing limb motion and camera restoration
-               across held input and obstruction. Measure joint flexion, planted feet
-               and single-tick landing reports during forward, reverse and lateral strides at different headings.
-               Check two-tread intervals on fast ascent and descent and single steps after slowing.
-               Measure running cadence, flight, lean, elbow bend and body travel relative to level and inclined floors.
-               Check stationary turns, planted toe and heel, settling, rapid turns, decay after saturation, diagonal transitions, reversals, stance stability, approach strides, follow pitch under limited headroom, sightlines above rising treads and successive stance heights on ascent and descent, floor and stair clearance,
-               rail ends and unobstructed exits on rotated stairs, convex edge and corner
-               contact in either winding order, blocked and reversed motion, passenger height and shaft access.
-               Exercise door hysteresis and obstruction, a multi-level lift with
-               unequal intervals, intermediate starts, reversal, clearance and
-               disconnected legs. Create and remove entities in a world system and count callbacks
-               in the same tick. Check that parameter edits preserve callback
-               state and a fresh session resets system state. Check delivery of pending seven-bit actions and aperture updates. */
+        doc /* Check registration order, same-tick creation and removal, parameter edits,
+               session reset, seven action edges and aperture updates. */
         objective { verify worldSystems; }
+    }
+    verification def FlightMotion {
+        subject sut : Engine;
+        doc /* Check cue boundaries, restart, transitions, path tangency, climb rates,
+               banking and tracking offsets. */
+        objective { verify flightMotion; }
+    }
+    verification def PayloadMotion {
+        subject sut : Engine;
+        doc /* Check rejected releases, independent payloads, wave contact, splash drift
+               and expiry. */
+        objective { verify payloadMotion; }
+    }
+    verification def BipedMotion {
+        subject sut : Engine;
+        doc /* Check heading, joint angles, footfall events, planted feet, running
+               cadence, turns, diagonal transitions, stair approaches and single or double
+               tread contacts. */
+        objective { verify bipedMotion; }
+    }
+    verification def CameraFollow {
+        subject sut : Engine;
+        doc /* Check headroom, stair sightlines, pitch preservation, bounded yaw, reversal
+               and decay. */
+        objective { verify cameraFollow; }
+    }
+    verification def SurfaceClearance {
+        subject sut : Engine;
+        doc /* Check rotated stairs, rail endpoints, lateral exits and convex edges and
+               corners in either winding order. */
+        objective { verify surfaceClearance; }
+    }
+    verification def DoorAndLift {
+        subject sut : Engine;
+        doc /* Check door hysteresis and obstruction, reversal, unequal lift intervals,
+               intermediate starts, passenger clearance, shaft protection and disconnected
+               legs. */
+        objective { verify doorAndLift; }
+    }
+    verification def WalkerDynamics {
+        subject sut : Engine;
+        doc /* Check thin wall crossings, sliding, corners, posts, overhead clearance,
+               free fall, landing and reset. */
+        objective { verify walkerDynamics; }
     }
     verification def Hierarchy {
         subject sut : Engine;
