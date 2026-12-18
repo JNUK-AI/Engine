@@ -459,11 +459,18 @@ inline void atlantic(Geometry& g)
         return Engine::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0x647f8d), fade),
             glm::mix(.08f, 1.f, fade), 1, coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
     };
-    for (float x = -extent; x < extent; x += 6) {
-        for (float z = -extent; z < extent; z += 2) {
-            // Let the ship shade the waves. Blend back to the fixed horizon colour offshore.
-            g.patch({ sea(x, z), sea(x + 6, z), sea(x + 6, z + 2), sea(x, z + 2) });
+    // Preserve the fine grid around the hull. Offshore, the material carries
+    // the short-wave detail. Shared coordinate steps keep every seam watertight.
+    for (float x = -extent; x < extent;) {
+        float nextX = x + (x < -48 || x >= 48 ? 18 : 6);
+        for (float z = -extent; z < extent;) {
+            float nextZ = z + (z < -128 || z >= 128 ? 4 : 2);
+            // This grid-aligned opening stays inside the waterline belt, even at wave troughs.
+            if (x < -12 || x >= 12 || z < -46 || z >= 44)
+                g.patch({ sea(x, z), sea(nextX, z), sea(nextX, nextZ), sea(x, nextZ) });
+            z = nextZ;
         }
+        x = nextX;
     }
 }
 }

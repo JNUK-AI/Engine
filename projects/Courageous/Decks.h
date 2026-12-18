@@ -15,6 +15,8 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
         if (level == s.aftLevel && level > s.foreLevel)
             openings.push_back({ s.x - stairHalf, s.x + stairHalf, s.aft - run, s.aft });
     }
+    if (level == gallery)
+        openings.push_back(machineryWell);
     if (level == flight) {
         for (float z : liftStations) {
             for (Bounds section : liftSections)
@@ -81,7 +83,7 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
 inline void companionways(Geometry& g)
 {
     for (Stairs stair : stairs) {
-        auto [x, z, aft, fore, name] = stair;
+        auto [x, z, aft, fore, name, origin] = stair;
         float high = std::max(aft, fore);
         float low = std::min(aft, fore);
         float back = high == aft ? z - run : z;
@@ -111,9 +113,9 @@ inline void companionways(Geometry& g)
         if (high != bridge) {
             g.rail({ x - stairHalf, high, back }, { x + stairHalf, high, back }, brass);
             g.sign(name, { x, high + .73f, back + .06f }, .07f);
-            g.sign(high == flight ? "FLIGHT" : high == upper ? "UPPER"
-                                                             : "LOWER",
-                { x - stairHalf - .18f, low + .75f, back - .06f }, .034f, { -1, 0, 0 });
+            // Below the crew deck the port rail is close against the tank lining.
+            float edge = x + (high <= mess ? stairHalf : -stairHalf);
+            g.sign(origin, { edge, low + .75f, back - .06f }, .034f, { -1, 0, 0 });
         } else
             g.sign(name, { x, high - .4f, z - run + .07f }, .07f);
         // The landing slab already closes the top of this end wall.
@@ -396,6 +398,73 @@ inline void serviceGallery(Geometry& g, float level, float side)
     section(hangarAft - .6f);
 }
 
+constexpr float uptakeStations[] = { -24, -20, -16, -12, -6, 6 };
+
+/// @brief Route boiler exhaust past the starboard hangar wall.
+/// @details Six lower casings feed a common overhead collector. Three risers under the
+/// island leave the outer lobby and the transverse doorways open.
+/// @param g Gallery mesh receiving the plated casings.
+/// @param path Walking constraints for the narrow lobby.
+/// @param level Hangar floor elevation in metres.
+inline void uptakes(Geometry& g, Passage& path, float level)
+{
+    if (level == lower)
+        g.box({ grey, Finish::Plate }, { 8.69f, level + 4.12f, -9 }, { 1.86f, 1.52f, 34 }, 0, Caps::Bottom);
+    for (float z : uptakeStations) {
+        if (level == upper && (z < -16 || z > -6))
+            continue;
+        constexpr float x = 8.62f;
+        path.block(level, x, z, 1.84f, 3.6f);
+        g.box({ grey, Finish::Plate }, { x, level + 2.44f, z }, { 1.84f, 4.88f, 3.6f }, 0, Caps::None);
+        for (float h : { .18f, 2.82f })
+            g.box(steel, { x, level + h, z }, { 1.94f, .12f, 3.7f });
+        // Bolted inspection cover on the lobby face.
+        g.box(dark, { 9.56f, level + 1.46f, z }, { .06f, 1.58f, 1.32f });
+        g.box(steel, { 9.6f, level + 1.46f, z }, { .05f, 1.48f, 1.22f });
+        for (float dz : { -.54f, .54f })
+            for (int i = 0; i < 5; ++i)
+                g.box(grey, { 9.63f, level + .8f + i * .33f, z + dz }, { .04f, .07f, .07f });
+        if (z == -16)
+            g.sign("UPTAKE", { 9.63f, level + 1.55f, z }, .04f, { 0, 0, -1 });
+    }
+}
+
+/// @brief Suspend a fire curtain and the upper hangar wing store.
+/// @details The rolled screen spans the space between raised galleries. The store
+/// hangs from the deckhead aft of the forward lift, clear of the aircraft.
+/// @param g Hangar fittings mesh.
+/// @param level Floor elevation in metres.
+inline void overheadStores(Geometry& g, float level)
+{
+    float y = level + 3.98f;
+    g.tube({ dark, Finish::Cloth }, { -6.28f, y, 52 }, { 6.28f, y, 52 }, .29f, 16);
+    g.box({ rgb(0x958367), Finish::Cloth }, { 0, y - .31f, 52.25f }, { 12.42f, .6f, .05f });
+    g.box(steel, { 0, y - .6f, 52.25f }, { 12.54f, .09f, .1f });
+    for (float side : { -1.f, 1.f }) {
+        g.box(steel, { side * 6.28f, y + .15f, 52 }, { .15f, .78f, .74f });
+        g.box(grey, { side * 6.28f, y + .68f, 52 }, { .12f, .42f, .18f });
+    }
+    if (level != upper)
+        return;
+    for (float x : { -2.22f, 0.f, 2.22f })
+        g.box(steel, { x, -1.29f, -5 }, { .16f, .14f, 8 });
+    g.box(steel, { 0, -1.26f, -1.08f }, { 4.6f, .44f, .16f });
+    for (float z : { -8.f, -5.f, -2.f }) {
+        g.box(grey, { 0, -1.41f, z }, { 4.84f, .12f, .14f });
+        for (float side : { -1.f, 1.f })
+            g.box(grey, { side * 2.36f, -.85f, z }, { .12f, 1.1f, .14f });
+    }
+    for (float x : { -1.f, 1.f }) {
+        g.box({ pale, Finish::Cloth }, { x, -1.11f, -5 }, { 1.72f, .22f, 7.6f });
+        for (float z : { -8.f, -5.f, -2.f })
+            g.box(timber, { x, -1.29f, z }, { 1.96f, .14f, .16f });
+        for (int i = -5; i <= 5; ++i)
+            g.box(grey, { x, -1.227f, -5 + i * .64f }, { 1.7f, .022f, .025f });
+        g.tube({ pale, Finish::Cloth }, { x - .86f, -1.11f, -8.8f }, { x - .86f, -1.11f, -1.2f }, .11f, 12);
+    }
+    g.sign("WING STORE", { 0, -1.26f, -.98f }, .054f);
+}
+
 /// @brief Fit out a hangar and its side galleries.
 /// @details Builds walls and fittings against the shared stair layout and records obstructions as it goes.
 /// @param g Mesh receiving the interior.
@@ -406,6 +475,8 @@ inline void hangar(Geometry& g, Passage& path, float level)
     float mid = (hangarFore + hangarAft) / 2;
     float span = hangarAft - hangarFore;
     constexpr float height = 4.88f;
+    uptakes(g, path, level);
+    overheadStores(g, level);
     Portholes ports { level + 1.66f, .22f, { } };
     for (float z = hangarFore + 3; z < hangarAft; z += 4)
         ports.stations.push_back(z);
@@ -487,6 +558,114 @@ inline void hangar(Geometry& g, Passage& path, float level)
     g.sign("AFT", { level == lower ? 9.5f : 0.f, level + 2, hangarAft - .14f }, .17f, { -1, 0, 0 });
 }
 
+/// @brief Furnish the compartments identified in the longitudinal section.
+/// @details Fit the existing room bays from the passage outwards. Keep the central
+/// doorway and the transverse routes between compartments clear.
+/// @param g Accommodation mesh.
+/// @param path Collision footprints for partitions and furniture.
+/// @param side Negative on port and positive on starboard.
+/// @param z Bay centre in metres aft of midships.
+/// @return Door legend, or an empty view for the standard berths and mess tables.
+inline std::string_view compartment(Geometry& g, Passage& path, float side, float z)
+{
+    auto fitting = [&](Paint paint, float x, float offset, float width, float depth, float height) {
+        path.block(mess, side * x, z + offset, width, depth);
+        g.box(paint, { side * x, mess + height / 2, z + offset }, { width, height, depth }, 0, Caps::Top);
+    };
+    if ((z == 0 || z == -18) && side > 0) {
+        // The uptakes turn outboard beneath the lower hangar.
+        for (float station : uptakeStations) {
+            if ((station < -9) != (z == -18))
+                continue;
+            float centre = std::clamp(station - z, -5.2f, 5.2f);
+            fitting({ steel, Finish::Plate }, 5.1f, centre, 5.4f, 2.6f, 1.15f);
+            g.tube(grey, { 5, mess + .9f, z + centre }, { 8.62f, lower, station }, .85f, 12);
+            for (float x : { 3.f, 4.5f, 6.f, 7.5f })
+                g.box(dark, { x, mess + .6f, z + centre }, { .1f, 1.18f, 2.66f });
+        }
+        return "UPTAKES";
+    }
+    if (z == 0 || (z == -36 && side > 0)) {
+        bool smith = z == 0;
+        for (float row : { -4.f, 4.f }) {
+            fitting(steel, 5.2f, row, 4.8f, 1.2f, .85f);
+            g.box(timber, { side * 5.2f, mess + .91f, z + row }, { 4.94f, .12f, 1.32f });
+            if (smith) {
+                g.box(dark, { -4, mess + 1.08f, row }, { .4f, .22f, .3f });
+                g.box(steel, { -4, mess + 1.27f, row }, { .72f, .16f, .34f });
+                g.tube(steel, { -4.36f, mess + 1.26f, row }, { -4.74f, mess + 1.26f, row }, .14f, 10, .025f);
+            } else {
+                g.tube(teal, { 4, mess + 1.32f, z + row }, { 5.6f, mess + 1.32f, z + row }, .36f, 16);
+                for (float x : { 4.1f, 5.5f })
+                    g.tube(steel, { x, mess + 1.32f, z + row }, { x + .08f, mess + 1.32f, z + row }, .4f, 16);
+            }
+        }
+        return smith ? "SMITH" : "MOTORS";
+    }
+    if (z == 18) {
+        for (float row : { -5.f, -2.f, 2.f, 5.f }) {
+            fitting(steel, 6, row, 2, 1, .14f);
+            for (float direction : { -1.f, 1.f }) {
+                g.box(pale, { side * 6, mess + .36f, z + row + direction * .46f }, { 2, .44f, .08f });
+                g.box(pale, { side * 6 + direction * .96f, mess + .36f, z + row }, { .08f, .44f, .84f });
+            }
+            g.tube(dark, { side * 6.75f, mess + .14f, z + row }, { side * 6.75f, mess + .15f, z + row }, .065f, 12);
+            for (float offset : { -.22f, .22f }) {
+                Point tap(side * 7.14f, mess + .86f, z + row + offset);
+                g.tube(brass, tap - Point(0, .86f, 0), tap, .034f);
+                g.tube(brass, tap, tap - Point(side * .34f, 0, 0), .034f);
+            }
+        }
+        return "BATHS";
+    }
+    if (z == 54) {
+        for (float x : { 4.f, 7.86f }) {
+            for (float row : { -4.f, 4.f }) {
+                path.block(mess, side * x, z + row, .86f, 5);
+                for (float end : { row - 2.45f, row + 2.45f })
+                    g.box(steel, { side * x, mess + 1, z + end }, { .86f, 2, .08f });
+                for (float h : { .14f, .64f, 1.14f, 1.64f }) {
+                    g.box(steel, { side * x, mess + h, z + row }, { .84f, .06f, 4.9f });
+                    for (int i = -2; i <= 2; ++i) {
+                        Point crate(side * x, mess + h + .21f, z + row + i * .92f);
+                        g.box(timber, crate, { .72f, .36f, .84f });
+                        // Paint the markings on the aisle face without buried box faces.
+                        Point face = crate - Point(side * .365f, 0, 0);
+                        auto mark = [&](Paint colour, float offset, float width, float height) {
+                            Point a = face + Point(0, -height / 2, offset - width / 2);
+                            Point up(0, height, 0), along(0, 0, width);
+                            g.quad(colour, a, a + up, a + up + along, a + along);
+                        };
+                        for (float strap : { -.29f, .29f })
+                            mark(dark, strap, .045f, .36f);
+                        mark(pale, 0, .24f, .12f);
+                    }
+                }
+            }
+        }
+        return "STORE";
+    }
+    if (z == 36 || z == 72) {
+        for (float offset : { -2.f, 2.f })
+            bulkhead(g, path, mess, side * 6.1f, z + offset, 4.5f, .12f, 2.5f);
+        for (float row : { -4.5f, 0.f, 4.5f }) {
+            fitting(timber, 7.65f, row, 1.08f, 2.28f, .42f);
+            g.box({ grey, Finish::Cloth }, { side * 7.65f, mess + .54f, z + row }, { 1, .24f, 2.2f });
+            g.box({ white, Finish::Cloth }, { side * 7.65f, mess + .73f, z + row - .8f }, { .86f, .14f, .42f });
+            fitting(timber, 4.6f, row - 1.4f, 1.32f, .68f, .82f);
+            for (float h : { .16f, .42f, .68f }) {
+                g.box(timber, { side * 4.6f, mess + h, z + row - 1.04f }, { 1.22f, .22f, .055f });
+                for (float x : { 4.24f, 4.96f })
+                    g.tube(brass, { side * x, mess + h, z + row - 1.02f }, { side * x, mess + h, z + row - .95f }, .035f);
+            }
+            fitting(timber, 5.9f, row - 1.4f, .92f, .74f, 1.94f);
+            g.tube(brass, { side * 5.65f, mess + 1, z + row - 1.04f }, { side * 5.65f, mess + 1, z + row - .94f }, .046f);
+        }
+        return "CABINS";
+    }
+    return { };
+}
+
 /// @brief Build the mess and berth spaces.
 /// @details Coordinates exterior openings with the crew passage and records the footprints of walls and
 /// furniture.
@@ -521,9 +700,12 @@ inline void accommodation(Geometry& g, Passage& path, const Portholes& ports)
             for (float offset : { -4.f, 4.f })
                 bulkhead(g, path, mess, side * 1.8f, z + offset, .14f, 6, 2.5f);
             g.box(teal, { side * 1.8f, mess + 2.28f, z }, { .18f, .44f, 2 });
-            g.sign(bunks ? "BERTH" : "MESS", { side * 1.68f, mess + 2.28f, z }, .049f, { 0, 0, side });
+            std::string_view legend = compartment(g, path, side, z);
+            g.sign(legend.empty() ? (bunks ? "BERTH" : "MESS") : legend, { side * 1.68f, mess + 2.28f, z }, .049f, { 0, 0, side });
             for (float row : { z - 4.5f, z - 1.5f, z + 1.5f, z + 4.5f }) {
                 g.ceilingLamp({ x, mess + 2.5f, row }, 1, .24f);
+                if (!legend.empty())
+                    continue;
                 if (bunks) {
                     for (float bed : { -6.95f, -3.1f }) {
                         path.block(mess, bed, row, 2.22f, .88f);

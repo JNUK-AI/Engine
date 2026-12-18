@@ -26,6 +26,9 @@ constexpr float flight = 0;
 constexpr float upper = -5.18f;
 constexpr float lower = -10.36f;
 constexpr float mess = -13.16f;
+constexpr float mainDeck = -16;
+constexpr float gallery = -19;
+constexpr float machineryFloor = -22.1f;
 constexpr float water = -17;
 constexpr float eyes = 1.65f;
 constexpr float radius = .3f;
@@ -47,15 +50,19 @@ struct Stairs {
     float aftLevel; ///< Aft elevation in metres.
     float foreLevel; ///< Forward elevation in metres.
     const char* destination; ///< Static text for the stair sign.
+    const char* origin; ///< Return sign at the lower landing, empty at the bridge.
 };
 constexpr Stairs stairs[] = {
-    { -10, 28, flight, upper, "HANGARS" },
-    { -10, 18, upper, lower, "LOWER" },
-    { -10, 8, lower, mess, "MESS" },
-    { -10, -32, flight, upper, "HANGARS" },
-    { -10, -42, upper, lower, "LOWER" },
-    { -10, -52, lower, mess, "MESS" },
-    { 8, -14, flight, bridge, "BRIDGE" }
+    { -10, 28, flight, upper, "HANGARS", "FLIGHT" },
+    { -10, 18, upper, lower, "LOWER", "UPPER" },
+    { -10, 8, lower, mess, "MESS", "LOWER" },
+    { -10, -32, flight, upper, "HANGARS", "FLIGHT" },
+    { -10, -42, upper, lower, "LOWER", "UPPER" },
+    { -10, -52, lower, mess, "MESS", "LOWER" },
+    { -9.7f, -12, mess, mainDeck, "MAIN", "MESS" },
+    { -9.7f, -22, mainDeck, gallery, "DYNAMOS", "MAIN" },
+    { -9.7f, -32, gallery, machineryFloor, "PLANT", "DYNAMOS" },
+    { 8, -14, flight, bridge, "BRIDGE", "" }
 };
 
 /// @brief Bound a rectangular footprint in ship coordinates.
@@ -102,11 +109,17 @@ inline float forecastleHalf(float z)
     return z < -91 ? .2f + 10.f * (z + length / 2) / (length / 2 - 91) : 11.6f + .056f * (z - hangarFore);
 }
 
+// Leave room for the double bottom and the side tanks inside the turn of the bilge.
+constexpr Bounds machineryArea { -11.04f, 11.04f, -44, 42 };
+constexpr Bounds machineryWell { -7, 7, -26, 39 };
 constexpr Platform decks[] = {
     { flight, { -flightWidth / 2, flightWidth / 2, flightFore, flightAft } },
     { upper, { -12, 12, hangarFore, hangarAft } },
     { lower, { -12, 12, hangarFore, hangarAft } },
     { mess, { -11.8f, 11.8f, -65, 78 } },
+    { mainDeck, machineryArea },
+    { gallery, machineryArea },
+    { machineryFloor, machineryArea },
     { bridge, { 6.85f, 15, -32, -20 } },
 };
 

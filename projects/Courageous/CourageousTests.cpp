@@ -525,7 +525,7 @@ TEST_F(DeckWalk, ForwardStairsAndBerthAccess)
 }
 
 /// @brief Check accommodation sign visibility.
-/// @details Traces from the passage to lettering on the berth and mess boards.
+/// @details Traces from the passage to the room boards, including the forward berths and mess.
 TEST_F(DeckWalk, BerthAndMessSignsAreVisibleFromThePassage)
 {
     const std::vector<Vertex>& mesh = *registry.mesh("Ship accommodation");
@@ -831,7 +831,16 @@ TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
     check("Centreline under wing shadow", { .04f, .036f, 20.15f }, up);
     check("Swordfish fuselage roundel", { 5.53f, 1.429f, 23.945f }, starboard, .03f);
     check("Swordfish wing roundel", { 10.15f, 3.75f, 19.48f }, up, .03f);
-    check("Lower bunk frame", { -4.115f, -12.65f, -1.1f }, aft);
+    // Sample both sides of the boiler casing below the drum centre and
+    // the turbine end plates where the horizontal flange meets them.
+    for (float side : { -1.f, 1.f }) {
+        check("Boiler casing", { -4.57f, -19.98f, -21 + side * 2.4f }, side * aft, .015f);
+        check("Turbine end", { -4.07f, -20.21f, side < 0 ? 14.04f : 18.72f }, side * aft, .009f);
+    }
+    check("Boiler drum above casing", { -4.57f, -19.05f, -23.38f }, -aft);
+    check("Boiler dial", { -4.91f, -19.6f, -23.53f }, -aft);
+    check("Reduction gear", { -4.04f, -19.93f, 22.14f }, aft);
+    check("Lower bunk frame", { -4.115f, -12.65f, -55.1f }, aft);
     for (float level : { -5.18f, -10.36f }) {
         check("Hangar door jamb", { 7.76f, level + 2.55f, 21.21f }, starboard);
         check("Gallery paint", { 7.72f, level + .75f, 3 }, starboard, .015f);
@@ -842,4 +851,118 @@ TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
     for (float x : { 10.2f, 13.8f })
         check("Nameplate clear of pipes", { x, 2.26f, 5.025f }, aft, .015f);
     check("Sea at the edge of the waves", { 229, -17, 190.54f }, up, .16f);
+}
+
+/// @brief Compare the two hangar sections with the illustrated carrier.
+/// @details Probe the starboard casing, clear outer lobby, wing store and raised fire screen.
+TEST_F(DeckWalk, UptakesAndHangarStores)
+{
+    for (const char* key : { "Upper gallery", "Lower gallery" }) {
+        float eye = key == std::string_view("Upper gallery") ? -3.53f : -8.71f;
+        EXPECT_TRUE(crosses(key, { 8, eye, -16 }, { 9.7f, eye, -16 }));
+        EXPECT_FALSE(crosses(key, { -8, eye, -16 }, { -9.7f, eye, -16 }));
+        EXPECT_FALSE(crosses(key, { 10, eye, -28 }, { 10, eye, 10 }));
+        EXPECT_TRUE(crosses(key, { 2, eye + 2, 51 }, { 2, eye + 2, 53 }));
+        EXPECT_FALSE(crosses(key, { 2, eye, 51 }, { 2, eye, 53 }));
+    }
+    for (float station : { -24.f, -20.f, -16.f, -12.f, -6.f, 6.f }) {
+        EXPECT_TRUE(crosses("Ship accommodation", { 8.06f, -11.9f, station + .07f }, { 8.06f, -10.72f, station + .07f })) << station;
+        EXPECT_TRUE(crosses("Lower gallery", { 8, -8.71f, station }, { 9.7f, -8.71f, station })) << station;
+    }
+    EXPECT_TRUE(crosses("Upper gallery", { .3f, -1.6f, -5 }, { .3f, -.9f, -5 }));
+    EXPECT_FALSE(crosses("Lower gallery", { .3f, -6.78f, -5 }, { .3f, -6.08f, -5 }));
+}
+
+/// @brief Check the section's different crew spaces.
+/// @details Probe a bath rim, cabin partition and store shelf at separate stations.
+TEST_F(DeckWalk, CrewFittingsFollowStation)
+{
+    EXPECT_TRUE(crosses("Ship accommodation", { 6, -12.62f, 15 }, { 6, -12.62f, 16 }));
+    EXPECT_FALSE(crosses("Ship accommodation", { 6, -12.4f, 16 }, { 6, -12.9f, 16 }));
+    EXPECT_TRUE(crosses("Ship accommodation", { -6, -11.5f, 33 }, { -6, -11.5f, 35 }));
+    EXPECT_TRUE(crosses("Ship accommodation", { 7.9f, -12.2f, 57 }, { 7.9f, -11.8f, 57 }));
+}
+
+/// @brief Check the working width of the starboard lobby.
+/// @details Walk along the casing, try to enter it and step through the next doorway.
+TEST_F(DeckWalk, UptakeStopsWalkerButLeavesLobbyOpen)
+{
+    walk(port, 240);
+    walk(forward, 800);
+    walk(-port, 800);
+    EXPECT_NEAR(walk(forward, 1440).z, -16, .05);
+    EXPECT_NEAR(walk(port, 60).x, 9.84, .04);
+    walk(forward, 560);
+    EXPECT_NEAR(walk(port, 160).x, 5.84, .05);
+}
+
+/// @brief Follow the port companionways into the machinery spaces.
+/// @details Visit the forward generators, boilers and aft turbines, test the machinery
+/// collision boundaries and return to the crew deck by the same stairs.
+TEST_F(DeckWalk, MachineryRoundTrip)
+{
+    walk(port, 240);
+    EXPECT_NEAR(walk(forward, 2400).y, -14.35, .02); // Main deck at -20 m.
+    EXPECT_NEAR(walk(forward, 400).y, -17.35, .02); // Lower gallery at -30 m.
+    glm::vec3 bottom = walk(forward, 400);
+    EXPECT_NEAR(bottom.y, -20.45, .02);
+    EXPECT_NEAR(bottom.z, -40, .04);
+    walk(-port, 80); // Follow the port aisle clear of the stair casing.
+    EXPECT_NEAR(walk(-forward, 760).z, -21, .05);
+    glm::vec3 boiler = walk(-port, 200);
+    EXPECT_LT(boiler.x, -6.5);
+    EXPECT_GT(boiler.x, -7.7);
+    walk(port, 240);
+    EXPECT_NEAR(walk(-port, 116).x, -7.7, .15);
+    EXPECT_NEAR(walk(-forward, 1560).z, 18, .06);
+    EXPECT_LT(walk(-port, 220).x, -6);
+    walk(port, 240);
+    walk(-port, 100);
+    EXPECT_NEAR(walk(forward, 2320).z, -40, .08);
+    walk(port, 200);
+    walk(-port, 28);
+    EXPECT_NEAR(walk(-forward, 1600).y, -11.51, .02);
+}
+
+/// @brief Verify the dry volume and stair headroom below the crew spaces.
+/// @details Trace all three descents, the lower gallery opening and its guard.
+/// Check the sea still surrounds the ship outside the casing.
+TEST_F(DeckWalk, DryMachinerySpaces)
+{
+    EXPECT_FALSE(crosses("North Atlantic", { -10, -15, -25 }, { -10, -20, -25 }));
+    EXPECT_TRUE(crosses("North Atlantic", { -15, -15, -25 }, { -15, -20, -25 }));
+    for (float z : { -35.f, -21.f, 18.f }) {
+        EXPECT_FALSE(crosses("North Atlantic", { 1, -15, z }, { 1, -20, z }));
+    }
+    ASSERT_GT(extent("Machinery spaces").z, 80);
+    for (glm::vec3 p : { glm::vec3(-10, -11.51, -12), glm::vec3(-10, -14.35, -22), glm::vec3(-10, -17.35, -32) }) {
+        float drop = p.z == -12 ? 2.84f : p.z == -22 ? 3.f
+                                                     : 3.1f;
+        for (const Draw& draw : extract(draft, { }).draws) {
+            glm::mat4 inverse = glm::inverse(draw.model);
+            glm::vec3 from(inverse * glm::vec4(p, 1));
+            glm::vec3 to(inverse * glm::vec4(p - glm::vec3(0, drop, 6), 1));
+            EXPECT_FALSE(crosses(draw.surface.key.c_str(), from, to)) << draw.surface.key;
+        }
+    }
+    EXPECT_FALSE(crosses("Machinery spaces", { -2.5f, -18, 16 }, { -2.5f, -20, 16 }));
+    EXPECT_TRUE(crosses("Machinery spaces", { -8, -18, 16 }, { -8, -20, 16 }));
+    EXPECT_TRUE(crosses("Machinery spaces", { -8, -18.52f, 16 }, { -6, -18.52f, 16 }));
+}
+
+/// @brief Check access and containment around the open machinery well.
+/// @details Follow the port gallery aft and try to walk through its rail. Probe the
+/// intermediate boiler divisions and the forward fuel risers separately.
+TEST_F(DeckWalk, MachineryGalleryAndBoilerDivisions)
+{
+    walk(port, 240);
+    walk(forward, 2800);
+    walk(-port, 80);
+    EXPECT_NEAR(walk(-forward, 1200).z, 0, .05);
+    EXPECT_NEAR(walk(-port, 100).x, -7.3f, .04f);
+    for (float z : { -16.5f, -7.5f, 1.5f }) {
+        EXPECT_TRUE(crosses("Machinery spaces", { 2, -20.5f, z - .4f }, { 2, -20.5f, z + .4f }));
+        EXPECT_FALSE(crosses("Machinery spaces", { -8, -20.5f, z - .4f }, { -8, -20.5f, z + .4f }));
+    }
+    EXPECT_TRUE(crosses("Machinery spaces", { 5.3f, -20.5f, -35 }, { 6.3f, -20.5f, -35 }));
 }

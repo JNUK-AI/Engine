@@ -1,6 +1,7 @@
 #include "Aircraft.h"
 #include "Decks.h"
 #include "Exterior.h"
+#include "Machinery.h"
 
 namespace Engine {
 void extendProject(Registry& registry)
@@ -24,6 +25,8 @@ void extendProject(Registry& registry)
     }
     accommodation(mesh, path, crewPorts);
     mesh.publish(registry, "Ship accommodation");
+    machinery(mesh, path);
+    mesh.publish(registry, "Machinery spaces");
     fittings(mesh);
     forecastle(mesh, path);
     mesh.publish(registry, "Flying-off deck");

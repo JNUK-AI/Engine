@@ -54,7 +54,8 @@ struct Portholes {
         Point out(side, 0, 0);
         float depth = outside - inside;
         float rim = aperture * 1.5f;
-        constexpr int segments = 32;
+        // Three facets per bolt interval keep all eight fasteners on each rim.
+        constexpr int segments = 24;
         auto radial = [](int i) {
             float angle = (i % segments) * glm::two_pi<float>() / segments;
             return Point(0, std::sin(angle), std::cos(angle));
@@ -75,7 +76,7 @@ struct Portholes {
             band(dark, .012f, aperture, depth, aperture);
             band(steel, depth, aperture, depth, rim);
             band(dark, depth, rim, depth - .1f, rim);
-            if (i % 4 == 2) {
+            if (i % (segments / 8) == 1) {
                 Point bolt = centre + a * (aperture * 1.34f);
                 g.tube(brass, bolt + out * .002f, bolt - out * .009f, aperture * .055f, 6);
             }
