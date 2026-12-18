@@ -23,6 +23,12 @@ enum class Finish : unsigned {
     OutsidePaint,
     OutsidePlate,
     FlightBoards,
+    WingUnderside,
+    WingCamouflage,
+    UpperWing,
+    LowerWing,
+    Airframe,
+    Alloy,
     Panorama
 };
 
@@ -35,6 +41,8 @@ enum class Finish : unsigned {
 /// @return Repeating UV coordinates in tiles.
 inline glm::vec2 coordinates(Finish finish, Point p, Point n)
 {
+    if (finish == Finish::Airframe)
+        return { (p.z + 2) / 10, p.y / 3 };
     n = glm::abs(n);
     glm::vec2 uv = n.y > std::max(n.x, n.z) ? glm::vec2(p.x, p.z)
         : n.x > n.z                         ? glm::vec2(p.z, p.y)
@@ -144,6 +152,35 @@ namespace Texture {
         float grit = grain(unsigned(u * size), unsigned(v * size));
         float broad = noise(u, v, 5, 7);
         float wear = .5f * broad + .3f * noise(u, v, 19, 23) + .2f * noise(u, v, 73, 71);
+        if (finish == Finish::Alloy)
+            return { Point(.99f + .12f * wear + .04f * grit), .38f + .24f * wear, .12f * wear + .025f * grit, .48f };
+        if (finish >= Finish::WingUnderside && finish <= Finish::Airframe) {
+            // Paint into the skin so the markings follow the ribs and cannot float or cast shadows.
+            bool wing = finish != Finish::Airframe;
+            float x = wing ? 7 * u : 10 * u - 2;
+            float y = wing ? 2.2f * (v - .5f) : 3 * v;
+            float radius = wing ? std::hypot(x - 5.45f, y) / .72f : std::hypot(x - 3.9f, y - 1.37f) / .46f;
+            float rib = wing ? glm::smoothstep(.87f, 1.f, std::cos(22 * glm::two_pi<float>() * u)) : 0;
+            float seam = wing && x > 3.4f && (std::abs(y - .54f) < .009f || (y > .54f && std::abs(x - 3.45f) < .014f)) ? 1 : 0;
+            if (!wing) {
+                float station = glm::fract(x * 1.25f);
+                float stringer = glm::fract((y + .15f * x) * 5);
+                seam = station < .022f ? .48f : 0;
+                rib = glm::smoothstep(.82f, 1.f, std::cos(glm::two_pi<float>() * stringer));
+            }
+            Point paint(.81f, .83f, .8f);
+            if (finish == Finish::UpperWing || finish == Finish::WingCamouflage)
+                paint = glm::mix(Point(.29f, .34f, .38f), Point(.4f, .44f, .35f), glm::smoothstep(-.04f, .04f, noise(u, v, 6, 3) + .13f * broad));
+            if (radius < 1 && finish != Finish::WingCamouflage && finish != Finish::WingUnderside) {
+                bool top = finish == Finish::UpperWing;
+                paint = radius < (top ? .39f : .22f) ? Point(.72f, .11f, .09f)
+                    : !top && radius < .61f          ? Point(.96f)
+                    : !wing && radius > .88f         ? Point(.95f, .64f, .1f)
+                                                     : Point(.08f, .15f, .28f);
+            }
+            return { paint * (1 + .095f * wear + .04f * grit + .04f * rib - .51f * seam),
+                .79f + .18f * wear - .09f * rib, .22f * wear + .04f * grit + .48f * rib - .74f * seam };
+        }
         if (finish == Finish::Sky) {
             float clouds = .6f * wear + .32f * noise(u, v, 13, 14) + .18f * noise(u, v, 41, 47) + .08f * noise(u, v, 119, 97) + .04f * grit;
             float cover = glm::smoothstep(-.25f, .38f, clouds);
@@ -266,7 +303,7 @@ namespace Texture {
             for (unsigned i = 1; i <= unsigned(Finish::Panorama); ++i)
                 result->layers.push_back(bake(Finish(i)));
             result->environment = unsigned(Finish::Panorama);
-            for (Finish layer : { Finish::OutsidePaint, Finish::OutsidePlate, Finish::FlightBoards, Finish::Sea })
+            for (Finish layer : { Finish::OutsidePaint, Finish::OutsidePlate, Finish::FlightBoards, Finish::Sea, Finish::WingUnderside, Finish::WingCamouflage, Finish::UpperWing, Finish::LowerWing, Finish::Airframe, Finish::Alloy })
                 result->reflectiveLayers |= 1u << (unsigned(layer) - 1);
             for (float level : { upper, lower }) {
                 result->interiors.push_back(lighting(level, { -hangarHalf, hangarHalf, hangarFore, 52 }));

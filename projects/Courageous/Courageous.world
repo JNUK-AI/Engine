@@ -112,7 +112,7 @@ entities:
     position: [0, 0, 0]
     rotation: [0, 0, 0]
     scale: [1, 1, 1]
-    surface: {mesh: Swordfish, color: [1, 1, 1], metallic: 0, roughness: 0.8}
+    surface: {mesh: Swordfish, color: [1, 1, 1], metallic: 0, roughness: 0.64}
   - {id: 16, parent: 6, enabled: true, name: Hangar lamp, position: [-3.45, -0.78, 13], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.78, 0.5], intensity: 11}}
   - {id: 17, parent: 6, enabled: true, name: Gallery lamp, position: [-10, -0.4, 21], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.73, 0.41], intensity: 5}}
   - {id: 18, parent: 8, enabled: true, name: Hangar lamp, position: [3.45, -5.96, -11], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.75, 0.44], intensity: 10}}

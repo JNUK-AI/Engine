@@ -830,8 +830,8 @@ TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
     check("Stair side panel", { -8.85f, -2.566f, 25.08f }, starboard);
     check("Catapult track end", { 6.31f, .095f, -35.5f }, aft);
     check("Centreline under wing shadow", { .04f, .036f, 20.15f }, up);
-    check("Swordfish fuselage roundel", { 5.53f, 1.429f, 23.945f }, starboard, .03f);
-    check("Swordfish wing roundel", { 10.15f, 3.75f, 19.48f }, up, .03f);
+    check("Swordfish fuselage roundel", { 5.495f, 1.429f, 23.945f }, starboard, .03f);
+    check("Swordfish wing roundel", { 10.45f, 3.77f, 19.48f }, up, .03f);
     // Sample both sides of the boiler casing below the drum centre and
     // the turbine end plates where the horizontal flange meets them.
     for (float side : { -1.f, 1.f }) {
@@ -1132,4 +1132,22 @@ TEST_F(DeckWalk, ExteriorFinishes)
         if (std::string_view(key) != "North Atlantic")
             EXPECT_TRUE(varied);
     }
+}
+
+/// @brief Check the parked Swordfish wing profile and finish.
+/// @details Sample the unobstructed upper starboard bay away from struts and insignia.
+TEST_F(DeckWalk, SwordfishAirfoil)
+{
+    Surface surface = registry.surface("Swordfish");
+    int sloping = 0, reflective = 0;
+    for (const Vertex& v : *surface.mesh) {
+        glm::vec3 p = v.position - glm::vec3(5, 0, 20);
+        if (p.x < 2 || p.x > 3 || p.y < 3.6f || p.z < -1.35f || p.z > .3f)
+            continue;
+        sloping += v.normal.y > .7f && std::abs(v.normal.z) > .06f;
+        if (v.detail && (surface.details->reflectiveLayers & (1u << (v.detail - 1))))
+            ++reflective;
+    }
+    EXPECT_GT(sloping, 10);
+    EXPECT_GT(reflective, 10);
 }

@@ -95,6 +95,8 @@ The levels fit inside the existing hull, with the machinery floor above the keel
 
 The supplied *Courageous* sectional illustration shows raised galleries in both hangars and a shallow peaked girder above the stern opening. The model leaves gaps in the raised galleries for the parked Swordfish with their wings spread. These galleries are scenery. Use the floor-level passages to walk around the aircraft. The perforated beams and overhead rails take their appearance from the supplied *Furious* hangar photograph. Their spacing and hole pattern are illustrative.
 
+The seven [Swordfish](Aircraft.h) share a parked airframe with open crew stations, a nine-cylinder radial engine and a red-nosed practice torpedo. The camouflage, roundels and fin flash combine details from the supplied photographs. They are illustrative and do not identify a particular aircraft aboard *Courageous* in 1939.
+
 ## Development
 
 The [ship finishes](Finishes.h) are generated once per process and shared by the assemblies. The flight deck uses staggered boards with grain, plugs and wear along the landing path. Painted steel has plate joints, rivets and streaks. Furniture, brass fittings and fabric have separate finishes. The cloud cover and short waves are static. These details are illustrative. They use the engine's [material maps](../../docs/Extensions.md#material-detail) and require no external texture files.
