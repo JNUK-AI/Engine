@@ -471,6 +471,17 @@ package EngineDesign {
                Stationary vehicles shall not pivot. */
     }
 
+    requirement <R29> fourWheelDynamics {
+        subject system : Engine;
+        doc /* At 60 Hz resolve four nonnegative tyre loads from independent
+               road heights and damped suspension. Transfer load under braking
+               and cornering. Limit combined longitudinal and lateral force by
+               each contact's grip and load. Apply surface resistance per tyre.
+               Integrate lateral speed, yaw rate,
+               heave, pitch and roll. Track independent steering and rotation.
+               Reject invalid contact input before changing state. */
+    }
+
     requirement <R12> modelProtocol {
         subject system : Engine;
         doc /* Opt-in stdio JSON-RPC shall negotiate MCP, advertise schemas, ignore
@@ -535,6 +546,7 @@ package EngineDesign {
     assert satisfy walkerDynamics by player;
     assert satisfy walkerJump by player;
     assert satisfy vehicleMotion by player;
+    assert satisfy fourWheelDynamics by player;
     assert satisfy hierarchy by editor;
     assert satisfy edits by editor;
     assert satisfy modules by editor;
@@ -642,6 +654,12 @@ package EngineDesign {
                intermediate starts, passenger clearance, shaft protection and disconnected
                legs. */
         objective { verify doorAndLift; }
+    }
+    verification def FourWheelDynamics {
+        subject sut : Engine;
+        doc /* Check static load, single-wheel disturbance and recovery,
+               braking distance, cornering, mixed grip, reset and invalid input. */
+        objective { verify fourWheelDynamics; }
     }
     verification def VehicleMotion {
         subject sut : Engine;

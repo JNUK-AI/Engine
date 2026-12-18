@@ -6,6 +6,7 @@
 #include <engine/Motion.h>
 #include <engine/Navigation.h>
 #include <engine/Simulation.h>
+#include <engine/Vehicle.h>
 #include <gtest/gtest.h>
 
 /// @file
@@ -1391,5 +1392,124 @@ TEST(VehicleMotion, Bicycle)
             car.advance(yaw, 1, 0, false, terrain.x, terrain.y);
         EXPECT_LT(car.speed, speed);
         EXPECT_GT(car.speed, 0);
+    }
+}
+
+/// @brief Check suspension forces, recovery and invalid survey samples.
+/// @details Lift a single front tyre and let the chassis settle on level ground.
+TEST(FourWheelDynamics, Kerb)
+{
+    FourWheelCar car;
+    std::array<TyreContact, 4> road { };
+    float yaw = 0;
+    car.advance(yaw, 0, 0, false, road);
+    for (const WheelState& w : car.wheels)
+        EXPECT_NEAR(w.load, 1200 * 9.81 / 4, 1);
+    road[0].height = .12f;
+    car.advance(yaw, 0, 0, false, road);
+    EXPECT_GT(car.wheels[0].load, car.wheels[1].load);
+    EXPECT_GT(car.pitch, 0);
+    EXPECT_LT(car.roll, 0);
+    EXPECT_GT(car.height, 0);
+    float previous = car.height;
+    road[3].grip = -1;
+    EXPECT_THROW(car.advance(yaw, 1, 1, false, road), std::invalid_argument);
+    EXPECT_EQ(car.height, previous);
+    road = { };
+    for (int i = 0; i < 180; ++i)
+        car.advance(yaw, 0, 0, false, road);
+    EXPECT_NEAR(car.height, 0, .001);
+    EXPECT_NEAR(car.roll, 0, .001);
+    EXPECT_NEAR(car.pitch, 0, .001);
+    EXPECT_EQ(car.speed, 0);
+}
+
+/// @brief Compare friction-limited braking and load transfer.
+/// @details Test a split surface, steering geometry and reset on impact.
+TEST(FourWheelDynamics, Grip)
+{
+    auto distance = [](float grip) {
+        FourWheelCar car;
+        std::array<TyreContact, 4> road { };
+        for (TyreContact& contact : road)
+            contact.grip = grip;
+        car.speed = 15;
+        float yaw = 0, metres = 0;
+        for (int i = 0; i < 300; ++i) {
+            metres -= car.advance(yaw, 0, 0, true, road).y;
+            if (i == 12) {
+                EXPECT_LT(car.pitch, 0);
+                EXPECT_GT(car.wheels[0].load, car.wheels[2].load);
+            }
+        }
+        EXPECT_EQ(car.speed, 0);
+        return metres;
+    };
+    EXPECT_GT(distance(.55f), 1.25f * distance(1));
+    FourWheelCar car;
+    std::array<TyreContact, 4> road { };
+    float yaw = 0;
+    car.speed = 12;
+    for (int i = 0; i < 30; ++i)
+        car.advance(yaw, 0, 1, false, road);
+    EXPECT_LT(yaw, -5);
+    EXPECT_GT(car.roll, 0);
+    EXPECT_GT(car.wheels[0].load, car.wheels[1].load);
+    EXPECT_LT(car.wheels[0].steer, car.wheels[1].steer);
+    EXPECT_NE(car.wheels[2].spin, car.wheels[3].spin);
+    car.stop();
+    EXPECT_EQ(car.speed, 0);
+    EXPECT_EQ(car.lateral, 0);
+    EXPECT_EQ(car.yawRate, 0);
+    car = { };
+    car.speed = 12;
+    road[0].grip = road[2].grip = .2f;
+    yaw = 0;
+    for (int i = 0; i < 15; ++i) {
+        car.advance(yaw, 0, 0, true, road);
+        for (size_t j = 0; j < 4; ++j) {
+            EXPECT_GE(car.wheels[j].load, 0);
+            EXPECT_LE(glm::length(car.wheels[j].force), car.wheels[j].load * road[j].grip + .01f);
+        }
+    }
+    EXPECT_LT(yaw, 0);
+}
+
+/// @brief Check wheel unloading, loose ground resistance and reverse cornering.
+/// @details A dropped wheel cannot propel the car until it regains support.
+/// A full-lock manoeuvre must remain bounded and reverse its turning sense.
+TEST(FourWheelDynamics, ContactRecovery)
+{
+    FourWheelCar car;
+    std::array<TyreContact, 4> road { };
+    float yaw = 0;
+    car.advance(yaw, 0, 0, false, road);
+    road[1].height = -.3f;
+    car.advance(yaw, 1, 0, false, road);
+    EXPECT_EQ(car.wheels[1].load, 0);
+    EXPECT_EQ(car.wheels[1].force, glm::vec2(0));
+    road[1].height = 0;
+    car.advance(yaw, 1, 0, false, road);
+    EXPECT_GT(car.wheels[1].load, 0);
+    car = { };
+    for (TyreContact& contact : road) {
+        contact.grip = .38f;
+        contact.resistance = .12f;
+    }
+    car.speed = 20;
+    for (int i = 0; i < 300; ++i)
+        car.advance(yaw, 1, 0, false, road);
+    EXPECT_LT(car.speed, 15);
+    EXPECT_GT(car.speed, 5);
+    road = { };
+    car = { };
+    yaw = 0;
+    for (int i = 0; i < 60; ++i)
+        car.advance(yaw, -1, 1, false, road);
+    EXPECT_GT(yaw, 5);
+    for (int i = 0; i < 900; ++i) {
+        car.advance(yaw, -1, 1, false, road);
+        ASSERT_LT(std::abs(car.yawRate), 4);
+        ASSERT_LT(std::abs(car.roll), .4);
     }
 }

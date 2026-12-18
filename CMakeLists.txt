@@ -20,7 +20,7 @@ add_library(engine_core STATIC
     src/core/World.cpp src/core/Simulation.cpp src/core/Mesh.cpp
     src/core/Project.cpp src/core/Frame.cpp
     src/core/Lettering.cpp src/core/Materials.cpp
-    src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp)
+    src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp src/core/Vehicle.cpp)
 target_compile_features(engine_core PUBLIC cxx_std_23)
 target_include_directories(engine_core PUBLIC include)
 target_link_libraries(engine_core PUBLIC engine_math PRIVATE yaml-cpp::yaml-cpp engine_options)
