@@ -1,6 +1,6 @@
 # HMS Courageous, September 1939
 
-Explore the converted aircraft carrier on foot. Each Engine unit represents one metre. You start facing the bow from the flight deck with the starboard island ahead to your right. This is a static reconstruction with a first-person walking simulation. The ship, aircraft, guns and lifts stay in place.
+Explore the converted aircraft carrier on foot. Each Engine unit represents one metre. You start facing the bow from the flight deck with the starboard island ahead to your right. Operate the bow doors and both aircraft lifts while walking. The hull, aircraft and guns stay in place.
 
 ## Start the walkthrough
 
@@ -28,8 +28,31 @@ The flight deck uses 4× multisample anti-aliasing by default. Compare the dista
 | A / D | Sidestep left or right |
 | Mouse movement or arrow keys | Look around without holding a button. Looking up or down leaves your feet on the deck |
 | Hold Shift | Travel at 4 m/s |
+| 1 | Open or close the paired bow doors |
+| 2 | Lower or raise the forward aircraft lift |
+| 3 | Lower or raise the aft aircraft lift |
 | Space in the player, F6 in the editor | Pause or resume |
 | Esc | Exit the player or stop the editor preview |
+
+## Start inside the hangar
+
+Choose a starting view and initial positions when launching the dedicated player. Each opens on the upper hangar deck. The same options apply to the dedicated editor during Play. Omit the variable for the original flight-deck start and open stern.
+
+```sh
+COURAGEOUS_HANGAR=closed ./build/courageous/player projects/Courageous/Courageous.world
+COURAGEOUS_HANGAR=bow ./build/courageous/player projects/Courageous/Courageous.world
+COURAGEOUS_HANGAR=lifts ./build/courageous/player projects/Courageous/Courageous.world
+```
+
+* **closed** faces the Swordfish with both end shutters and gallery deadlights shut.
+* **bow** faces the opening onto the flying-off deck. The lower stern stays closed.
+* **lifts** faces the forward well with both platforms at upper hangar level. The flight-deck walker stops at the open wells.
+
+Press a number key once to start travel and again to reverse it. The doors take three simulation seconds for a full stroke and each lift takes five. These are illustrative timings. The [mechanisms](Portals.h) operate independently in the player and editor Play mode. Pause freezes travel. Stop discards all motion and restores the initial configuration.
+
+Stand on a stationary platform to ride between the upper hangar and flight deck. You can look around during travel and walk off at either landing. Open wells block entry from the flight deck. Closing doors wait for the walker to clear the gap. A descending lift waits if you are underneath. Step clear to let it finish or press the same key to reverse.
+
+The choice is local to the process and leaves the saved world unchanged. The access stairs stay open. The [workshop fittings](Hangar.h) include lathes, chain blocks and trolleys in the port passages. The handwheels and door fittings are scenery.
 
 ## Find your way
 
@@ -53,7 +76,7 @@ The [layout](Layout.h) uses the converted hull dimensions. Tests measure the gen
 | Length overall and beam at the waterline | 239.8014 m × 27.5844 m | 786 ft 9 in × 90 ft 6 in in the [converted class particulars](https://en.wikipedia.org/wiki/Courageous-class_aircraft_carrier#Description) |
 | Main flight deck | 183.0648 m × 28.0416 m | The supplied 1935 profile and plan show the deck spanning about 1,200 of the hull’s 1,570 image pixels. The model retains the 576 × 92 ft rectangular section and adds a 7.5 m rounded projection. |
 | Two hangar floors | 167.64 m × 15.24 m each | [550 ft length](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS) and [approximately 15.2 m width](https://www.navypedia.org/ships/uk/brit_cv1_courageous.htm). Modelled with 4.88 m under the slab, less beneath beams and fittings, based on the [16 ft account](https://en.wikipedia.org/wiki/Courageous-class_aircraft_carrier#Conversions) |
-| Two aircraft lifts | 13.4 m maximum width × 14.6304 m length | The 1935 drawing gives about 88 × 96 pixels at 6.55 pixels per metre. The model uses the drawn width and the [48 ft length](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS). Both lifts sit flush on the centreline. |
+| Two aircraft lifts | 13.4 m maximum width × 14.6304 m length | The 1935 drawing gives about 88 × 96 pixels at 6.55 pixels per metre. The model uses the drawn width and the [48 ft length](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS). Both lifts start flush on the centreline in the original walkthrough. |
 | Swordfish | 13.87 m upper wingspan | [Swordfish dimensions](https://www.aviatorsdatabase.com/wp-content/uploads/2013/07/Fairey-Swordfish-Biplane.pdf#page=3). Seven static aircraft provide scale. The [September air group](https://en.wikipedia.org/wiki/HMS_Courageous_(50)#Second_World_War_and_sinking) carried 24 |
 
 The carrier has a starboard island, transverse arresting wires, two catapult tracks and an inactive forward flying-off deck, consistent with [the class refit history](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS). The outline, freeboard, flat flight deck, fittings, colours, lighting, well locations, gallery doors and rooms are interpretations. The pale bow crescent, landing circle, stepped lift markings, starboard gallery, funnel and mast follow the supplied 1935 drawing and interwar aerial photos. The flight deck remains level with a straight aft edge. The stern photos guide the shape of the open lower hangar, the braced overhang and the lower quarterdeck. The 14 m bay width, 2.8 m drop to the quarterdeck and truss dimensions are estimates. The 1935 plan places the lift centres about 18 m forward and 84.8 m aft of midships, measured from the ends of the hull. Both platforms and wells step down to a 5.2 m wide bow end and an 8.2 m wide stern end. The 1939 fit may have differed. The bridge and crew spaces are representative. No complete 1939 as-fitted interior plan was available for this build. The [Greenwich plan catalogue](https://www.rmg.co.uk/collections/objects/rmgc-object-47732) is a lead for future measurement. The magazines, tanks and double bottom remain outside the walking route.
@@ -76,9 +99,13 @@ The supplied *Courageous* sectional illustration shows raised galleries in both 
 
 The [ship finishes](Finishes.h) are generated once per process and shared by the assemblies. The flight deck uses staggered boards with grain, plugs and wear along the landing path. Painted steel has plate joints, rivets and streaks. Furniture, brass fittings and fabric have separate finishes. The cloud cover and short waves are static. These details are illustrative. They use the engine's [material maps](../../docs/Extensions.md#material-detail) and require no external texture files.
 
+Exterior paint, plate and flight-deck boards have separate rain and wear patterns. Damp patches darken and smooth the underlying finish. The exterior and near water reflect a panorama generated from the Atlantic sky colours and cloud pattern. Smooth patches also pick up nearby visible geometry through short screen-space rays. These reflections use approximate lighting and revert to the panorama off screen.
+
 The shared renderer casts sunlight shadows from the Swordfish, island and hull onto the deck and nearby waves. The [Atlantic mesh](Exterior.h) fades the water back to its authored colour offshore and keeps the sky unlit. Glass in the bridge and portholes admits sunlight. Below decks, screen-space ambient occlusion shades visible corners around the beams, bunks and stairs. Each of the eight local lamps casts its own shadows, so bulkheads block light between rooms and furniture shades the deck. The shadow maps stay cached while you walk.
 
-The eight working light sources sit at the mouths of [ceiling fittings](Geometry.h), 10 cm below the supporting deck or beam. A steel housing blocks upward light and the warm white diffuser faces the room. The other illuminated fittings are decorative. When moving a working lamp, keep its position in [Courageous.world](Courageous.world) aligned with the fitting in [Decks.h](Decks.h) or [Exterior.h](Exterior.h).
+The eight working light sources sit at the mouths of [ceiling fittings](Geometry.h), 10 cm below the supporting deck or beam. A steel housing blocks upward light and the warm white diffuser faces the room. The hangar pendants contribute to the bake. The remaining fittings are decorative. When moving a working lamp, keep its position in [Courageous.world](Courageous.world) aligned with the fitting in [Decks.h](Decks.h) or [Exterior.h](Exterior.h).
+
+The [interior bake](Illumination.h) generates four fire bays and four gallery volumes once per process. It estimates three diffuse bounces between the deck, overhead and side walls at each longitudinal station. Lamp rows, aircraft footprints and daylight apertures are approximations. The model uses warm and cool RGB values and 0.007 inverse metres of extinction. Three additional lightmap channels store independent daylight contributions for the doors and two lifts. Each frame mixes them by current travel for diffuse fill, box reflections, screen-space hit lighting and haze. This approximates intermediate openings without rebaking geometry. Other moving objects do not alter the baked bounce. Screen-space reflections use visible solid tints with the local box as fallback. The oil films, tread wear, corrosion, recessed padeyes and haze are visual approximations.
 
 The [sign lettering](Lettering.h) uses original, proportionally spaced capitals and arrows. The outlines, including the curved strokes, share a single plane with the background of each board. The type is illustrative and needs no installed fonts.
 

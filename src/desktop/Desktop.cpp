@@ -89,10 +89,13 @@ void Desktop::handleEvent(const SDL_Event& event)
             m_focused = true;
         else if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
             m_focused = false;
+            m_actions = 0;
             setMouseLook(false);
             m_motion = { };
         }
-    } else if (event.type == SDL_MOUSEMOTION && m_focused && (m_mouseLook || (event.motion.state & SDL_BUTTON_RMASK)))
+    } else if (event.type == SDL_KEYDOWN && m_focused && !event.key.repeat && event.key.keysym.scancode >= SDL_SCANCODE_1 && event.key.keysym.scancode <= SDL_SCANCODE_3)
+        m_actions |= 1u << (event.key.keysym.scancode - SDL_SCANCODE_1);
+    else if (event.type == SDL_MOUSEMOTION && m_focused && (m_mouseLook || (event.motion.state & SDL_BUTTON_RMASK)))
         m_motion += glm::vec2(event.motion.xrel, -float(event.motion.yrel));
 }
 
@@ -104,7 +107,9 @@ Controls Desktop::controls(double seconds, const Registry& registry, const Simul
     glm::vec2 look = arrows * (90.f * float(std::clamp(seconds, 0., 8 * Step::seconds)));
     look += m_motion * .16f;
     m_motion = { };
-    return { look, bool(keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) };
+    unsigned actions = session.active() && !session.paused() ? m_actions : 0;
+    m_actions = 0;
+    return { look, bool(keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]), actions };
 }
 
 void Desktop::swap() const

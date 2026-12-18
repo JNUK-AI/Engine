@@ -269,3 +269,14 @@ TEST_F(Persistence, SharedAssetStaysSharedAfterLoad)
     World loaded = loadProject(file, registry);
     EXPECT_EQ(loaded.at(id).surface->mesh, loaded.at(other).surface->mesh);
 }
+
+/// @brief Preserve current runtime openings in the extracted submission.
+/// @details Later world changes must leave earlier frames untouched.
+TEST(Extraction, Apertures)
+{
+    World world;
+    world.apertures = { .5f, .3f, 1 };
+    Frame frame = extract(world, { });
+    world.apertures = { };
+    EXPECT_EQ(frame.apertures, glm::vec3(.5f, .3f, 1));
+}

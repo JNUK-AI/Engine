@@ -1,5 +1,5 @@
 #pragma once
-#include "Layout.h"
+#include "Illumination.h"
 #include <glm/gtc/constants.hpp>
 
 namespace Courageous {
@@ -13,7 +13,17 @@ enum class Finish : unsigned {
     Brass,
     Cloth,
     Sea,
-    Sky
+    Sky,
+    Enamel,
+    Chequer,
+    Worn,
+    Zinc,
+    Oil,
+    Stripe,
+    OutsidePaint,
+    OutsidePlate,
+    FlightBoards,
+    Panorama
 };
 
 /// @brief Place a repeating tile on a flat face.
@@ -34,6 +44,10 @@ inline glm::vec2 coordinates(Finish finish, Point p, Point n)
         return { (uv.x + flightWidth / 2) / (16 * .24f), uv.y / 6 };
     case Finish::Timber:
         return { uv.y / 1.44f, uv.x / 4 };
+    case Finish::Chequer:
+    case Finish::Worn:
+        return uv / 2.f;
+    case Finish::Enamel:
     case Finish::Plate:
         // Offset the joints from the centres of the island portholes.
         return (uv + glm::vec2(.55f, -.63f)) / 4.f;
@@ -101,6 +115,32 @@ namespace Texture {
     /// @return Display tint multipliers, surface response and local height.
     inline Sample sample(Finish finish, float u, float v)
     {
+        if (finish == Finish::Panorama) {
+            // Match the Atlantic sky bands at their angular elevations.
+            float elevation = (v - .5f) * glm::pi<float>();
+            float low = glm::smoothstep(0.f, .32f, elevation);
+            float high = glm::smoothstep(.32f, 1.13f, elevation);
+            float skyV = std::clamp(elevation < .32f ? elevation * .55f / .32f : .55f + (elevation - .32f) * .45f / .81f, 0.f, 1.f);
+            Point clouds = sample(Finish::Sky, glm::fract(2 * u), skyV).colour;
+            Point sky = glm::mix(glm::mix(Point(1.38f, 1.44f, 1.36f), Point(.52f, .84f, 1.14f), low), Point(.09f, .26f, .5f), high);
+            Point ocean = glm::mix(Point(.025f, .065f, .09f), Point(.22f, .35f, .42f), std::exp(5 * std::min(0.f, elevation)));
+            return { glm::mix(ocean, sky * clouds * clouds, glm::smoothstep(-.025f, .012f, elevation)), 1, 0 };
+        }
+        if (finish == Finish::OutsidePaint || finish == Finish::OutsidePlate || finish == Finish::FlightBoards) {
+            bool boards = finish == Finish::FlightBoards;
+            Sample base = sample(boards ? Finish::Deck : finish == Finish::OutsidePlate ? Finish::Plate
+                                                                                        : Finish::Paint,
+                u, v);
+            // Keep the existing seams and fasteners. Damp grain and rain tracks
+            // darken the substrate and smooth only the exposed high points.
+            float film = .65f * noise(u, v, boards ? 5 : 9, 4) + .35f * noise(u, v, boards ? 32 : 67, 9);
+            float wet = glm::smoothstep(-.36f, .34f, film) * base.visibility;
+            base.colour *= 1.f - (boards ? .31f : .095f) * wet;
+            base.roughness = std::lerp(boards ? .74f : .61f, boards ? .26f : .29f, wet);
+            base.height *= 1.f - .47f * wet;
+            base.metal = 0;
+            return base;
+        }
         float grit = grain(unsigned(u * size), unsigned(v * size));
         float broad = noise(u, v, 5, 7);
         float wear = .5f * broad + .3f * noise(u, v, 19, 23) + .2f * noise(u, v, 73, 71);
@@ -115,7 +155,7 @@ namespace Texture {
             float chop = noise(u, v + .012f * broad, 19, 53) + .4f * noise(u, v, 55, 129);
             float ripples = noise(u + .01f * chop, v, 84, 172);
             float crest = glm::smoothstep(.73f, 1.4f, chop + .35f * ripples);
-            return { Point(1 + .09f * chop + .32f * crest), .35f + .15f * crest,
+            return { Point(1 + .09f * chop + .32f * crest), .29f + .29f * crest,
                 2.2f * wear + 1.2f * chop + .18f * ripples + .045f * grit };
         }
         if (finish == Finish::Deck || finish == Finish::Timber) {
@@ -135,7 +175,24 @@ namespace Texture {
             return { Point(tone) + Point(.03f, 0, -.035f) * age, (deck ? .91f : .65f) + .2f * wear,
                 .09f * fibre + .07f * grit - .65f * gap - .22f * plug, 0, 1 - .32f * gap };
         }
-        if (finish == Finish::Plate) {
+        if (finish == Finish::Zinc)
+            return { Point(1 + .13f * wear + .08f * grit), .48f, .08f * grit, .9f };
+        if (finish == Finish::Oil)
+            return { Point(.86f + .25f * wear), .145f, .008f * grit, .18f };
+        if (finish == Finish::Stripe)
+            return { Point(.94f - .6f * glm::smoothstep(.16f, .45f, wear + .22f * grit)), .79f, .06f * grit };
+        if (finish == Finish::Chequer || finish == Finish::Worn) {
+            bool smooth = finish == Finish::Worn;
+            float a = std::remainder(u * 32, 1.f), b = std::remainder(v * 32, 1.f);
+            if ((int(std::round(u * 32)) + int(std::round(v * 32))) % 2)
+                b = -b;
+            float rib = 1 - glm::smoothstep(.35f, .48f, std::abs(a + b) + 3.f * std::abs(a - b));
+            float joint = 1 - glm::smoothstep(0.f, .004f, std::min({ u, v, 1 - u, 1 - v }));
+            float relief = rib * (smooth ? .07f : .48f);
+            return { Point(.98f + .17f * wear + .055f * grit + .15f * relief - .5f * joint),
+                smooth ? .301f : .66f + .12f * wear, relief + .035f * grit - .55f * joint, .85f, 1 - .42f * joint };
+        }
+        if (finish == Finish::Plate || finish == Finish::Enamel) {
             // Butt joints with two rows of fasteners and streaks below the heads.
             float x = std::abs(glm::fract(u + .5f) - .5f) * size;
             float y = std::abs(glm::fract(2 * v + .5f) - .5f) * size / 2;
@@ -146,6 +203,13 @@ namespace Texture {
             float streak = noise(u, v, 126, 8);
             float stain = glm::smoothstep(.15f, .88f, streak - wear) * std::exp(-.034f * std::min(x, y));
             float shade = .98f + .16f * wear + .05f * streak + .055f * grit - .45f * seam - .14f * head;
+            if (finish == Finish::Enamel) {
+                float chip = glm::smoothstep(.32f, .54f, wear + .16f * grit + .24f * seam) * glm::smoothstep(.0f, .21f, seam + head);
+                float brush = noise(u, v, 8, 212);
+                Point paint = Point(shade + .025f * brush) - Point(.12f, .18f, .23f) * stain;
+                return { glm::mix(paint, Point(.39f, .19f, .103f), chip), .51f + .085f * wear,
+                    .18f * wear + .04f * brush - .5f * seam + .92f * head - .2f * chip, 0, 1 - .4f * seam - .17f * head };
+            }
             return { Point(shade) - Point(.13f, .23f, .30f) * stain, .78f + .22f * wear + .18f * stain,
                 .4f * wear + .065f * grit - .56f * seam + .93f * head, .05f, 1 - .3f * seam };
         }
@@ -199,8 +263,19 @@ namespace Texture {
         static const std::shared_ptr<const Engine::DetailMaps> maps = [] {
             auto result = std::make_shared<Engine::DetailMaps>();
             result->size = size;
-            for (unsigned i = 1; i <= unsigned(Finish::Sky); ++i)
+            for (unsigned i = 1; i <= unsigned(Finish::Panorama); ++i)
                 result->layers.push_back(bake(Finish(i)));
+            result->environment = unsigned(Finish::Panorama);
+            for (Finish layer : { Finish::OutsidePaint, Finish::OutsidePlate, Finish::FlightBoards, Finish::Sea })
+                result->reflectiveLayers |= 1u << (unsigned(layer) - 1);
+            for (float level : { upper, lower }) {
+                result->interiors.push_back(lighting(level, { -hangarHalf, hangarHalf, hangarFore, 52 }));
+                result->interiors.push_back(lighting(level, { -hangarHalf, hangarHalf, 52, hangarAft }));
+            }
+            for (float level : { upper, lower }) {
+                result->interiors.push_back(lighting(level, { -12, -hangarHalf, hangarFore, hangarAft }, true));
+                result->interiors.push_back(lighting(level, { hangarHalf, 12, hangarFore, hangarAft }, true));
+            }
             return result;
         }();
         return maps;

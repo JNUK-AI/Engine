@@ -263,7 +263,7 @@ package EngineDesign {
     requirement <R07> extraction {
         subject system : Engine;
         doc /* Extract visible model matrices, camera, surfaces and point lights
-               independently of the graphics API. Supply a fallback view. */
+               and snapshot runtime aperture fractions independently of the graphics API. Supply a fallback view. */
     }
     requirement <R08> raster {
         subject system : Engine;
@@ -285,6 +285,8 @@ package EngineDesign {
                Filter mapped colour, relief, roughness and metal response across
                viewing distances. Detail shall follow the mesh under transforms
                without changing silhouettes, shadow geometry or picking.
+               Selected finishes shall reflect a registered panoramic environment
+               with roughness filtering and visible screen-space geometry.
                The shared renderer shall filter and blend cascaded shadow maps
                for the directional light. Opaque lit geometry shall cast shadows
                even outside the camera view. Screen-space ambient occlusion
@@ -299,6 +301,9 @@ package EngineDesign {
                any of its clip planes. Reuse the depth of an unchanged view
                when neither the previous nor the current bounds of any changed
                caster intersect it, including additions and removals.
+               Registered interiors shall support baked indirect light, box-projected
+               reflections with screen-space hits and distance extinction. Blend daylight
+               into fill, reflected radiance and haze as openings move.
                Lighting shall preserve picking identity. */
     }
     requirement <R09> interaction {
@@ -321,7 +326,9 @@ package EngineDesign {
         subject system : Engine;
         doc /* Each play session shall own its system state. World systems may create and
                erase entities before each fixed tick. New behaviours shall run that tick.
-               Removed entities shall receive no subsequent updates. */
+               Removed entities shall receive no subsequent updates. Deliver numbered
+               action presses once on the next fixed tick, including short frames.
+               Share runtime aperture fractions with behaviours after system updates. */
     }
 
     requirement <R12> modelProtocol {
@@ -338,7 +345,7 @@ package EngineDesign {
     requirement <R14> modelPreview {
         subject system : Engine;
         doc /* The model may select and frame a view, drive the same preview with bounded
-               fixed steps, movement, look and fast input, inspect runtime state and
+               fixed steps, movement, look, fast input and one-shot actions, inspect runtime state and
                stop without altering the draft. Edits during preview shall fail. */
     }
     requirement <R15> modelHost {
@@ -358,7 +365,8 @@ package EngineDesign {
         doc /* Both desktop hosts shall capture the mouse for a requesting active
                camera during focused Play. Motion shall turn the view without a
                button. Release on pause, stop or loss of focus and discard stale
-               motion. Leave other projects and authoring navigation unchanged. */
+               motion. Both hosts shall forward number keys 1 through 3 once per press
+               during focused Play, ignoring auto-repeat. Leave other projects and authoring navigation unchanged. */
     }
     requirement <R19> sourceChecks {
         subject system : Engine;
@@ -400,6 +408,7 @@ package EngineDesign {
     verification def MouseLook {
         subject sut : Engine;
         doc /* Check button-free motion and its consumption once per frame.
+               Check numbered actions, auto-repeat and lost focus.
                Exercise pause, resume, stop and focus transitions. Check that
                only a requesting visible runtime camera takes the pointer. */
         objective { verify mouseLook; }
@@ -430,7 +439,7 @@ package EngineDesign {
         doc /* Select an entity and set the view. Check movement in world metres
                under a rotated and scaled parent. Resume the paused copy with
                Play and check that Stop leaves the authored transform intact.
-               Reject invalid look input before starting and check stepped controls. */
+               Reject invalid look or action input and check one-shot delivery across stepped controls. */
         objective { verify modelPreview; }
     }
     verification def ModelHost {
@@ -445,7 +454,7 @@ package EngineDesign {
         subject sut : Engine;
         doc /* Create and remove entities in a world system and count callbacks
                in the same tick. Check that parameter edits preserve callback
-               state and a fresh session resets system state. */
+               state and a fresh session resets system state. Check delivery of pending actions and aperture updates. */
         objective { verify worldSystems; }
     }
     verification def Hierarchy {
@@ -498,12 +507,14 @@ package EngineDesign {
         subject sut : Engine;
         doc /* Inspect the frame for inherited transforms, visible lights and
                camera selection. Disable the parent and check that its subtree
-               disappears and the fallback view returns. */
+               disappears and the fallback view returns. Check aperture snapshot isolation. */
         objective { verify extraction; }
     }
     verification def Raster {
         subject sut : Engine;
-        doc /* Read back colour and entity IDs from overlapping meshes before
+        doc /* Check that interior illumination changes colour within its bounds while preserving IDs. Vary daylight weights across frames.
+               Verify reflected panorama colour and layer isolation with fixed geometry.
+               Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty
                grid pixels, vertex colour interpolation, unlit weights and the
                colour change from a point light. Verify translucent layers,

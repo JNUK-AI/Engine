@@ -197,6 +197,19 @@ void DetailMaps::validate() const
 {
     if (size <= 0 || layers.empty())
         throw std::invalid_argument("Empty detail maps");
+    if (environment > layers.size() || (reflectiveLayers && !environment)
+        || (layers.size() < 32 && (reflectiveLayers >> layers.size())))
+        throw std::invalid_argument("Invalid panorama or reflecting layer");
+    if (interiors.size() > 8)
+        throw std::invalid_argument("Too many interior probes");
+    for (const Interior& room : interiors) {
+        if (room.resolution < 1 || room.resolution > 4096 || room.resolution != interiors.front().resolution
+            || (!room.daylight.empty() && room.daylight.size() != room.faces.size())
+            || room.faces.size() != 6u * room.resolution * room.resolution
+            || !glm::all(glm::lessThan(room.low, room.high)) || !std::isfinite(glm::length(room.high - room.low))
+            || !std::isfinite(room.extinction) || room.extinction < 0)
+            throw std::invalid_argument("Invalid interior probe");
+    }
     size_t count = size_t(size) * size;
     for (const DetailLayer& layer : layers) {
         if (layer.colour.size() != count || layer.response.size() != count)

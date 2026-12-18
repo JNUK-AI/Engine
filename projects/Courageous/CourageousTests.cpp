@@ -1,6 +1,7 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <engine/Frame.h>
 #include <engine/Project.h>
 #include <glm/gtx/intersect.hpp>
@@ -156,11 +157,11 @@ TEST_F(DeckWalk, RoundPipeNormalsFollowTheRadius)
     int triangles = 0;
     for (size_t i = 0; i < gallery.size(); i += 3) {
         auto [fore, aft] = std::minmax({ gallery[i].position.z, gallery[i + 1].position.z, gallery[i + 2].position.z });
-        if (aft - fore < 160 || std::abs(gallery[i].position.x - 6.42f) > .09f)
+        if (aft - fore < 160 || std::abs(gallery[i].position.x - 6.84f) > .09f)
             continue;
         for (size_t j = i; j < i + 3; ++j) {
             const Vertex& v = gallery[j];
-            glm::vec3 radial = v.position - glm::vec3(6.42f, -1.26f, v.position.z);
+            glm::vec3 radial = v.position - glm::vec3(6.84f, -1.26f, v.position.z);
             EXPECT_NEAR(glm::dot(radial, v.normal), .086f, .0001f);
         }
         ++triangles;
@@ -597,9 +598,9 @@ TEST_F(DeckWalk, HangarSection)
             float x = side * 6.85f;
             auto gallery = [&](float z) { return crosses(key, { x, level + 2.4f, z }, { x, level + 3, z }); };
             EXPECT_TRUE(gallery(90));
-            EXPECT_FALSE(gallery(upper ? 78 : 41));
+            EXPECT_FALSE(gallery(upper ? 66 : 41));
         }
-        auto web = [&](float x) { return crosses(key, { x, level + 4.69f, 88.5f }, { x, level + 4.69f, 89.5f }); };
+        auto web = [&](float x) { return crosses(key, { x, level + 4.69f, 92.5f }, { x, level + 4.69f, 93.5f }); };
         EXPECT_TRUE(web(.2f));
         EXPECT_FALSE(web(.5f));
     }
@@ -965,4 +966,170 @@ TEST_F(DeckWalk, MachineryGalleryAndBoilerDivisions)
         EXPECT_FALSE(crosses("Machinery spaces", { -8, -20.5f, z - .4f }, { -8, -20.5f, z + .4f }));
     }
     EXPECT_TRUE(crosses("Machinery spaces", { 5.3f, -20.5f, -35 }, { 6.3f, -20.5f, -35 }));
+}
+
+/// @brief Check the fire bays and the daylight boundary independently of the GL driver.
+/// @details Sample the bow aperture and the corresponding closed lower wall, and verify both pendant rows.
+TEST_F(DeckWalk, FireBayLighting)
+{
+    Surface floor = registry.surface("Upper hangar");
+    ASSERT_TRUE(floor.details);
+    const std::vector<Interior>& rooms = floor.details->interiors;
+    ASSERT_GE(rooms.size(), 4u);
+    for (int i : { 0, 2 }) {
+        const Interior& room = rooms[i];
+        EXPECT_FLOAT_EQ(room.high.z, rooms[i + 1].low.z);
+        EXPECT_FLOAT_EQ(room.extinction, .007f);
+        int n = room.resolution;
+        glm::vec3 bow = room.faces[4 * n * n + n * n / 2 + n / 2];
+        EXPECT_GT(bow.r, bow.b);
+        if (i == 0) {
+            ASSERT_EQ(room.daylight.size(), room.faces.size());
+            EXPECT_GT(room.daylight[4 * n * n + n * n / 2 + n / 2].x, 7.f);
+        } else
+            EXPECT_TRUE(room.daylight.empty());
+        for (float x : { -3.45f, 3.45f })
+            EXPECT_TRUE(crosses(i ? "Lower gallery" : "Upper gallery", { x, room.low.y + 4, 15 }, { x, room.low.y + 4.85f, 15 }));
+    }
+}
+
+/// @brief Exercise the optional hangar walkthrough in a separate player configuration.
+/// @details Probe the doors, lift deck height, camera start and overhead lightmap.
+TEST_F(DeckWalk, PortalConfiguration)
+{
+    const char* option = std::getenv("COURAGEOUS_HANGAR");
+    if (!option) {
+        EXPECT_NEAR(walk(glm::vec3(0), 1).y, 1.65f, .01f);
+        return;
+    }
+    std::string_view mode(option);
+    bool lowered = mode == "lifts";
+    EXPECT_NEAR(walk(glm::vec3(0), 1).y, -3.53f, .01f);
+    View start = extract(session.world(), { }).view;
+    EXPECT_GT(start.target.x, start.eye.x);
+    EXPECT_EQ(start.target.z > start.eye.z, mode == "closed");
+    Frame frame = extract(session.world(), { });
+    EXPECT_EQ(frame.apertures.x, mode == "bow" ? 1 : 0);
+    int leaves = 0;
+    for (const Draw& item : frame.draws) {
+        if (item.surface.key != "Bow shutter")
+            continue;
+        ++leaves;
+        EXPECT_FLOAT_EQ(std::abs(item.model[3].x), mode == "bow" ? 6.f : 2.f);
+    }
+    EXPECT_EQ(leaves, 2);
+    EXPECT_TRUE(crosses("Lower gallery", { 1, -8, 101 }, { 1, -8, 102 }));
+    for (Id id : { 4, 5 })
+        EXPECT_NEAR(session.world().at(id).transform.position.y, lowered ? -5.156f : 0.f, .001f);
+    const Interior& room = registry.surface("Upper hangar").details->interiors.front();
+    int n = room.resolution;
+    int index = 3 * n * n + int(n * 48.f / 118) * n + n / 2;
+    glm::vec3 ceiling = room.faces[index] + glm::vec3(.73f, .87f, 1) * glm::dot(room.daylight[index], frame.apertures);
+    EXPECT_EQ(ceiling.b > ceiling.r, lowered);
+}
+
+/// @brief Reverse independent actuators and ride a platform during Play.
+/// @details Start on the forward platform, check simultaneous motion, landing stops and session isolation.
+TEST_F(DeckWalk, LiveMachinery)
+{
+    session.stop();
+    draft.at(1).transform.position = { 0, 1.65f, -18 };
+    session.play(draft, registry);
+    session.pause(true);
+    session.step({ }, Controls { .actions = 3 });
+    walk({ }, 59);
+    const World& live = session.world();
+    EXPECT_GT(live.apertures.x, 0);
+    EXPECT_LT(live.apertures.x, 1);
+    EXPECT_GT(live.apertures.y, 0);
+    EXPECT_LT(live.apertures.y, 1);
+    EXPECT_FLOAT_EQ(live.apertures.z, 0);
+    EXPECT_LT(live.at(4).transform.position.y, 0);
+    EXPECT_NEAR(live.at(1).transform.position.y, live.at(4).transform.position.y + 1.65f, .001f);
+    session.step({ }, Controls { .actions = 5 });
+    walk({ }, 360);
+    EXPECT_EQ(live.apertures, glm::vec3(1, 1, 1));
+    EXPECT_NEAR(live.at(1).transform.position.y, -3.53f, .04f);
+    session.step({ }, Controls { .actions = 2 });
+    walk({ }, 360);
+    EXPECT_NEAR(live.at(1).transform.position.y, 1.65f, .001f);
+    EXPECT_EQ(live.apertures, glm::vec3(1, 0, 1));
+    session.stop();
+    EXPECT_FLOAT_EQ(draft.at(4).transform.position.y, 0);
+    session.play(draft, registry);
+    session.advance(Step::seconds, { });
+    EXPECT_EQ(session.world().apertures, glm::vec3(1, 0, 0));
+}
+
+/// @brief Stop a closing door before trapping the walking camera.
+/// @details The doorway clears again when the operator reverses travel.
+TEST_F(DeckWalk, DoorObstruction)
+{
+    session.stop();
+    draft.at(1).transform.position = { 0, -3.53f, -65.92f };
+    session.play(draft, registry);
+    session.pause(true);
+    session.step({ }, Controls { .actions = 1 });
+    walk({ }, 300);
+    EXPECT_GE(session.world().apertures.x, .075f);
+    EXPECT_LT(session.world().apertures.x, .2f);
+    session.step({ }, Controls { .actions = 1 });
+    walk({ }, 300);
+    EXPECT_FLOAT_EQ(session.world().apertures.x, 1);
+}
+
+/// @brief Hold a descending lift above a walker until the footprint clears.
+/// @details Walking out allows automatic completion. The vacated opening stops a flight-deck approach.
+TEST_F(DeckWalk, LiftClearance)
+{
+    session.stop();
+    draft.at(1).transform.position = { 0, -3.53f, -18 };
+    session.play(draft, registry);
+    session.pause(true);
+    session.step({ }, Controls { .actions = 2 });
+    walk({ }, 330);
+    float stalled = session.world().apertures.y;
+    EXPECT_GT(stalled, .45f);
+    EXPECT_LT(stalled, .6f);
+    EXPECT_NEAR(walk({ 0, 0, 1 }, 340).y, -3.53f, .001f);
+    walk({ }, 180);
+    EXPECT_FLOAT_EQ(session.world().apertures.y, 1);
+    session.stop();
+    draft.at(1).transform.position = { 0, 1.65f, -8 };
+    session.play(draft, registry);
+    session.pause(true);
+    session.step({ }, Controls { .actions = 2 });
+    EXPECT_GT(walk({ 0, 0, -1 }, 300).z, -10.5f);
+}
+
+/// @brief Check exposed surfaces for weather-dependent gloss.
+/// @details Require a range of smooth and satin texels on the main exterior assemblies.
+TEST_F(DeckWalk, ExteriorFinishes)
+{
+    for (const char* key : { "Flight deck", "Courageous hull", "Island", "Aircraft lift", "North Atlantic" }) {
+        SCOPED_TRACE(key);
+        Surface surface = registry.surface(key);
+        const DetailMaps& maps = *surface.details;
+        ASSERT_GT(maps.environment, 0u);
+        bool varied = false;
+        unsigned seen = 0;
+        for (const Vertex& vertex : *surface.mesh) {
+            if (!vertex.detail || vertex.detail > 32)
+                continue;
+            unsigned bit = 1u << (vertex.detail - 1);
+            if ((seen & bit) || !(maps.reflectiveLayers & bit))
+                continue;
+            seen |= bit;
+            const DetailLayer& finish = maps.layers[vertex.detail - 1];
+            int smooth = 0, satin = 0;
+            for (glm::u8vec4 texel : finish.colour) {
+                smooth += texel.a < 105;
+                satin += texel.a > 125;
+            }
+            varied |= smooth > maps.size * maps.size / 20 && satin > maps.size * maps.size / 20;
+        }
+        EXPECT_NE(seen, 0u);
+        if (std::string_view(key) != "North Atlantic")
+            EXPECT_TRUE(varied);
+    }
 }

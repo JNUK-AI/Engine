@@ -385,3 +385,27 @@ TEST(SimulationChecks, LookAccumulatesAcrossFramesAndIsConsumedOnce)
     session.advance(Step::seconds, { });
     EXPECT_EQ(received.back().look, glm::vec2(0));
 }
+
+/// @brief Deliver accumulated button edges once per simulation batch.
+/// @details Short frames retain presses, pause drops them and behaviours see the current system output.
+TEST(WorldSystems, ActionEdges)
+{
+    Registry registry;
+    World world;
+    std::vector<unsigned> presses;
+    registry.addSystem("Actuator", [&](World& live, const Step& step) {
+        presses.push_back(step.controls.actions);
+        live.apertures.x = .75f;
+    });
+    registry.addBehaviour("Watch", { }, [](Entity&, const Parameters&, const Step& tick) { EXPECT_FLOAT_EQ(tick.apertures.x, .75f); });
+    world.at(world.create("eye")).scripts.push_back(registry.script("Watch"));
+    Simulation sim;
+    sim.play(world, registry);
+    sim.advance(Step::seconds / 2, { }, Controls { .actions = 1 });
+    sim.advance(2 * Step::seconds, { }, Controls { .actions = 4 });
+    sim.advance(Step::seconds / 4, { }, Controls { .actions = 2 });
+    sim.pause(true);
+    sim.step({ });
+    EXPECT_EQ(presses, (std::vector<unsigned> { 5, 0, 0 }));
+    EXPECT_FLOAT_EQ(world.apertures.x, 0);
+}

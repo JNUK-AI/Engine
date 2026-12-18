@@ -846,3 +846,155 @@ TEST(Standalone, MovementDoesNotStartTextEntry)
     Desktop desktop("Keyboard movement", true);
     EXPECT_FALSE(SDL_IsTextInputActive());
 }
+
+/// @brief Bound baked illumination to its registered volume.
+/// @details Compare a neutral triangle inside and outside a red room and reject inverted bounds.
+TEST(Raster, InteriorLighting)
+{
+    Desktop desktop("Interior", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view.eye = { 0, 0, 2 };
+    Surface surface;
+    surface.color = glm::vec3(1);
+    auto vertices = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-3, -3, 0), glm::vec3(3, -3, 0), glm::vec3(0, 3, 0) })
+        vertices->push_back({ p, { 0, 0, 1 } });
+    surface.mesh = vertices;
+    frame.draws.push_back({ 7, glm::mat4(1), surface });
+    renderer.render(frame, 65, 65);
+    glm::u8vec4 reference = renderer.pixel(32, 32);
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->layers.push_back({ { glm::u8vec4(128) }, { glm::u8vec4(128) } });
+    Interior& room = maps->interiors.emplace_back();
+    room.low = glm::vec3(-3);
+    room.high = glm::vec3(3);
+    room.faces.assign(6, glm::vec3(1, 0, 0));
+    room.daylight.assign(6, glm::vec3(0, 1, 0));
+    frame.draws.front().surface.details = maps;
+    renderer.render(frame, 65, 65);
+    EXPECT_GT(renderer.pixel(32, 32).r, reference.r);
+    EXPECT_EQ(renderer.pick(32, 32), 7u);
+    int dark = renderer.pixel(32, 32).b;
+    frame.apertures.y = .5f;
+    renderer.render(frame, 65, 65);
+    int halfway = renderer.pixel(32, 32).b;
+    EXPECT_GT(halfway, dark);
+    frame.apertures.y = 1;
+    renderer.render(frame, 65, 65);
+    EXPECT_GT(renderer.pixel(32, 32).b, halfway);
+    frame.apertures.y = 0;
+    renderer.render(frame, 65, 65);
+    EXPECT_EQ(renderer.pixel(32, 32).b, dark);
+    frame.draws.front().model[3].z = -4;
+    renderer.render(frame, 65, 65);
+    EXPECT_EQ(renderer.pixel(32, 32), reference);
+    // With only +Z illuminated a front-facing mirror can receive the
+    // transfer through box projection, but neither diffuse nor haze can.
+    auto mirror = std::make_shared<DetailMaps>(*maps);
+    mirror->interiors[0].daylight.assign(6, glm::vec3(0));
+    mirror->interiors[0].daylight[5].x = 1;
+    Draw& draw = frame.draws.front();
+    draw.model = glm::mat4(1);
+    draw.surface.details = mirror;
+    draw.surface.metallic = 1;
+    draw.surface.roughness = .05f;
+    frame.apertures.x = 1;
+    renderer.render(frame, 65, 65);
+    EXPECT_GT(renderer.pixel(32, 32).b, 100);
+    // A black metal receiver contributes no energy at normal incidence.
+    // Opening the second channel can now only brighten the intervening air.
+    draw.surface.color = glm::vec3(0);
+    draw.surface.details = maps;
+    frame.apertures = { 0, 1, 0 };
+    renderer.render(frame, 65, 65);
+    int clear = renderer.pixel(32, 32).b;
+    auto haze = std::make_shared<DetailMaps>(*maps);
+    haze->interiors[0].extinction = .1f;
+    draw.surface.details = haze;
+    renderer.render(frame, 65, 65);
+    EXPECT_GT(renderer.pixel(32, 32).b, clear + 30);
+    frame.apertures = { };
+    renderer.render(frame, 65, 65);
+    EXPECT_EQ(renderer.pixel(32, 32).b, clear);
+    EXPECT_EQ(renderer.pick(32, 32), 7u);
+    Interior invalid = room;
+    invalid.high.x = -4;
+    DetailMaps broken = *maps;
+    broken.interiors.front().daylight.pop_back();
+    EXPECT_THROW(broken.validate(), std::invalid_argument);
+    broken.interiors = { invalid };
+    EXPECT_THROW(broken.validate(), std::invalid_argument);
+}
+
+/// @brief Pass focused keyboard actions through the common desktop loop.
+/// @details Holding a key must not reverse a mechanism, and focus loss must discard queued input.
+TEST(MouseLook, NumberKeyEdges)
+{
+    Desktop desktop("Action input", true);
+    Registry registry;
+    Simulation session;
+    session.play(World { }, registry);
+    auto sample = [&] { return desktop.controls(Step::seconds, registry, session).actions; };
+    SDL_Event focus { };
+    focus.type = SDL_WINDOWEVENT;
+    focus.window.event = SDL_WINDOWEVENT_FOCUS_GAINED;
+    desktop.handleEvent(focus);
+    SDL_Event key { };
+    key.type = SDL_KEYDOWN;
+    for (SDL_Scancode code : { SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3 }) {
+        key.key.keysym.scancode = code;
+        desktop.handleEvent(key);
+    }
+    EXPECT_EQ(sample(), 7u);
+    EXPECT_EQ(sample(), 0u);
+    key.key.repeat = 1;
+    desktop.handleEvent(key);
+    EXPECT_EQ(sample(), 0u);
+    key.key.repeat = 0;
+    session.pause(true);
+    desktop.handleEvent(key);
+    EXPECT_EQ(sample(), 0u);
+    session.pause(false);
+    desktop.handleEvent(key);
+    focus.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+    desktop.handleEvent(focus);
+    EXPECT_EQ(sample(), 0u);
+}
+
+/// @brief Reflect a registered panorama only on designated finishes.
+/// @details Compare red and blue environments at fixed view and reject a missing panorama.
+TEST(Raster, ExteriorReflection)
+{
+    Desktop desktop("Reflection", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view.eye = { 0, 0, 2 };
+    Surface surface;
+    surface.color = glm::vec3(1);
+    surface.metallic = 1;
+    surface.roughness = .2f;
+    auto mesh = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-3, -3, 0), glm::vec3(3, -3, 0), glm::vec3(0, 3, 0) })
+        mesh->push_back({ p, { 0, 0, 1 }, glm::vec3(1), 0, 1, { }, 1 });
+    surface.mesh = mesh;
+    frame.draws.push_back({ 8, glm::mat4(1), surface });
+    auto sample = [&](unsigned mask, glm::u8vec4 sky) {
+        auto maps = std::make_shared<DetailMaps>();
+        maps->size = 1;
+        maps->layers = { { { { 128, 128, 128, 255 } }, { { 128, 128, 0, 255 } } }, { { sky }, { { 128, 128, 0, 255 } } } };
+        maps->environment = 2;
+        maps->reflectiveLayers = mask;
+        frame.draws.front().surface.details = maps;
+        renderer.render(frame, 65, 65);
+        EXPECT_EQ(renderer.pick(32, 32), 8u);
+        return renderer.pixel(32, 32);
+    };
+    glm::u8vec4 red(128, 0, 0, 255), blue(0, 0, 128, 255);
+    EXPECT_GT(sample(1, red).r, sample(1, blue).r + 50);
+    EXPECT_EQ(sample(0, red), sample(0, blue));
+    DetailMaps broken = *frame.draws.front().surface.details;
+    broken.environment = 3;
+    EXPECT_THROW(broken.validate(), std::invalid_argument);
+}

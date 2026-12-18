@@ -88,6 +88,7 @@ private:
     void setMouseLook(bool enabled);
     bool m_focused { false }; ///< Keyboard focus of the host window.
     bool m_mouseLook { false }; ///< Requested relative motion mode.
+    unsigned m_actions { 0 }; ///< Number key presses since the last input sample.
     glm::vec2 m_motion { 0 }; ///< Accumulated rightward and upward motion in pixels.
     SDL_Window* m_window { nullptr }; ///< Owned SDL drawable.
     SDL_GLContext m_context { nullptr }; ///< Owned core-profile context.

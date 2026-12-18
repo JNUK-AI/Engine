@@ -14,3 +14,8 @@ add_test(NAME Demo.SuiteIsolation COMMAND ${CMAKE_COMMAND}
     -DDEMO_TESTS=$<TARGET_FILE:courageous_tests>
     -P ${PROJECT_SOURCE_DIR}/cmake/Trace.cmake)
 set_tests_properties(Demo.SuiteIsolation PROPERTIES LABELS demo)
+
+foreach(mode IN ITEMS closed bow lifts)
+    add_test(NAME Demo.Hangar_${mode} COMMAND courageous_tests --gtest_filter=DeckWalk.PortalConfiguration)
+    set_tests_properties(Demo.Hangar_${mode} PROPERTIES LABELS demo ENVIRONMENT "COURAGEOUS_HANGAR=${mode}")
+endforeach()

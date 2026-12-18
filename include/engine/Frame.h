@@ -55,6 +55,7 @@ struct Frame {
     std::vector<Draw> draws;
     /// Visible lights in deterministic order. The initial backend uses the first eight.
     std::vector<PointLight> lights;
+    glm::vec3 apertures { 0 }; ///< Current opening fractions for interior lighting.
 };
 
 /// @brief Extract visible geometry, lights and a view.

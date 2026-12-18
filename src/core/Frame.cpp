@@ -14,7 +14,7 @@ glm::mat4 View::projection(float aspect) const
 
 Frame extract(const World& world, View fallback, bool useCamera)
 {
-    Frame result { fallback, { }, { } };
+    Frame result { fallback, { }, { }, world.apertures };
     for (auto& [id, entity] : world.entities()) {
         if (!world.visible(id))
             continue;

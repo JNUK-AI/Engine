@@ -148,12 +148,16 @@ centroid in vec3 world;
 uniform mat4 view;
 uniform vec3 eye;
 layout(location=0) out vec4 surface;
+centroid in vec4 paint;
+uniform vec3 tintScale;
+layout(location=1) out vec4 reflectedTint;
 /// @brief Describe the nearest solid surface seen by the camera.
 /// @details Orient both sides of thin plates toward the eye as in the material pass.
 void main()
 {
     vec3 n = normalize(direction);
     if (dot(n, eye - world) < 0.0) n = -n;
+    reflectedTint = vec4(tintScale * paint.rgb, paint.a);
     surface = vec4(mat3(view) * n, 1.0 / gl_FragCoord.w);
 }
 )glsl";
@@ -219,6 +223,8 @@ centroid in float coverage;
 centroid in vec2 coordinates;
 flat in uint layerIndex;
 uniform sampler2DArray detailMaps;
+uniform uint reflectiveLayers;
+uniform float panoramaSlice;
 uniform bool hasDetails;
 centroid in vec3 world;
 centroid in vec3 direction;
@@ -242,6 +248,76 @@ uniform mat4 lightVP[4];
 uniform vec4 splitDepths;
 uniform vec4 texels;
 uniform sampler2D occlusion;
+uniform sampler2DArray rooms;
+uniform sampler2D hitDepth;
+uniform sampler2D hitColour;
+uniform mat4 vp;
+uniform int roomCount;
+uniform int transferBase[8];
+uniform vec3 apertures;
+
+/// @brief Reconstruct local radiance from independent daylight contributions.
+/// @details Use identical filtering for bounced light, reflections and volume samples.
+/// @param i Lighting box index.
+/// @param uv Face coordinates and absolute base slice.
+/// @param lod Filter level.
+/// @return Linear radiance at the current opening fractions.
+vec4 roomLight(int i, vec3 uv, float lod)
+{
+    vec4 result = textureLod(rooms,uv,lod);
+    if (transferBase[i] >= 0) {
+        uv.z += float(transferBase[i]-6*i);
+        vec3 gain = textureLod(rooms,uv,lod).rgb;
+        result.rgb += vec3(.73,.87,1) * dot(gain,apertures);
+    }
+    return result;
+}
+uniform vec3 roomLow[8], roomHigh[8];
+uniform float fogDensity[8];
+
+/// @brief Trace a short reflection through camera depth.
+/// @details Estimate hit radiance from the solid pass tint and local irradiance.
+/// @param ray Reflected unit vector.
+/// @param fallback Box projection used off screen and for disocclusions.
+/// @param fill Local lighting.
+/// @param rejectNormal View-space normal of the emitting plane, or zero to allow parallel hits.
+/// @return Linear reflected radiance.
+vec3 screenRay(vec3 ray, vec3 fallback, vec3 fill, vec3 rejectNormal)
+{
+    float stepLength = .065;
+    for (int j = 0; j < 22; ++j) {
+        vec4 clip = vp * vec4(world + ray * stepLength, 1);
+        vec2 uv = .5 + .5 * clip.xy / clip.w;
+        if (clip.w <= 0.0 || any(greaterThan(abs(uv-.5), vec2(.499)))) break;
+        vec4 hitSurface = textureLod(hitDepth, uv, 0.0);
+        float z = hitSurface.w;
+        float delta = clip.w - z;
+        if (z > 0.0 && dot(hitSurface.xyz,rejectNormal) < .995 && delta >= 0.0 && delta < .025 + .12 * stepLength) {
+            vec4 hit = textureLod(hitColour, uv, 0.0);
+            return pow(hit.rgb, vec3(2.2)) * mix(fill, vec3(4,2.8,1.6), hit.a);
+        }
+        stepLength *= 1.28;
+    }
+    return fallback;
+}
+
+/// @brief Sample a rectangular cubemap with local parallax correction.
+/// @details Intersect the ray with the nearest exiting plane of the probe.
+/// @param i Interior index.
+/// @param p Normalized box position.
+/// @param ray World reflection direction.
+/// @param lod Roughness filter level.
+/// @return Radiance at the wall intersection.
+vec3 boxRay(int i, vec3 p, vec3 ray, float lod)
+{
+    vec3 d = ray / (roomHigh[i] - roomLow[i]);
+    vec3 t = mix(p,1.0-p,step(vec3(0),d)) / max(abs(d),vec3(.000001));
+    vec3 q = p + d * min(t.x,min(t.y,t.z));
+    int axis = t.x < min(t.y,t.z) ? 0 : (t.y < t.z ? 1 : 2);
+    vec2 uv = axis == 0 ? q.zy : (axis == 1 ? q.xz : q.xy);
+    return roomLight(i, vec3(uv,6*i+2*axis+(d[axis]>0.0 ? 1 : 0)),lod).rgb;
+}
+
 /// @brief Filter one directional depth map.
 /// @details Offset along the normal in proportion to slope and texel width to avoid self-shadowing.
 /// @param layer Zero-based cascade index.
@@ -407,6 +483,7 @@ void main()
     bool detailed = hasDetails && layerIndex != 0u;
     float slice = 2.0 * (float(layerIndex) - 1.0);
     float matte = roughness;
+    float metal = metallic, localAO = 1.0;
     if (detailed) {
         vec4 stain = textureGrad(detailMaps, vec3(coordinates, slice), u, w);
         pigment = min(vec3(1), pigment * stain.rgb * (255.0 / 128.0));
@@ -430,7 +507,8 @@ void main()
     if (detailed) {
         vec4 response = textureGrad(detailMaps, vec3(coordinates, slice + 1.0), u, w);
         n = mappedNormal(n, dx, dy, u, w, (response.xy * 255.0 - 128.0) / 128.0);
-        float metal = mix(metallic, 1.0, response.z);
+        localAO = response.a;
+        metal = mix(metallic, 1.0, response.z);
         diffuse = base * (1.0 - metal);
         vec3 f0 = mix(vec3(.04), base, metal);
         // Narrower lobes concentrate more light around the mirror direction.
@@ -444,9 +522,62 @@ void main()
         float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
         vec3 fresnel = mix(f0, vec3(1), edge * (1.0 - matte));
         vec3 fill = diffuse * vec3(.9,.97,1.06) * (.21 + .115 * n.y);
+        if (layerIndex <= 32u && (reflectiveLayers & (1u << (layerIndex-1u))) != 0u) {
+            vec3 ray = reflect(-v,n);
+            // Longitude repeats. Keep latitude inside the last complete mip texel
+            // so the poles cannot bleed into one another on a repeating array.
+            vec2 uv = vec2(atan(ray.z,ray.x)*.15915494+.5,asin(clamp(ray.y,-1.0,1.0))*.31830989+.5);
+            float lod = matte*6.0;
+            float inset = min(.5,exp2(ceil(lod))*.5/float(textureSize(detailMaps,0).y));
+            uv.y = clamp(uv.y,inset,1.0-inset);
+            environment = textureLod(detailMaps,vec3(uv,panoramaSlice),lod).rgb * (255.0/128.0);
+            if (matte < .48 && dot(ray,geometric) > .015)
+                environment = mix(environment,screenRay(ray,environment,vec3(.85,.91,1),texelFetch(hitDepth,ivec2(gl_FragCoord.xy),0).xyz),.78*(1.0-smoothstep(.15,.48,matte)));
+            fresnel = mix(f0,vec3(1),edge*(1.0-.45*matte));
+            fill *= 1.0-.4*edge;
+        }
         lit = (fill + environment * fresnel * (1.0 - .93 * matte)) * ambient * response.a;
     }
-    if (dot(geometric, sun) > 0.0)
+    vec3 mist = vec3(0);
+    float transmission = 1.0;
+    bool enclosed = false;
+    for (int i=0; i<roomCount; ++i) {
+        vec3 p = (world-roomLow[i])/(roomHigh[i]-roomLow[i]);
+        if (any(lessThan(p,vec3(0))) || any(greaterThan(p,vec3(1)))) continue;
+        enclosed = true;
+        // Interpolate opposite lightmaps through the volume for suspended geometry.
+        float first = float(i*6);
+        vec3 across = mix(roomLight(i,vec3(p.zy,first),1.0).rgb,
+                          roomLight(i,vec3(p.zy,first+1.0),1.0).rgb,p.x);
+        vec3 vertical = mix(roomLight(i,vec3(p.xz,first+2.0),1.0).rgb,
+                            roomLight(i,vec3(p.xz,first+3.0),2.0).rgb,p.y);
+        vec3 fill = mix(across,vertical,.25+.65*n.y*n.y);
+        vec3 ray = reflect(-v,n);
+        // Elongate the reflection filter along the brushed surface tangent.
+        vec3 tangent = dx*w.y - dy*u.y;
+        vec3 spread = tangent * inversesqrt(max(1e-18,dot(tangent,tangent))) * (.13*matte);
+        vec3 reflected = .5*boxRay(i,p,ray,matte*6.0)
+                       + .25*boxRay(i,p,ray+spread,matte*6.0)
+                       + .25*boxRay(i,p,ray-spread,matte*6.0);
+        if (matte < .6) reflected = mix(reflected,screenRay(ray,reflected,fill,vec3(0)),1.0-smoothstep(.18,.6,matte));
+        float grazing = pow(1.0-max(0.0,dot(n,v)),5.0);
+        vec3 fresnel = mix(mix(vec3(.04),base,metal),vec3(1),grazing);
+        lit = (diffuse*fill + fresnel*reflected*(1.0-.65*matte))*ambient*localAO;
+        // Integrate scattering only on the segment inside this room.
+        vec3 span = roomHigh[i]-roomLow[i];
+        vec3 travel = (eye-world)/span;
+        vec3 limits = mix(p,1.0-p,step(vec3(0),travel))/max(abs(travel),vec3(1e-7));
+        float segment = min(1.0,min(limits.x,min(limits.y,limits.z)));
+        transmission = exp(-fogDensity[i]*length(world-eye)*segment);
+        for (int j=0; j<6; ++j) {
+            vec3 q = p+travel*segment*((float(j)+.5)/6.0);
+            vec3 floorLight = roomLight(i,vec3(q.xz,first+2.0),1.0).rgb;
+            vec3 overhead = roomLight(i,vec3(q.xz,first+3.0),1.0).rgb;
+            mist += mix(floorLight,overhead,q.y)*(.65/6.0);
+        }
+        break;
+    }
+    if (!enclosed && dot(geometric, sun) > 0.0)
         lit += shade(n, v, sun, diffuse, highlight) * (1.35 * sunlight(geometric, depth));
     for (int i = 0; i < lightCount; ++i) {
         vec3 r = positions[i] - world;
@@ -456,6 +587,7 @@ void main()
         if (cosine > 0.0)
             lit += energies[i] * shade(n,v,l,diffuse,highlight) * (pointShadow(i, -r, geometric, cosine) / d);
     }
+    lit = mix(mist,lit,transmission);
     vec3 mapped = pow(lit / (lit + vec3(.75)), vec3(1.0 / 2.2));
     if (translucent) {
         // Analytic studio reflection. Grazing angles favour reflected light

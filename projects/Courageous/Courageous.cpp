@@ -2,6 +2,7 @@
 #include "Decks.h"
 #include "Exterior.h"
 #include "Machinery.h"
+#include "Portals.h"
 
 namespace Engine {
 void extendProject(Registry& registry)
@@ -11,14 +12,14 @@ void extendProject(Registry& registry)
     Passage path;
     Portholes crewPorts = crewPortholes();
     hull(mesh, crewPorts);
-    mesh.publish(registry, "Courageous hull");
+    mesh.publishExterior(registry, "Courageous hull");
     landingArea(mesh);
-    mesh.publish(registry, "Flight deck");
+    mesh.publishExterior(registry, "Flight deck");
     lift(mesh);
-    mesh.publish(registry, "Aircraft lift");
+    mesh.publishExterior(registry, "Aircraft lift");
     for (float level : { upper, lower }) {
         bool top = level == upper;
-        plating(mesh, top ? rgb(0x68777a) : rgb(0x556568), level, { -hangarHalf, hangarHalf, hangarFore, hangarAft });
+        plating(mesh, rgb(0x81898d), level, { -hangarHalf, hangarHalf, hangarFore, hangarAft });
         mesh.publish(registry, top ? "Upper hangar" : "Lower hangar");
         hangar(mesh, path, level);
         mesh.publish(registry, top ? "Upper gallery" : "Lower gallery");
@@ -29,15 +30,23 @@ void extendProject(Registry& registry)
     mesh.publish(registry, "Machinery spaces");
     fittings(mesh);
     forecastle(mesh, path);
-    mesh.publish(registry, "Flying-off deck");
+    mesh.publishExterior(registry, "Flying-off deck");
     island(mesh, path);
-    mesh.publish(registry, "Island");
+    mesh.publishExterior(registry, "Island");
     companionways(mesh);
     mesh.publish(registry, "Companionways");
     aircraft(mesh, path);
-    mesh.publish(registry, "Swordfish");
+    mesh.publishExterior(registry, "Swordfish");
     atlantic(mesh);
     mesh.publish(registry, "North Atlantic");
+    mesh.box(enamel, { 0, 0, 0 }, { 4, 3.96f, .14f });
+    for (float x : { -1.95f, -1.f, 0.f, 1.f, 1.95f })
+        mesh.box(steel, { x, 0, 0 }, { .075f, 3.96f, .21f });
+    mesh.publish(registry, "Bow shutter");
+    Surface leaf = registry.surface("Bow shutter");
+    leaf.color = Point(1);
+    leaf.roughness = .83f;
+    registry.addSystem("Hangar machinery", Portals { leaf });
     registry.addBehaviour("Deck walk", { }, std::move(path), MouseMode::Relative);
 }
 }

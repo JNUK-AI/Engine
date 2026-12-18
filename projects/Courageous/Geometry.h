@@ -37,6 +37,7 @@ struct Paint {
     }
 };
 
+inline const Paint enamel { rgb(0xeae5dc), Finish::Enamel };
 constexpr Colour grey = rgb(0x94a1a5);
 constexpr Colour pale = rgb(0xd2d6cd);
 constexpr Colour steel = rgb(0x526470);
@@ -70,6 +71,23 @@ public:
     {
         registry.addMesh(std::move(key), std::make_shared<const std::vector<Engine::Vertex>>(std::move(m_vertices)), Texture::library());
         m_vertices.clear();
+    }
+
+    /// @brief Apply weather-exposed finishes before publishing an exterior assembly.
+    /// @details Keep original UV projections, geometry, fabric, glass and unlit markings.
+    /// @param registry Destination mesh registry. Duplicate keys fail registration.
+    /// @param key Stable assembly name.
+    void publishExterior(Engine::Registry& registry, std::string key)
+    {
+        for (Engine::Vertex& vertex : m_vertices) {
+            if (vertex.detail == unsigned(Finish::Paint))
+                vertex.detail = unsigned(Finish::OutsidePaint);
+            else if (vertex.detail == unsigned(Finish::Plate))
+                vertex.detail = unsigned(Finish::OutsidePlate);
+            else if (vertex.detail == unsigned(Finish::Deck))
+                vertex.detail = unsigned(Finish::FlightBoards);
+        }
+        publish(registry, std::move(key));
     }
 
     /// @brief Add a translated copy of another assembly.

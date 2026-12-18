@@ -69,12 +69,30 @@ struct DetailLayer {
     std::vector<glm::u8vec4> response;
 };
 
+/// @brief Supply a static world-space lighting box for meshes sharing a library.
+/// @details Store six square linear HDR lightmaps in -X,+X,-Y,+Y,-Z,+Z order.
+/// Face coordinates increase along ZY, XZ and XY respectively. First containing box wins.
+struct Interior {
+    glm::vec3 low { 0 }; ///< Minimum corner in metres.
+    glm::vec3 high { 0 }; ///< Maximum corner in metres.
+    float extinction { 0 }; ///< Inverse metres.
+    int resolution { 1 }; ///< Texels per edge, common to the library.
+    /// Optional per-texel linear daylight gain for three independent apertures.
+    std::vector<glm::vec3> daylight { };
+    std::vector<glm::vec3> faces; ///< Row-major outgoing radiance.
+};
+
 /// @brief Share material tiles across registered meshes.
 /// @details Each image has the same square dimensions. The registry key resolves these
 /// immutable data along with the mesh, including after project reload.
 struct DetailMaps {
     int size { 0 }; ///< Width and height in texels.
     std::vector<DetailLayer> layers; ///< Layer one uses the first entry.
+
+    std::vector<Interior> interiors { }; ///< Up to eight local probes.
+
+    unsigned environment { 0 }; ///< One-based panorama colour layer or zero for studio lighting.
+    std::uint32_t reflectiveLayers { 0 }; ///< Bit zero opts layer one into outdoor reflections.
 
     /// @brief Check the dimensions of all images before registration or upload.
     /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects
@@ -249,6 +267,9 @@ public:
     /// @details Traversal includes disabled nodes. Use visible() to filter their branches.
     /// @return Read-only reference to the world’s entity table.
     const std::map<Id, Entity>& entities() const { return m_entities; }
+
+    /// Runtime opening fractions supplied by systems. Not persisted with authored entities.
+    glm::vec3 apertures { 0 };
 
     /// @brief Compare complete world snapshots.
     /// @details History includes the identity allocator so future creation remains deterministic.

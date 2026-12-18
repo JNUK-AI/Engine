@@ -95,12 +95,17 @@ void Simulation::advance(double seconds, glm::vec3 input, Controls controls)
     int ticks = std::min(maxSteps, int(std::floor(m_fractionalTicks + tolerance)));
     m_fractionalTicks = std::max(0., m_fractionalTicks - ticks);
     m_pendingLook += controls.look;
+    m_pendingActions |= controls.actions;
     if (!ticks)
         return;
     controls.look = m_pendingLook / float(ticks);
     m_pendingLook = { };
-    for (int i = 0; i < ticks; ++i)
+    controls.actions = m_pendingActions;
+    m_pendingActions = 0;
+    for (int i = 0; i < ticks; ++i) {
         update(input, controls);
+        controls.actions = 0;
+    }
 }
 
 void Simulation::step(glm::vec3 input, Controls controls)
@@ -114,6 +119,7 @@ void Simulation::update(glm::vec3 input, Controls controls)
     Step tick { input, m_ticks * Step::seconds, glm::mat3(1), controls };
     for (System& system : m_systems)
         system(*m_world, tick);
+    tick.apertures = m_world->apertures;
     bind();
     for (auto& [id, slots] : m_instances) {
         if (!m_world->visible(id))

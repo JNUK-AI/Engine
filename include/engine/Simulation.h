@@ -11,6 +11,7 @@ struct Controls {
     glm::vec2 look { 0 };
     /// Request faster travel.
     bool fast { false };
+    unsigned actions { 0 }; ///< One-shot presses of keys 1 through 3 in bits 0 through 2.
 };
 
 /// @brief Describe a single fixed update.
@@ -27,6 +28,7 @@ struct Step {
     glm::mat3 worldToParent { 1 };
     /// Input for this tick, including its share of the frame's rotation.
     Controls controls { };
+    glm::vec3 apertures { 0 }; ///< Opening fractions after system dispatch for entity callbacks.
 };
 
 /// @brief Update one runtime entity.
@@ -174,8 +176,10 @@ public:
     void pause(bool paused)
     {
         m_paused = active() && paused;
-        if (m_paused)
+        if (m_paused) {
             m_pendingLook = { };
+            m_pendingActions = 0;
+        }
     }
 
     /// @brief Check whether simulation time is suspended.
@@ -222,6 +226,7 @@ private:
     /// @param input Movement axes for this tick.
     /// @param controls Look and speed for this tick.
     void update(glm::vec3 input, Controls controls);
+    unsigned m_pendingActions { 0 }; ///< Coalesced action presses awaiting a fixed tick.
     glm::vec2 m_pendingLook { 0 }; ///< Undispatched angular displacement in degrees.
     std::optional<World> m_world; ///< Disposable runtime copy while active.
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "Hangar.h"
 #include "Portholes.h"
 
 namespace Courageous {
@@ -25,8 +26,10 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
     }
     std::ranges::sort(openings, { }, &Bounds::fore);
     unsigned index = 0;
-    auto top = [&](Point p) {
-        Finish finish = level == flight || level == mess ? Finish::Deck : Finish::Plate;
+    bool bay = (level == upper || level == lower) && area.left == -hangarHalf;
+    auto top = [&](Point p, Finish treatment) {
+        Finish finish = bay ? treatment : level == flight || level == mess ? Finish::Deck
+                                                                           : Finish::Plate;
         glm::vec2 uv = coordinates(finish, p, { 0, 1, 0 });
         float tone = .94f + .045f * Texture::grain(index, 31);
         if (level == flight) {
@@ -49,8 +52,21 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
         // board faces otherwise bleed through the deck in a distant overview.
         Point down(0, -.30f, 0);
         Point lf(l, level, f), rf(r, level, f), la(l, level, a), ra(r, level, a);
-        g.patch({ top(lf), top(la), top(ra), top(rf) });
-        g.quad({ steel, Finish::Plate }, lf + down, la + down, ra + down, rf + down);
+        auto panel = [&](float start, float end, Finish treatment) {
+            g.patch({ top({ l, level, start }, treatment), top({ l, level, end }, treatment), top({ r, level, end }, treatment), top({ r, level, start }, treatment) });
+        };
+        float start = f;
+        if (bay && std::abs((l + r) / 2) < 6.7f) {
+            for (float station : liftStations) {
+                for (float edge : { station - 7.3152f, station + 7.3152f }) {
+                    panel(start, edge - .45f, std::abs((l + r) / 2) < 1 ? Finish::Worn : Finish::Chequer);
+                    panel(edge - .45f, edge + .45f, Finish::Worn);
+                    start = edge + .45f;
+                }
+            }
+        }
+        panel(start, a, bay && std::abs((l + r) / 2) < 1 ? Finish::Worn : Finish::Chequer);
+        g.quad(level == flight || level == upper ? enamel : Paint { steel, Finish::Plate }, lf + down, la + down, ra + down, rf + down);
         g.quad(steel, lf, rf, rf + down, lf + down);
         g.quad(steel, la, ra, ra + down, la + down);
         if (l == area.left || std::ranges::any_of(openings, [l](Bounds hole) { return l == hole.right; }))
@@ -305,7 +321,7 @@ inline void bulkhead(Geometry& g, Passage& path, float y, float x, float z, floa
     path.block(y, x, z, width, depth);
     // Each band owns its part of the wall, including the door reveals.
     auto band = [&](Colour paint, float bottom, float top, Caps caps) {
-        g.box({ paint, Finish::Plate }, { x, y + (bottom + top) / 2, z }, { width, top - bottom, depth }, 0, caps);
+        g.box((y == upper || y == lower) && paint != dark ? enamel : Paint { paint, Finish::Plate }, { x, y + (bottom + top) / 2, z }, { width, top - bottom, depth }, 0, caps);
     };
     // Only perimeter walls can project beyond the floor or ceiling.
     Bounds area = y == mess ? decks[3].area : decks[1].area;
@@ -349,8 +365,8 @@ inline bool belowOpening(float x, float z, float level)
 inline void hangarBeam(Geometry& g, float y, float z)
 {
     for (float side : { -1.f, 1.f }) {
-        g.box(steel, { 0, y + side * .17f, z }, { 15.24f, .04f, .28f });
-        g.box(grey, { side * 6.31f, y, z }, { 2.62f, .3f, .24f });
+        g.box(enamel, { 0, y + side * .17f, z }, { 15.24f, .04f, .28f });
+        g.box(enamel, { side * 6.31f, y, z }, { 2.62f, .3f, .24f });
     }
     constexpr Point corners[] = { { 1, 0, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { -1, 1, 0 },
         { -1, 0, 0 }, { -1, -1, 0 }, { 0, -1, 0 }, { 1, -1, 0 } };
@@ -361,7 +377,7 @@ inline void hangarBeam(Geometry& g, float y, float z)
             Point a = corners[i], b = corners[(i + 1) % 8];
             Point p = centre + glm::normalize(a) * .115f, q = centre + glm::normalize(b) * .115f;
             Point u = centre + a * Point(.5f, .15f, 0), v = centre + b * Point(.5f, .15f, 0);
-            g.quad(grey, p, q, v, u);
+            g.quad(enamel, p, q, v, u);
         }
     }
 }
@@ -389,11 +405,17 @@ inline void serviceGallery(Geometry& g, float level, float side)
             g.triangle(steel, wall, { edge, wall.y, z }, wall - Point(0, .4f, 0));
         }
     };
-    for (Point aircraft : aircraftPositions) {
-        if (aircraft.y != level)
-            continue;
-        section(aircraft.z - 2.5f);
-        start = aircraft.z + 2;
+    std::vector<std::pair<float, float>> gaps;
+    for (Point aircraft : aircraftPositions)
+        if (aircraft.y == level)
+            gaps.emplace_back(aircraft.z - 2.5f, aircraft.z + 2);
+    if (level == upper)
+        for (float station : liftStations)
+            gaps.emplace_back(station - 5.5f, station + 4);
+    std::ranges::sort(gaps);
+    for (auto [fore, aft] : gaps) {
+        section(fore);
+        start = aft;
     }
     section(hangarAft - .6f);
 }
@@ -475,8 +497,24 @@ inline void hangar(Geometry& g, Passage& path, float level)
     float mid = (hangarFore + hangarAft) / 2;
     float span = hangarAft - hangarFore;
     constexpr float height = 4.88f;
+    bool wells = level == upper;
+    auto overWell = [&](float z) {
+        return wells && std::ranges::any_of(liftStations, [&](float station) { return std::abs(z - station) < liftLength / 2 + .25f; });
+    };
+    if (arrangement() != Arrangement::Original && level == lower) {
+        float z = hangarAft - .16f;
+        path.block(level, 0, z, 14, .14f);
+        for (float side : { -1.f, 1.f }) {
+            g.box(enamel, { side * 3.5f, level + 2, z }, { 7, 4, .14f });
+            for (int i = 0; i < 5; ++i)
+                g.box(steel, { side * (.05f + i * 1.4f), level + 2, z }, { .075f, 4, .21f });
+        }
+    }
     uptakes(g, path, level);
     overheadStores(g, level);
+    stands(g, level);
+    for (float station : { -52.f, 12.f, 62.f })
+        workshop(g, path, level, station);
     Portholes ports { level + 1.66f, .22f, { } };
     for (float z = hangarFore + 3; z < hangarAft; z += 4)
         ports.stations.push_back(z);
@@ -488,6 +526,7 @@ inline void hangar(Geometry& g, Passage& path, float level)
         float start = hangarFore;
         for (float door : { -60.f, -40.f, -30.f, 0.f, 10.f, 20.f, 30.f, 54.f, 82.f, 98.f }) {
             bulkhead(g, path, level, x, (start + door - 1.25f) / 2, .18f, door - 1.25f - start, height);
+            services(g, level, side, door);
             constexpr float opening = 2.52f;
             g.box(steel, { x, level + (height + opening) / 2, door }, { .28f, height - opening, 2.5f });
             for (float z : { door - 1.23f, door + 1.23f })
@@ -499,17 +538,25 @@ inline void hangar(Geometry& g, Passage& path, float level)
         serviceGallery(g, level, side);
         // Run the pipes above the aircraft and below the diagonal braces.
         for (float offset : { 0.f, .32f, .57f }) {
-            float pipe = side * (6.42f + offset);
-            g.tube(offset == 0 ? signal : steel, { pipe, level + 3.92f, hangarFore }, { pipe, level + 3.92f, hangarAft }, .086f);
+            float pipe = side * (level == upper ? 6.84f + .7f * offset : 6.42f + offset);
+            g.tube({ rgb(0xa3aaa8), Finish::Zinc }, { pipe, level + 3.92f, hangarFore }, { pipe, level + 3.92f, hangarAft }, .086f);
         }
-        g.raised(brass, { side * 5.85f, level, mid }, { .085f, .018f, span });
+        g.raised({ pale, Finish::Stripe }, { side * 5.85f, level, mid }, { .085f, .018f, span });
         for (float z : ports.stations) {
             g.box(steel, { side * 7.4f, level + 2.35f, z }, { .19f, 4.7f, .22f }, 0, Caps::None);
-            g.tube(steel, { side * 7.4f, level + 3.99f, z }, { side * 5.65f, level + 4.7f, z }, .1f);
-            g.ceilingLamp({ side * 3.45f, level + height - .38f, z }, .6f, .22f);
+            float seat = overWell(z) ? 7.f : 5.65f;
+            if (overWell(z))
+                g.box(enamel, { side * seat, level + 4.69f, z }, { .34f, .36f, .24f });
+            g.tube(steel, { side * 7.4f, level + 3.99f, z }, { side * seat, level + 4.7f, z }, .1f);
+            if ((level == upper && side < 0 && z == 13) || (level == lower && side > 0 && z == -11))
+                g.ceilingLamp({ side * 3.45f, level + height - .38f, z }, .6f, .22f);
+            if (!overWell(z - 2))
+                pendant(g, { side * 3.45f, level + 4.4f, z - 2 });
             if (!belowOpening(side * 10, z, level))
                 g.ceilingLamp({ side * 10, level + height, z }, .42f, .26f);
             ports.fit(g, side, z, 11.83f, 12.18f);
+            if (arrangement() != Arrangement::Original)
+                g.tube(steel, { side * 11.8f, level + 1.66f, z }, { side * 11.825f, level + 1.66f, z }, .245f, 16);
         }
         for (float z = -62.4f; z < hangarAft; z += 8) {
             float xOut = side * 11.81f;
@@ -532,9 +579,18 @@ inline void hangar(Geometry& g, Passage& path, float level)
         g.tube(signal, { side * 11.7f, level + 2.42f, hangarFore }, { side * 11.7f, level + 2.42f, hangarAft }, .065f);
     }
     for (float z = hangarFore + 3; z < hangarAft; z += 4)
-        hangarBeam(g, level + height - .19f, z);
-    for (float x : { -4.6f, -1.6f, 1.6f, 4.6f })
-        g.box(steel, { x, level + 4.46f, mid }, { .12f, .08f, span });
+        if (!overWell(z))
+            hangarBeam(g, level + height - .19f, z);
+    for (float x : { -4.6f, -1.6f, 1.6f, 4.6f }) {
+        float start = hangarFore;
+        auto rail = [&](float end) { g.box(steel, { x, level + 4.46f, (start + end) / 2 }, { .12f, .08f, end - start }); };
+        if (wells)
+            for (float station : liftStations) {
+                rail(station - liftLength / 2);
+                start = station + liftLength / 2;
+            }
+        rail(hangarAft);
+    }
     if (level == lower) {
         // Leave the lower bay open to daylight. The walkable floor ends at the sill.
         for (float side : { -1.f, 1.f }) {

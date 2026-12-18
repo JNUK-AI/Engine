@@ -29,7 +29,7 @@ The editor and player default to **4× MSAA**. Choose **View → MSAA** in the e
 
 ## Walk aboard HMS Courageous
 
-The optional [1939 carrier demonstration](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Pause with Space in the player or F6 in the editor to release the pointer.
+The optional [1939 carrier demonstration](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Press 1 for the bow doors, 2 for the forward lift or 3 for the aft lift. Press again to reverse. Pause with Space in the player or F6 in the editor to release the pointer.
 
 ```sh
 cmake --preset courageous
