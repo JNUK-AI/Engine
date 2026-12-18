@@ -239,7 +239,7 @@ package EngineDesign {
         doc /* External C++ modules shall register named meshes and parameterised
                behaviours without editing engine code. Reject duplicate keys.
                Reject vertex tint, unlit weights or opacity outside the unit interval.
-               Modules shall be able to compose triangles, patches, boxes and tapered
+               Modules shall be able to compose triangles, patches, boxes, smooth lofts and tapered
                tubes into reusable translated assemblies with project-defined vertex paint.
                Registered meshes may share detail maps. Reject malformed maps,
                nonfinite texture coordinates and inconsistent or missing layers. */
@@ -341,6 +341,21 @@ package EngineDesign {
                Share runtime aperture fractions with behaviours after system updates.
                Provide reusable heading-relative walking, articulated biped motion and
                a switchable follow camera that preserves the walker pose when obstructed.
+               Jointed bipeds shall bend elbows and knees and step according to
+               resolved displacement, keeping the supporting foot level and
+               stationary on a flat floor throughout its stance. On stair flights,
+               plant each foot independently on discrete treads while the
+               walking viewpoint follows the continuous incline. Retain level
+               strides on approach until the step onto the flight. Limit follow
+               distance for headroom and rising stairs behind the walker
+               without changing the requested pitch. Support rate-limited
+               follow yaw with immediate reversal and optional exponential
+               smoothing of bounded input. Decay to rest without queuing excess yaw.
+               Keep swing motion continuous and stance reach bounded when
+               switching between straight and diagonal travel.
+               Bound foot twist during sustained moving turns. When turning
+               in place, alternate small steps while keeping the supporting
+               shoe fixed, then settle both feet without translating the walker.
                Projects shall compose floor obstacles, stair flights, sliding doors
                and passenger lifts. Reversible drives shall pause at obstructions
                and carry riders without allowing entry into an open shaft. */
@@ -468,7 +483,9 @@ package EngineDesign {
     verification def WorldSystems {
         subject sut : Engine;
         doc /* Check walking direction, opposing limb motion and camera restoration
-               across held input and obstruction. Check floor and stair clearance,
+               across held input and obstruction. Measure joint flexion, planted feet
+               and forward, reverse and lateral strides at different headings.
+               Check stationary turns, planted toe and heel, settling, rapid turns, decay after saturation, diagonal transitions, reversals, stance stability, approach strides, follow pitch under limited headroom, sightlines above rising treads and successive stance heights on ascent and descent, floor and stair clearance,
                blocked and reversed motion, passenger height and shaft access.
                Create and remove entities in a world system and count callbacks
                in the same tick. Check that parameter edits preserve callback
@@ -491,7 +508,8 @@ package EngineDesign {
     }
     verification def Modules {
         subject sut : Engine;
-        doc /* Compose and reuse primitive assemblies and check normals and tint.
+        doc /* Compose and reuse primitive assemblies, check normals and tint,
+               and reject malformed loft profiles.
                Resolve a registered mesh with and without detail maps. Reject invalid
                vertex colours, opacity, map sizes, coordinates and layer indices,
                duplicate keys and missing keys. Retry after failed registration.

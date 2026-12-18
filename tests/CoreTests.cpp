@@ -479,6 +479,12 @@ TEST(WorldSystems, FloorAndStairClearance)
     EXPECT_FALSE(map.blocked(0, 3, 4, .25f));
     WalkerShape shape { 1.5f, .25f, .1f, 2 };
     StairFlight stair { { 1, 0, 3 }, { 5, 2, 3 }, 1 };
+    EXPECT_EQ(stair.treadCount(), 10);
+    EXPECT_TRUE(stair.supports({ .75f, 0, 3 }, .5f));
+    EXPECT_TRUE(stair.supports({ 3, 1, 3 }, .5f));
+    EXPECT_FALSE(stair.supports({ 3, 0, 3 }, .5f));
+    EXPECT_FALSE(stair.supports({ 3, 1, 5 }, .5f));
+    EXPECT_FALSE(stair.supports({ 6, 2, 3 }, .5f));
     glm::vec3 from(3, 2.5f, 3);
     EXPECT_EQ(stair.step(from, 3.125f, 3, shape), glm::vec3(3.125f, 2.5625f, 3));
     EXPECT_EQ(stair.step(from, 3, 3.8f, shape), from);
@@ -535,4 +541,424 @@ TEST(WorldSystems, PassengerLift)
     EXPECT_TRUE(lift.blocks(eye, drive.fraction(), shape));
     lift.advance(drive, nullptr, shape);
     EXPECT_FALSE(lift.blocks(eye, drive.fraction(), shape));
+}
+
+/// @brief Loft a tapered ellipse with smooth sides and flat ends.
+/// @details Invalid profiles must leave the accumulated mesh unchanged.
+TEST(Modules, EllipticalLoft)
+{
+    MeshBuilder<> mesh;
+    glm::vec3 tint(1, .5f, 0);
+    mesh.loft(tint, { { 0, 2, 1 }, { 1, 1, .5f }, { 2, 1, .5f } }, 12);
+    EXPECT_THROW(mesh.loft(tint, { { 0, 1, 1 }, { 0, 1, 1 } }), std::invalid_argument);
+    Mesh shape = mesh.release();
+    ASSERT_EQ(shape->size(), 216u);
+    for (const Vertex& v : *shape) {
+        EXPECT_NEAR(glm::length(v.normal), 1, .0001f);
+        EXPECT_EQ(v.tint, tint);
+        if (v.position.y == 1) {
+            EXPECT_GT(v.normal.y, 0);
+        }
+    }
+}
+
+/// @brief Check joint hierarchy and direction-dependent foot placement.
+/// @details Compare successive sole positions over multiple steps, then stop on a rising platform.
+TEST(WorldSystems, BipedFootPlacement)
+{
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    for (glm::vec3 direction : { glm::vec3(0, 0, -1), glm::vec3(0, 0, 1), glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0), glm::normalize(glm::vec3(1, 0, -1)) }) {
+        World world;
+        Biped figure;
+        EXPECT_THROW(figure.articulate(world, { cube, cube, cube }), std::logic_error);
+        figure.create(world, { cube, cube, cube });
+        figure.articulate(world, { cube, cube, cube });
+        EXPECT_THROW(figure.articulate(world, { cube, cube, cube }), std::logic_error);
+        Transform eye;
+        eye.rotation.y = 90;
+        eye.position = { 0, 1.65f, 0 };
+        glm::vec3 delta = glm::mat3(eye.matrix()) * direction * .025f;
+        figure.pose(world, eye, 1.65f, glm::vec3(0));
+        std::array<glm::vec3, 2> previous;
+        for (int i = 0; i < 2; ++i) {
+            EXPECT_EQ(world.parent(figure.elbows[i]), figure.arms[i]);
+            EXPECT_EQ(world.parent(figure.knees[i]), figure.legs[i]);
+            EXPECT_EQ(world.parent(figure.feet[i]), figure.knees[i]);
+            previous[i] = world.matrix(figure.feet[i])[3];
+        }
+        float flex = 0, bend = 0;
+        for (int step = 0; step < 80; ++step) {
+            eye.position += delta;
+            figure.pose(world, eye, 1.65f, delta);
+            bool contact = false;
+            for (int i = 0; i < 2; ++i) {
+                glm::mat4 shoe = world.matrix(figure.feet[i]);
+                glm::vec3 p(shoe[3]);
+                EXPECT_GE(p.y, figure.ankleHeight - .0001f);
+                if (p.y < figure.ankleHeight + .0001f && glm::distance(previous[i], p) < .0002f)
+                    contact = true;
+                EXPECT_NEAR(shoe[1].y, 1, .0001f);
+                if (direction.z == 0) {
+                    EXPECT_NEAR(p.x, 0, .001f);
+                }
+                previous[i] = p;
+                flex = std::max(flex, std::abs(world.at(figure.knees[i]).transform.rotation.x));
+                bend = std::max(bend, std::abs(world.at(figure.elbows[i]).transform.rotation.x));
+            }
+            EXPECT_TRUE(contact) << step;
+            EXPECT_LT(previous[1].z, previous[0].z);
+        }
+        EXPECT_GT(flex, 20);
+        EXPECT_GT(bend, 5);
+        for (int i = 0; i < 30; ++i) {
+            eye.position.y += .01f;
+            figure.pose(world, eye, 1.65f, glm::vec3(0, .01f, 0));
+        }
+        for (Id foot : figure.feet) {
+            EXPECT_NEAR(world.matrix(foot)[3].y, .3f + figure.ankleHeight, .0001f);
+        }
+    }
+}
+
+/// @brief Keep feet ordered and the stance shoe fixed through turns and reversals.
+/// @details Track a toe and heel on each sole during short changes of direction.
+TEST(WorldSystems, BipedSteering)
+{
+    World world;
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    Biped figure;
+    figure.create(world, { cube, cube, cube });
+    figure.articulate(world, { cube, cube, cube });
+    Transform eye;
+    eye.position.y = 1.65f;
+    figure.pose(world, eye, 1.65f, glm::vec3(0));
+    for (int i = 0; i < 90; ++i) {
+        std::array<glm::mat4, 2> previous { world.matrix(figure.feet[0]), world.matrix(figure.feet[1]) };
+        if (i >= 40)
+            eye.rotation.y += 1;
+        glm::mat3 axes(eye.matrix());
+        glm::vec3 delta = axes * glm::vec3(i < 6 ? .025f : i < 28 ? -.025f
+                                                                  : 0,
+                              0, i < 28 ? 0 : -.025f);
+        eye.position += delta;
+        figure.pose(world, eye, 1.65f, delta);
+        bool fixed = false;
+        for (int side = 0; side < 2; ++side) {
+            glm::mat4 foot = world.matrix(figure.feet[side]);
+            glm::vec4 toe(0, -figure.ankleHeight, -.17f, 1), heel(0, -figure.ankleHeight, .06f, 1);
+            if (std::abs((foot * toe).y) < .0001f && glm::distance(foot * toe, previous[side] * toe) < .0001f && glm::distance(foot * heel, previous[side] * heel) < .0001f)
+                fixed = true;
+        }
+        EXPECT_TRUE(fixed) << i;
+        glm::vec3 span(world.matrix(figure.feet[1])[3] - world.matrix(figure.feet[0])[3]);
+        EXPECT_GT(glm::dot(span, axes[0]), .12f) << i;
+    }
+}
+
+/// @brief Follow discrete steps along a flight oriented across the world X axis.
+/// @details Verify stationary support through both directions and at rest between landings.
+TEST(WorldSystems, BipedStairContacts)
+{
+    World world;
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    Biped figure;
+    figure.create(world, { cube, cube, cube });
+    figure.articulate(world, { cube, cube, cube });
+    StairFlight flight { { 0, 0, 2 }, { 3, 2, 2 }, 1 };
+    Transform eye;
+    eye.rotation.y = -90;
+    eye.position = { -.6f, 1.65f, 2 };
+    std::array<glm::vec3, 2> previous { };
+    figure.pose(world, eye, 1.65f, glm::vec3(0), &flight);
+    for (int i = 0; i < 2; ++i)
+        previous[i] = world.matrix(figure.feet[i])[3];
+    for (float travel : { .025f, -.025f }) {
+        float firstDeckStep = 0;
+        for (int tick = 0; tick < 198; ++tick) {
+            float dx = tick >= 80 && tick < 110 ? 0 : travel;
+            eye.position.x += dx;
+            eye.position.y = 1.65f + std::clamp(eye.position.x / 3, 0.f, 1.f) * 2;
+            figure.pose(world, eye, 1.65f, glm::vec3(dx, 0, 0), &flight);
+            int planted = 0;
+            int grounded = 0;
+            for (int i = 0; i < 2; ++i) {
+                glm::mat4 shoe = world.matrix(figure.feet[i]);
+                glm::vec3 ankle(shoe[3]);
+                float level = std::clamp((std::floor(ankle.x / .3f) + .5f) * .2f, 0.f, 2.f);
+                float sole = ankle.y - figure.ankleHeight;
+                ASSERT_GE(sole, level - .001f) << tick;
+                EXPECT_NEAR(shoe[1].y, 1, .0001f);
+                if (std::abs(sole - level) < .001f) {
+                    ++grounded;
+                    if (glm::distance(previous[i], ankle) < .0002f)
+                        ++planted;
+                }
+                previous[i] = ankle;
+            }
+            ASSERT_GE(planted, tick == 109 ? 2 : 1) << tick;
+            // The flight remains available for shoe clearance on the landing.
+            // The first step beyond it must already use the normal stride.
+            float beyond = travel > 0 ? eye.position.x - 3 : -eye.position.x;
+            if (beyond > std::abs(travel) && grounded == 2 && firstDeckStep == 0)
+                firstDeckStep = beyond;
+        }
+        EXPECT_NEAR(firstDeckStep, figure.stepLength, std::abs(travel));
+    }
+}
+
+/// @brief Keep a normal deck stride until the next step reaches a stair.
+/// @details Compare identical walks with and without a nearby flight at both ends.
+TEST(WorldSystems, StairApproach)
+{
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    StairFlight stairs { { 0, 0, 0 }, { 0, 2, -3 }, 1 };
+    for (float sign : { 1.f, -1.f }) {
+        World world;
+        Biped deck, approach;
+        for (Biped* figure : { &deck, &approach }) {
+            figure->create(world, { cube, cube, cube });
+            figure->articulate(world, { cube, cube, cube });
+        }
+        Transform eye;
+        eye.position = sign > 0 ? stairs.start : stairs.end;
+        eye.position.y += 1.65f;
+        eye.position.z += sign * 1.05f;
+        eye.rotation.y = sign > 0 ? 0 : 180;
+        glm::vec3 delta(0, 0, -.025f * sign);
+        for (int tick = 0; tick < 11; ++tick) {
+            eye.position += delta;
+            deck.pose(world, eye, 1.65f, delta);
+            approach.pose(world, eye, 1.65f, delta, &stairs);
+            for (int i = 0; i < 2; ++i)
+                ASSERT_LT(glm::distance(world.matrix(deck.feet[i])[3], world.matrix(approach.feet[i])[3]), .0001f);
+        }
+    }
+}
+
+/// @brief Maintain follow framing in low overhead clearance.
+/// @details The camera draws closer along the requested viewing ray.
+TEST(WorldSystems, FollowHeadroom)
+{
+    FollowCamera camera;
+    Transform eye;
+    eye.rotation.x = -21;
+    camera.begin(eye, true);
+    ASSERT_TRUE(camera.place(eye, 2.5f, -48, .32f));
+    EXPECT_NEAR(eye.rotation.x, -36, .001f);
+    EXPECT_NEAR(eye.position.y, .32f, .001f);
+    EXPECT_NEAR(eye.position.z, (.32f + camera.targetDrop) / std::tan(glm::radians(36.f)), .001f);
+}
+
+/// @brief Shorten a follow boom pointing uphill without affecting unrelated floors.
+/// @details Test a rotated flight and ignore stairs behind another deck or ahead of the walker.
+TEST(WorldSystems, FollowAboveStairs)
+{
+    StairFlight stairs { { 0, 0, 0 }, { 4, 3, 0 }, 1 };
+    Transform eye;
+    eye.position = { 2, 3.15f, 0 };
+    eye.rotation.y = 90;
+    FollowCamera camera;
+    camera.begin(eye, true);
+    float reach = camera.stairReach(eye, stairs, 1.65f, 2.5f);
+    ASSERT_LT(reach, 2.5f);
+    ASSERT_TRUE(camera.place(eye, reach));
+    EXPECT_GT(eye.position.y, eye.position.x * .75f + .25f);
+    camera.begin(eye, false);
+    eye.rotation.y = -90;
+    EXPECT_EQ(camera.stairReach(eye, stairs, 1.65f, 2.5f), 2.5f);
+    eye.rotation.y = 90;
+    eye.position.y += 3;
+    EXPECT_EQ(camera.stairReach(eye, stairs, 1.65f, 2.5f), 2.5f);
+}
+
+/// @brief Keep planted shoes within a natural angle during continuous steering.
+/// @details Turn through the yaw wrap in both directions, with a planted foot on every tick.
+TEST(WorldSystems, BipedRapidTurn)
+{
+    World world;
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    Biped figure;
+    figure.create(world, { cube, cube, cube });
+    figure.articulate(world, { cube, cube, cube });
+    Transform eye;
+    eye.position.y = 1.65f;
+    figure.pose(world, eye, 1.65f, glm::vec3(0));
+    for (int tick = 0; tick < 200; ++tick) {
+        std::array<glm::mat4, 2> previous { world.matrix(figure.feet[0]), world.matrix(figure.feet[1]) };
+        if (tick >= 16)
+            eye.rotation.y = std::remainder(eye.rotation.y + (tick < 110 ? 3.f : -3.f), 360.f);
+        glm::mat3 basis(eye.matrix());
+        glm::vec3 delta = -.025f * basis[2];
+        eye.position += delta;
+        figure.pose(world, eye, 1.65f, delta);
+        bool planted = false;
+        for (int i = 0; i < 2; ++i) {
+            glm::mat4 shoe = world.matrix(figure.feet[i]);
+            ASSERT_GT(glm::dot(glm::vec3(shoe[2]), basis[2]), std::cos(glm::radians(50.f))) << tick;
+            if (glm::distance(previous[i][3], shoe[3]) < .0001f && glm::distance(previous[i][2], shoe[2]) < .0001f && std::abs(shoe[3].y - figure.ankleHeight) < .0001f)
+                planted = true;
+        }
+        ASSERT_TRUE(planted) << tick;
+    }
+}
+
+/// @brief Limit each tick independently and stop turning on release.
+/// @details Check direct control, saturation, fine correction, reversal and perspective changes.
+TEST(WorldSystems, FollowTurn)
+{
+    FollowCamera camera;
+    Transform eye;
+    EXPECT_FLOAT_EQ(camera.turn(45, 120), 45);
+    camera.begin(eye, true);
+    EXPECT_FLOAT_EQ(camera.turn(.5f, 120), .5f);
+    EXPECT_FLOAT_EQ(camera.turn(600, 120), 2);
+    EXPECT_FLOAT_EQ(camera.turn(0, 120), 0);
+    EXPECT_FLOAT_EQ(camera.turn(-600, 120), -2);
+    EXPECT_FLOAT_EQ(camera.turn(-.25f, 120), -.25f);
+    EXPECT_FLOAT_EQ(camera.turn(0, 120), 0);
+    EXPECT_FLOAT_EQ(camera.turn(-30, 120), -2);
+    EXPECT_FLOAT_EQ(camera.turn(1, 120), 1);
+    EXPECT_FLOAT_EQ(camera.turn(0, 120), 0);
+    EXPECT_FLOAT_EQ(camera.turn(20, 120), 2);
+    EXPECT_FLOAT_EQ(camera.turn(10, 0), 10);
+    EXPECT_FLOAT_EQ(camera.turn(0, 120), 0);
+    camera.turn(90, 120);
+    camera.begin(eye, false);
+    camera.begin(eye, true);
+    camera.begin(eye, false);
+    camera.begin(eye, true);
+    EXPECT_FLOAT_EQ(camera.turn(0, 120), 0);
+}
+
+/// @brief Smooth capped follow input with a short exponential release.
+/// @details Check decay, reversal, reset and independence from excess input.
+TEST(WorldSystems, FollowTurnDecay)
+{
+    FollowCamera camera;
+    Transform eye;
+    camera.begin(eye, true);
+    camera.turnHalfLife = .01f;
+    float initial = camera.turn(600, 180);
+    EXPECT_GT(initial, 1.5f);
+    EXPECT_LT(initial, 3);
+    float previous = initial;
+    for (int tick = 0; tick < 30; ++tick)
+        previous = camera.turn(600, 180);
+    EXPECT_NEAR(previous, 3, .001f);
+    float tail = 0;
+    for (int tick = 0; tick < 6; ++tick) {
+        float next = camera.turn(0, 180);
+        EXPECT_GE(next, 0);
+        EXPECT_LE(next, previous * .35f);
+        tail += next;
+        previous = next;
+    }
+    EXPECT_GT(tail, .5f);
+    EXPECT_LT(tail, 1.5f);
+    EXPECT_EQ(previous, 0);
+    camera.turn(600, 180);
+    EXPECT_LT(camera.turn(-.1f, 180), 0);
+    camera.begin(eye, false);
+    camera.begin(eye, true);
+    EXPECT_EQ(camera.turn(45, 180), 45);
+    camera.begin(eye, false);
+    camera.begin(eye, true);
+    EXPECT_EQ(camera.turn(0, 180), 0);
+}
+
+/// @brief Bound shoe travel and leg extension as diagonal input changes mid-step.
+/// @details Sweep the transition across the stride, checking each side and both directions.
+TEST(WorldSystems, BipedDiagonalTransitions)
+{
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    float longest = 0, fastest = 0, drop = 0;
+    for (int phase = 0; phase < 22; ++phase) {
+        World world;
+        Biped figure;
+        figure.create(world, { cube, cube, cube });
+        figure.articulate(world, { cube, cube, cube });
+        Transform eye;
+        eye.position.y = 1.65f;
+        figure.pose(world, eye, 1.65f, glm::vec3(0));
+        for (int tick = 0; tick < 160; ++tick) {
+            int segment = std::max(0, tick - phase) / 17;
+            float lateral = segment % 2 == 0 ? 0 : segment % 4 == 1 ? 1
+                                                                    : -1;
+            glm::vec3 delta = .025f * glm::normalize(glm::vec3(lateral, 0, phase % 2 ? 1 : -1));
+            std::array<glm::vec3, 2> before;
+            for (int i = 0; i < 2; ++i)
+                before[i] = world.matrix(figure.feet[i])[3];
+            eye.position += delta;
+            figure.pose(world, eye, 1.65f, delta);
+            drop = std::max(drop, -world.at(figure.body).transform.position.y);
+            bool fixed = false;
+            for (int i = 0; i < 2; ++i) {
+                glm::vec3 foot = world.matrix(figure.feet[i])[3];
+                glm::vec3 offset = foot - glm::vec3(world.matrix(figure.legs[i])[3]);
+                longest = std::max(longest, std::hypot(offset.x, offset.z));
+                float travel = glm::distance(before[i], foot);
+                fastest = std::max(fastest, travel);
+                fixed |= travel < .0001f && std::abs(foot.y - figure.ankleHeight) < .0001f;
+            }
+            ASSERT_TRUE(fixed) << phase << " " << tick;
+        }
+    }
+    EXPECT_LT(longest, .39f);
+    EXPECT_LT(fastest, .12f);
+    EXPECT_LT(drop, .1f);
+}
+
+/// @brief Keep one foot planted while stepping around a stationary pivot.
+/// @details Check tiny adjustments, yaw wrap, reversal and the final stance using toe and heel positions.
+TEST(WorldSystems, BipedPivot)
+{
+    World world;
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    Biped figure;
+    figure.create(world, { cube, cube, cube });
+    figure.articulate(world, { cube, cube, cube });
+    Transform eye;
+    eye.position = { 2, 1.65f, -3 };
+    eye.rotation.y = 170;
+    figure.pose(world, eye, 1.65f, glm::vec3(0));
+    std::array<int, 2> steps { };
+    int last = -1;
+    for (int tick = 0; tick < 120; ++tick) {
+        std::array<glm::mat4, 2> before { world.matrix(figure.feet[0]), world.matrix(figure.feet[1]) };
+        float turn = tick < 4 ? .5f : tick < 51 ? 3.f
+            : tick < 87                         ? -3.f
+                                                : 0.f;
+        eye.rotation.y = std::remainder(eye.rotation.y + turn, 360.f);
+        figure.pose(world, eye, 1.65f, glm::vec3(0));
+        glm::vec3 root = world.at(figure.body).transform.position;
+        EXPECT_FLOAT_EQ(root.x, eye.position.x);
+        EXPECT_FLOAT_EQ(root.z, eye.position.z);
+        int fixed = 0;
+        for (int i = 0; i < 2; ++i) {
+            glm::mat4 shoe = world.matrix(figure.feet[i]);
+            glm::vec4 toe(0, -figure.ankleHeight, -.17f, 1), heel(0, -figure.ankleHeight, .06f, 1);
+            float lift = (shoe * toe).y;
+            ASSERT_GE(lift, -.0001f);
+            ASSERT_LT(lift, .05f);
+            if (lift < .0001f && glm::distance(shoe * toe, before[i] * toe) < .0001f && glm::distance(shoe * heel, before[i] * heel) < .0001f)
+                ++fixed;
+            if (lift > .01f && last != i) {
+                ++steps[i];
+                last = i;
+            }
+            if (tick > 110) {
+                EXPECT_LT(glm::distance(glm::vec3(shoe[2]), FollowCamera::backward(eye)), .001f);
+            }
+        }
+        ASSERT_GE(fixed, tick < 4 || tick > 110 ? 2 : 1) << tick;
+    }
+    EXPECT_GE(steps[0], 3);
+    EXPECT_GE(steps[1], 3);
 }

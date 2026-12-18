@@ -36,6 +36,25 @@ struct MeshPaint {
     Engine::Vertex vertex(glm::vec3 position, glm::vec3 normal, [[maybe_unused]] glm::vec3 projection, float unlit) const;
 };
 
+/// @brief Specify a horizontal elliptical section.
+/// @details Radii and centre coordinates use object-space metres.
+struct LoftSection {
+    float y; ///< Elevation.
+    float width; ///< X radius.
+    float depth; ///< Z radius.
+    float z = 0; ///< Centre Z.
+    float x = 0; ///< Centre X.
+};
+
+/// @brief Join stacked elliptical sections into a closed surface.
+/// @details Interpolate side normals across rings and keep the caps flat. Throws
+/// invalid_argument for fewer than two sections, unordered heights, invalid
+/// radii or fewer than three perimeter samples.
+/// @param sections Bottom-to-top profile in metres.
+/// @param sides Perimeter samples per ring.
+/// @return Unpainted triangle corners with unit normals.
+std::vector<Vertex> ellipticalLoft(std::initializer_list<LoftSection> sections, int sides);
+
 /// @brief Assemble immutable meshes from coloured primitives in metres.
 /// @details Extend with project fittings or compose independent builders using append.
 /// @tparam Paint Material constructible from RGB with a vertex method matching MeshPaint.
@@ -119,6 +138,17 @@ public:
             return paint.vertex(position, n, start + end, 0);
         };
         patch({ corner(p[0], start), corner(p[1], end), corner(p[2], end), corner(p[3], start) });
+    }
+
+    /// @brief Add a smooth solid of varying elliptical cross-section.
+    /// @details Validate the entire profile before applying the builder's vertex paint.
+    /// @param paint Surface material for sides and caps.
+    /// @param sections Increasing elevations with positive radii in metres.
+    /// @param sides Number of perimeter samples, at least three.
+    void loft(Paint paint, std::initializer_list<LoftSection> sections, int sides = 24)
+    {
+        for (const Vertex& corner : ellipticalLoft(sections, sides))
+            m_vertices.push_back(paint.vertex(corner.position, corner.normal, corner.normal, 0));
     }
 
     /// @brief Add an axis-aligned box.

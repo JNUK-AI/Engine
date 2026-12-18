@@ -7,6 +7,8 @@ namespace Courageous {
 /// @details The Play copy owns both the walking pose and the optional visible figure.
 struct Sailor {
     std::array<Engine::Surface, 3> parts; ///< Registered torso, arm and leg surfaces.
+    std::array<Engine::Surface, 3> joints { }; ///< Forearm, shin and ankle surfaces.
+    Engine::Surface leftSleeve { }; ///< Decorated sleeve carrying the rating insignia.
     Engine::Biped figure { }; ///< Uniformed runtime hierarchy.
     Engine::FollowCamera perspective { }; ///< Requested view and saved eye pose.
     Point start { }; ///< Eye position before walking in metres.

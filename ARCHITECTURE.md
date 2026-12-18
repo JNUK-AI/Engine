@@ -61,7 +61,7 @@ An inspector drag may update the draft over many frames. Committing a changed ge
 
 [MeshBuilder](include/engine/MeshBuilder.h) assembles coloured primitives into immutable meshes. The built-in cube uses the default paint. [Courageous geometry](projects/Courageous/Geometry.cpp) extends the builder with ship fittings and supplies its own material layers and texture coordinates.
 
-[Character helpers](include/engine/Character.h) provide heading-relative walking, a five-part biped and a follow camera. Each project owns the runtime instances, input bindings, surfaces and collision rules. [Courageous](projects/Courageous/Sailor.cpp) restores the eye pose before machinery moves, poses the sailor after walking and limits camera reach using the ship layout.
+[Character helpers](include/engine/Character.h) provide heading-relative walking, a biped with optional elbow, knee and ankle joints and a follow camera. Each project owns the runtime instances, input bindings, surfaces and collision rules. [Courageous](projects/Courageous/Sailor.cpp) restores the eye pose before machinery moves, poses the sailor after walking and limits camera reach using the ship layout.
 
 [Navigation](include/engine/Navigation.h) provides footprint collision queries, stair flights, sliding doors and passenger lifts. Each moving object pairs its geometry with a session-owned travel drive. [Courageous](projects/Courageous/Portals.cpp) binds the drives to ship entities and controls, checks aircraft interlocks and publishes the resulting travel fractions for lighting and walking. Its [layout](projects/Courageous/Layout.h) defines the deck outlines, labelled stair routes and stepped lift wells.
 

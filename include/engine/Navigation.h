@@ -69,6 +69,20 @@ struct StairFlight {
     glm::vec3 end; ///< Opposite landing centre in metres.
     float halfWidth; ///< Distance from centreline to either rail in metres.
 
+    float maximumRise = .2f; ///< Maximum vertical spacing of adjacent tread tops in metres.
+
+    /// @brief Divide the flight into equally spaced treads.
+    /// @details Tread centres sample the incline halfway through each interval.
+    /// @return Number of treads, or zero for a flat flight or invalid rise.
+    int treadCount() const;
+
+    /// @brief Check whether a walker is on the incline or approaching a landing.
+    /// @details Match elevation as well as width to exclude decks above or below the stairs.
+    /// @param floor Ground point below the walker in world metres.
+    /// @param approach Extra reach beyond either landing in metres.
+    /// @return True when this flight can support the walker's feet.
+    bool supports(glm::vec3 floor, float approach) const;
+
     /// @brief Sample the walking surface.
     /// @details Interpolates in either ascent or descent order.
     /// @param fraction Distance along the flight from zero to one.

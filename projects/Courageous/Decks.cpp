@@ -99,7 +99,7 @@ void companionways(Geometry& g)
         float back = high == aft ? z - run : z;
         float landing = high == aft ? z : z - run;
         float underside = high - (high == bridge ? .32f : .30f);
-        int count = int(std::ceil((high - low) / .2f));
+        int count = route.treadCount();
         for (int i = 0; i < count; ++i) {
             float h = route.height((i + .5f) / count);
             float depth = run / count;

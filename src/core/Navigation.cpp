@@ -21,6 +21,25 @@ bool CollisionMap::blocked(float level, float x, float z, float radius) const
     });
 }
 
+int StairFlight::treadCount() const
+{
+    return maximumRise > 0 ? int(std::ceil(std::abs(end.y - start.y) / maximumRise)) : 0;
+}
+
+bool StairFlight::supports(glm::vec3 floor, float approach) const
+{
+    glm::vec2 axis(end.x - start.x, end.z - start.z);
+    float length = glm::length(axis);
+    if (length == 0 || !treadCount())
+        return false;
+    axis /= length;
+    glm::vec2 offset(floor.x - start.x, floor.z - start.z);
+    float along = glm::dot(offset, axis);
+    float across = std::abs(offset.x * axis.y - offset.y * axis.x);
+    return across <= halfWidth && along >= -approach && along <= length + approach
+        && std::abs(floor.y - height(std::clamp(along / length, 0.f, 1.f))) < .005f;
+}
+
 float StairFlight::height(float fraction) const { return std::lerp(start.y, end.y, fraction); }
 
 std::optional<glm::vec3> StairFlight::step(glm::vec3 from, float x, float z, WalkerShape shape) const

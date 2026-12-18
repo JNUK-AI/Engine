@@ -3,6 +3,8 @@
 #include <engine/Simulation.h>
 
 namespace Engine {
+struct StairFlight;
+
 /// @brief Convert look and movement into horizontal walking motion.
 /// @details The caller resolves the proposed step against project terrain.
 struct WalkingMotion {
@@ -25,6 +27,7 @@ public:
     float minimumReach = .55f; ///< Minimum clearance in metres for third person.
     float targetDrop = .53f; ///< Aim distance below eye level in metres.
     float downwardBias = 15; ///< Downward pitch adjustment in degrees.
+    float turnHalfLife = 0; ///< Seconds for filtered yaw speed to halve. Zero disables smoothing.
     float maximumPitch = 14; ///< Maximum upward pitch in degrees.
 
     /// @brief Restore the physical eye pose before resolving movement.
@@ -38,11 +41,29 @@ public:
     /// @return True when third person is selected.
     bool following() const;
 
+    /// @brief Rate-limit horizontal look while following a walker.
+    /// @details Call once per fixed tick after begin, before resolving walking.
+    /// Smooth only the capped sample. Reversals cancel residual motion immediately.
+    /// @param degrees Requested horizontal look displacement in degrees.
+    /// @param rate Maximum degrees per second. Nonpositive values disable limiting.
+    /// @return Horizontal look for this tick, unfiltered in first person.
+    float turn(float degrees, float rate);
+
     /// @brief Compute the horizontal direction behind the walker.
     /// @details Ignores pitch and roll.
     /// @param eye Resolved root pose.
     /// @return Unit direction in world space.
     static glm::vec3 backward(const Transform& eye);
+
+    /// @brief Limit the follow boom above a flight rising behind the walker.
+    /// @details Accounts for the pitch, both landings and discrete tread tops.
+    /// @param eye Physical walker pose after movement.
+    /// @param stairs Candidate flight in world coordinates.
+    /// @param height Eye height above the walking surface in metres.
+    /// @param reach Available boom length in metres before testing this flight.
+    /// @param minimumPitch Lower pitch bound used by place in degrees.
+    /// @return Unobstructed boom length in metres, unchanged for unrelated flights.
+    float stairReach(const Transform& eye, const StairFlight& stairs, float height, float reach, float minimumPitch = -48) const;
 
     /// @brief Offset the view after resolving movement.
     /// @details Call once after begin. Insufficient clearance preserves first person.
@@ -54,6 +75,7 @@ public:
     bool place(Transform& eye, float reach, float minimumPitch = -48, float headroom = 2);
 
 private:
+    float m_turn = 0; ///< Filtered horizontal rotation in degrees per fixed tick.
     Transform m_eye; ///< Physical pose saved before display offset.
     bool m_offset = false; ///< Restore the physical pose next tick.
     bool m_following = false; ///< Requested perspective.
@@ -67,6 +89,15 @@ struct Biped {
     Id body = 0; ///< Root entity or zero before creation.
     std::array<Id, 2> arms { }; ///< Left and right shoulder joints.
     std::array<Id, 2> legs { }; ///< Left and right hip joints.
+    std::array<Id, 2> elbows { }; ///< Forearms parented to shoulders.
+    std::array<Id, 2> knees { }; ///< Shins parented to thighs.
+    std::array<Id, 2> feet { }; ///< Shoes parented to shins at the ankles.
+    float upperArm = .315f; ///< Shoulder to elbow in metres.
+    float thigh = .42f; ///< Hip to knee in metres.
+    float ankleHeight = .09f; ///< Sole to ankle in metres. Shin length is hip height minus thigh and ankle.
+    float stepLength = .54f; ///< Forward travel per footfall in metres.
+    float sideStep = .30f; ///< Lateral travel per footfall in metres.
+    float clearance = .105f; ///< Peak sole lift in metres.
     glm::vec3 shoulder { .2f, 1.4f, 0 }; ///< Right shoulder offset in metres.
     glm::vec3 hip { .1f, .9f, 0 }; ///< Right hip offset in metres.
     float armSpread = 0; ///< Rest angle from vertical in degrees.
@@ -80,12 +111,61 @@ struct Biped {
     /// @param parts Body, arm and leg surfaces in order.
     void create(World& world, const std::array<Surface, 3>& parts);
 
+    /// @brief Add elbow, knee and ankle joints to an existing figure.
+    /// @details Supply upper limbs to create first. Throws logic_error for an absent or
+    /// already articulated figure and invalid_argument for impossible segment lengths.
+    /// @param world Runtime world owning the figure.
+    /// @param parts Forearm, shin and shoe surfaces with origins at their respective joints.
+    void articulate(World& world, const std::array<Surface, 3>& parts);
+
     /// @brief Align the root to a walker and advance opposing limbs.
-    /// @details Stationary limbs rest without advancing the cycle. Requires a live hierarchy.
+    /// @details Jointed figures step in place when the heading changes. Requires a live hierarchy.
     /// @param world Runtime world owning the figure.
     /// @param eye Resolved physical pose before camera offset.
     /// @param height Eye height above the feet in metres.
-    /// @param distance Horizontal travel in metres this tick.
+    /// @param distance Horizontal travel in metres this tick, assumed forward for jointed figures.
     void pose(World& world, const Transform& eye, float height, float distance);
+
+    /// @brief Step along resolved motion and solve joint angles for planted shoes.
+    /// @details Call once per fixed tick. The floor follows eye elevation, including vertical lifts.
+    /// A figure without lower limbs uses the original rigid gait.
+    /// @param world Runtime world owning the figure.
+    /// @param eye Physical eye pose after collision handling.
+    /// @param height Height above the supporting plane in metres.
+    /// @param displacement Actual world displacement in metres since the preceding tick.
+    /// @param stairs Optional flight under or within stepping distance of the walker, borrowed for this tick.
+    void pose(World& world, const Transform& eye, float height, glm::vec3 displacement, const StairFlight* stairs = nullptr);
+
+    /// @brief Forget planted positions after teleportation or a hidden interval.
+    /// @details The next pose starts from a neutral stance at the new location.
+    void resetStride();
+
+private:
+    /// @brief Advance the free shoe and maintain the other contact.
+    /// @details When turning in place or stopping, reposition the shoes one at a time.
+    /// @param neutral World XZ positions under each hip with zero relative height.
+    /// @param displacement Resolved horizontal displacement in metres per tick.
+    /// @param right World unit vector to the walker's right.
+    /// @param yaw Current body heading in degrees.
+    /// @param floor Current walking plane elevation in metres.
+    /// @param stairs Optional supporting flight for this tick.
+    void stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displacement, glm::vec3 right, float yaw, float floor, const StairFlight* stairs);
+
+    glm::vec3 m_shoeBounds { }; ///< Half-width, toe reach and heel reach from the ankle in metres.
+    float m_floor = 0; ///< Previous support plane elevation in metres.
+
+    std::array<float, 2> m_heading { }; ///< World shoe headings in degrees.
+    float m_previousYaw = 0; ///< Body heading at the previous tick in degrees.
+    float m_turnStride = 0; ///< Maximum stride planned at toe-off for the current turn in metres.
+    float m_launchYaw = 0; ///< Swing heading at toe-off in degrees.
+    std::array<glm::vec3, 2> m_anchors { }; ///< World XZ and height above the floor in metres.
+    float m_lift = 0; ///< Swing clearance chosen at toe-off in metres.
+    glm::vec3 m_launch { }; ///< Swing foot position at toe-off.
+    glm::vec3 m_direction { }; ///< Last horizontal walking direction.
+    float m_progress = 0; ///< Fraction of the current step.
+    float m_stride = 0; ///< Planned body travel before the next footfall in metres.
+    int m_swing = 0; ///< Index of the moving foot.
+    bool m_initialized = false; ///< Whether contact positions have been established.
+    bool m_stopping = false; ///< Settling the stance or pivoting one foot at a time.
 };
 }

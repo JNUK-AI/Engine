@@ -83,8 +83,10 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
         plane.block(path, world.at(plane.body).transform.position);
     Engine::Step movement = tick;
     movement.apertures = world.apertures;
-    if (camera)
+    if (camera) {
+        movement.controls.look.x = sailor.perspective.turn(tick.controls.look.x, 180);
         path(world.at(camera), { }, movement);
+    }
     if (camera && sailor.perspective.following())
         sailor.follow(world, camera, path);
     path.solids.resize(fixed);
