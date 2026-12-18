@@ -4,9 +4,10 @@ The engine exposes a local [Model Context Protocol tool server](https://modelcon
 
 ## Launch with Codex on Fedora
 
-From the Engine directory, start an interactive terminal session.
+After configuring the release preset, build the launcher and start an interactive session from the repository root.
 
 ```sh
+cmake --build --preset release --target engine-codex
 ./build/release/engine-codex Workshop.world
 ```
 

@@ -2,6 +2,23 @@
 
 Follow [the engine workflow](AGENTS.md) when changing the model, implementation or tests.
 
+## Build and test
+
+Install the [build dependencies](README.md#dependencies) and GoogleTest. The `headless` preset uses Mesa software rendering. The format target requires clang-format.
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset headless
+cmake --build --preset dev --target check-format api
+```
+
+Use `ctest --preset headless -LE demo` for Engine checks alone or `-L demo` for demonstration checks. Configure with `-DENGINE_BUILD_DEMO_TESTS=OFF` to omit the demonstration targets.
+
+Top-level builds run `check-source` automatically. The [checker](cmake/CheckSource.py) reads Doxygen XML and reports incomplete documentation and ambiguous `auto` declarations across first-party projects, examples and tests. Run it separately with `cmake --build --preset dev --target check-source`. The `api` target writes the reference to `build/api/html/index.html`.
+
+The `sanitize` preset uses `/usr/bin/clang++`. The optional SysML CLI enables two more model checks. See [verification](docs/Verification.md) for details.
+
 ## Commit messages
 
 Use Conventional Commits. Keep each commit focused on one change and include its tests and documentation. Write an imperative subject and aim for 72 characters or fewer.
