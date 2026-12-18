@@ -6,8 +6,8 @@
 namespace Engine {
 glm::mat4 Transform::matrix() const
 {
-    auto result = glm::translate(glm::mat4(1), position);
-    auto radians = glm::radians(rotation);
+    glm::mat4 result = glm::translate(glm::mat4(1), position);
+    glm::vec3 radians = glm::radians(rotation);
     result = glm::rotate(result, radians.z, { 0, 0, 1 });
     result = glm::rotate(result, radians.y, { 0, 1, 0 });
     result = glm::rotate(result, radians.x, { 1, 0, 0 });
@@ -16,7 +16,7 @@ glm::mat4 Transform::matrix() const
 
 Id World::create(std::string name, std::optional<Id> restored)
 {
-    auto id = restored.value_or(m_next);
+    Id id = restored.value_or(m_next);
     if (!id || id == std::numeric_limits<Id>::max() || contains(id))
         throw std::invalid_argument("Invalid or duplicate entity ID");
     m_entities[id].name = std::move(name);
@@ -29,7 +29,7 @@ bool World::reparent(Id child, Id target)
 {
     if (!contains(child) || (target && !contains(target)))
         return false;
-    for (auto ancestor = target; ancestor; ancestor = parent(ancestor)) {
+    for (Id ancestor = target; ancestor; ancestor = parent(ancestor)) {
         if (ancestor == child)
             return false;
     }
@@ -37,7 +37,7 @@ bool World::reparent(Id child, Id target)
     return true;
 }
 
-/// Breadth-first order guarantees each cloned parent exists before its children.
+// Breadth-first order guarantees each cloned parent exists before its children.
 std::vector<Id> World::branch(Id root) const
 {
     if (!contains(root))
@@ -58,7 +58,7 @@ Id World::duplicate(Id root)
 {
     std::map<Id, Id> copies;
     for (Id source : branch(root)) {
-        auto copy = create(at(source).name);
+        Id copy = create(at(source).name);
         at(copy) = at(source);
         copies[source] = copy;
         m_parents.at(copy) = source == root ? parent(source) : copies.at(parent(source));
@@ -69,7 +69,7 @@ Id World::duplicate(Id root)
 
 void World::erase(Id root)
 {
-    for (auto id : branch(root)) {
+    for (Id id : branch(root)) {
         m_entities.erase(id);
         m_parents.erase(id);
     }

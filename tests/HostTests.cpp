@@ -5,11 +5,17 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-/** @file Run both executables against a disposable project. */
+/// @file
+/// @brief Run both executables against a disposable project.
 using namespace Engine;
 
 namespace {
-/// Start an actual binary. Never invoke a shell or depend on a shell quoting convention.
+/// @brief Launch a real host for integration checks.
+/// @details Passes literal arguments to the executable and waits for the child without shell expansion.
+/// @param binary Executable path.
+/// @param flag Command-line mode.
+/// @param path Project or test argument.
+/// @return Child exit code or negative one on launch, wait or abnormal exit failure.
 int run(std::string binary, std::string flag, std::string path)
 {
     char* args[] = { binary.data(), flag.data(), path.data(), nullptr };
@@ -23,11 +29,13 @@ int run(std::string binary, std::string flag, std::string path)
 }
 }
 
+/// @brief Exercise editor-to-player handoff.
+/// @details Replays editing gestures, reloads the saved cube and presents the result in the player.
 TEST(Interaction, CreatePlayPickDragUndoRedoSaveAndRun)
 {
-    auto path = std::filesystem::temp_directory_path() / ("engine-smoke-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-smoke-" + std::to_string(getpid()) + ".world");
     ASSERT_EQ(run(EDITOR_PATH, "--smoke", path), 0);
-    auto world = loadProject(path, Registry());
+    World world = loadProject(path, Registry());
     EXPECT_EQ(run(PLAYER_PATH, "--smoke", path), 0);
     std::filesystem::remove(path);
     ASSERT_EQ(world.entities().size(), 1u);
@@ -36,11 +44,13 @@ TEST(Interaction, CreatePlayPickDragUndoRedoSaveAndRun)
     EXPECT_EQ(world.entities().begin()->second.surface->key, "Cube");
 }
 
+/// @brief Check standalone project startup.
+/// @details Runs a saved project and verifies a failed launch after removing the file.
 TEST(Standalone, OpenProjectAndRejectMissingFile)
 {
-    auto path = std::filesystem::temp_directory_path() / ("engine-player-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-player-" + std::to_string(getpid()) + ".world");
     World world;
-    auto id = world.create("Mesh");
+    Id id = world.create("Mesh");
     world.at(id).surface = Registry().surface("Cube");
     world.at(id).scripts.push_back({ "Spin", { { "Degrees per second", 60 } } });
     saveProject(path, world);
@@ -49,6 +59,8 @@ TEST(Standalone, OpenProjectAndRejectMissingFile)
     EXPECT_EQ(run(PLAYER_PATH, "--smoke", path), 1);
 }
 
+/// @brief Check launcher argument validation.
+/// @details Two project paths must produce a usage error before the client starts.
 TEST(ModelLaunch, RejectsMultipleProjectsBeforeStartingTheClient)
 {
     EXPECT_EQ(run(LAUNCHER_PATH, "first.world", "second.world"), 2);

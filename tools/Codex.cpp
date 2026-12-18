@@ -4,7 +4,12 @@
 #include <iostream>
 #include <unistd.h>
 
-/// Start an interactive Codex session or ask the installed CLI to show the resolved server.
+/// @brief Launch Codex with the sibling editor as an MCP server.
+/// @details Replaces the launcher process with the CLI. Check mode requests the resolved server
+/// configuration.
+/// @param argc Argument count including the executable.
+/// @param argv Command line with optional check flag and project path.
+/// @return One on launch failure or two on invalid usage. Successful execution replaces the process.
 int main(int argc, char** argv)
 try {
     bool check = argc > 1 && std::string_view(argv[1]) == "--check";
@@ -13,8 +18,8 @@ try {
         std::cerr << "Usage: engine-codex [--check] [project.world]\n";
         return 2;
     }
-    auto self = std::filesystem::read_symlink("/proc/self/exe");
-    auto flags = Launcher::settings(self, argc > index ? argv[index] : "");
+    std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe");
+    std::array<std::string, 2> flags = Launcher::settings(self, argc > index ? argv[index] : "");
     if (check)
         execlp("codex", "codex", "-c", flags[0].c_str(), "-c", flags[1].c_str(), "mcp", "get", "engine", nullptr);
     else

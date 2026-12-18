@@ -6,27 +6,40 @@
 
 namespace Studio {
 namespace {
+    /// @brief Hold binary image data.
+    /// @details Byte storage is contiguous for OpenGL readback, compression and checksum calculation.
     using Bytes = std::vector<unsigned char>;
-    constexpr unsigned width = 640;
-    constexpr unsigned height = 360;
+    constexpr unsigned width = 640; ///< Capture width in pixels.
+    constexpr unsigned height = 360; ///< Capture height in pixels.
 
-    /// PNG length, dimensions and CRC fields are stored in network byte order.
+    /// @brief Append an unsigned PNG word.
+    /// @details Writes the most significant byte first as required by the PNG wire format.
+    /// @param data Destination buffer to extend.
+    /// @param word 32-bit value to encode.
     void appendWord(Bytes& data, std::uint32_t word)
     {
         for (int shift = 24; shift >= 0; shift -= 8)
             data.push_back(static_cast<unsigned char>(word >> shift));
     }
 
+    /// @brief Append a PNG chunk.
+    /// @details Writes the length and a CRC covering the type and payload.
+    /// @param png Destination PNG stream.
+    /// @param type Four-byte chunk identifier.
+    /// @param payload Data bytes following the identifier.
     void chunk(Bytes& png, std::string_view type, const Bytes& payload)
     {
         appendWord(png, payload.size());
-        auto start = png.size();
+        size_t start = png.size();
         png.insert(png.end(), type.begin(), type.end());
         png.insert(png.end(), payload.begin(), payload.end());
         appendWord(png, crc32(0, png.data() + start, png.size() - start));
     }
 
-    /// Encode binary image content without line breaks in the JSON-RPC envelope.
+    /// @brief Encode an image for JSON transport.
+    /// @details Pads the final group and emits no line breaks.
+    /// @param bytes Binary input to encode.
+    /// @return Base64 text suitable for a JSON string.
     std::string base64(const Bytes& bytes)
     {
         constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -46,7 +59,11 @@ namespace {
         return result;
     }
 
-    /// Convert bottom-up GL scanlines into top-down unfiltered RGBA rows.
+    /// @brief Read top-down PNG scanlines.
+    /// @details Reverses OpenGL row order and prefixes each row with the unfiltered marker. Read errors throw
+    /// std::runtime_error.
+    /// @param renderer Renderer containing a capture-sized colour texture.
+    /// @return RGBA rows including one filter byte per row.
     Bytes scanlines(Engine::Renderer& renderer)
     {
         constexpr size_t stride = width * 4;
@@ -66,7 +83,7 @@ namespace {
 std::string capturePng(Engine::Renderer& renderer, const Engine::Frame& frame)
 {
     renderer.render(frame, width, height);
-    auto rows = scanlines(renderer);
+    Bytes rows = scanlines(renderer);
     uLongf length = compressBound(rows.size());
     Bytes compressed(length);
     if (compress2(compressed.data(), &length, rows.data(), rows.size(), Z_BEST_SPEED) != Z_OK)

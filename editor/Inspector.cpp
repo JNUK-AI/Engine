@@ -13,11 +13,11 @@ void Editor::select(Id id)
 void Editor::create(const std::string& kind)
 {
     m_selected = world().create(kind);
-    auto& entity = world().at(m_selected);
+    Entity& entity = world().at(m_selected);
     if (kind == "Camera") {
         entity.camera.emplace();
         entity.transform.position = m_view.eye;
-        auto forward = glm::normalize(m_view.target - m_view.eye);
+        glm::vec3 forward = glm::normalize(m_view.target - m_view.eye);
         entity.transform.rotation = glm::degrees(glm::vec3(std::asin(forward.y), std::atan2(-forward.x, -forward.z), 0));
     } else if (kind == "Point light") {
         entity.light.emplace();
@@ -48,10 +48,10 @@ void Editor::erase()
     }
 }
 
-/// Each row uses the entity ID, so repeated display names remain independently selectable.
+// Each row uses the entity ID, so repeated display names remain independently selectable.
 void Editor::row(Id id, const std::multimap<Id, Id>& children)
 {
-    auto& entity = world().at(id);
+    Entity& entity = world().at(id);
     int flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen;
     if (!children.contains(id))
         flags |= ImGuiTreeNodeFlags_Leaf;
@@ -109,7 +109,7 @@ void Editor::palette()
                 create(name);
         }
         UI::SeparatorText("OBJECTS");
-        for (auto kind : { "Empty", "Camera", "Point light" }) {
+        for (const char* kind : { "Empty", "Camera", "Point light" }) {
             if (UI::Selectable(kind, false, 0, { 0, 23 }))
                 create(kind);
         }
@@ -143,7 +143,7 @@ void Editor::componentMenu(Entity& entity)
 void Editor::material(Surface& surface)
 {
     UI::SeparatorText("MESH");
-    auto name = surface.source.empty() ? surface.key : surface.source.filename().string();
+    std::string name = surface.source.empty() ? surface.key : surface.source.filename().string();
     if (UI::BeginCombo("Geometry", name.c_str())) {
         for (auto& [key, mesh] : m_registry.meshes()) {
             if (UI::Selectable(key.c_str(), key == surface.key)) {
@@ -164,7 +164,7 @@ void Editor::scripts(Entity& entity)
 {
     for (size_t i = 0; i < entity.scripts.size(); ++i) {
         UI::PushID(static_cast<int>(i));
-        auto& script = entity.scripts[i];
+        Script& script = entity.scripts[i];
         UI::SeparatorText(script.key.c_str());
         for (auto& [name, value] : script.parameters) {
             UI::TextUnformatted(name.c_str());
@@ -189,7 +189,7 @@ void Editor::inspector()
         UI::End();
         return;
     }
-    auto& entity = world().at(m_selected);
+    Entity& entity = world().at(m_selected);
     UI::PushID(static_cast<int>(m_selected));
     UI::SetNextItemWidth(-1);
     UI::InputText("##name", &entity.name);
@@ -197,7 +197,7 @@ void Editor::inspector()
     UI::SameLine();
     if (UI::Button("Focus"))
         focus();
-    auto parent = world().parent(m_selected);
+    Id parent = world().parent(m_selected);
     if (UI::BeginCombo("Parent", parent ? world().at(parent).name.c_str() : "World")) {
         if (UI::Selectable("World", !parent))
             world().reparent(m_selected, 0);
@@ -212,7 +212,7 @@ void Editor::inspector()
         UI::EndCombo();
     }
     UI::SeparatorText("TRANSFORM");
-    auto& pose = entity.transform;
+    Transform& pose = entity.transform;
     UI::DragFloat3("Position", glm::value_ptr(pose.position), .025f, -1e7f, 1e7f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     UI::DragFloat3("Rotation", glm::value_ptr(pose.rotation), .5f, -1e7f, 1e7f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
     UI::DragFloat3("Scale", glm::value_ptr(pose.scale), .01f, .0001f, 1e5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);

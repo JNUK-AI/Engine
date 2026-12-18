@@ -13,7 +13,7 @@ Desktop::Desktop(const char* title, bool hidden)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    auto flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    int flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     if (hidden)
         flags |= SDL_WINDOW_HIDDEN;
     m_window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1440, 900, flags);
@@ -49,7 +49,7 @@ glm::ivec2 Desktop::size() const
 
 glm::vec3 Desktop::movement() const
 {
-    auto keys = SDL_GetKeyboardState(nullptr);
+    const Uint8* keys = SDL_GetKeyboardState(nullptr);
     glm::vec3 direction(keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A], keys[SDL_SCANCODE_E] - keys[SDL_SCANCODE_Q], keys[SDL_SCANCODE_S] - keys[SDL_SCANCODE_W]);
     return direction / std::max(glm::length(direction), 1.f);
 }
@@ -82,9 +82,9 @@ void Desktop::handleEvent(const SDL_Event& event)
 Controls Desktop::controls(double seconds, const Registry& registry, const Simulation& session)
 {
     setMouseLook(m_focused && session.active() && !session.paused() && registry.wantsMouseLook(session.world()));
-    auto keys = SDL_GetKeyboardState(nullptr);
+    const Uint8* keys = SDL_GetKeyboardState(nullptr);
     glm::vec2 arrows(keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT], keys[SDL_SCANCODE_UP] - keys[SDL_SCANCODE_DOWN]);
-    auto look = arrows * (90.f * float(std::clamp(seconds, 0., 8 * Step::seconds)));
+    glm::vec2 look = arrows * (90.f * float(std::clamp(seconds, 0., 8 * Step::seconds)));
     look += m_motion * .16f;
     m_motion = { };
     return { look, bool(keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) };

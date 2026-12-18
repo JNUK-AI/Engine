@@ -11,89 +11,238 @@ namespace Studio {
 using namespace Engine;
 namespace fs = std::filesystem;
 
-/// Owns edit-mode state. No UI types appear in the core or the standalone player.
+/// @brief Coordinate authoring, Play and the desktop interface.
+/// @details The editor owns the document and preview. UI dependencies stay within the editor host.
 class Editor {
 public:
-    /// The populated registry and current GL context must outlive the editor.
-    explicit Editor(const Registry&);
-    /// Enable standard-I/O tool control, bound to the initial project only.
+    /// @brief Construct an empty editor.
+    /// @details The graphics context must be current and outlive the editor.
+    /// @param registry Populated project registry borrowed for the editor lifetime.
+    explicit Editor(const Registry& registry);
+
+    /// @brief Enable standard-I/O model control.
+    /// @details Binds the shared document, preview and capture callback and pins the initial save path.
     void enableModelControl();
-    /// Drive preview and tool requests with no visible window or continuous redraw.
+
+    /// @brief Serve a hidden editor session.
+    /// @details Requires an enabled model channel. Waits for requests between preview updates and returns on
+    /// disconnect.
     void serveHidden();
-    /// Render a complete interactive frame on the current context.
-    void draw(double seconds, Desktop&);
-    /// Queue native drop and close events through the same guarded paths as menu actions.
-    void drop(const fs::path&);
-    /// Prompt for pending authoring changes before exit.
+
+    /// @brief Build one interactive frame.
+    /// @details Handles local editing and preview on the current graphics context before the host presents
+    /// the UI.
+    /// @param seconds Elapsed frame time in seconds.
+    /// @param desktop Host providing movement and camera input.
+    void draw(double seconds, Desktop& desktop);
+
+    /// @brief Handle a file dropped on the editor.
+    /// @details Imports OBJ files or requests a guarded project open. Ignores drops during preview or another
+    /// action.
+    /// @param path Dropped file name.
+    void drop(const fs::path& path);
+
+    /// @brief Request an orderly shutdown.
+    /// @details Stops preview and prompts for unsaved authoring changes where necessary.
     void requestClose();
-    /// True once the host can safely tear down the UI.
+
+    /// @brief Check whether shutdown has been accepted.
+    /// @details A pending discard prompt keeps the editor open.
+    /// @return True when the host can tear down the UI.
     bool closed() const { return m_closed; }
-    /// Open an initial project or set the destination for the automation fixture.
-    void start(const fs::path&, bool create);
-    /// Screen-space centre of the last viewport for input replay.
+
+    /// @brief Initialize the project at launch.
+    /// @details Opening loads the existing file. Creating reserves a destination and rejects an existing
+    /// file.
+    /// @param path Initial project location.
+    /// @param createFile True to start with a new destination.
+    void start(const fs::path& path, bool createFile);
+
+    /// @brief Locate the last viewport centre.
+    /// @details The input replay uses this position to target the rendered scene.
+    /// @return Centre in screen coordinates.
     ImVec2 viewportCenter() const { return m_center; }
-    /// Check the results of automated keyboard and pointer interactions.
+
+    /// @brief Verify an automated editor frame.
+    /// @details Throws std::runtime_error when interactions leave unexpected document, selection or Play
+    /// state.
+    /// @param frame Zero-based replay frame.
     void checkSmoke(int frame) const;
 
 private:
-    enum class Action { None,
-        New,
-        Open,
-        SaveAs,
-        Import,
-        Close };
-    void request(Action);
-    void execute(Action);
-    void open(const fs::path&);
+    /// @brief Identify a pending file or lifecycle command.
+    /// @details The editor retains the action across discard, path and overwrite prompts.
+    enum class Action {
+        None, ///< No pending command.
+        New, ///< Start an empty document.
+        Open, ///< Replace the document from a project file.
+        SaveAs, ///< Choose a project destination.
+        Import, ///< Link an OBJ mesh into the current document.
+        Close ///< End the editor session.
+    };
+
+    /// @brief Guard an editor command.
+    /// @details Destructive operations on a dirty document wait for discard confirmation.
+    /// @param action Requested command.
+    void request(Action action);
+
+    /// @brief Dispatch a cleared command.
+    /// @details Resets confirmation flags and either performs the operation or opens the appropriate path
+    /// prompt.
+    /// @param action Command authorized by the current UI flow.
+    void execute(Action action);
+
+    /// @brief Replace the document from disk.
+    /// @details Loads a candidate first, then resets history, selection and view on success.
+    /// @param path Project file to load.
+    void open(const fs::path& path);
+
+    /// @brief Save the current document.
+    /// @details Requests a path for an unnamed document and reports write failures in the UI.
     void save();
-    void saveAs(const fs::path&);
-    void import(const fs::path&);
+
+    /// @brief Write the draft to a chosen path.
+    /// @details Updates the current filename and clean point only after successful publication.
+    /// @param path Project destination.
+    void saveAs(const fs::path& path);
+
+    /// @brief Link a mesh into the draft.
+    /// @details Creates, selects and frames one entity after the OBJ is successfully read.
+    /// @param path Source OBJ file.
+    void import(const fs::path& path);
+
+    /// @brief Draw and process modal prompts.
+    /// @details Maintains pending file actions across frames and displays operation failures.
     void dialogs();
+
+    /// @brief Dispatch keyboard shortcuts.
+    /// @details Suppresses commands during text input and popups and limits commands during Play.
     void shortcuts();
+
+    /// @brief Draw the editor menu bar.
+    /// @details Routes file, editing and simulation commands through the shared action handlers.
     void menu();
+
+    /// @brief Initialize the dock layout.
+    /// @details Builds the default dock tree on request and preserves manual arrangements on later frames.
     void layout();
+
+    /// @brief Draw the hierarchy panel.
+    /// @details Indexes children by parent for the current frame and exposes subtree actions.
     void hierarchy();
-    void row(Id, const std::multimap<Id, Id>&);
+
+    /// @brief Draw a hierarchy node and its expanded descendants.
+    /// @details Uses entity IDs to distinguish duplicate labels and supports double-click focus.
+    /// @param id Entity represented by this row.
+    /// @param children Parent-to-child lookup borrowed during traversal.
+    void row(Id id, const std::multimap<Id, Id>& children);
+
+    /// @brief Inspect the current selection.
+    /// @details Edits the draft’s transform, hierarchy and optional components through the property panel.
     void inspector();
-    void componentMenu(Entity&);
-    void material(Surface&);
-    void scripts(Entity&);
+
+    /// @brief Offer components for attachment.
+    /// @details Populates the menu from built-in components and registered behaviours.
+    /// @param entity Selected draft entity to modify.
+    void componentMenu(Entity& entity);
+
+    /// @brief Edit a renderable surface.
+    /// @details Exposes material controls and registered geometry in the inspector.
+    /// @param surface Draft material and mesh binding to edit.
+    void material(Surface& surface);
+
+    /// @brief Edit behaviour attachments.
+    /// @details Presents named numeric fields for each slot and supports removing attachments.
+    /// @param entity Selected entity whose ordered scripts are shown.
+    void scripts(Entity& entity);
+
+    /// @brief Draw the scene viewport.
+    /// @details Chooses the editing or runtime view and handles interaction with the rendered scene.
+    /// @param seconds Elapsed frame time in seconds.
+    /// @param movement Movement axes sampled from the host.
     void viewport(double seconds, glm::vec3 movement);
+
+    /// @brief Move the authoring camera.
+    /// @details Scales pan speed by orbit distance and keeps a stable up direction near vertical views.
+    /// @param seconds Elapsed frame time in seconds.
+    /// @param movement Keyboard movement axes.
     void navigate(double seconds, glm::vec3 movement);
+
+    /// @brief Apply the transform gizmo.
+    /// @details Converts the manipulated world transform back into the selected entity’s parent space.
+    /// @param origin Top-left viewport position in screen coordinates.
+    /// @param size Viewport width and height in screen units.
     void manipulate(ImVec2 origin, ImVec2 size);
-    void markers(const Frame&, ImVec2 origin, ImVec2 size);
+
+    /// @brief Overlay component markers.
+    /// @details Projects editor indicators without adding geometry to the authored world.
+    /// @param frame Rendered view used for projection.
+    /// @param origin Top-left viewport position in screen coordinates.
+    /// @param size Viewport width and height in screen units.
+    void markers(const Frame& frame, ImVec2 origin, ImVec2 size);
+
+    /// @brief Draw the creation palette.
+    /// @details Combines the registered mesh library with built-in entity kinds.
     void palette();
+
+    /// @brief Toggle runtime preview.
+    /// @details Commits the current gesture before starting and discards runtime state when stopping.
     void play();
+
+    /// @brief Frame the selected entity.
+    /// @details Computes bounds in world space to account for off-centre linked meshes.
     void focus();
+
+    /// @brief Create and select an entity.
+    /// @details Places the new component relative to the editor camera and commits one gesture.
+    /// @param kind Built-in creation label or registered mesh key.
     void create(const std::string& kind);
+
+    /// @brief Clone the selected subtree.
+    /// @details Selects the new root and commits the operation when a selection exists.
     void duplicate();
+
+    /// @brief Delete the selected subtree.
+    /// @details Clears the selection and commits the removal as a single gesture.
     void erase();
-    void select(Id);
+
+    /// @brief Set the editor selection.
+    /// @details Stale identities clear the selection to prevent dereferencing a deleted node.
+    /// @param id Draft entity ID or zero to deselect.
+    void select(Id id);
+
+    /// @brief Navigate document history.
+    /// @details Revalidates the current selection after restoring a snapshot.
+    /// @param redo True for redo, false for undo.
     void history(bool redo);
+
+    /// @brief Access the authoring world.
+    /// @details Editor commands always address the document even when a preview exists.
+    /// @return Borrowed mutable draft.
     World& world() { return m_document.draft(); }
-    const Registry& m_registry;
-    Renderer m_renderer;
-    Document m_document;
-    Simulation m_simulation;
-    Id m_selected { 0 };
-    View m_view;
-    ImVec2 m_center;
-    ImGuizmo::OPERATION m_tool { ImGuizmo::TRANSLATE };
-    bool m_grid { true };
-    bool m_local { false };
-    bool m_snap { false };
-    bool m_resetLayout { true };
-    bool m_singleStep { false };
-    bool m_closed { false };
-    bool m_confirmDiscard { false };
-    bool m_confirmReplace { false };
-    Action m_action { Action::None };
-    fs::path m_file;
-    fs::path m_drop;
-    std::string m_path;
-    std::string m_status { "Ready" };
-    std::string m_error;
-    unsigned m_triangles { 0 };
-    std::unique_ptr<ModelChannel> m_channel;
+    const Registry& m_registry; ///< Shared definitions provided by the host.
+    Renderer m_renderer; ///< Viewport and capture renderer.
+    Document m_document; ///< Authored state and undo history.
+    Simulation m_simulation; ///< Disposable Play session.
+    Id m_selected { 0 }; ///< Selected draft entity or zero.
+    View m_view; ///< Authoring camera.
+    ImVec2 m_center; ///< Last viewport centre in screen coordinates.
+    ImGuizmo::OPERATION m_tool { ImGuizmo::TRANSLATE }; ///< Active transform operation.
+    bool m_grid { true }; ///< Show the ground grid.
+    bool m_local { false }; ///< Use local gizmo axes.
+    bool m_snap { false }; ///< Apply snapping during manipulation.
+    bool m_resetLayout { true }; ///< Rebuild the default dock tree on the next layout.
+    bool m_singleStep { false }; ///< Consume one paused simulation tick.
+    bool m_closed { false }; ///< Host may stop its event loop.
+    bool m_confirmDiscard { false }; ///< Awaiting permission to discard unsaved edits.
+    bool m_confirmReplace { false }; ///< Awaiting overwrite confirmation.
+    Action m_action { Action::None }; ///< Command associated with the active dialog.
+    fs::path m_file; ///< Current project destination.
+    fs::path m_drop; ///< Pending dropped project path.
+    std::string m_path; ///< Editable path text.
+    std::string m_status { "Ready" }; ///< Latest operation feedback.
+    std::string m_error; ///< Pending error dialog text.
+    unsigned m_triangles { 0 }; ///< Triangle count displayed in the viewport.
+    std::unique_ptr<ModelChannel> m_channel; ///< Optional standard-I/O control session.
 };
 }

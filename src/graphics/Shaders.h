@@ -3,10 +3,12 @@
 /// GLSL sources are built into the library so hosts can start in any directory.
 namespace Engine::Shader {
 /// Fullscreen triangle with world-space near and far endpoints for grid intersection.
-constexpr auto backgroundVertex = R"glsl(#version 330 core
+constexpr const char* backgroundVertex = R"glsl(#version 330 core
 uniform mat4 inverseVP;
 out vec4 nearPoint;
 out vec4 farPoint;
+/// @brief Generate the fullscreen background triangle.
+/// @details Unproject its corners to provide both ends of the ray for each pixel.
 void main()
 {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0;
@@ -17,18 +19,24 @@ void main()
 )glsl";
 
 /// Analytic antialiased XZ grid. The background never writes a selectable ID.
-constexpr auto backgroundFragment = R"glsl(#version 330 core
+constexpr const char* backgroundFragment = R"glsl(#version 330 core
 in vec4 nearPoint;
 in vec4 farPoint;
 uniform bool showGrid;
 layout(location=0) out vec4 color;
 layout(location=1) out uint identity;
+/// @brief Estimate antialiased grid coverage.
+/// @details Screen derivatives soften line edges and fade cells smaller than a pixel.
+/// @param p Ground coordinates in grid cells.
+/// @return Line coverage from zero to one.
 float grid(vec2 p)
 {
     vec2 d = max(fwidth(p), vec2(.0001));
     vec2 lines = abs(fract(p - .5) - .5) / d;
     return (1.0 - min(min(lines.x, lines.y), 1.0)) * (1.0 - smoothstep(.2, .8, max(d.x,d.y)));
 }
+/// @brief Paint the background and optional ground grid.
+/// @details Intersect the view ray with the XZ plane and leave the picking ID at zero.
 void main()
 {
     vec3 a = nearPoint.xyz / nearPoint.w;
@@ -50,7 +58,7 @@ void main()
 )glsl";
 
 /// Normals use the inverse transpose to handle nonuniform parent scale.
-constexpr auto meshVertex = R"glsl(#version 330 core
+constexpr const char* meshVertex = R"glsl(#version 330 core
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
@@ -62,6 +70,8 @@ uniform mat4 model;
 uniform mat4 vp;
 out vec3 world;
 out vec3 direction;
+/// @brief Project a mesh corner and prepare its lighting inputs.
+/// @details Transform the normal with the inverse transpose and pass through paint and coverage.
 void main()
 {
     vec4 p = model * vec4(position, 1);
@@ -74,7 +84,7 @@ void main()
 )glsl";
 
 /// Studio key, sky fill and up to eight point lights in linear space.
-constexpr auto meshFragment = R"glsl(#version 330 core
+constexpr const char* meshFragment = R"glsl(#version 330 core
 in vec4 paint;
 in float coverage;
 in vec3 world;
@@ -90,6 +100,13 @@ uniform uint selected;
 uniform int lightCount;
 uniform vec3 positions[8];
 uniform vec3 energies[8];
+/// @brief Evaluate a single light direction.
+/// @details Combine diffuse and specular terms before applying incident energy and attenuation.
+/// @param n World-space normal facing the viewer.
+/// @param v Direction to the eye.
+/// @param l Direction to the light.
+/// @param base Linear surface colour.
+/// @return Reflected linear RGB for unit incoming light.
 vec3 shade(vec3 n, vec3 v, vec3 l, vec3 base)
 {
     vec3 h = normalize(l + v);
@@ -97,6 +114,8 @@ vec3 shade(vec3 n, vec3 v, vec3 l, vec3 base)
     vec3 reflection = mix(vec3(.06), base, metallic) * spec * (2.0 - roughness);
     return (base * (1.0 - metallic * .8) + reflection) * max(dot(n,l), 0.0);
 }
+/// @brief Shade a visible fragment and write its picking identity.
+/// @details Discard empty coverage and mix the lit, reflective and unlit contributions before blending.
 void main()
 {
     if (coverage <= 0.0) discard;

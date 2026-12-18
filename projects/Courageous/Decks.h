@@ -2,11 +2,16 @@
 #include "Portholes.h"
 
 namespace Courageous {
-// Split plating at the wells so there is no hidden ceiling across a staircase.
+/// @brief Lay deck plating around open wells.
+/// @details Splits boards around stair and lift cutouts and emits side faces only on exposed edges.
+/// @param g Mesh receiving the plating.
+/// @param colour Base paint for the boards.
+/// @param level Top surface elevation in metres.
+/// @param area Deck footprint in ship coordinates.
 inline void plating(Geometry& g, Colour colour, float level, Bounds area)
 {
     std::vector<Bounds> openings;
-    for (auto s : stairs) {
+    for (Stairs s : stairs) {
         if (level == s.aftLevel && level > s.foreLevel)
             openings.push_back({ s.x - stairHalf, s.x + stairHalf, s.aft - run, s.aft });
     }
@@ -26,19 +31,19 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
         g.quad(steel, lf + down, la + down, ra + down, rf + down);
         g.quad(steel, lf, rf, rf + down, lf + down);
         g.quad(steel, la, ra, ra + down, la + down);
-        if (l == area.left || std::ranges::any_of(openings, [l](auto hole) { return l == hole.right; }))
+        if (l == area.left || std::ranges::any_of(openings, [l](Bounds hole) { return l == hole.right; }))
             g.quad(steel, lf, la, la + down, lf + down);
-        if (r == area.right || std::ranges::any_of(openings, [r](auto hole) { return r == hole.left; }))
+        if (r == area.right || std::ranges::any_of(openings, [r](Bounds hole) { return r == hole.left; }))
             g.quad(steel, rf, ra, ra + down, rf + down);
     };
     // Deck boards run fore and aft. Vary their tone without a coplanar overlay.
     int index = 0;
     for (float l = area.left; l < area.right;) {
         float r = std::min(l + (level == flight ? .24f : 2.f), area.right);
-        auto tone = colour;
+        Colour tone = colour;
         colour *= .94f + .05f * std::sin(++index * 7.63f);
         float f = area.fore;
-        for (auto hole : openings) {
+        for (Bounds hole : openings) {
             if (hole.right <= l || hole.left >= r)
                 continue;
             slab(l, r, f, hole.fore);
@@ -52,13 +57,17 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
     }
 }
 
+/// @brief Build companionways between decks.
+/// @details Uses the walking layout for landings and aligns treads, rails and destination signs with each
+/// route.
+/// @param g Mesh receiving all stair assemblies.
 inline void companionways(Geometry& g)
 {
-    for (auto stair : stairs) {
+    for (Stairs stair : stairs) {
         auto [x, z, aft, fore, name] = stair;
-        auto high = std::max(aft, fore);
-        auto low = std::min(aft, fore);
-        auto back = high == aft ? z - run : z;
+        float high = std::max(aft, fore);
+        float low = std::min(aft, fore);
+        float back = high == aft ? z - run : z;
         float landing = high == aft ? z : z - run;
         float underside = high - (high == bridge ? .32f : .30f);
         int count = int(std::ceil((high - low) / .2f));
@@ -95,6 +104,12 @@ inline void companionways(Geometry& g)
     }
 }
 
+/// @brief Support the flight deck overhang.
+/// @details Seats the brace in plates on the deck underside and hangar wall, turning the foot onto an end
+/// bulkhead beyond the side plating.
+/// @param g Mesh receiving brace and mounting plates.
+/// @param side Negative one for port, positive one for starboard.
+/// @param z Deck attachment station in metres.
 inline void deckBrace(Geometry& g, float side, float z)
 {
     Point head(side * (flightWidth / 2 - .24f), -.41f, z);
@@ -113,6 +128,9 @@ inline void deckBrace(Geometry& g, float side, float z)
     g.tube(grey, base, head, .075f, 12);
 }
 
+/// @brief Build the flight deck and landing markings.
+/// @details Leaves the lift wells open for separately registered platforms and braces the overhang.
+/// @param g Mesh receiving the flight deck.
 inline void landingArea(Geometry& g)
 {
     plating(g, rgb(0x736f60), flight, decks[0].area);
@@ -143,6 +161,9 @@ inline void landingArea(Geometry& g)
     }
 }
 
+/// @brief Build a lift platform at the local origin.
+/// @details The project positions instances of this mesh at the lift stations.
+/// @param g Mesh receiving the platform and raised markings.
 inline void lift(Geometry& g)
 {
     g.box(rgb(0x525d60), { 0, -.16f, 0 }, { liftWidth, .32f, liftLength });
@@ -155,6 +176,18 @@ inline void lift(Geometry& g)
     g.raised(white, { 0, 0, 0 }, { .22f, .02f, 12 });
 }
 
+/// @brief Build a painted bulkhead and its collision footprint.
+/// @details Adjacent paint bands share boundaries. Optional openings pierce both skins while the wall still
+/// blocks walking.
+/// @param g Mesh receiving the wall.
+/// @param path Walking constraints for this deck.
+/// @param y Deck elevation in metres.
+/// @param x Centre X in metres.
+/// @param z Centre Z in metres.
+/// @param width Full transverse span in metres.
+/// @param depth Full longitudinal span in metres.
+/// @param height Wall height above deck in metres.
+/// @param ports Optional row of openings borrowed during construction.
 inline void bulkhead(Geometry& g, Passage& path, float y, float x, float z, float width, float depth, float height, const Portholes* ports = nullptr)
 {
     path.block(y, x, z, width, depth);
@@ -163,7 +196,7 @@ inline void bulkhead(Geometry& g, Passage& path, float y, float x, float z, floa
         g.box(paint, { x, y + (bottom + top) / 2, z }, { width, top - bottom, depth }, 0, caps);
     };
     // Only perimeter walls can project beyond the floor or ceiling.
-    auto area = y == mess ? decks[3].area : decks[1].area;
+    Bounds area = y == mess ? decks[3].area : decks[1].area;
     bool outside = !area.contains(x - width / 2, z - depth / 2, 0) || !area.contains(x + width / 2, z + depth / 2, 0);
     band(dark, 0, .16f, outside ? Caps::Bottom : Caps::None);
     band(teal, .16f, 1.1f, Caps::None);
@@ -174,7 +207,7 @@ inline void bulkhead(Geometry& g, Passage& path, float y, float x, float z, floa
         Point across(width, 0, 0), up(0, height - 1.1f, 0);
         ports->plate(g, pale, fore, aft, y + height);
         ports->plate(g, pale, fore + across, aft + across, y + height);
-        for (auto end : { fore, aft })
+        for (Point end : { fore, aft })
             g.quad(pale, end, end + across, end + across + up, end + up);
         g.quad(pale, fore + up, aft + up, aft + across + up, fore + across + up);
         return;
@@ -182,13 +215,24 @@ inline void bulkhead(Geometry& g, Passage& path, float y, float x, float z, floa
     band(pale, 1.1f, height, outside ? Caps::Top : Caps::None);
 }
 
+/// @brief Check clearance beneath a stairwell.
+/// @details Allows extra longitudinal clearance near the landings when placing fittings.
+/// @param x Transverse coordinate in metres.
+/// @param z Longitudinal coordinate in metres.
+/// @param level Elevation of the candidate deck in metres.
+/// @return True if the location is under a stair opening on this level.
 inline bool belowOpening(float x, float z, float level)
 {
-    return std::ranges::any_of(stairs, [&](auto stair) {
+    return std::ranges::any_of(stairs, [&](Stairs stair) {
         return stair.foreLevel == level && std::abs(stair.x - x) < stairHalf && z >= stair.aft - run - .5f && z <= stair.aft + .5f;
     });
 }
 
+/// @brief Fit out a hangar and its side galleries.
+/// @details Builds walls and fittings against the shared stair layout and records obstructions as it goes.
+/// @param g Mesh receiving the interior.
+/// @param path Walking constraints for solid fittings.
+/// @param level Upper or lower hangar elevation in metres.
 inline void hangar(Geometry& g, Passage& path, float level)
 {
     float mid = (hangarFore + hangarAft) / 2;
@@ -215,7 +259,7 @@ inline void hangar(Geometry& g, Passage& path, float level)
         bulkhead(g, path, level, x, (start + hangarAft) / 2, .18f, hangarAft - start, height);
         // Run the pipes above the aircraft and below the diagonal braces.
         for (float offset : { 0.f, .32f, .57f }) {
-            auto pipe = side * (6.42f + offset);
+            float pipe = side * (6.42f + offset);
             g.tube(offset == 0 ? signal : steel, { pipe, level + 3.92f, hangarFore }, { pipe, level + 3.92f, hangarAft }, .086f);
         }
         g.raised(brass, { side * 5.85f, level, mid }, { .085f, .018f, span });
@@ -261,6 +305,12 @@ inline void hangar(Geometry& g, Passage& path, float level)
     g.sign("AFT", { 0, level + 2, hangarAft - .14f }, .17f, { -1, 0, 0 });
 }
 
+/// @brief Build the mess and berth spaces.
+/// @details Coordinates exterior openings with the crew passage and records the footprints of walls and
+/// furniture.
+/// @param g Mesh receiving accommodation fittings.
+/// @param path Walking constraints for the mess deck.
+/// @param ports Porthole layout shared with the hull.
 inline void accommodation(Geometry& g, Passage& path, const Portholes& ports)
 {
     plating(g, rgb(0x655445), mess, decks[3].area);

@@ -4,7 +4,8 @@
 #include <set>
 
 namespace Engine {
-/// Optional first-person controls. Behaviours choose which inputs to consume.
+/// @brief Collect optional first-person input.
+/// @details Behaviours consume angular displacement and a speed modifier independently of movement axes.
 struct Controls {
     /// Angular displacement in degrees to the right and up.
     glm::vec2 look { 0 };
@@ -12,7 +13,9 @@ struct Controls {
     bool fast { false };
 };
 
-/// One fixed update, with movement sampled by the host.
+/// @brief Describe a single fixed update.
+/// @details Systems receive world space. Each behaviour also receives the inverse basis of its entity’s
+/// parent.
 struct Step {
     /// Exact fixed-update duration used by both hosts.
     static constexpr double seconds = 1.0 / 60.0;
@@ -26,100 +29,197 @@ struct Step {
     Controls controls { };
 };
 
-/// Copied once per attachment on Play. Capture per-instance state by value.
+/// @brief Update one runtime entity.
+/// @details The callback receives the entity, a snapshot of its parameters and the current step. Capture
+/// state by value for a separate copy per attachment.
 using Tick = std::function<void(Entity&, const Parameters&, const Step&)>;
 
-/// A project-wide pass. Structural changes are permitted before entity dispatch.
+/// @brief Update the entire runtime world.
+/// @details The callback receives the mutable world and current step before entity dispatch, so it may change
+/// the hierarchy.
 using System = std::function<void(World&, const Step&)>;
 
-/// Pointer behaviour requested by the active camera during Play.
-enum class MouseMode { Free,
-    Relative };
-
-/// Native extension point shared by both hosts. Populate before opening a project.
-class Registry {
-public:
-    /// Install built-in shapes, leaving behaviours to project modules.
-    Registry();
-    /// Register an immutable, complete triangle list under a new key.
-    void addMesh(std::string key, Mesh);
-    /// Register an update and its editable parameter defaults. Relative mode
-    /// requests automatic mouse look only on the active camera during Play.
-    void addBehaviour(std::string key, Parameters, Tick, MouseMode = MouseMode::Free);
-    /// True when a behaviour on the first visible camera requests relative motion.
-    bool wantsMouseLook(const World&) const;
-    /// Append an ordered world update. Names must be unique within the registry.
-    void addSystem(std::string key, System);
-    /// Systems are copied on Play, in registration order.
-    const auto& systems() const { return m_systems; }
-    /// Resolve a mesh or throw std::out_of_range.
-    Mesh mesh(const std::string& key) const { return m_meshes.at(key); }
-    /// Instantiate a renderable with the default material.
-    Surface surface(const std::string& key) const { return { mesh(key), key, { } }; }
-    /// Make an independent editable parameter set.
-    Script script(const std::string& key) const { return { key, m_behaviours.at(key).first }; }
-    /// Copy the registered update to isolate mutable state.
-    Tick tick(const std::string& key) const { return m_behaviours.at(key).second; }
-    /// Discover the mesh palette.
-    const auto& meshes() const { return m_meshes; }
-    /// Discover inspector extensions.
-    const auto& behaviours() const { return m_behaviours; }
-
-private:
-    std::vector<std::pair<std::string, System>> m_systems;
-    std::map<std::string, Mesh> m_meshes;
-    std::set<std::string> m_mouseLookBehaviours;
-    std::map<std::string, std::pair<Parameters, Tick>> m_behaviours;
+/// @brief Select pointer handling for a camera behaviour.
+/// @details Relative mode requests automatic mouse look while the active camera has focus in Play.
+enum class MouseMode {
+    Free, ///< Leave the pointer available for UI interaction.
+    Relative ///< Capture motion automatically for the running camera.
 };
 
-/// Optional entry point defined by the source passed to ENGINE_EXTENSION.
-void extendProject(Registry&);
+/// @brief Register meshes and simulation callbacks for both hosts.
+/// @details Populate before opening a project. Saved keys must remain stable between sessions.
+class Registry {
+public:
+    /// @brief Install the built-in geometry.
+    /// @details New registries contain a plane, cube, cylinder and sphere. Project registration supplies
+    /// behaviours.
+    Registry();
 
-/// Install standard project behaviours and any linked extension into both hosts.
-void registerProject(Registry&);
+    /// @brief Register an immutable mesh.
+    /// @details Throws std::invalid_argument for invalid vertices, incomplete triangles or invalid keys.
+    /// @param key Unique nonempty asset name.
+    /// @param mesh Shared, nonempty triangle list.
+    void addMesh(std::string key, Mesh mesh);
 
-/// Owns a disposable copy of the authored world. A stopped session has no world.
+    /// @brief Register a behaviour prototype.
+    /// @details Throws std::invalid_argument for a missing callback, invalid key, unnamed field or nonfinite
+    /// default.
+    /// @param key Unique nonempty behaviour name.
+    /// @param defaults Editable numeric defaults.
+    /// @param tick Callback copied for each attachment.
+    /// @param mode Pointer handling when attached to the active camera.
+    void addBehaviour(std::string key, Parameters defaults, Tick tick, MouseMode mode = MouseMode::Free);
+
+    /// @brief Query the runtime pointer policy.
+    /// @details Matches frame extraction by considering only the first visible camera in ID order.
+    /// @param world Runtime hierarchy to inspect.
+    /// @return True if any attachment on that camera requests relative motion.
+    bool wantsMouseLook(const World& world) const;
+
+    /// @brief Append a world update.
+    /// @details Systems run in registration order. Invalid names and empty callbacks throw
+    /// std::invalid_argument.
+    /// @param key Unique nonempty system name.
+    /// @param system Callback copied into each new session.
+    void addSystem(std::string key, System system);
+
+    /// @brief Enumerate world updates.
+    /// @details Simulation copies the callbacks in this order at the start of Play.
+    /// @return Borrowed sequence of keys and system prototypes.
+    const std::vector<std::pair<std::string, System>>& systems() const { return m_systems; }
+
+    /// @brief Resolve a registered mesh.
+    /// @details A missing key throws std::out_of_range.
+    /// @param key Registered geometry name.
+    /// @return Shared ownership of immutable vertices.
+    Mesh mesh(const std::string& key) const { return m_meshes.at(key); }
+
+    /// @brief Create a default material for registered geometry.
+    /// @details A missing key throws std::out_of_range.
+    /// @param key Registered geometry name.
+    /// @return Surface retaining the mesh and its registry key.
+    Surface surface(const std::string& key) const { return { mesh(key), key, { } }; }
+
+    /// @brief Create an editable behaviour attachment.
+    /// @details Copies parameter defaults so edits remain local. Missing keys throw std::out_of_range.
+    /// @param key Registered behaviour name.
+    /// @return New script with its own parameter map.
+    Script script(const std::string& key) const { return { key, m_behaviours.at(key).first }; }
+
+    /// @brief Instantiate a behaviour callback.
+    /// @details Copies the prototype and its value captures. Missing keys throw std::out_of_range.
+    /// @param key Registered behaviour name.
+    /// @return Independent callback copy.
+    Tick tick(const std::string& key) const { return m_behaviours.at(key).second; }
+
+    /// @brief List the available geometry.
+    /// @details The editor uses these names to populate its palette.
+    /// @return Read-only mesh table owned by the registry.
+    const std::map<std::string, Mesh>& meshes() const { return m_meshes; }
+
+    /// @brief List the available behaviours.
+    /// @details The inspector uses the defaults to construct editable fields.
+    /// @return Read-only table of default parameters and callback prototypes.
+    const std::map<std::string, std::pair<Parameters, Tick>>& behaviours() const { return m_behaviours; }
+
+private:
+    std::vector<std::pair<std::string, System>> m_systems; ///< Ordered system prototypes.
+    std::map<std::string, Mesh> m_meshes; ///< Shared immutable mesh library.
+    std::set<std::string> m_mouseLookBehaviours; ///< Keys requesting relative pointer input.
+    std::map<std::string, std::pair<Parameters, Tick>> m_behaviours; ///< Defaults and tick prototypes indexed by script key.
+};
+
+/// @brief Install the optional project extension.
+/// @details The source selected by ENGINE_EXTENSION defines this entry point for both hosts.
+/// @param registry Registry to populate after standard registration.
+void extendProject(Registry& registry);
+
+/// @brief Install shared project behaviours.
+/// @details Registers Spin, Move and Bob, then invokes the linked extension when present.
+/// @param registry Registry to populate before loading projects.
+void registerProject(Registry& registry);
+
+/// @brief Run a disposable copy of the authored world.
+/// @details A session owns its callbacks and advances at 60 Hz. Stopping releases all runtime changes.
 class Simulation {
 public:
-    /// Copy the draft and bind attachments, or resume a paused session in place.
-    /// Throws std::logic_error if already running. Stop before starting a fresh copy.
-    void play(const World&, const Registry&);
-    /// Release all callback instances and runtime changes.
+    /// @brief Start Play or resume a paused session.
+    /// @details A fresh session copies the world and binds callbacks before replacing state. Calling while
+    /// running throws std::logic_error.
+    /// @param source Authored world to copy on a fresh start.
+    /// @param registry Callback prototypes for the new session.
+    void play(const World& source, const Registry& registry);
+
+    /// @brief End the current session.
+    /// @details Releases the runtime world, callback instances, pending motion and accumulated time.
     void stop();
-    /// Suspend or resume fixed updates.
+
+    /// @brief Suspend or resume updates.
+    /// @details Pausing clears pending look input. A stopped session remains stopped.
+    /// @param paused True to pause an active session.
     void pause(bool paused)
     {
         m_paused = active() && paused;
         if (m_paused)
             m_pendingLook = { };
     }
-    /// True only while a live session is suspended.
+
+    /// @brief Check whether simulation time is suspended.
+    /// @details A paused session retains its world and permits single stepping.
+    /// @return True only for a live, paused session.
     bool paused() const { return m_paused; }
-    /// Whether a runtime world is available for extraction.
+
+    /// @brief Check for a runtime world.
+    /// @details Both running and paused sessions retain a world.
+    /// @return True from successful Play until stop().
     bool active() const { return m_world.has_value(); }
-    /// Read the simulated state for extraction.
+
+    /// @brief Inspect simulated state.
+    /// @details Throws std::bad_optional_access while stopped. Stopping invalidates the reference.
+    /// @return Borrowed runtime world.
     const World& world() const { return m_world.value(); }
-    /// Execute at most eight ticks and drop excess stall time.
-    /// Look is a frame delta, accumulated until ticks run and divided among them.
-    void advance(double seconds, glm::vec3 input, Controls = { });
-    /// Execute one tick while paused.
-    void step(glm::vec3 input, Controls = { });
+
+    /// @brief Advance a running session by elapsed time.
+    /// @details Runs at most eight ticks, dropping excess stall time. Look accumulates until ticks run and is
+    /// divided between them.
+    /// @param seconds Positive finite elapsed seconds, otherwise ignored.
+    /// @param input Movement axes shared by the frame’s ticks.
+    /// @param controls Frame look displacement and speed modifier.
+    void advance(double seconds, glm::vec3 input, Controls controls = { });
+
+    /// @brief Run one fixed tick while paused.
+    /// @details Running and stopped sessions ignore this request.
+    /// @param input Movement axes for the tick.
+    /// @param controls Look displacement and speed modifier for the tick.
+    void step(glm::vec3 input, Controls controls = { });
 
 private:
+    /// @brief Bind one script slot to runtime state.
+    /// @details A stable entity, slot and behaviour key allow captured state to survive successive updates.
     struct Instance {
-        std::string key;
-        Parameters parameters;
-        Tick tick;
+        std::string key; ///< Behaviour bound to this slot.
+        Parameters parameters; ///< Settings copied before dispatch.
+        Tick tick; ///< Callback with per-attachment state.
     };
-    void update(glm::vec3, Controls);
-    glm::vec2 m_pendingLook { 0 };
-    std::optional<World> m_world;
+
+    /// @brief Dispatch a single fixed update.
+    /// @details Runs systems, reconciles script slots and invokes visible entities in ID order before
+    /// incrementing time.
+    /// @param input Movement axes for this tick.
+    /// @param controls Look and speed for this tick.
+    void update(glm::vec3 input, Controls controls);
+    glm::vec2 m_pendingLook { 0 }; ///< Undispatched angular displacement in degrees.
+    std::optional<World> m_world; ///< Disposable runtime copy while active.
+
+    /// @brief Reconcile runtime callbacks with the world.
+    /// @details Copies parameters before dispatch so a callback can safely edit its own attachment. Matching
+    /// slots retain captured state.
     void bind();
-    std::map<Id, std::vector<Instance>> m_instances;
-    std::vector<System> m_systems;
-    std::map<std::string, Tick> m_prototypes;
-    bool m_paused { false };
-    double m_fractionalTicks { 0 };
-    std::uint64_t m_ticks { 0 };
+    std::map<Id, std::vector<Instance>> m_instances; ///< Per-entity script slots in dispatch order.
+    std::vector<System> m_systems; ///< Session-local copies of world callbacks.
+    std::map<std::string, Tick> m_prototypes; ///< Factories for new or changed script slots.
+    bool m_paused { false }; ///< Whether fixed updates are suspended.
+    double m_fractionalTicks { 0 }; ///< Elapsed fraction carried to the next frame.
+    std::uint64_t m_ticks { 0 }; ///< Completed updates since Play began.
 };
 }

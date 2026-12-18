@@ -5,7 +5,8 @@
 #include <string_view>
 
 namespace Engine {
-/// Borrowed live editor state. All references must outlive ModelControl.
+/// @brief Connect model control to live host state.
+/// @details The registry and all referenced editor objects must outlive the ModelControl session.
 struct ControlTarget {
     const Registry& registry; ///< Available geometry and behaviour definitions.
     Document& document; ///< Shares undo and redo with the human editor.
@@ -16,21 +17,36 @@ struct ControlTarget {
     std::function<std::string(const Frame&)> capture; ///< Render an isolated frame to a base64 PNG.
 };
 
-/// One MCP client session. Invoke on the host thread between editor gestures.
+/// @brief Process a single MCP client session.
+/// @details Use on the host thread between gestures. Revisions track the shared authored document.
 class ModelControl {
 public:
     /// Input limit in bytes, excluding the stdio delimiter.
     static constexpr size_t maxRequest = 256 * 1024;
-    /// Pin the initial file path. An empty launch path disables model saves.
-    explicit ModelControl(ControlTarget);
+
+    /// @brief Bind a session to an editor.
+    /// @details Pins the initial project path for saves. An empty path disables model saves.
+    /// @param target Borrowed host state and optional capture callback.
+    explicit ModelControl(ControlTarget target);
+
+    /// @brief Release protocol state.
+    /// @details The editor retains its document, selection and simulation.
     ~ModelControl();
-    /// Process one JSON-RPC message. Notifications return an empty string.
+
+    /// @brief Process one JSON-RPC message.
+    /// @details Enforces the request size limit and reports malformed messages as protocol errors.
+    /// @param line UTF-8 input without the transport newline.
+    /// @param busy Whether the host is handling a gesture and cannot accept tool calls.
+    /// @return Serialized response or an empty string for a notification.
     std::string request(std::string_view line, bool busy = false);
-    /// Last tool outcome for the editor status bar, without model-supplied content.
+
+    /// @brief Read the latest tool status.
+    /// @details Messages exclude untrusted project labels and may change on the next request.
+    /// @return Reference to the session’s status text.
     const std::string& status() const;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl; ///< Protocol state for the connected client.
 };
 }

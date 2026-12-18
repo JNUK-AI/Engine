@@ -9,7 +9,7 @@
 namespace Studio {
 namespace UI = ImGui;
 namespace {
-    constexpr ImVec4 accent { .33f, .87f, .74f, 1 };
+    constexpr ImVec4 accent { .33f, .87f, .74f, 1 }; ///< Highlight colour for the editor toolbar.
 }
 
 Editor::Editor(const Registry& registry)
@@ -36,13 +36,15 @@ void Editor::enableModelControl()
 
 void Editor::serveHidden()
 {
+    /// @brief Measure hidden preview time.
+    /// @details Monotonic timestamps prevent wall-clock changes from affecting simulation advances.
     using Clock = std::chrono::steady_clock;
-    auto last = Clock::now();
+    Clock::time_point last = Clock::now();
     for (;;) {
         bool running = m_simulation.active() && !m_simulation.paused();
         if (!m_channel->pump(false, running ? 12 : -1))
             break;
-        auto now = Clock::now();
+        Clock::time_point now = Clock::now();
         if (running && m_simulation.active() && !m_simulation.paused()) {
             try {
                 m_simulation.advance(std::chrono::duration<double>(now - last).count(), { });
@@ -57,7 +59,7 @@ void Editor::serveHidden()
 
 void Editor::open(const fs::path& path)
 {
-    auto candidate = loadProject(path, m_registry);
+    World candidate = loadProject(path, m_registry);
     m_document = Document(std::move(candidate));
     m_selected = 0;
     m_view = { };
@@ -88,7 +90,7 @@ void Editor::save()
 
 void Editor::import(const fs::path& path)
 {
-    auto surface = importObj(path);
+    Surface surface = importObj(path);
     m_selected = world().create(path.stem().string());
     world().at(m_selected).surface = std::move(surface);
     m_document.commit();
@@ -117,7 +119,7 @@ void Editor::drop(const fs::path& path)
     }
 }
 
-/// Resolve destructive actions only after the user discards pending edits.
+// Resolve destructive actions only after the user discards pending edits.
 void Editor::request(Action action)
 {
     if (action == Action::Close)
@@ -143,7 +145,7 @@ void Editor::execute(Action action)
         m_file.clear();
         m_status = "New project";
     } else if (action == Action::Open && !m_drop.empty()) {
-        auto file = std::exchange(m_drop, { });
+        std::filesystem::path file = std::exchange(m_drop, { });
         try {
             open(file);
         } catch (const std::exception& error) {
@@ -346,7 +348,7 @@ void Editor::menu()
             m_simulation.pause(!m_simulation.paused());
         if (UI::MenuItem("Step", nullptr, false, m_simulation.paused()))
             m_singleStep = true;
-        auto title = m_file.empty() ? std::string("Untitled") : m_file.filename().string();
+        std::string title = m_file.empty() ? std::string("Untitled") : m_file.filename().string();
         if (m_document.dirty())
             title += "  *";
         UI::SetCursorPosX(std::max(UI::GetCursorPosX(), UI::GetWindowWidth() - UI::CalcTextSize(title.c_str()).x - 20));
@@ -366,18 +368,18 @@ void Editor::menu()
     UI::End();
 }
 
-/// Build the default dock tree once. Subsequent frames respect manual rearrangement.
+// Build the default dock tree once. Subsequent frames respect manual rearrangement.
 void Editor::layout()
 {
-    auto id = UI::GetID("Workspace");
+    ImGuiID id = UI::GetID("Workspace");
     if (m_resetLayout) {
         UI::DockBuilderRemoveNode(id);
         UI::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
         UI::DockBuilderSetNodeSize(id, UI::GetMainViewport()->WorkSize);
-        auto center = id;
-        auto right = UI::DockBuilderSplitNode(center, ImGuiDir_Right, .225f, nullptr, &center);
-        auto left = UI::DockBuilderSplitNode(center, ImGuiDir_Left, .225f, nullptr, &center);
-        auto lower = UI::DockBuilderSplitNode(left, ImGuiDir_Down, .48f, nullptr, &left);
+        ImGuiID center = id;
+        ImGuiID right = UI::DockBuilderSplitNode(center, ImGuiDir_Right, .225f, nullptr, &center);
+        ImGuiID left = UI::DockBuilderSplitNode(center, ImGuiDir_Left, .225f, nullptr, &center);
+        ImGuiID lower = UI::DockBuilderSplitNode(left, ImGuiDir_Down, .48f, nullptr, &left);
         UI::DockBuilderDockWindow("Hierarchy", left);
         UI::DockBuilderDockWindow("Create", lower);
         UI::DockBuilderDockWindow("Inspector", right);
@@ -401,8 +403,8 @@ void Editor::draw(double seconds, Desktop& desktop)
     shortcuts();
     menu();
     layout();
-    auto movement = desktop.movement();
-    auto controls = desktop.controls(seconds, m_registry, m_simulation);
+    glm::vec3 movement = desktop.movement();
+    Controls controls = desktop.controls(seconds, m_registry, m_simulation);
     if (m_simulation.active()) {
         try {
             if (std::exchange(m_singleStep, false))

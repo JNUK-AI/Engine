@@ -19,7 +19,9 @@ When committing, follow [the commit convention](CONTRIBUTING.md). Use a Conventi
 
 ## Code and ownership
 
-- Compile as C++23 with extensions disabled. Follow the WebKit style in [.clang-format](.clang-format). Use descriptive names, small functions, RAII and explicit ownership. Document public contracts with Doxygen, especially units, lifetimes, error handling and side effects. Explain non-obvious decisions inline.
+- Compile as C++23 with extensions disabled. Follow the WebKit style in [.clang-format](.clang-format). Use descriptive names, small functions, RAII and explicit ownership. Explain non-obvious decisions inline.
+- Document every type and function, including private methods and helpers, at its declaration or inline definition. Write a Doxygen `@brief` summary and `@details` description, `@tparam` for each template parameter, `@param` for each argument and `@return` for every returned value. Include units, lifetimes, error handling and side effects where relevant.
+- Write explicit types unless the initializer makes the type obvious (for example `new T`, `std::make_unique<T>()` or `get<T>()`), the type is an iterator, or the language requires deduction, as for structured bindings and lambda closure types.
 - Keep SDL, OpenGL, ImGui and MCP details out of `engine_core`. Keep editor-only dependencies out of the player. Use the [registry](include/engine/Simulation.h) for meshes, behaviours and world systems.
 - Use stable entity IDs across frames. Reacquire references after structural changes, undo, redo or project replacement. Keep authored state separate from the disposable Play copy.
 - Preserve existing `.world` files and linked assets. Use temporary projects for tests. Treat registry keys, parameter names and file fields as compatibility contracts. Test round trips and failed loads when changing persistence.

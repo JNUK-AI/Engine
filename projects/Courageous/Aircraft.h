@@ -2,18 +2,20 @@
 #include "Geometry.h"
 
 namespace Courageous {
-// Static Swordfish Mk I study, facing forward. Origin under the lower wing.
+/// @brief Build a Swordfish biplane in local coordinates.
+/// @details The wheels rest at zero elevation so the same geometry can be placed on each deck.
+/// @param g Mesh receiving the airframe and fittings.
 inline void swordfish(Geometry& g)
 {
-    auto fabric = rgb(0x677465);
-    auto slate = rgb(0x455663);
-    auto blue = rgb(0x1a3357);
+    Colour fabric = rgb(0x677465);
+    Colour slate = rgb(0x455663);
+    Colour blue = rgb(0x1a3357);
     auto fuselage = [](int i, float z, float y, float width, float h) {
         float angle = glm::two_pi<float>() * i / 16;
         return Point(width * std::cos(angle), y + h * std::sin(angle), z);
     };
     for (int i = 0; i < 16; ++i) {
-        auto skin = i >= 9 && i <= 14 ? pale : fabric;
+        Colour skin = i >= 9 && i <= 14 ? pale : fabric;
         auto a = [&](int j) { return fuselage(j, -1.95f, 2.02f, .69f, .73f); };
         auto b = [&](int j) { return fuselage(j, 1.1f, 1.75f, .65f, .68f); };
         auto c = [&](int j) { return fuselage(j, 3.9f, 1.37f, .48f, .56f); };
@@ -59,10 +61,10 @@ inline void swordfish(Geometry& g)
                 Point up(0, .16f, 0);
                 return std::array { a, b, b + up, a + up };
             };
-            auto start = section(0);
+            std::array<Point, 4> start = section(0);
             for (int end : { 4, 8, 12, 14, 15 }) {
-                auto next = section(end);
-                auto paint = end == 4 || end == 12 ? fabric : slate;
+                std::array<Point, 4> next = section(end);
+                Colour paint = end == 4 || end == 12 ? fabric : slate;
                 for (int i = 0; i < 4; ++i) {
                     int j = (i + 1) % 4;
                     g.quad(paint, start[i], start[j], next[j], next[i]);
@@ -89,7 +91,7 @@ inline void swordfish(Geometry& g)
         roundel({ side * 5.1f, 3.7f, -.55f }, { side * 5.1f, 3.75f, -.55f }, 1);
     }
     // Keep the contact patches between the deck and its raised markings.
-    for (auto centre : { Point(0, .007f, .1f), Point(0, .012f, 2.3f), Point(-1.29f, .017f, -1.08f), Point(1.29f, .017f, -1.08f) }) {
+    for (Point centre : { Point(0, .007f, .1f), Point(0, .012f, 2.3f), Point(-1.29f, .017f, -1.08f), Point(1.29f, .017f, -1.08f) }) {
         for (int i = 0; i < 24; ++i) {
             auto edge = [&](int j) {
                 float a = j * glm::two_pi<float>() / 24;
@@ -102,11 +104,15 @@ inline void swordfish(Geometry& g)
     }
 }
 
+/// @brief Place aircraft on deck and in both hangars.
+/// @details Reuses one airframe and blocks the wing, nose, fuselage and tail footprints separately.
+/// @param g Mesh receiving translated aircraft.
+/// @param path Walking constraints receiving solid footprints.
 inline void aircraft(Geometry& g, Passage& path)
 {
     Geometry airframe;
     swordfish(airframe);
-    for (auto p : { Point(5, flight, 20), Point(.32f, upper, 6), Point(.32f, upper, 43), Point(.32f, upper, 78), Point(.32f, lower, -46), Point(.32f, lower, -14), Point(.32f, lower, 41) }) {
+    for (Point p : { Point(5, flight, 20), Point(.32f, upper, 6), Point(.32f, upper, 43), Point(.32f, upper, 78), Point(.32f, lower, -46), Point(.32f, lower, -14), Point(.32f, lower, 41) }) {
         g.append(airframe, p);
         path.block(p.y, p.x, p.z, 13.87f, 2.12f);
         path.block(p.y, p.x, p.z - .96f, 3.1f, 4.08f);

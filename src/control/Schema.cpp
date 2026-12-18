@@ -1,56 +1,93 @@
 #include "Tools.h"
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 
 namespace Engine::Tools {
 namespace {
+    /// @brief Describe a closed JSON object.
+    /// @details Rejects keys outside the supplied property map.
+    /// @param properties Field names mapped to schemas.
+    /// @param required Array of mandatory field names.
+    /// @return Object schema with additional properties disabled.
     Json object(Json properties, Json required = Json::array())
     {
         return { { "type", "object" }, { "properties", std::move(properties) }, { "required", std::move(required) }, { "additionalProperties", false } };
     }
 
+    /// @brief Describe a bounded JSON array.
+    /// @details Applies the same schema to every element.
+    /// @param item Element schema.
+    /// @param min Inclusive minimum length.
+    /// @param max Inclusive maximum length.
+    /// @return Array schema.
     Json array(Json item, int min, int max)
     {
         return { { "type", "array" }, { "items", std::move(item) }, { "minItems", min }, { "maxItems", max } };
     }
 
+    /// @brief Describe a numeric interval.
+    /// @details Both endpoints are included in validation.
+    /// @param min Lower bound.
+    /// @param max Upper bound.
+    /// @param type Numeric JSON type, normally number or integer.
+    /// @return Schema with minimum and maximum constraints.
     Json range(double min, double max, const char* type = "number")
     {
         return { { "type", type }, { "minimum", min }, { "maximum", max } };
     }
 
+    /// @brief Restrict a field to named choices.
+    /// @details All accepted alternatives are strings.
+    /// @param values Array of allowed strings.
+    /// @return Enumeration schema.
     Json choice(Json values)
     {
         return { { "type", "string" }, { "enum", std::move(values) } };
     }
 
+    /// @brief Allow an explicit null value.
+    /// @details Adds null to the accepted field types while preserving the original non-null constraints.
+    /// @param field Single-type field schema to extend.
+    /// @return Nullable copy of the field schema.
     Json nullable(Json field)
     {
         field["type"] = Json::array({ field.at("type"), "null" });
         return field;
     }
 
+    /// @brief Describe a discoverable MCP operation.
+    /// @details Adds the input schema and annotations limiting the tool to the local project.
+    /// @param name Protocol method name.
+    /// @param description Client-facing usage guidance.
+    /// @param params Argument schema.
+    /// @param readOnly Whether the operation only inspects state.
+    /// @return Complete tool descriptor.
     Json tool(const char* name, const char* description, Json params, bool readOnly = false)
     {
         return { { "name", name }, { "description", description }, { "inputSchema", std::move(params) },
             { "annotations", { { "readOnlyHint", readOnly }, { "openWorldHint", false } } } };
     }
 
+    /// @brief Assemble the tool catalogue.
+    /// @details Shares field constraints between operations so discovery and runtime checks use the same
+    /// limits.
+    /// @return Array of supported tool descriptors.
     Json makeDefinitions()
     {
         const Json key { { "type", "string" }, { "minLength", 1 }, { "maxLength", 128 } };
         const Json boolean { { "type", "boolean" } };
-        auto number = range(-1e7, 1e7);
-        auto id = range(1, 4294967294., "integer");
-        auto reference = range(0, 4294967294., "integer");
-        auto revision = range(0, 9007199254740991., "integer");
-        auto vec = array(number, 3, 3);
-        auto unit = range(0, 1);
-        auto rgb = array(unit, 3, 3);
-        auto lens = object({ { "verticalFov", range(5, 150) } });
-        auto lamp = object({ { "color", rgb }, { "intensity", range(0, 1e6) } });
-        auto script = object({ { "key", key }, { "parameters", { { "type", "object" }, { "additionalProperties", number } } } }, { "key" });
-        auto edit = object({ { "op", choice({ "create", "update", "delete", "duplicate" }) }, { "id", id }, { "name", key }, { "parent", reference },
+        Json number = range(-1e7, 1e7);
+        Json id = range(1, 4294967294., "integer");
+        Json reference = range(0, 4294967294., "integer");
+        Json revision = range(0, 9007199254740991., "integer");
+        Json vec = array(number, 3, 3);
+        Json unit = range(0, 1);
+        Json rgb = array(unit, 3, 3);
+        Json lens = object({ { "verticalFov", range(5, 150) } });
+        Json lamp = object({ { "color", rgb }, { "intensity", range(0, 1e6) } });
+        Json script = object({ { "key", key }, { "parameters", { { "type", "object" }, { "additionalProperties", number } } } }, { "key" });
+        Json edit = object({ { "op", choice({ "create", "update", "delete", "duplicate" }) }, { "id", id }, { "name", key }, { "parent", reference },
                                { "enabled", boolean }, { "position", vec }, { "rotation", vec }, { "scale", array(range(.0001, 1e5), 3, 3) },
                                { "mesh", nullable(key) }, { "color", rgb }, { "metallic", unit }, { "roughness", unit },
                                { "camera", nullable(lens) }, { "light", nullable(lamp) }, { "behaviours", array(script, 0, 32) } },
@@ -79,7 +116,7 @@ const Json& definitions()
 
 void check(const Json& schema, const Json& value, const std::string& path)
 {
-    auto& type = schema.at("type");
+    const Json& type = schema.at("type");
     if (type.is_array() && value.is_null())
         return;
     auto kind = (type.is_array() ? type[0] : type).get<std::string>();
@@ -90,14 +127,14 @@ void check(const Json& schema, const Json& value, const std::string& path)
     if (kind == "object") {
         require(value.is_object(), "must be an object");
         if (schema.contains("required")) {
-            for (auto& key : schema.at("required"))
+            for (const Json& key : schema.at("required"))
                 require(value.contains(key.get<std::string>()), "requires " + key.dump());
         }
         for (const auto& [key, member] : value.items()) {
             if (schema.contains("properties") && schema.at("properties").contains(key))
                 check(schema.at("properties").at(key), member, path + "." + key);
             else {
-                auto& extra = schema.at("additionalProperties");
+                const Json& extra = schema.at("additionalProperties");
                 require(extra.is_object(), "has unknown field " + key);
                 check(extra, member, path + "." + key);
             }
@@ -108,12 +145,12 @@ void check(const Json& schema, const Json& value, const std::string& path)
             check(schema.at("items"), value[i], path + "[" + std::to_string(i) + "]");
     } else if (kind == "string") {
         require(value.is_string(), "must be a string");
-        auto& text = value.get_ref<const std::string&>();
+        const std::string& text = value.get_ref<const std::string&>();
         if (schema.contains("enum")) {
-            auto& choices = schema.at("enum");
+            const Json& choices = schema.at("enum");
             require(std::find(choices.begin(), choices.end(), value) != choices.end(), "must be one of " + choices.dump());
         } else {
-            auto count = std::count_if(text.begin(), text.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; });
+            std::ptrdiff_t count = std::count_if(text.begin(), text.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; });
             require(count >= schema.at("minLength").get<int>() && count <= schema.at("maxLength").get<int>() && text.find('\0') == std::string::npos, "has invalid length or embedded NUL");
         }
     } else if (kind == "boolean")

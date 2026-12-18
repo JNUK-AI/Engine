@@ -5,21 +5,29 @@
 #include <nlohmann/json.hpp>
 #include <unistd.h>
 
-/** @file Exercises public wire requests against live engine state, without a driver. */
+/// @file
+/// @brief Exercises public wire requests against live engine state, without a driver.
 using namespace Engine;
+
+/// @brief Represent protocol fixtures as JSON.
+/// @details Tests serialize requests and parse replies at the same string boundary as a real client.
 using Json = nlohmann::json;
 
 namespace {
-/// A client with a real document, registry and fixed-step simulation.
+/// @brief Exercise model control against live engine objects.
+/// @details Owns all state borrowed by the server for the lifetime of one test client.
 struct Client {
-    Registry registry;
-    Document document;
-    Simulation simulation;
-    Id selected { 0 };
-    View view;
-    std::filesystem::path file;
-    ModelControl server;
+    Registry registry; ///< Available project definitions.
+    Document document; ///< Shared authored state.
+    Simulation simulation; ///< Disposable preview.
+    Id selected { 0 }; ///< Selected draft entity.
+    View view; ///< Editor navigation state.
+    std::filesystem::path file; ///< Launch destination exposed to the server.
+    ModelControl server; ///< Protocol adapter bound to the fixture.
 
+    /// @brief Construct a fresh model client.
+    /// @details Registers the shared project module and leaves graphics capture unbound.
+    /// @param path Optional path defining the initial save scope.
     explicit Client(std::filesystem::path path = { })
         : file(std::move(path))
         , server({ registry, document, simulation, selected, view, file, { } })
@@ -27,40 +35,65 @@ struct Client {
         registerProject(registry);
     }
 
+    /// @brief Round-trip one JSON-RPC request.
+    /// @details Uses a fixed string ID and parses the server’s serialized reply.
+    /// @param method Protocol method name.
+    /// @param params Request parameters.
+    /// @param busy Simulate an editor gesture in progress.
+    /// @return Parsed response envelope including any protocol error.
     Json request(std::string method, Json params = Json::object(), bool busy = false)
     {
-        auto line = Json { { "jsonrpc", "2.0" }, { "id", "abc" }, { "method", method }, { "params", params } };
+        Json line = Json { { "jsonrpc", "2.0" }, { "id", "abc" }, { "method", method }, { "params", params } };
         return Json::parse(server.request(line.dump(), busy));
     }
 
+    /// @brief Complete protocol negotiation.
+    /// @details Checks the selected version and verifies the initialized notification has no response.
     void connect()
     {
-        auto result = request("initialize", { { "protocolVersion", "2025-06-18" }, { "clientInfo", { { "name", "test" }, { "version", "1" } } }, { "capabilities", Json::object() } });
+        Json result = request("initialize", { { "protocolVersion", "2025-06-18" }, { "clientInfo", { { "name", "test" }, { "version", "1" } } }, { "capabilities", Json::object() } });
         EXPECT_EQ(result["result"]["protocolVersion"], "2025-06-18");
         EXPECT_TRUE(server.request(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").empty());
     }
 
+    /// @brief Invoke a discovered tool.
+    /// @details Unwraps the JSON-RPC result while retaining the MCP error indicator.
+    /// @param name Tool name.
+    /// @param args Tool arguments.
+    /// @param busy Whether the host should simulate busy input.
+    /// @return Tool content and error flag.
     Json call(std::string name, Json args = Json::object(), bool busy = false)
     {
         return request("tools/call", { { "name", name }, { "arguments", args } }, busy).at("result");
     }
 
+    /// @brief Require a successful tool call.
+    /// @details Asserts the error flag is clear and parses the first text block.
+    /// @param name Tool name.
+    /// @param args Tool arguments.
+    /// @return Decoded result fields.
     Json success(std::string name, Json args = Json::object())
     {
-        auto reply = call(name, args);
+        Json reply = call(name, args);
         EXPECT_EQ(reply.at("isError"), false) << reply;
         return Json::parse(reply.at("content")[0].at("text").get<std::string>());
     }
 };
 
+/// @brief Wrap an edit for a single-operation transaction.
+/// @details Uses the same array format as multi-operation requests.
+/// @param op Edit object.
+/// @return Arguments for the edit tool.
 Json batch(Json op)
 {
     return { { "edits", Json::array({ op }) } };
 }
 
-const Json cube { { "op", "create" }, { "name", "Box" }, { "mesh", "Cube" } };
+const Json cube { { "op", "create" }, { "name", "Box" }, { "mesh", "Cube" } }; ///< Reusable create operation for a registered cube.
 }
 
+/// @brief Check the MCP session handshake.
+/// @details Exercises negotiation, discovery and protocol errors before and after initialization.
 TEST(ModelProtocol, NegotiationDiscoveryAndErrors)
 {
     Client client;
@@ -73,9 +106,9 @@ TEST(ModelProtocol, NegotiationDiscoveryAndErrors)
     EXPECT_TRUE(client.server.request(notification.dump()).empty());
     EXPECT_TRUE(client.document.draft().entities().empty());
     EXPECT_EQ(client.request("ping")["id"], "abc");
-    auto tools = client.request("tools/list").at("result").at("tools");
+    Json tools = client.request("tools/list").at("result").at("tools");
     EXPECT_EQ(tools.size(), 7u);
-    for (const auto& tool : tools) {
+    for (const Json& tool : tools) {
         EXPECT_EQ(tool["inputSchema"]["type"], "object");
         EXPECT_FALSE(tool["inputSchema"]["additionalProperties"].get<bool>());
     }
@@ -84,24 +117,26 @@ TEST(ModelProtocol, NegotiationDiscoveryAndErrors)
     EXPECT_EQ(client.success("engine_inspect")["count"], 0);
 }
 
+/// @brief Verify the history boundary of a model batch.
+/// @details A dry run preserves the draft and a committed batch can be undone in one action.
 TEST(ModelEditing, OneBatchOneUndoAndDryRunIsPure)
 {
     Client client;
     client.connect();
-    auto args = batch(cube);
+    Json args = batch(cube);
     args["edits"].push_back({ { "op", "create" }, { "name", "Lamp" }, { "light", { { "intensity", 20 } } } });
     args["dryRun"] = true;
     EXPECT_EQ(client.success("engine_edit", args)["ids"].size(), 2u);
     EXPECT_FALSE(client.document.dirty());
     EXPECT_FALSE(client.document.undo());
     args["dryRun"] = false;
-    auto result = client.success("engine_edit", args);
+    Json result = client.success("engine_edit", args);
     EXPECT_EQ(result["count"], 2);
     EXPECT_EQ(client.document.draft().at(2).light->intensity, 20);
     EXPECT_EQ(client.success("engine_history", { { "action", "undo" } })["count"], 0);
     EXPECT_EQ(client.success("engine_history", { { "action", "redo" } })["count"], 2);
     client.success("engine_edit", batch({ { "op", "update" }, { "id", 1 }, { "parent", 2 }, { "position", { 1, 2, 3 } }, { "color", { 1, 0, 0 } } }));
-    auto state = client.success("engine_inspect");
+    Json state = client.success("engine_inspect");
     EXPECT_EQ(state["entities"][0]["parent"], 2);
     EXPECT_EQ(state["entities"][0]["position"], Json::array({ 1, 2, 3 }));
     EXPECT_TRUE(state["behaviours"].contains("Spin"));
@@ -109,22 +144,24 @@ TEST(ModelEditing, OneBatchOneUndoAndDryRunIsPure)
     EXPECT_EQ(client.success("engine_edit", batch({ { "op", "delete" }, { "id", 2 } }))["count"], 2);
 }
 
+/// @brief Reject unsafe edit requests.
+/// @details Checks that busy, stale, malformed and partially failing requests leave the document unchanged.
 TEST(ModelEditing, BusyStaleInvalidOrPartialRequestsNeverPublish)
 {
     Client client;
     client.connect();
-    auto revision = client.success("engine_inspect")["revision"];
+    Json revision = client.success("engine_inspect")["revision"];
     EXPECT_EQ(client.call("engine_edit", batch(cube), true)["isError"], true);
     client.document.draft().create("Human");
     client.document.commit();
-    auto stale = batch(cube);
+    Json stale = batch(cube);
     stale["expectedRevision"] = revision;
     EXPECT_EQ(client.call("engine_edit", stale)["isError"], true);
-    auto before = client.document.draft();
-    for (auto bad : { R"({"scale":[0,1,1]})", R"({"position":[1,2]})", R"({"mesh":"Nope"})", R"({"enabled":"false"})", R"({"parent":1})", R"({"parent":-1})", R"({"id":4294967297})", R"({"camera":{"verticalFov":190}})", R"({"camera":{"unknown":4}})", R"({"behaviours":[{"key":"Spin","parameters":{"unknown":5}}]})", R"({"filepath":"elsewhere"})" }) {
+    World before = client.document.draft();
+    for (const char* bad : { R"({"scale":[0,1,1]})", R"({"position":[1,2]})", R"({"mesh":"Nope"})", R"({"enabled":"false"})", R"({"parent":1})", R"({"parent":-1})", R"({"id":4294967297})", R"({"camera":{"verticalFov":190}})", R"({"camera":{"unknown":4}})", R"({"behaviours":[{"key":"Spin","parameters":{"unknown":5}}]})", R"({"filepath":"elsewhere"})" }) {
         Json update { { "op", "update" }, { "id", 1 } };
         update.update(Json::parse(bad));
-        auto args = batch(cube);
+        Json args = batch(cube);
         args["edits"].push_back(update);
         EXPECT_EQ(client.call("engine_edit", args)["isError"], true) << bad;
         EXPECT_EQ(client.document.draft(), before);
@@ -133,11 +170,13 @@ TEST(ModelEditing, BusyStaleInvalidOrPartialRequestsNeverPublish)
     EXPECT_TRUE(client.document.draft().entities().empty());
 }
 
+/// @brief Check preview isolation through MCP.
+/// @details Exercises runtime controls while preserving the authored state.
 TEST(ModelPreview, ControlsTheRuntimeAndLeavesDraftUnchanged)
 {
     Client client;
     client.connect();
-    auto moving = cube;
+    Json moving = cube;
     moving["behaviours"] = Json::array({ { { "key", "Move" }, { "parameters", { { "Metres per second", 6 } } } } });
     client.success("engine_edit", batch(moving));
     client.success("engine_view", { { "select", 1 }, { "eye", { 0, 0, 5 } }, { "target", { 0, 0, 0 } } });
@@ -147,7 +186,7 @@ TEST(ModelPreview, ControlsTheRuntimeAndLeavesDraftUnchanged)
     EXPECT_EQ(client.call("engine_preview", { { "action", "step" }, { "ticks", 301 } })["isError"], true);
     EXPECT_FALSE(client.simulation.active());
     client.success("engine_preview", { { "action", "step" }, { "ticks", 30 }, { "movement", { 1, 0, 0 } } });
-    auto state = client.success("engine_inspect");
+    Json state = client.success("engine_inspect");
     EXPECT_EQ(state["mode"], "paused");
     EXPECT_NEAR(state["entities"][0]["position"][0].get<float>(), 3, .0001);
     EXPECT_EQ(client.call("engine_edit", batch(cube))["isError"], true);
@@ -158,29 +197,31 @@ TEST(ModelPreview, ControlsTheRuntimeAndLeavesDraftUnchanged)
     EXPECT_EQ(client.success("engine_inspect")["entities"][0]["position"][0], 0);
 }
 
+/// @brief Resume movement under a transformed parent.
+/// @details Checks world-space displacement across a pause and subsequent Play request.
 TEST(ModelPreview, WorldMovementSurvivesParentTransformAndPlayResumes)
 {
     Client client;
     client.connect();
-    auto& draft = client.document.draft();
-    auto parent = draft.create("parent");
+    World& draft = client.document.draft();
+    Id parent = draft.create("parent");
     draft.at(parent).transform = { { 4, 1, 0 }, { 0, 90, 0 }, { 2, 3, 4 } };
-    auto child = draft.create("child");
+    Id child = draft.create("child");
     ASSERT_TRUE(draft.reparent(child, parent));
     draft.at(child).scripts.push_back(client.registry.script("Move"));
     client.document.markSaved();
-    auto original = draft;
+    World original = draft;
     EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "movement", { 1, 1, 0 } } })["isError"]);
     EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "movement", { 1, .003, 0 } } })["isError"]);
     EXPECT_FALSE(client.simulation.active());
     client.success("engine_preview", { { "action", "step" }, { "ticks", 60 }, { "movement", { 1, 0, 0 } } });
-    auto state = client.success("engine_inspect");
-    auto position = state.at("entities").at(1).at("worldPosition");
+    Json state = client.success("engine_inspect");
+    Json position = state.at("entities").at(1).at("worldPosition");
     EXPECT_NEAR(position[0].get<float>(), 7, .0001);
     EXPECT_NEAR(position[1].get<float>(), 1, .0001);
     EXPECT_NEAR(position[2].get<float>(), 0, .0001);
-    auto paused = client.simulation.world();
-    auto reply = client.call("engine_preview", { { "action", "play" } });
+    World paused = client.simulation.world();
+    Json reply = client.call("engine_preview", { { "action", "play" } });
     EXPECT_EQ(reply["isError"], false) << reply;
     EXPECT_FALSE(client.simulation.paused());
     EXPECT_EQ(client.simulation.world(), paused);
@@ -190,6 +231,8 @@ TEST(ModelPreview, WorldMovementSurvivesParentTransformAndPlayResumes)
     EXPECT_FALSE(client.document.dirty());
 }
 
+/// @brief Exercise the batch size limit.
+/// @details Checks one undoable 64-edit transaction and rejects a 65th operation in a batch.
 TEST(ModelEditing, Accepts64EditsAsOneCommitAndRejects65)
 {
     Client client;
@@ -197,11 +240,11 @@ TEST(ModelEditing, Accepts64EditsAsOneCommitAndRejects65)
     Json edits = Json::array();
     for (int i = 0; i < 64; ++i)
         edits.push_back(cube);
-    auto created = client.success("engine_edit", { { "edits", edits } });
+    Json created = client.success("engine_edit", { { "edits", edits } });
     EXPECT_EQ(created["count"], 64);
-    auto page = client.success("engine_inspect");
+    Json page = client.success("engine_inspect");
     EXPECT_EQ(page["entities"].size(), 32u);
-    auto next = client.success("engine_inspect", { { "after", page.at("nextAfter") } });
+    Json next = client.success("engine_inspect", { { "after", page.at("nextAfter") } });
     EXPECT_EQ(next["entities"].size(), 32u);
     EXPECT_EQ(next["entities"].front()["id"], created["ids"][32]);
     EXPECT_FALSE(next.contains("nextAfter"));
@@ -212,6 +255,8 @@ TEST(ModelEditing, Accepts64EditsAsOneCommitAndRejects65)
     EXPECT_EQ(client.success("engine_history", { { "action", "redo" } })["count"], 64);
 }
 
+/// @brief Check component units at their limits.
+/// @details Inspects the material, light and camera values returned after editing.
 TEST(ModelEditing, PreservesMaterialLightAndCameraUnitsAtTheBounds)
 {
     Client client;
@@ -220,13 +265,13 @@ TEST(ModelEditing, PreservesMaterialLightAndCameraUnitsAtTheBounds)
     edit.update({ { "color", { .25, .5, 1 } }, { "metallic", 1 }, { "roughness", 0 },
         { "light", { { "color", { 0, .5, 1 } }, { "intensity", 2.5 } } }, { "camera", { { "verticalFov", 5 } } } });
     client.success("engine_edit", batch(edit));
-    auto entity = client.success("engine_inspect").at("entities").at(0);
-    for (auto key : { "color", "metallic", "roughness", "light", "camera" })
+    Json entity = client.success("engine_inspect").at("entities").at(0);
+    for (const char* key : { "color", "metallic", "roughness", "light", "camera" })
         EXPECT_EQ(entity.at(key), edit.at(key));
     client.success("engine_edit", batch({ { "op", "update" }, { "id", 1 }, { "camera", { { "verticalFov", 150 } } } }));
     EXPECT_EQ(client.document.draft().at(1).camera->verticalFov, 150);
-    auto before = client.document.draft();
-    for (auto fields : { R"({"color":[-0.1,0,1]})", R"({"metallic":1.01})", R"({"roughness":-0.01})",
+    World before = client.document.draft();
+    for (const char* fields : { R"({"color":[-0.1,0,1]})", R"({"metallic":1.01})", R"({"roughness":-0.01})",
              R"({"camera":{"verticalFov":4.99}})", R"({"camera":{"verticalFov":150.01}})", R"({"light":{"color":[0,0,2]}})" }) {
         Json update { { "op", "update" }, { "id", 1 } };
         update.update(Json::parse(fields));
@@ -235,23 +280,25 @@ TEST(ModelEditing, PreservesMaterialLightAndCameraUnitsAtTheBounds)
     }
 }
 
+/// @brief Check whole-world validation for edit batches.
+/// @details Invalid candidate state must fail for both dry runs and publication.
 TEST(ModelEditing, ValidateTheEntireCandidateBeforeDryRunOrCommit)
 {
     Client client;
     client.connect();
-    auto& draft = client.document.draft();
-    auto existing = draft.create("existing");
+    World& draft = client.document.draft();
+    Id existing = draft.create("existing");
     draft.at(existing).transform.scale.z = 0;
     client.document.commit();
-    auto before = draft;
+    World before = draft;
     for (bool dry : { true, false }) {
-        auto request = batch(cube);
+        Json request = batch(cube);
         request["dryRun"] = dry;
         EXPECT_EQ(client.call("engine_edit", request)["isError"], true);
         EXPECT_EQ(draft, before);
         EXPECT_EQ(client.selected, 0u);
     }
-    auto repair = batch({ { "op", "update" }, { "id", existing }, { "scale", { 1, 1, 1 } } });
+    Json repair = batch({ { "op", "update" }, { "id", existing }, { "scale", { 1, 1, 1 } } });
     client.success("engine_edit", repair);
     EXPECT_EQ(draft.at(existing).transform.scale.z, 1);
     ASSERT_TRUE(client.document.undo());
@@ -260,12 +307,14 @@ TEST(ModelEditing, ValidateTheEntireCandidateBeforeDryRunOrCommit)
     EXPECT_TRUE(draft.entities().empty());
 }
 
+/// @brief Constrain remote saves to the launch file.
+/// @details Exercises the original destination and checks rejection when the binding changes.
 TEST(ModelHost, SaveIsBoundToTheLaunchPath)
 {
     Client unauthorised;
     unauthorised.connect();
     EXPECT_EQ(unauthorised.call("engine_save")["isError"], true);
-    auto path = std::filesystem::temp_directory_path() / ("engine-llm-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-llm-" + std::to_string(getpid()) + ".world");
     Client client(path);
     client.connect();
     client.success("engine_edit", batch(cube));
@@ -279,15 +328,19 @@ TEST(ModelHost, SaveIsBoundToTheLaunchPath)
     EXPECT_EQ(client.call("engine_save")["isError"], true);
 }
 
+/// @brief Check session-local launcher configuration.
+/// @details Verifies the resolved editor and project arguments without starting a client.
 TEST(ModelLaunch, BindsOnlyTheSiblingEditorAndRequestedProject)
 {
-    auto flags = Launcher::settings("/tmp/bin with spaces/engine-codex", "/tmp/Case \"A\".world");
+    std::array<std::string, 2> flags = Launcher::settings("/tmp/bin with spaces/engine-codex", "/tmp/Case \"A\".world");
     EXPECT_EQ(flags[0], R"(mcp_servers.engine.command="/tmp/bin with spaces/editor")");
     EXPECT_EQ(flags[1], R"(mcp_servers.engine.args=["--mcp","/tmp/Case \"A\".world"])");
     EXPECT_EQ(Launcher::settings("/tmp/bin/engine-codex", { })[1], R"(mcp_servers.engine.args=["--mcp"])");
     EXPECT_THROW(Launcher::settings("/tmp/bin/engine-codex", "file.txt"), std::invalid_argument);
 }
 
+/// @brief Exercise request limits and recovery.
+/// @details Sends excessive nesting and message lengths before a valid follow-up request.
 TEST(ModelProtocol, RejectsDeepOrOversizedRequestsAndRecovers)
 {
     Client client;
@@ -297,13 +350,15 @@ TEST(ModelProtocol, RejectsDeepOrOversizedRequestsAndRecovers)
     EXPECT_EQ(client.request("ping")["result"], Json::object());
 }
 
+/// @brief Check stepped preview controls.
+/// @details Ensures the speed modifier and look displacement apply to the requested simulation steps.
 TEST(ModelPreview, LookAndFastApplyOnlyToSteppedInput)
 {
     Client client;
     client.connect();
-    for (auto action : { "play", "pause", "stop" })
+    for (const char* action : { "play", "pause", "stop" })
         EXPECT_TRUE(client.call("engine_preview", { { "action", action }, { "fast", true } })["isError"]);
-    for (auto bad : { Json::array({ 1 }), Json::array({ 0, 181 }), Json::array({ "x", 0 }) })
+    for (Json bad : { Json::array({ 1 }), Json::array({ 0, 181 }), Json::array({ "x", 0 }) })
         EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "look", bad } })["isError"]);
     EXPECT_FALSE(client.simulation.active());
     glm::vec2 look { 0 };

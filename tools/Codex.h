@@ -7,11 +7,16 @@
 
 /// Session-local Codex configuration. The launcher does not edit any user settings.
 namespace Launcher {
-/// Encode literal arguments once, including spaces and quotes, without invoking a shell.
+/// @brief Build session-local Codex server settings.
+/// @details Encodes literal arguments without shell expansion and rejects a nonempty path without a .world
+/// extension.
+/// @param executable Launcher path used to locate its sibling editor.
+/// @param project Optional project to open in the editor.
+/// @return Command and argument configuration overrides in that order.
 inline std::array<std::string, 2> settings(const std::filesystem::path& executable, const std::filesystem::path& project)
 {
-    auto editor = executable.parent_path() / "editor";
-    auto args = nlohmann::json::array({ "--mcp" });
+    std::filesystem::path editor = executable.parent_path() / "editor";
+    nlohmann::json args = nlohmann::json::array({ "--mcp" });
     if (!project.empty()) {
         if (project.extension() != ".world")
             throw std::invalid_argument("Choose a .world project file");

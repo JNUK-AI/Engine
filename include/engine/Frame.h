@@ -2,7 +2,8 @@
 #include <engine/World.h>
 
 namespace Engine {
-/// Right-handed perspective view. The initial editor orbit looks at the origin.
+/// @brief Describe a right-handed perspective view.
+/// @details The default editor camera looks at the origin with positive Y up.
 struct View {
     /// World-space optical centre.
     glm::vec3 eye { 5, 4, 7 };
@@ -12,13 +13,21 @@ struct View {
     glm::vec3 up { 0, 1, 0 };
     /// Vertical field of view in degrees.
     float verticalFov { 55 };
-    /// Transform world coordinates to right-handed eye space.
+
+    /// @brief Build the viewing transform.
+    /// @details Eye and target must differ and the up vector must be independent of the viewing direction.
+    /// @return World-to-eye matrix.
     glm::mat4 view() const;
-    /// OpenGL perspective for a positive width-to-height ratio.
+
+    /// @brief Build the OpenGL perspective transform.
+    /// @details Near and far clip distances are 0.03 and 2000 metres.
+    /// @param aspect Positive drawable width divided by height.
+    /// @return Eye-to-clip matrix.
     glm::mat4 projection(float aspect) const;
 };
 
-/// A visible material instance paired with its composed transform and picking ID.
+/// @brief Submit one visible surface.
+/// @details The model transform includes ancestors and the ID enables picking.
 struct Draw {
     /// Value written into the picking attachment.
     Id id;
@@ -28,7 +37,8 @@ struct Draw {
     Surface surface;
 };
 
-/// A light after hierarchy resolution.
+/// @brief Place a light in world space.
+/// @details Extraction resolves the owning entity’s origin before submission.
 struct PointLight {
     /// Resolved world-space origin.
     glm::vec3 position;
@@ -36,7 +46,8 @@ struct PointLight {
     Light light;
 };
 
-/// Self-contained submission. Mesh references outlive mutations of the world.
+/// @brief Capture a self-contained rendering submission.
+/// @details Material copies retain their shared meshes even when the source world changes.
 struct Frame {
     /// Resolved project camera or caller-supplied view.
     View view;
@@ -46,6 +57,11 @@ struct Frame {
     std::vector<PointLight> lights;
 };
 
-/// Choose the lowest visible camera ID unless the editor requests its own view.
-Frame extract(const World&, View fallback, bool useCamera = true);
+/// @brief Extract visible geometry, lights and a view.
+/// @details Traversal uses ascending entity IDs. The first eligible camera supplies the runtime view.
+/// @param world Source hierarchy, borrowed for this call.
+/// @param fallback View used when no camera is selected.
+/// @param useCamera Allow visible project cameras to override the fallback.
+/// @return Independent frame sharing immutable geometry.
+Frame extract(const World& world, View fallback, bool useCamera = true);
 }

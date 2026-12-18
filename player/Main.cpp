@@ -4,7 +4,12 @@
 #include <engine/Renderer.h>
 #include <iostream>
 
-/// Standalone host. A smoke run still loads and presents three real frames.
+/// @brief Run a project in the standalone player.
+/// @details Loads the registered project and presents its simulated view. Smoke mode exits after three
+/// frames.
+/// @param argc Argument count including the executable.
+/// @param argv Command line with optional smoke flag and project path.
+/// @return Zero on success, one on failure or two for invalid usage.
 int main(int argc, char** argv)
 try {
     using namespace Engine;
@@ -19,8 +24,11 @@ try {
     simulation.play(loadProject(argv[argc - 1], registry), registry);
     Desktop desktop("Engine Player", smoke);
     Renderer renderer;
+
+    /// @brief Measure standalone frame intervals.
+    /// @details Uses monotonic time for input sampling and simulation updates.
     using Clock = std::chrono::steady_clock;
-    auto last = Clock::now();
+    Clock::time_point last = Clock::now();
     for (unsigned frame = 0; !smoke || frame < 3; ++frame) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -32,11 +40,11 @@ try {
             if (event.type == SDL_DROPFILE)
                 SDL_free(event.drop.file);
         }
-        auto now = Clock::now();
+        Clock::time_point now = Clock::now();
         double seconds = smoke ? Step::seconds : std::chrono::duration<double>(now - last).count();
         simulation.advance(seconds, desktop.movement(), desktop.controls(seconds, registry, simulation));
         last = now;
-        auto size = desktop.size();
+        glm::ivec2 size = desktop.size();
         int width = size.x;
         int height = size.y;
         if (width > 0 && height > 0) {

@@ -10,10 +10,12 @@
 
 /// Public model, authoring, simulation and graphics interfaces.
 namespace Engine {
-/// Stable within a world. Zero is reserved for the root and unoccupied pixels.
+/// @brief Identify an entity within a world.
+/// @details Zero denotes the hierarchy root or a pixel with no entity.
 using Id = std::uint32_t;
 
-/// Object coordinates in metres, Euler degrees about X, Y, Z and positive local scale.
+/// @brief Describe a local pose relative to a parent.
+/// @details Translation uses metres, Euler angles use degrees and scale factors must be positive.
 struct Transform {
     /// Translation measured in the parent frame.
     glm::vec3 position { 0 };
@@ -21,13 +23,22 @@ struct Transform {
     glm::vec3 rotation { 0 };
     /// Per-axis multiplier. Zero would make normal transformation singular.
     glm::vec3 scale { 1 };
-    /// Scale, rotate X then Y then Z, finally translate.
+
+    /// @brief Compose the local transform.
+    /// @details Scale precedes rotations about X, Y and Z in that order, followed by translation.
+    /// @return Matrix mapping local points into parent space.
     glm::mat4 matrix() const;
-    /// Exact value comparison for undo, without a geometric tolerance.
-    bool operator==(const Transform&) const = default;
+
+    /// @brief Compare local poses.
+    /// @details History uses exact component values, without a geometric tolerance.
+    /// @param other Pose to compare.
+    /// @return True if translation, rotation and scale match.
+    bool operator==(const Transform& other) const = default;
 };
 
-/// Object-space position and unit surface normal for one triangle corner.
+/// @brief Describe one triangle corner.
+/// @details Positions and unit normals use object space. Tint, lighting and coverage interpolate across the
+/// face.
 struct Vertex {
     /// Object-space offset from the entity origin.
     glm::vec3 position;
@@ -41,10 +52,12 @@ struct Vertex {
     float opacity { 1 };
 };
 
-/// Shared triangle list. Snapshots never duplicate vertex storage.
+/// @brief Share an immutable triangle list.
+/// @details Each consecutive triple forms a face. Snapshots retain storage by reference.
 using Mesh = std::shared_ptr<const std::vector<Vertex>>;
 
-/// Geometry is resolved by registry key or by an absolute external OBJ path.
+/// @brief Pair geometry with its material.
+/// @details The registry key or absolute OBJ path identifies the source for persistence.
 struct Surface {
     /// Strong reference held by the document, history and extracted frames.
     Mesh mesh;
@@ -58,42 +71,63 @@ struct Surface {
     float metallic { 0 };
     /// Unit interval from glossy to matte.
     float roughness { .55f };
-    /// Snapshot equality uses mesh identity to avoid scanning vertices.
-    bool operator==(const Surface&) const = default;
+
+    /// @brief Compare surface snapshots.
+    /// @details Mesh identity avoids a scan of the shared vertex data.
+    /// @param other Surface to compare.
+    /// @return True if geometry identity, source and material match.
+    bool operator==(const Surface& other) const = default;
 };
 
-/// Omnidirectional light with inverse-square falloff.
+/// @brief Emit light in every direction.
+/// @details Intensity falls with the inverse square of distance from the transformed entity origin.
 struct Light {
     /// Linear RGB weights per channel.
     glm::vec3 color { 1 };
     /// Relative energy before distance attenuation.
     float intensity { 15 };
-    /// Compare authored light settings.
-    bool operator==(const Light&) const = default;
+
+    /// @brief Compare light settings.
+    /// @details Entity position is stored separately in the transform.
+    /// @param other Light to compare.
+    /// @return True for equal colour and intensity.
+    bool operator==(const Light& other) const = default;
 };
 
-/// Perspective camera looking along the local negative Z axis.
+/// @brief Define a perspective camera.
+/// @details The owning entity looks along local negative Z with positive Y up.
 struct Lens {
     /// Vertical field of view in degrees, from 5 to 150.
     float verticalFov { 55 };
-    /// Compare authored projection settings.
-    bool operator==(const Lens&) const = default;
+
+    /// @brief Compare projection settings.
+    /// @details The owning entity supplies the pose separately.
+    /// @param other Lens to compare.
+    /// @return True for equal vertical fields of view.
+    bool operator==(const Lens& other) const = default;
 };
 
-/// Persisted numeric fields exposed automatically in the inspector.
+/// @brief Store editable behaviour settings by name.
+/// @details Field names persist in project files and drive the inspector.
 using Parameters = std::map<std::string, float>;
 
-/// A serializable reference to a registered callback and its per-instance settings.
+/// @brief Attach a registered behaviour to an entity.
+/// @details The project stores the key and numeric values. Simulation owns the live callback.
 struct Script {
     /// Behaviour name, stable across project reloads.
     std::string key;
     /// Named overrides copied from the registry at attachment time.
     Parameters parameters;
-    /// Compare definition and values independently of runtime state.
-    bool operator==(const Script&) const = default;
+
+    /// @brief Compare authored attachments.
+    /// @details Runtime callback state has no bearing on document history.
+    /// @param other Attachment to compare.
+    /// @return True if keys and parameter maps match.
+    bool operator==(const Script& other) const = default;
 };
 
-/// Editable components. Structural identity and parent links belong to World.
+/// @brief Group the editable components of a scene node.
+/// @details World owns its identity and parent link, allowing component edits without structural changes.
 struct Entity {
     /// Human-readable label. Names need not be unique.
     std::string name;
@@ -109,42 +143,99 @@ struct Entity {
     std::optional<Lens> camera;
     /// Ordered attachments, with independent callback state during Play.
     std::vector<Script> scripts;
-    /// Compare editable state only. Identity belongs to the world.
-    bool operator==(const Entity&) const = default;
+
+    /// @brief Compare editable entity state.
+    /// @details Identity and parent links are compared separately by World.
+    /// @param other Entity to compare.
+    /// @return True when all fields and ordered attachments match.
+    bool operator==(const Entity& other) const = default;
 };
 
-/// Ordered, acyclic forest. References expire on deletion or snapshot replacement.
+/// @brief Own an ordered forest of scene entities.
+/// @details Parent links must remain acyclic. Reacquire references after deletion or snapshot replacement.
 class World {
 public:
-    /// Allocate a fresh identity, or restore a specific unused ID when loading.
+    /// @brief Create an entity at the root.
+    /// @details Throws std::invalid_argument for zero, the maximum ID or an ID already in use.
+    /// @param name Display name, which may repeat.
+    /// @param restored Unused identity to restore, or empty for automatic allocation.
+    /// @return The new entity ID.
     Id create(std::string name, std::optional<Id> restored = { });
-    /// Clone an entire subtree, preserving the root's parent.
-    Id duplicate(Id);
-    /// Erase the entire subtree, leaving unrelated IDs unchanged.
-    void erase(Id);
-    /// Preserve local coordinates and reject missing nodes or cycles without mutation.
-    bool reparent(Id child, Id parent);
-    /// Return the composed transform from local space to world space.
-    glm::mat4 matrix(Id) const;
-    /// All ancestors and the entity itself must be enabled.
-    bool visible(Id) const;
-    /// Return the direct parent or zero for a root.
+
+    /// @brief Copy a complete subtree.
+    /// @details The new root keeps its original parent and gets a name suffix. A missing root throws
+    /// std::out_of_range.
+    /// @param root Entity to clone with its descendants.
+    /// @return ID of the copied root.
+    Id duplicate(Id root);
+
+    /// @brief Remove a subtree.
+    /// @details Other IDs remain valid. A missing root throws std::out_of_range before removal.
+    /// @param root Entity to erase with its descendants.
+    void erase(Id root);
+
+    /// @brief Move an entity under a different parent.
+    /// @details Local transforms are preserved. Missing nodes and cycles leave the graph unchanged.
+    /// @param child Entity to move.
+    /// @param target New parent ID or zero for a root.
+    /// @return True if the link was accepted.
+    bool reparent(Id child, Id target);
+
+    /// @brief Resolve an entity transform.
+    /// @details Ancestor transforms multiply from the left. Zero denotes the identity transform.
+    /// @param id Entity or hierarchy root.
+    /// @return Local-to-world matrix.
+    glm::mat4 matrix(Id id) const;
+
+    /// @brief Resolve inherited visibility.
+    /// @details A disabled ancestor hides its entire branch. Zero is always visible.
+    /// @param id Entity or hierarchy root.
+    /// @return True when every node on the path is enabled.
+    bool visible(Id id) const;
+
+    /// @brief Find the immediate parent.
+    /// @details A stale entity ID throws std::out_of_range.
+    /// @param id Child to query.
+    /// @return Parent ID or zero for a root entity.
     Id parent(Id id) const { return m_parents.at(id); }
-    /// Check a selection or asset reference before dereferencing.
+
+    /// @brief Check an entity reference.
+    /// @details Zero is reserved and never appears in the entity table.
+    /// @param id Candidate identity.
+    /// @return True if the entity exists.
     bool contains(Id id) const { return m_entities.contains(id); }
-    /// Read or edit components without changing identity.
+
+    /// @brief Edit an entity by ID.
+    /// @details A stale ID throws std::out_of_range. Reacquire after replacing the world.
+    /// @param id Entity to edit.
+    /// @return Borrowed mutable component bundle.
     Entity& at(Id id) { return m_entities.at(id); }
-    /// Read a component bundle, throwing for stale IDs.
+
+    /// @brief Inspect an entity by ID.
+    /// @details A stale ID throws std::out_of_range. The world owns the result.
+    /// @param id Entity to inspect.
+    /// @return Borrowed read-only component bundle.
     const Entity& at(Id id) const { return m_entities.at(id); }
-    /// Iterate in deterministic identity order.
-    const auto& entities() const { return m_entities; }
-    /// Compare structure, component values and identity allocation state.
-    bool operator==(const World&) const = default;
+
+    /// @brief Enumerate entities in ID order.
+    /// @details Traversal includes disabled nodes. Use visible() to filter their branches.
+    /// @return Read-only reference to the world’s entity table.
+    const std::map<Id, Entity>& entities() const { return m_entities; }
+
+    /// @brief Compare complete world snapshots.
+    /// @details History includes the identity allocator so future creation remains deterministic.
+    /// @param other Snapshot to compare.
+    /// @return True if components, parent links and the next ID agree.
+    bool operator==(const World& other) const = default;
 
 private:
-    std::vector<Id> branch(Id) const;
-    std::map<Id, Entity> m_entities;
-    std::map<Id, Id> m_parents;
-    Id m_next { 1 };
+    /// @brief Collect a subtree in breadth-first order.
+    /// @details Parents precede their children during duplication. An unknown root throws std::out_of_range.
+    /// @param root Starting entity.
+    /// @return The root followed by every descendant.
+    std::vector<Id> branch(Id root) const;
+    std::map<Id, Entity> m_entities; ///< Components indexed by live ID.
+    std::map<Id, Id> m_parents; ///< One direct parent per live ID, zero at the root.
+    Id m_next { 1 }; ///< Next identity available for creation.
 };
 }

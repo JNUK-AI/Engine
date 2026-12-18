@@ -6,23 +6,23 @@
 namespace Studio {
 namespace UI = ImGui;
 
-/// Frame bounds in world space, including off-centre OBJ meshes.
+// Frame bounds in world space, including off-centre OBJ meshes.
 void Editor::focus()
 {
     if (!m_selected) {
         m_view = { };
         return;
     }
-    auto model = world().matrix(m_selected);
-    auto& entity = world().at(m_selected);
-    auto direction = glm::normalize(m_view.eye - m_view.target);
+    glm::mat4 model = world().matrix(m_selected);
+    Entity& entity = world().at(m_selected);
+    glm::vec3 direction = glm::normalize(m_view.eye - m_view.target);
     glm::vec3 center(model[3]);
     float distance = 4;
     if (entity.surface) {
-        auto& vertices = *entity.surface->mesh;
+        const std::vector<Vertex>& vertices = *entity.surface->mesh;
         glm::vec3 low(model * glm::vec4(vertices.front().position, 1));
-        auto high = low;
-        for (auto& v : vertices) {
+        glm::vec3 high = low;
+        for (const Vertex& v : vertices) {
             glm::vec3 p(model * glm::vec4(v.position, 1));
             high = glm::max(high, p);
             low = glm::min(low, p);
@@ -34,16 +34,16 @@ void Editor::focus()
     m_view.eye = center + direction * distance;
 }
 
-/// Preserve a stable up vector at grazing angles. Pan speed follows orbit distance.
+// Preserve a stable up vector at grazing angles. Pan speed follows orbit distance.
 void Editor::navigate(double seconds, glm::vec3 movement)
 {
-    auto& io = UI::GetIO();
-    auto& eye = m_view.eye;
-    auto& target = m_view.target;
+    ImGuiIO& io = UI::GetIO();
+    glm::vec3& eye = m_view.eye;
+    glm::vec3& target = m_view.target;
     float distance = glm::clamp(glm::length(eye - target) * std::exp(-io.MouseWheel * .14f), .08f, 1800.f);
-    auto forward = glm::normalize(target - eye);
-    auto right = glm::normalize(glm::cross(forward, m_view.up));
-    auto up = glm::cross(right, forward);
+    glm::vec3 forward = glm::normalize(target - eye);
+    glm::vec3 right = glm::normalize(glm::cross(forward, m_view.up));
+    glm::vec3 up = glm::cross(right, forward);
     bool fly = UI::IsMouseDown(ImGuiMouseButton_Right);
     if (fly || (io.KeyAlt && UI::IsMouseDown(ImGuiMouseButton_Left))) {
         float yaw = std::atan2(forward.x, -forward.z) + io.MouseDelta.x * .005f;
@@ -62,9 +62,9 @@ void Editor::navigate(double seconds, glm::vec3 movement)
 
 void Editor::manipulate(ImVec2 origin, ImVec2 size)
 {
-    auto model = world().matrix(m_selected);
-    auto view = m_view.view();
-    auto projection = m_view.projection(size.x / size.y);
+    glm::mat4 model = world().matrix(m_selected);
+    glm::mat4 view = m_view.view();
+    glm::mat4 projection = m_view.projection(size.x / size.y);
     ImGuizmo::SetDrawlist();
     ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
     float increment = m_tool == ImGuizmo::ROTATE ? 15.f : m_tool == ImGuizmo::SCALE ? .1f
@@ -76,10 +76,10 @@ void Editor::manipulate(ImVec2 origin, ImVec2 size)
         return;
 
     // Project only the edited channel back into the local TRS representation.
-    auto local = glm::inverse(world().matrix(world().parent(m_selected))) * model;
+    glm::mat4 local = glm::inverse(world().matrix(world().parent(m_selected))) * model;
     Transform candidate;
     ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(local), glm::value_ptr(candidate.position), glm::value_ptr(candidate.rotation), glm::value_ptr(candidate.scale));
-    auto& pose = world().at(m_selected).transform;
+    Transform& pose = world().at(m_selected).transform;
     if (m_tool == ImGuizmo::TRANSLATE)
         pose.position = candidate.position;
     else if (m_tool == ImGuizmo::ROTATE)
@@ -88,20 +88,20 @@ void Editor::manipulate(ImVec2 origin, ImVec2 size)
         pose.scale = glm::max(candidate.scale, glm::vec3(.0001f));
 }
 
-/// Show non-renderable components without adding any geometry to the project.
+// Show non-renderable components without adding any geometry to the project.
 void Editor::markers(const Frame& frame, ImVec2 origin, ImVec2 size)
 {
-    auto vp = frame.view.projection(size.x / size.y) * frame.view.view();
-    auto draw = UI::GetWindowDrawList();
+    glm::mat4 vp = frame.view.projection(size.x / size.y) * frame.view.view();
+    ImDrawList* draw = UI::GetWindowDrawList();
     for (auto& [id, entity] : world().entities()) {
         if (entity.surface || !world().visible(id))
             continue;
-        auto clip = vp * world().matrix(id)[3];
+        glm::vec4 clip = vp * world().matrix(id)[3];
         if (clip.w <= 0)
             continue;
-        auto p = glm::vec2(clip) / clip.w;
+        glm::vec2 p = glm::vec2(clip) / clip.w;
         ImVec2 center(origin.x + (.5f + .5f * p.x) * size.x, origin.y + (.5f - .5f * p.y) * size.y);
-        auto color = entity.light ? IM_COL32(255, 210, 108, 255) : IM_COL32(129, 214, 248, 255);
+        ImU32 color = entity.light ? IM_COL32(255, 210, 108, 255) : IM_COL32(129, 214, 248, 255);
         draw->AddCircle(center, 6, color, 16, 2);
         draw->AddText({ center.x + 11, center.y - 9 }, color, entity.name.c_str());
     }
@@ -137,17 +137,17 @@ void Editor::viewport(double seconds, glm::vec3 movement)
     else
         UI::TextDisabled("Playing    /    WASD + Q/E    /    Esc to stop");
 
-    auto size = UI::GetContentRegionAvail();
+    ImVec2 size = UI::GetContentRegionAvail();
     size.y -= UI::GetTextLineHeightWithSpacing();
     if (size.x > 1 && size.y > 1) {
-        auto origin = UI::GetCursorScreenPos();
+        ImVec2 origin = UI::GetCursorScreenPos();
         m_center = { origin.x + size.x * .5f, origin.y + size.y * .5f };
-        auto& io = UI::GetIO();
+        ImGuiIO& io = UI::GetIO();
         int width = std::max(1, int(size.x * io.DisplayFramebufferScale.x));
         int height = std::max(1, int(size.y * io.DisplayFramebufferScale.y));
-        auto frame = playing ? extract(m_simulation.world(), View()) : extract(world(), m_view, false);
+        Frame frame = playing ? extract(m_simulation.world(), View()) : extract(world(), m_view, false);
         m_triangles = 0;
-        for (auto& draw : frame.draws)
+        for (Draw& draw : frame.draws)
             m_triangles += draw.surface.mesh->size() / 3;
         m_renderer.render(frame, width, height, m_grid && !playing, playing ? 0 : m_selected);
         UI::Image(m_renderer.texture(), size, { 0, 1 }, { 1, 0 });
@@ -162,8 +162,8 @@ void Editor::viewport(double seconds, glm::vec3 movement)
             if (hovered && !ImGuizmo::IsUsing()) {
                 navigate(seconds, movement);
                 if (!io.KeyAlt && UI::IsMouseClicked(0) && (!handles || !ImGuizmo::IsOver())) {
-                    auto x = int((io.MousePos.x - origin.x) * width / size.x);
-                    auto y = int((io.MousePos.y - origin.y) * height / size.y);
+                    int x = int((io.MousePos.x - origin.x) * width / size.x);
+                    int y = int((io.MousePos.y - origin.y) * height / size.y);
                     select(m_renderer.pick(x, y));
                     if (UI::IsMouseDoubleClicked(0))
                         focus();

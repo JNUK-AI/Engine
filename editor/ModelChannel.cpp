@@ -9,7 +9,13 @@
 
 namespace Studio {
 namespace {
-    /// Linux reports a pipe hangup even when unread data remains. Read through to EOF.
+    /// @brief Poll a transport descriptor.
+    /// @details Hangups can still leave readable bytes. Interruptions are retryable and other poll failures
+    /// throw std::runtime_error.
+    /// @param fd File descriptor to check.
+    /// @param events Requested poll event mask.
+    /// @param waitMs Timeout in milliseconds, negative for an unlimited wait.
+    /// @return True when poll reports an event, including hangup.
     bool ready(int fd, short events, int waitMs)
     {
         pollfd descriptor { fd, events, 0 };
@@ -32,8 +38,8 @@ bool ModelChannel::flush(int waitMs)
     while (m_written < m_output.size()) {
         if (!ready(STDOUT_FILENO, POLLOUT, waitMs))
             return true;
-        auto bytes = std::min<size_t>(4096, m_output.size() - m_written);
-        auto sent = write(STDOUT_FILENO, m_output.data() + m_written, bytes);
+        size_t bytes = std::min<size_t>(4096, m_output.size() - m_written);
+        ssize_t sent = write(STDOUT_FILENO, m_output.data() + m_written, bytes);
         if (sent < 0 && (errno == EAGAIN || errno == EINTR))
             return true;
         if (sent <= 0)
@@ -49,12 +55,12 @@ bool ModelChannel::pump(bool busy, int waitMs)
 {
     if (!m_output.empty())
         return flush(waitMs);
-    auto end = m_input.find('\n');
+    size_t end = m_input.find('\n');
     if (end == std::string::npos) {
         if (!ready(STDIN_FILENO, POLLIN, waitMs))
             return true;
         std::array<char, 16384> buffer;
-        auto count = read(STDIN_FILENO, buffer.data(), buffer.size());
+        ssize_t count = read(STDIN_FILENO, buffer.data(), buffer.size());
         if (count < 0 && (errno == EINTR || errno == EAGAIN))
             return true;
         if (count <= 0)

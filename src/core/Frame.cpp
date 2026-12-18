@@ -18,7 +18,7 @@ Frame extract(const World& world, View fallback, bool useCamera)
     for (auto& [id, entity] : world.entities()) {
         if (!world.visible(id))
             continue;
-        auto model = world.matrix(id);
+        glm::mat4 model = world.matrix(id);
         glm::vec3 position(model[3]);
         if (entity.surface)
             result.draws.push_back({ id, model, *entity.surface });

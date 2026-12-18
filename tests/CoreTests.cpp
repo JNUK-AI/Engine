@@ -2,15 +2,18 @@
 #include <engine/Simulation.h>
 #include <gtest/gtest.h>
 
-/** @file Verifies graph identity, edit transactions and extension dispatch. */
+/// @file
+/// @brief Verifies graph identity, edit transactions and extension dispatch.
 using namespace Engine;
 
+/// @brief Check the initial world and hierarchy.
+/// @details Builds parent links and exercises transform composition from an empty world.
 TEST(Hierarchy, StartsEmptyAndComposesLocalTransforms)
 {
     World world;
     EXPECT_TRUE(world.entities().empty());
-    auto parent = world.create("parent");
-    auto child = world.create("child");
+    Id parent = world.create("parent");
+    Id child = world.create("child");
     EXPECT_NE(parent, 0u);
     EXPECT_THROW(world.create("zero", 0), std::invalid_argument);
     EXPECT_THROW(world.create("duplicate", child), std::invalid_argument);
@@ -30,14 +33,16 @@ TEST(Hierarchy, StartsEmptyAndComposesLocalTransforms)
     EXPECT_TRUE(world.visible(child));
 }
 
+/// @brief Verify subtree operations.
+/// @details Clones a branch, removes the original and checks the surviving identities and parent links.
 TEST(Hierarchy, DuplicateAndRemoveEntireBranch)
 {
     World world;
-    auto root = world.create("A");
-    auto child = world.create("B");
+    Id root = world.create("A");
+    Id child = world.create("B");
     world.reparent(child, root);
     world.at(child).light.emplace();
-    auto copy = world.duplicate(root);
+    Id copy = world.duplicate(root);
     EXPECT_EQ(world.entities().size(), 4u);
     world.erase(root);
     ASSERT_EQ(world.entities().size(), 2u);
@@ -51,20 +56,24 @@ TEST(Hierarchy, DuplicateAndRemoveEntireBranch)
     EXPECT_GT(world.create("C"), copy);
 }
 
+/// @brief Verify local transform order.
+/// @details Applies unequal scales and three quarter turns to a point before translation.
 TEST(Hierarchy, LocalPoseScalesThenRotatesXYZInDegreesThenTranslates)
 {
     Transform pose { { 10, 20, 30 }, { 90, 90, 90 }, { 2, 3, 4 } };
     // (2, 6, 12) -> (2, -12, 6) -> (6, -12, -2) -> (12, 6, -2).
-    auto result = pose.matrix() * glm::vec4(1, 2, 3, 1);
+    glm::vec4 result = pose.matrix() * glm::vec4(1, 2, 3, 1);
     EXPECT_NEAR(result.x, 22, .0001);
     EXPECT_NEAR(result.y, 26, .0001);
     EXPECT_NEAR(result.z, 28, .0001);
 }
 
+/// @brief Check gesture-level history.
+/// @details Groups changes at commit and verifies a new branch clears future snapshots.
 TEST(Edits, CommitGroupsChangesAndBranchClearsRedo)
 {
     Document document;
-    auto id = document.draft().create("box");
+    Id id = document.draft().create("box");
     document.commit();
     document.markSaved();
     document.draft().at(id).transform.position.x = 2;
@@ -83,6 +92,8 @@ TEST(Edits, CommitGroupsChangesAndBranchClearsRedo)
     EXPECT_FALSE(document.redo());
 }
 
+/// @brief Exercise the history depth limit.
+/// @details Commits more gestures than the undo buffer can retain.
 TEST(Edits, HistoryHasFiniteDepth)
 {
     Document document;
@@ -100,10 +111,12 @@ TEST(Edits, HistoryHasFiniteDepth)
     EXPECT_EQ(document.draft().entities().size(), 72u);
 }
 
+/// @brief Check registry key errors.
+/// @details Exercises duplicate registration and lookup of absent definitions.
 TEST(Modules, RejectDuplicateAndMissingKeys)
 {
     Registry registry;
-    auto cube = registry.mesh("Cube");
+    Mesh cube = registry.mesh("Cube");
     ASSERT_TRUE(cube);
     registry.addMesh("External", cube);
     EXPECT_EQ(registry.mesh("External"), cube);
@@ -114,6 +127,8 @@ TEST(Modules, RejectDuplicateAndMissingKeys)
     EXPECT_THROW(registry.addBehaviour("Test", { }, tick), std::invalid_argument);
 }
 
+/// @brief Check callback state across sessions.
+/// @details Supplies input to stateful instances and checks their reset after stopping.
 TEST(SimulationChecks, StatefulInstancesReceiveInputAndResetOnStop)
 {
     Registry registry;
@@ -121,9 +136,9 @@ TEST(SimulationChecks, StatefulInstancesReceiveInputAndResetOnStop)
         entity.transform.position.x += ++n * p.at("gain") * step.input.x;
     });
     World world;
-    auto id = world.create("one");
+    Id id = world.create("one");
     world.at(id).scripts.push_back(registry.script("Test"));
-    auto other = world.duplicate(id);
+    Id other = world.duplicate(id);
     Simulation simulation;
     simulation.play(world, registry);
     simulation.advance(1.0 / 120, { 1, 0, 0 });
@@ -144,15 +159,17 @@ TEST(SimulationChecks, StatefulInstancesReceiveInputAndResetOnStop)
     EXPECT_EQ(simulation.world().at(id).transform.position.x, 2);
 }
 
+/// @brief Check catch-up and hierarchy filtering.
+/// @details Exercises a long frame and verifies disabled branches receive no updates.
 TEST(SimulationChecks, BoundsCatchUpAndSkipsDisabledSubtrees)
 {
     Registry registry;
     registry.addBehaviour("Counter", { }, [](Entity& e, const Parameters&, const Step&) { ++e.transform.rotation.x; });
     World world;
-    auto a = world.create("a");
+    Id a = world.create("a");
     world.at(a).scripts.push_back(registry.script("Counter"));
-    auto b = world.duplicate(a);
-    auto parent = world.create("hidden");
+    Id b = world.duplicate(a);
+    Id parent = world.create("hidden");
     world.reparent(b, parent);
     world.at(parent).enabled = false;
     Simulation simulation;
@@ -163,6 +180,8 @@ TEST(SimulationChecks, BoundsCatchUpAndSkipsDisabledSubtrees)
     EXPECT_EQ(simulation.world().at(b).transform.rotation.x, 0);
 }
 
+/// @brief Resume a paused simulation.
+/// @details Checks that the runtime world, elapsed time and callback state survive a second Play request.
 TEST(SimulationChecks, PlayResumesThePausedWorldClockAndCallbacks)
 {
     Registry registry;
@@ -170,7 +189,7 @@ TEST(SimulationChecks, PlayResumesThePausedWorldClockAndCallbacks)
         entity.transform.position = { ++count, step.time, step.input.x };
     });
     World draft;
-    auto id = draft.create("probe");
+    Id id = draft.create("probe");
     draft.at(id).scripts.push_back(registry.script("Clock"));
     Simulation session;
     session.play(draft, registry);
@@ -183,7 +202,7 @@ TEST(SimulationChecks, PlayResumesThePausedWorldClockAndCallbacks)
     EXPECT_THROW(session.play(draft, registry), std::logic_error);
     EXPECT_EQ(session.world().at(id).transform.position.x, 2);
     session.advance(.5 / 60, { .25f, 0, 0 });
-    auto position = session.world().at(id).transform.position;
+    glm::vec3 position = session.world().at(id).transform.position;
     EXPECT_EQ(position.x, 3);
     EXPECT_NEAR(position.y, 2. / 60, 1e-7);
     EXPECT_EQ(position.z, .25f);
@@ -191,6 +210,8 @@ TEST(SimulationChecks, PlayResumesThePausedWorldClockAndCallbacks)
     EXPECT_EQ(draft.at(id).transform.position, glm::vec3(0));
 }
 
+/// @brief Verify fixed update ordering.
+/// @details Records system and behaviour execution over successive ticks.
 TEST(WorldSystems, SystemsRunInRegistrationOrderBeforeBehavioursOnEveryTick)
 {
     Registry registry;
@@ -202,7 +223,7 @@ TEST(WorldSystems, SystemsRunInRegistrationOrderBeforeBehavioursOnEveryTick)
         calls += 'B';
     });
     World world;
-    auto id = world.create("probe");
+    Id id = world.create("probe");
     world.at(id).scripts.push_back(registry.script("Listen"));
     Simulation simulation;
     simulation.play(world, registry);
@@ -210,12 +231,14 @@ TEST(WorldSystems, SystemsRunInRegistrationOrderBeforeBehavioursOnEveryTick)
     EXPECT_EQ(calls, "ZABZAB");
 }
 
+/// @brief Check system-driven structural changes.
+/// @details Creates and removes entities before the same tick dispatches behaviours.
 TEST(WorldSystems, SpawnAndRemoveAreVisibleToTheSameTick)
 {
     Registry registry;
     int calls = 0;
     registry.addBehaviour("Count", { }, [&](Entity&, const Parameters&, const Step&) { ++calls; });
-    auto script = registry.script("Count");
+    Script script = registry.script("Count");
     registry.addSystem("Lifecycle", [id = Id { 0 }, script](World& world, const Step&) mutable {
         if (!id) {
             id = world.create("new");
@@ -238,6 +261,8 @@ TEST(WorldSystems, SpawnAndRemoveAreVisibleToTheSameTick)
     }
 }
 
+/// @brief Preserve callback state when settings change.
+/// @details Edits a script’s numeric input while keeping its entity, key and slot.
 TEST(WorldSystems, ParameterChangesPreserveInstanceState)
 {
     Registry registry;
@@ -245,7 +270,7 @@ TEST(WorldSystems, ParameterChangesPreserveInstanceState)
         e.transform.position.y += ++n * values.at("speed");
     });
     World world;
-    auto id = world.create("A");
+    Id id = world.create("A");
     world.at(id).scripts.push_back(registry.script("Accumulate"));
     registry.addSystem("Accelerate", [id](World& state, const Step&) { ++state.at(id).scripts[0].parameters.at("speed"); });
     Simulation simulation;
@@ -254,12 +279,14 @@ TEST(WorldSystems, ParameterChangesPreserveInstanceState)
     EXPECT_EQ(simulation.world().at(id).transform.position.y, 8);
 }
 
+/// @brief Compare fixed updates across display rates.
+/// @details Advances different frame intervals over the same simulated duration.
 TEST(SimulationChecks, EqualElapsedTimeAtDifferentDisplayRates)
 {
     Registry registry;
     registry.addBehaviour("Counter", { }, [](Entity& e, const Parameters&, const Step&) { ++e.transform.rotation.x; });
     World world;
-    auto id = world.create("counter");
+    Id id = world.create("counter");
     world.at(id).scripts.push_back(registry.script("Counter"));
     for (int rate : { 24, 30, 50, 60, 72, 90, 120, 144, 165 }) {
         Simulation simulation;
@@ -270,6 +297,8 @@ TEST(SimulationChecks, EqualElapsedTimeAtDifferentDisplayRates)
     }
 }
 
+/// @brief Reject malformed vertex colours.
+/// @details Exercises invalid tint and lighting inputs at mesh registration.
 TEST(Modules, RejectsInvalidVertexPaint)
 {
     Registry registry;
@@ -281,6 +310,8 @@ TEST(Modules, RejectsInvalidVertexPaint)
     EXPECT_THROW(registry.addMesh("Bad light", mesh), std::invalid_argument);
 }
 
+/// @brief Check opacity validation and retry.
+/// @details Reuses a rejected registration key with valid vertex data.
 TEST(Modules, ValidatesVertexOpacityWithoutReservingTheKey)
 {
     Registry registry;
@@ -295,6 +326,8 @@ TEST(Modules, ValidatesVertexOpacityWithoutReservingTheKey)
     EXPECT_NO_THROW(registry.addMesh("Pane", mesh));
 }
 
+/// @brief Check look input across short frames.
+/// @details Accumulates deltas until simulation advances and checks they are consumed exactly once.
 TEST(SimulationChecks, LookAccumulatesAcrossFramesAndIsConsumedOnce)
 {
     Registry registry;
@@ -306,7 +339,7 @@ TEST(SimulationChecks, LookAccumulatesAcrossFramesAndIsConsumedOnce)
     EXPECT_TRUE(received.empty());
     session.advance(Step::seconds * 1.5, { }, { { 2, 4 }, true });
     ASSERT_EQ(received.size(), 2u);
-    for (auto sample : received) {
+    for (Controls sample : received) {
         EXPECT_EQ(sample.look, glm::vec2(3, 1));
         EXPECT_TRUE(sample.fast);
     }

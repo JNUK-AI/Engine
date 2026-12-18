@@ -7,87 +7,137 @@
 #include <string_view>
 
 namespace Courageous {
+/// @brief Represent a display RGB colour.
+/// @details Components range from zero to one and multiply the surface colour at each vertex.
 using Colour = glm::vec3;
+
+/// @brief Unpack a paint colour.
+/// @details Divides each byte by 255 without changing the display encoding.
+/// @param value Packed hexadecimal RGB with red in bits 16 through 23.
+/// @return Normalized red, green and blue channels.
 constexpr Colour rgb(unsigned value)
 {
     return Colour((value >> 16) & 255, (value >> 8) & 255, value & 255) / 255.f;
 }
-constexpr auto grey = rgb(0x94a1a5);
-constexpr auto pale = rgb(0xd2d6cd);
-constexpr auto steel = rgb(0x526470);
-constexpr auto dark = rgb(0x283845);
-constexpr auto black = rgb(0x151e27);
-constexpr auto brass = rgb(0xe4ac53);
-constexpr auto signal = rgb(0xd54a35);
-constexpr auto white = rgb(0xfff5d6);
-constexpr auto timber = rgb(0x9f6640);
-constexpr auto teal = rgb(0x386568);
+constexpr Colour grey = rgb(0x94a1a5);
+constexpr Colour pale = rgb(0xd2d6cd);
+constexpr Colour steel = rgb(0x526470);
+constexpr Colour dark = rgb(0x283845);
+constexpr Colour black = rgb(0x151e27);
+constexpr Colour brass = rgb(0xe4ac53);
+constexpr Colour signal = rgb(0xd54a35);
+constexpr Colour white = rgb(0xfff5d6);
+constexpr Colour timber = rgb(0x9f6640);
+constexpr Colour teal = rgb(0x386568);
 
-// Omit horizontal faces buried in another part of the same assembly.
+/// @brief Choose the horizontal faces of a box.
+/// @details Omit caps where adjacent parts already close the assembly to avoid coincident surfaces.
 enum class Caps {
-    Both,
-    Top,
-    Bottom,
-    None
+    Both, ///< Close both horizontal faces.
+    Top, ///< Leave the underside open.
+    Bottom, ///< Leave the upper surface open.
+    None ///< Emit only vertical sides.
 };
 
-// Batch hundreds of details into one immutable draw per assembly.
+/// @brief Build a coloured triangle list in metres.
+/// @details An assembly collects its fittings in one buffer before publishing an immutable registry mesh.
 class Geometry {
 public:
+    /// @brief Transfer the assembly to the mesh registry.
+    /// @details Moves the vertex buffer into shared storage and clears the builder for reuse. Registry
+    /// validation can throw.
+    /// @param registry Destination for the immutable mesh.
+    /// @param key Unique project mesh name.
     void publish(Engine::Registry& registry, std::string key)
     {
         registry.addMesh(std::move(key), std::make_shared<const std::vector<Engine::Vertex>>(std::move(m_vertices)));
         m_vertices.clear();
     }
 
+    /// @brief Add a translated copy of another assembly.
+    /// @details Copies vertices without changing their normals, tint or opacity.
+    /// @param source Separate builder containing the source geometry.
+    /// @param offset Translation in metres applied to every position.
     void append(const Geometry& source, Point offset)
     {
-        for (auto vertex : source.m_vertices) {
+        for (Engine::Vertex vertex : source.m_vertices) {
             vertex.position += offset;
             m_vertices.push_back(vertex);
         }
     }
 
+    /// @brief Append a flat-shaded triangle.
+    /// @details The winding of three noncollinear points determines the face normal.
+    /// @param colour Vertex tint.
+    /// @param a First corner.
+    /// @param b Second corner.
+    /// @param c Third corner.
+    /// @param unlit Fraction of lighting bypassed, from zero to one.
     void triangle(Colour colour, Point a, Point b, Point c, float unlit = 0)
     {
-        auto n = glm::normalize(glm::cross(b - a, c - a));
-        for (auto p : { a, b, c })
+        Point n = glm::normalize(glm::cross(b - a, c - a));
+        for (Point p : { a, b, c })
             m_vertices.push_back({ p, n, colour, unlit });
     }
 
+    /// @brief Append a four-sided face.
+    /// @details Splits the perimeter into two triangles along the first-to-third diagonal.
+    /// @param colour Vertex tint.
+    /// @param a First corner.
+    /// @param b Next corner in winding order.
+    /// @param c Corner opposite the first.
+    /// @param d Final corner.
+    /// @param unlit Fraction of lighting bypassed, from zero to one.
     void quad(Colour colour, Point a, Point b, Point c, Point d, float unlit = 0)
     {
         triangle(colour, a, b, c, unlit);
         triangle(colour, c, d, a, unlit);
     }
 
+    /// @brief Shade a patch between two colours.
+    /// @details Assigns a constant tint to each of two opposite edges and interpolates across the face.
+    /// @param base Tint along the first edge.
+    /// @param top Tint along the opposite edge.
+    /// @param a First base corner.
+    /// @param b Second base corner.
+    /// @param c First top corner.
+    /// @param d Second top corner.
     void gradient(Colour base, Colour top, Point a, Point b, Point c, Point d)
     {
         patch({ a, b, c, d }, { base, base, top, top });
     }
 
+    /// @brief Append a fully unlit quadrilateral.
+    /// @details Two triangles share a diagonal and interpolate the four corner colours.
+    /// @param points Perimeter positions in winding order.
+    /// @param colours Vertex tints in matching order.
     void patch(std::array<Point, 4> points, std::array<Colour, 4> colours)
     {
-        for (auto i : { 0, 1, 2, 2, 3, 0 })
+        for (int i : { 0, 1, 2, 2, 3, 0 })
             m_vertices.push_back({ points[i], { 0, 1, 0 }, colours[i], 1 });
     }
 
-    // Vary the sheen within a single pane, without overlapping decals.
+    /// @brief Build a translucent pane with a diagonal highlight.
+    /// @details Adjacent strips vary tint and opacity across one surface without overlapping decals.
+    /// @param corner Starting lower corner.
+    /// @param across Horizontal displacement to the far edge in metres.
+    /// @param height Vertical span in metres.
+    /// @param offset Start of the highlight as a fraction of pane width.
     void pane(Point corner, Point across, float height, float offset)
     {
         Point up(0, height, 0);
-        auto normal = glm::normalize(glm::cross(across, up));
+        Point normal = glm::normalize(glm::cross(across, up));
         auto edge = [&](float bottom, float top, float shine) {
-            auto highlight = rgb(0xeafaff);
+            Colour highlight = rgb(0xeafaff);
             float opacity = .26f + shine * .18f;
             return std::array<Engine::Vertex, 2> { {
                 { corner + across * bottom, normal, glm::mix(rgb(0x38677a), highlight, shine), shine, opacity },
                 { corner + across * top + up, normal, glm::mix(rgb(0x6495aa), highlight, shine), shine, opacity + .08f },
             } };
         };
-        auto left = edge(0, 0, 0);
+        std::array<Engine::Vertex, 2> left = edge(0, 0, 0);
         auto strip = [&](float bottom, float top, float shine) {
-            auto right = edge(bottom, top, shine);
+            std::array<Engine::Vertex, 2> right = edge(bottom, top, shine);
             m_vertices.insert(m_vertices.end(), { left[0], right[0], right[1], right[1], left[1], left[0] });
             left = right;
         };
@@ -97,6 +147,13 @@ public:
         strip(1, 1, 0);
     }
 
+    /// @brief Add an axis-aligned box.
+    /// @details Four side faces enclose the centre and optional caps close the top and bottom.
+    /// @param colour Face tint.
+    /// @param centre Midpoint of the volume.
+    /// @param size Full dimensions along X, Y and Z in metres.
+    /// @param unlit Fraction of lighting bypassed.
+    /// @param caps Horizontal faces to emit.
     void box(Colour colour, Point centre, Point size, float unlit = 0, Caps caps = Caps::Both)
     {
         for (int i = 0; i < 3; ++i) {
@@ -114,31 +171,54 @@ public:
         }
     }
 
-    // A marking or fitting resting on a surface that closes its underside.
+    /// @brief Place a raised marking or fitting.
+    /// @details The supporting surface closes the underside of the box.
+    /// @param colour Face tint.
+    /// @param base Centre of the bottom face.
+    /// @param size Full dimensions in metres.
     void raised(Colour colour, Point base, Point size)
     {
         box(colour, base + Point(0, size.y / 2, 0), size, 0, Caps::Top);
     }
 
-    // Circular markings and scuttles use concentric bands on the end faces.
-    // Supply the inset radii in descending order, from rim to centre.
+    /// @brief Describe a concentric change in cap colour.
+    /// @details Each pair gives the radius in metres and the tint inside that boundary. Supply radii from
+    /// largest to smallest.
     using Inset = std::pair<float, Colour>;
+
+    /// @brief Add a disc with patterned end faces.
+    /// @details A constant-radius tube gives both end faces the same concentric markings.
+    /// @param rim Outer band and edge colour.
+    /// @param a First face centre.
+    /// @param b Opposite face centre.
+    /// @param outer Outer radius in metres.
+    /// @param sides Number of perimeter segments.
+    /// @param insets Inner boundaries ordered by decreasing radius.
     void disc(Colour rim, Point a, Point b, float outer, int sides, std::initializer_list<Inset> insets)
     {
         tube(rim, a, b, outer, sides, outer, insets);
     }
 
+    /// @brief Build a capped tube between two points.
+    /// @details Constructs a local basis perpendicular to the axis and joins successive radial segments.
+    /// @param colour Tint of the sides and outer cap bands.
+    /// @param a First end centre.
+    /// @param b Distinct second end centre.
+    /// @param radiusA First radius in metres.
+    /// @param sides Number of perimeter segments.
+    /// @param radiusB Second radius in metres, negative to reuse the first.
+    /// @param insets Concentric colour changes in descending radius order.
     void tube(Colour colour, Point a, Point b, float radiusA, int sides = 8, float radiusB = -1, std::initializer_list<Inset> insets = { })
     {
-        auto dir = glm::normalize(b - a);
-        auto u = glm::normalize(glm::cross(dir, std::abs(dir.y) > .9f ? Point(1, 0, 0) : Point(0, 1, 0)));
-        auto v = glm::cross(dir, u);
-        auto last = u;
+        Point dir = glm::normalize(b - a);
+        Point u = glm::normalize(glm::cross(dir, std::abs(dir.y) > .9f ? Point(1, 0, 0) : Point(0, 1, 0)));
+        Point v = glm::cross(dir, u);
+        Point last = u;
         if (radiusB < 0)
             radiusB = radiusA;
         for (int i = 1; i <= sides; ++i) {
             float theta = (i % sides) * glm::two_pi<float>() / sides;
-            auto next = u * std::cos(theta) + v * std::sin(theta);
+            Point next = u * std::cos(theta) + v * std::sin(theta);
             quad(colour, a + last * radiusA, b + last * radiusB, b + next * radiusB, a + next * radiusA);
             auto cap = [&](Point centre, float outer) {
                 Colour paint = colour;
@@ -155,19 +235,29 @@ public:
         }
     }
 
+    /// @brief Build a two-bar guardrail.
+    /// @details Post spacing is at most 2.5 metres along the supplied span.
+    /// @param a First post foot.
+    /// @param b Last post foot, distinct from the first.
+    /// @param cap Top rail tint.
     void rail(Point a, Point b, Colour cap = pale)
     {
         int count = int(std::ceil(glm::distance(a, b) / 2.5f));
         for (int i = 0; i <= count; ++i) {
-            auto post = glm::mix(a, b, float(i) / count);
+            Point post = glm::mix(a, b, float(i) / count);
             box(steel, post + Point(0, .51f, 0), { .06f, 1.02f, .06f });
         }
         for (float h : { .48f, 1.f })
             tube(h == 1 ? cap : steel, a + Point(0, h, 0), b + Point(0, h, 0), h == 1 ? .037f : .018f, 6);
     }
 
-    // Retain the board dimensions and fit the proportional lettering to
-    // its inner margins. Signs face aft unless a different baseline is given.
+    /// @brief Paint a brass-edged sign.
+    /// @details Fits proportional vector letters within the board and tiles their backgrounds to avoid
+    /// overlapping faces.
+    /// @param text Capital letters, spaces and direction symbols.
+    /// @param centre Centre of the board.
+    /// @param unit Board scale in metres per layout unit.
+    /// @param right Horizontal unit vector along the baseline, defaulting to starboard.
     void sign(std::string_view text, Point centre, float unit, Point right = { 1, 0, 0 })
     {
         float half = (4 * text.size() + 1) * unit * .5f;
@@ -196,12 +286,12 @@ public:
         float scale = 2 * (half - unit) / (width - gap);
         float x = unit - half;
         float start = -half;
-        for (const auto& letter : letters) {
+        for (const Lettering::Glyph& letter : letters) {
             tile(dark, start, -cap, x, cap);
             letter.fill([&](glm::vec2 left, glm::vec2 end, float bottom, float top, bool ink) {
                 float low = (bottom - 50) * cap / 50, high = (top - 50) * cap / 50;
-                auto a = point(x + scale * left.x, low), b = point(x + scale * end.x, low);
-                auto c = point(x + scale * end.y, high), d = point(x + scale * left.y, high);
+                Point a = point(x + scale * left.x, low), b = point(x + scale * end.x, low);
+                Point c = point(x + scale * end.y, high), d = point(x + scale * left.y, high);
                 // At a curved extremum or pointed tip one edge can collapse.
                 if (a != b)
                     triangle(ink ? white : dark, a, b, c, .8f);
@@ -215,6 +305,6 @@ public:
     }
 
 private:
-    std::vector<Engine::Vertex> m_vertices;
+    std::vector<Engine::Vertex> m_vertices; ///< Triangle corners accumulated since the last publication.
 };
 }

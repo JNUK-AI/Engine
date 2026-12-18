@@ -5,11 +5,17 @@
 #include <glm/gtx/intersect.hpp>
 #include <gtest/gtest.h>
 
+/// @file
+/// @brief Check the carrier layout, sightlines and first-person walking routes.
 using namespace Engine;
 
 namespace {
+/// @brief Exercise the walkable carrier in a paused simulation.
+/// @details Each test receives its own loaded ship, registered meshes and deterministic step clock.
 class DeckWalk : public testing::Test {
 protected:
+    /// @brief Prepare a fresh carrier fixture.
+    /// @details Registers the extension, loads the authored project and pauses a new session before movement.
     void SetUp() override
     {
         extendProject(registry);
@@ -18,6 +24,11 @@ protected:
         session.pause(true);
     }
 
+    /// @brief Walk for a fixed number of ticks.
+    /// @details Samples the active camera after applying the same movement vector at every step.
+    /// @param input Movement axes in the camera frame.
+    /// @param ticks Number of fixed updates to run.
+    /// @return Final eye position in metres.
     glm::vec3 walk(glm::vec3 input, int ticks)
     {
         for (int i = 0; i < ticks; ++i)
@@ -25,15 +36,19 @@ protected:
         return extract(session.world(), { }).view.eye;
     }
 
+    /// @brief Measure the first matching assembly.
+    /// @details Transforms all corners to world coordinates and records a test failure if the mesh is absent.
+    /// @param name Registry mesh name.
+    /// @return Axis-aligned dimensions in metres, or a zero vector after failure.
     glm::vec3 extent(std::string name) const
     {
-        for (const auto& draw : extract(draft, { }).draws) {
+        for (const Draw& draw : extract(draft, { }).draws) {
             if (draw.surface.key != name)
                 continue;
-            auto low = glm::vec3(1e6);
-            auto high = -low;
-            for (auto vertex : *draw.surface.mesh) {
-                auto p = glm::vec3(draw.model * glm::vec4(vertex.position, 1));
+            glm::vec3 low(1e6);
+            glm::vec3 high = -low;
+            for (Vertex vertex : *draw.surface.mesh) {
+                glm::vec3 p(draw.model * glm::vec4(vertex.position, 1));
                 low = glm::min(low, p);
                 high = glm::max(high, p);
             }
@@ -43,10 +58,16 @@ protected:
         return { };
     }
 
+    /// @brief Check a sightline through the island.
+    /// @details Intersects the finite segment with the mesh and checks the interpolated opacity at every
+    /// crossing.
+    /// @param from Start of the test segment in metres.
+    /// @param to End of the test segment in metres.
+    /// @param expected Required number of translucent crossings.
     void expectIslandPanes(glm::vec3 from, glm::vec3 to, int expected)
     {
         SCOPED_TRACE(testing::Message() << "Island at X=" << to.x << ", Y=" << to.y << ", Z=" << to.z);
-        const auto& mesh = *registry.mesh("Island");
+        const std::vector<Vertex>& mesh = *registry.mesh("Island");
         int hits = 0;
         for (size_t i = 0; i < mesh.size(); i += 3) {
             glm::vec2 uv;
@@ -63,40 +84,44 @@ protected:
         EXPECT_EQ(hits, expected);
     }
 
-    Registry registry;
-    World draft;
-    Simulation session;
-    static constexpr glm::vec3 forward { 0, 0, -1 };
-    static constexpr glm::vec3 port { -1, 0, 0 };
+    Registry registry; ///< Project meshes and walking behaviour.
+    World draft; ///< Authored carrier project.
+    Simulation session; ///< Paused runtime copy.
+    static constexpr glm::vec3 forward { 0, 0, -1 }; ///< Input toward the bow at zero yaw.
+    static constexpr glm::vec3 port { -1, 0, 0 }; ///< Input toward port at zero yaw.
 };
 }
 
+/// @brief Verify ship scale.
+/// @details Measures the world-space bounds of registered assemblies against their dimensions in metres.
 TEST_F(DeckWalk, DimensionsInMetres)
 {
-    auto hull = extent("Courageous hull");
+    glm::vec3 hull = extent("Courageous hull");
     EXPECT_NEAR(hull.z, 239.8014, .01);
     EXPECT_NEAR(hull.x, 27.5844, .01);
-    auto deck = extent("Flight deck");
+    glm::vec3 deck = extent("Flight deck");
     EXPECT_NEAR(deck.x, 28.0416, .01);
     EXPECT_NEAR(deck.z, 175.5648, .01);
-    for (auto name : { "Upper hangar", "Lower hangar" }) {
-        auto floor = extent(name);
+    for (const char* name : { "Upper hangar", "Lower hangar" }) {
+        glm::vec3 floor = extent(name);
         EXPECT_NEAR(floor.z, 167.64, .01);
         EXPECT_NEAR(floor.x, 15.24, .01);
     }
-    auto lift = extent("Aircraft lift");
+    glm::vec3 lift = extent("Aircraft lift");
     EXPECT_NEAR(lift.x, 14.0208, .01);
     EXPECT_NEAR(lift.z, 14.6304, .01);
 }
 
+/// @brief Exercise the full vertical walking route.
+/// @details Descends from the flight deck to the mess and returns through the same deck levels.
 TEST_F(DeckWalk, WalkAllTheWayDownAndBack)
 {
-    auto spawn = walk({ }, 0);
+    glm::vec3 spawn = walk({ }, 0);
     EXPECT_NEAR(spawn.y, 1.65, .001);
     walk(port, 240); // Six metres to the port companionway.
-    auto midway = walk(forward, 600);
+    glm::vec3 midway = walk(forward, 600);
     EXPECT_NEAR(midway.y, 1.65 - 2.59, .02);
-    auto blocked = walk(port, 120);
+    glm::vec3 blocked = walk(port, 120);
     EXPECT_NEAR(blocked.x, midway.x, 1);
     EXPECT_NEAR(blocked.y, midway.y, .01);
     EXPECT_NEAR(walk(forward, 200).y, 1.65 - 5.18, .01);
@@ -107,26 +132,30 @@ TEST_F(DeckWalk, WalkAllTheWayDownAndBack)
     EXPECT_EQ(extract(draft, { }).view.eye, spawn);
 }
 
+/// @brief Check walking boundaries.
+/// @details Attempts vertical travel and movement beyond the deck edge.
 TEST_F(DeckWalk, CannotFlyOrWalkOffTheEdge)
 {
-    auto spawn = walk({ }, 0);
+    glm::vec3 spawn = walk({ }, 0);
     EXPECT_EQ(walk({ 0, 1, 0 }, 120), spawn);
-    auto edge = walk(port, 600);
+    glm::vec3 edge = walk(port, 600);
     EXPECT_LT(edge.x, -13);
     EXPECT_GT(edge.x, -14);
     EXPECT_NEAR(walk(-port, 1800).x, 13.7, .15);
-    auto aft = walk(-forward, 3200);
+    glm::vec3 aft = walk(-forward, 3200);
     EXPECT_GT(aft.z, 80);
     EXPECT_LT(aft.z, 108);
 }
 
+/// @brief Check camera orientation and speed.
+/// @details Exercises movement after turning, faster travel and the vertical look clamp.
 TEST_F(DeckWalk, HeadingFastTravelAndLookLimits)
 {
-    auto start = walk({ }, 0);
+    glm::vec3 start = walk({ }, 0);
     session.step({ }, { { 90, 120 } });
     for (int i = 0; i < 60; ++i)
         session.step(forward, { { }, true });
-    auto view = extract(session.world(), { }).view;
+    View view = extract(session.world(), { }).view;
     EXPECT_NEAR(view.eye.x, start.x + 4, .001);
     EXPECT_NEAR(view.eye.z, start.z, .001);
     EXPECT_NEAR(view.eye.y, start.y, .001);
@@ -136,6 +165,8 @@ TEST_F(DeckWalk, HeadingFastTravelAndLookLimits)
     EXPECT_NEAR(view.target.y - view.eye.y, -std::sin(glm::radians(85.f)), .001);
 }
 
+/// @brief Check access to the island.
+/// @details Tests collision with the island and the route up to the bridge.
 TEST_F(DeckWalk, IslandIsSolidAndBridgeIsAccessible)
 {
     walk(forward, 2080); // Alongside the island, two metres aft of the bridge stairs.
@@ -145,14 +176,18 @@ TEST_F(DeckWalk, IslandIsSolidAndBridgeIsAccessible)
     EXPECT_NEAR(walk(-forward, 400).y, 1.65, .001);
 }
 
+/// @brief Check aircraft wing clearance.
+/// @details Walks into the starboard wing and checks where movement stops.
 TEST_F(DeckWalk, AircraftStopsWalkerAtStarboardWing)
 {
     walk(-port, 200);
-    auto wing = walk(forward, 1000);
+    glm::vec3 wing = walk(forward, 1000);
     EXPECT_GT(wing.z, 19);
     EXPECT_LT(wing.z, 24);
 }
 
+/// @brief Check bridge glazing and access.
+/// @details Samples finite sightlines through the panes and the open entrance.
 TEST_F(DeckWalk, BridgeWindowsHaveSingleSeeThroughPanesAndAnOpenEntrance)
 {
     auto probe = [&](glm::vec3 point, glm::vec3 direction, int expected) {
@@ -166,6 +201,8 @@ TEST_F(DeckWalk, BridgeWindowsHaveSingleSeeThroughPanesAndAnOpenEntrance)
     probe({ 8, 4.85f, -20 }, -forward, 0);
 }
 
+/// @brief Verify island porthole alignment.
+/// @details Traces through both side walls to detect opaque obstructions and extra glazing.
 TEST_F(DeckWalk, IslandPortholesGiveAClearViewThroughEachSide)
 {
     for (float z = -30; z <= 4; z += 2) {
@@ -178,23 +215,25 @@ TEST_F(DeckWalk, IslandPortholesGiveAClearViewThroughEachSide)
     }
 }
 
+/// @brief Verify below-deck sightlines.
+/// @details Checks that hull and interior openings coincide at the crew portholes.
 TEST_F(DeckWalk, PortholesLookThroughBothWallsAndHull)
 {
     // A translucent disc over an intact wall still hides the sea. Trace
     // through the assembled ship to just outside the shell on either side.
-    const auto frame = extract(draft, { });
+    const Frame frame = extract(draft, { });
     auto probe = [&](float side, float y, float z, bool opening) {
         SCOPED_TRACE(testing::Message() << "Side " << side << ", Y=" << y << ", Z=" << z);
         int glass = 0, solid = 0;
-        for (const auto& draw : frame.draws) {
-            auto inverse = glm::inverse(draw.model);
+        for (const Draw& draw : frame.draws) {
+            glm::mat4 inverse = glm::inverse(draw.model);
             glm::vec3 origin(inverse * glm::vec4(side * 11.3f, y, z, 1));
             glm::vec3 ray(inverse * glm::vec4(side, 0, 0, 0));
-            const auto& mesh = *draw.surface.mesh;
+            const std::vector<Vertex>& mesh = *draw.surface.mesh;
             for (size_t i = 0; i < mesh.size(); i += 3) {
-                const auto& a = mesh[i];
-                const auto& b = mesh[i + 1];
-                const auto& c = mesh[i + 2];
+                const Vertex& a = mesh[i];
+                const Vertex& b = mesh[i + 1];
+                const Vertex& c = mesh[i + 2];
                 if (origin.z < std::min({ a.position.z, b.position.z, c.position.z })
                     || origin.z > std::max({ a.position.z, b.position.z, c.position.z }))
                     continue;
@@ -231,6 +270,8 @@ TEST_F(DeckWalk, PortholesLookThroughBothWallsAndHull)
     }
 }
 
+/// @brief Preserve collision at glazed openings.
+/// @details Attempts to walk through a bulkhead where the mesh has a porthole.
 TEST_F(DeckWalk, PortholeWallsStillStopTheWalker)
 {
     for (int ticks : { 760, 1240, 1600 }) {
@@ -239,12 +280,14 @@ TEST_F(DeckWalk, PortholeWallsStillStopTheWalker)
         session.pause(true);
         walk(port, 240);
         walk(forward, ticks);
-        auto wall = walk(port, 200);
+        glm::vec3 wall = walk(port, 200);
         EXPECT_NEAR(wall.x, ticks == 1600 ? -11.42f : -11.61f, .03f);
         EXPECT_EQ(walk(port, 60), wall);
     }
 }
 
+/// @brief Exercise the gallery exits.
+/// @details Walks through door openings into the hangar and onto the forward deck.
 TEST_F(DeckWalk, GalleryDoorsLeadToHangarAndForecastle)
 {
     walk(port, 240);
@@ -255,11 +298,13 @@ TEST_F(DeckWalk, GalleryDoorsLeadToHangarAndForecastle)
     walk(-port, 400);
     walk(forward, 800);
     EXPECT_NEAR(walk(port, 400).x, 0, .06);
-    auto bow = walk(forward, 5600);
+    glm::vec3 bow = walk(forward, 5600);
     EXPECT_NEAR(bow.z, -109.7, .04);
     EXPECT_NEAR(bow.y, 1.65 - 5.18, .001);
 }
 
+/// @brief Exercise the forward companionways.
+/// @details Checks the walking route from the forward stairs into the berth spaces.
 TEST_F(DeckWalk, ForwardStairsAndBerthAccess)
 {
     walk(forward, 2800);
@@ -270,13 +315,15 @@ TEST_F(DeckWalk, ForwardStairsAndBerthAccess)
     EXPECT_NEAR(walk(-forward, 360).x, 0, .1);
     EXPECT_NEAR(walk(port, 200).x, -5, .1);
     walk(port, 60);
-    auto bunks = walk(forward, 120);
+    glm::vec3 bunks = walk(forward, 120);
     EXPECT_NEAR(bunks.z, -54.76, .05);
 }
 
+/// @brief Check accommodation sign visibility.
+/// @details Traces from the passage to lettering on the berth and mess boards.
 TEST_F(DeckWalk, BerthAndMessSignsAreVisibleFromThePassage)
 {
-    const auto& mesh = *registry.mesh("Ship accommodation");
+    const std::vector<Vertex>& mesh = *registry.mesh("Ship accommodation");
     auto check = [&](glm::vec3 eye, glm::vec3 letter) {
         // With the full eye-to-letter vector, a hit at 1 is the sign itself.
         float nearest = 2;
@@ -302,19 +349,21 @@ TEST_F(DeckWalk, BerthAndMessSignsAreVisibleFromThePassage)
     }
 }
 
+/// @brief Verify the contours of painted capitals.
+/// @details Samples horizontal spans at different heights to detect stepped curves and diagonals.
 TEST_F(DeckWalk, SignsHaveCurvedAndDiagonalLetterEdges)
 {
     // Measure the leftmost painted stroke at successive heights on the C
     // of COURAGEOUS and the A of the hangar's AFT sign.
     auto leftEdge = [&](const char* name, float z, float y, float right) {
-        const auto& mesh = *registry.mesh(name);
+        const std::vector<Vertex>& mesh = *registry.mesh(name);
         float left = 100;
         for (size_t i = 0; i < mesh.size(); i += 3) {
-            const auto& first = mesh[i];
+            const Vertex& first = mesh[i];
             if (std::abs(first.position.z - z) > .001f || first.tint.r < .99f || first.unlit < .7f)
                 continue;
             for (int j = 0; j < 3; ++j) {
-                auto a = mesh[i + j].position, b = mesh[i + (j + 1) % 3].position;
+                glm::vec3 a = mesh[i + j].position, b = mesh[i + (j + 1) % 3].position;
                 if ((a.y < y) != (b.y < y))
                     left = std::min(left, right * std::lerp(a.x, b.x, (y - a.y) / (b.y - a.y)));
             }
@@ -332,21 +381,23 @@ TEST_F(DeckWalk, SignsHaveCurvedAndDiagonalLetterEdges)
     EXPECT_NEAR(diagonal(1.35f) - diagonal(.35f), step, .001f);
 }
 
+/// @brief Check diagonal brace attachments.
+/// @details Examines both ends of each support against the surrounding mounting geometry.
 TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
 {
     auto check = [&](const char* name, size_t braces, float level) {
         SCOPED_TRACE(name);
-        const auto& mesh = *registry.mesh(name);
+        const std::vector<Vertex>& mesh = *registry.mesh(name);
         std::vector<glm::vec3> ends;
         std::vector<size_t> faces;
         for (size_t i = 0; i < mesh.size(); i += 3) {
-            auto n = glm::abs(mesh[i].normal);
+            glm::vec3 n = glm::abs(mesh[i].normal);
             if (n.z > .9999f)
                 faces.push_back(i);
             if (n.x < .1f || n.y < .1f)
                 continue;
             // Each diagonal tube cap is a fan of equal-radius triangles.
-            auto p = mesh[i].position;
+            glm::vec3 p = mesh[i].position;
             float r = glm::distance(p, mesh[i + 1].position);
             if ((std::abs(r - .075f) < .0001f || std::abs(r - .1f) < .0001f)
                 && std::abs(glm::distance(p, mesh[i + 2].position) - r) < .0001f
@@ -363,8 +414,8 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
         // a face just forward and just aft of it.
         auto enclosed = [&](glm::vec3 p) {
             bool fore = false, aft = false;
-            for (auto i : faces) {
-                auto a = mesh[i].position;
+            for (size_t i : faces) {
+                glm::vec3 a = mesh[i].position;
                 if (std::abs(a.z - p.z) > .25f)
                     continue;
                 glm::vec2 uv;
@@ -376,7 +427,7 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
             }
             return fore && aft;
         };
-        for (auto p : ends) {
+        for (glm::vec3 p : ends) {
             EXPECT_TRUE(enclosed(p)) << "Unseated brace at " << p.x << ", " << p.y << ", " << p.z;
             if (level < 0 && p.y < level + 4) {
                 EXPECT_TRUE(enclosed({ p.x, level + .001f, p.z })) << "Post above deck at " << p.x << ", " << p.z;
@@ -388,18 +439,20 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
     check("Lower gallery", 2 * (42 + 21), -10.36f);
 }
 
+/// @brief Check stairwell clearance.
+/// @details Looks for overhead fixtures intruding into the deck openings.
 TEST_F(DeckWalk, NoOverheadFixturesInTheStairOpenings)
 {
     // Keep lamps, beams and braces out of the full 2.30 m stair opening.
-    for (const auto& draw : extract(draft, { }).draws) {
-        auto key = draw.surface.key;
+    for (const Draw& draw : extract(draft, { }).draws) {
+        std::string key = draw.surface.key;
         if (key != "Upper gallery" && key != "Lower gallery" && key != "Ship accommodation")
             continue;
-        auto aft = key == "Upper gallery" ? 28.f : key == "Lower gallery" ? 18.f
-                                                                          : 8.f;
+        float aft = key == "Upper gallery" ? 28.f : key == "Lower gallery" ? 18.f
+                                                                           : 8.f;
         constexpr float clearance = 1.15f - .001f;
-        for (auto& vertex : *draw.surface.mesh) {
-            auto p = vertex.position;
+        for (const Vertex& vertex : *draw.surface.mesh) {
+            glm::vec3 p = vertex.position;
             for (float entry : { aft, aft - 60 }) {
                 if (std::abs(p.x + 10) < clearance && p.z > entry - 6 && p.z < entry)
                     FAIL() << key << " intrudes into the stair well at X=" << p.x << ", Z=" << p.z;
@@ -408,11 +461,15 @@ TEST_F(DeckWalk, NoOverheadFixturesInTheStairOpenings)
     }
 }
 
+/// @brief Check first-person pointer policy.
+/// @details Queries the active carrier camera’s request for automatic mouse look.
 TEST_F(DeckWalk, WalkingCameraRequestsMouseLook)
 {
     EXPECT_TRUE(registry.wantsMouseLook(session.world()));
 }
 
+/// @brief Check both descents to the mess.
+/// @details Tests the walking camera’s eye path for obstructing geometry along each staircase.
 TEST_F(DeckWalk, BothMessStairsHaveAnUnobstructedEyePath)
 {
     // A face can span the well even when every vertex lies outside it.
@@ -422,13 +479,13 @@ TEST_F(DeckWalk, BothMessStairsHaveAnUnobstructedEyePath)
         session.pause(true);
         walk(forward, approach);
         walk(port, 240);
-        auto top = walk(forward, 1280);
-        auto bottom = walk(forward, 240);
+        glm::vec3 top = walk(forward, 1280);
+        glm::vec3 bottom = walk(forward, 240);
         ASSERT_NEAR(top.y, -8.71, .01);
         ASSERT_NEAR(bottom.y, -11.51, .01);
-        auto direction = glm::normalize(bottom - top);
-        for (const auto& draw : extract(session.world(), { }).draws) {
-            const auto& mesh = *draw.surface.mesh;
+        glm::vec3 direction = glm::normalize(bottom - top);
+        for (const Draw& draw : extract(session.world(), { }).draws) {
+            const std::vector<Vertex>& mesh = *draw.surface.mesh;
             auto point = [&](size_t i) { return glm::vec3(draw.model * glm::vec4(mesh[i].position, 1)); };
             for (size_t i = 0; i < mesh.size(); i += 3) {
                 glm::vec2 barycentric;
@@ -443,11 +500,13 @@ TEST_F(DeckWalk, BothMessStairsHaveAnUnobstructedEyePath)
     }
 }
 
+/// @brief Check paint boundaries on the island.
+/// @details Samples the end faces at different heights for duplicate surfaces.
 TEST_F(DeckWalk, IslandPaintHasOneSurfaceAtEachEnd)
 {
     // Probe between the uprights, off the face diagonal. Two hits at the same
     // depth make the colour depend on rounding as the camera moves.
-    const auto& mesh = *registry.mesh("Island");
+    const std::vector<Vertex>& mesh = *registry.mesh("Island");
     for (float direction : { -1.f, 1.f }) {
         float face = direction < 0 ? 5.f : -31.f;
         auto brightnessAt = [&](float height) {
@@ -471,18 +530,20 @@ TEST_F(DeckWalk, IslandPaintHasOneSurfaceAtEachEnd)
     }
 }
 
+/// @brief Detect competing depth surfaces.
+/// @details Probes exposed details for coincident or excessively close layers.
 TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
 {
-    const auto frame = extract(draft, { });
+    const Frame frame = extract(draft, { });
     // Cast short rays into the finished ship, including contacts between
     // assemblies. Skip buried joints and sample away from triangle diagonals.
     auto check = [&](const char* detail, glm::vec3 point, glm::vec3 outward, float clearance = .001f) {
         SCOPED_TRACE(detail);
         glm::vec3 eye = point + outward * .5f;
         std::vector<float> hits;
-        for (const auto& draw : frame.draws) {
-            const auto& mesh = *draw.surface.mesh;
-            auto inverse = glm::inverse(draw.model);
+        for (const Draw& draw : frame.draws) {
+            const std::vector<Vertex>& mesh = *draw.surface.mesh;
+            glm::mat4 inverse = glm::inverse(draw.model);
             glm::vec3 origin(inverse * glm::vec4(eye, 1));
             glm::vec3 ray(inverse * glm::vec4(-outward, 0));
             for (size_t i = 0; i < mesh.size(); i += 3) {

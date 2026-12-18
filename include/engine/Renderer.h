@@ -2,26 +2,56 @@
 #include <engine/Frame.h>
 
 namespace Engine {
-/// Offscreen OpenGL 3.3 renderer. Keep its context current for the entire lifetime.
+/// @brief Render frames to an offscreen OpenGL 3.3 target.
+/// @details The owning context must be current for construction, all operations and destruction.
 class Renderer {
 public:
+    /// @brief Initialize the rendering pipeline.
+    /// @details Creates context-local programs and framebuffer resources. Shader errors throw
+    /// std::runtime_error.
     Renderer();
+
+    /// @brief Release rendering resources.
+    /// @details Deletes cached geometry and framebuffer objects on the current context.
     ~Renderer();
-    /// Draw opaque geometry and blend translucent triangles by descending
-    /// camera-space centre depth. Intersecting layers may require subdivision.
-    void render(const Frame&, int width, int height, bool grid = false, Id selected = 0);
-    /// Query the nearest nonzero-opacity surface in top-left pixel coordinates.
-    /// Background and the optional editor grid return zero.
+
+    /// @brief Draw a frame into colour and ID attachments.
+    /// @details Opaque geometry precedes translucent triangles sorted by centre depth. Intersecting layers
+    /// can require subdivision. Nonpositive dimensions throw std::invalid_argument.
+    /// @param frame Submission borrowed for this draw.
+    /// @param width Target width in pixels.
+    /// @param height Target height in pixels.
+    /// @param grid Show the editor ground grid.
+    /// @param selected Entity to highlight, or zero for none.
+    void render(const Frame& frame, int width, int height, bool grid = false, Id selected = 0);
+
+    /// @brief Read the picking attachment.
+    /// @details Coordinates start at the top left. Zero-opacity fragments do not take part in picking.
+    /// @param x Column in device pixels.
+    /// @param y Row in device pixels.
+    /// @return Nearest visible entity ID, or zero for background, grid or out-of-range pixels.
     Id pick(int x, int y) const;
-    /// Read one display-encoded colour for diagnostics and tests.
+
+    /// @brief Sample the display colour.
+    /// @details Coordinates start at the top left of the rendered frame.
+    /// @param x Column in device pixels.
+    /// @param y Row in device pixels.
+    /// @return Display-encoded RGBA bytes, all zero outside the target.
     glm::u8vec4 pixel(int x, int y) const;
-    /// Borrow the GL colour texture until resize or destruction.
+
+    /// @brief Access the rendered colour texture.
+    /// @details The caller may sample the borrowed texture until resize or destruction.
+    /// @return OpenGL texture name.
     unsigned texture() const;
-    /// Scale the last frame to the default framebuffer.
+
+    /// @brief Present the most recent render.
+    /// @details Linearly scales the colour attachment into the default framebuffer.
+    /// @param width Destination width in device pixels.
+    /// @param height Destination height in device pixels.
     void present(int width, int height) const;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl; ///< Exclusive ownership of context-local resources.
 };
 }

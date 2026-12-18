@@ -30,7 +30,7 @@ bool Registry::wantsMouseLook(const World& world) const
 
 void Registry::addSystem(std::string key, System system)
 {
-    if (key.empty() || !system || std::ranges::any_of(m_systems, [&](const auto& entry) { return entry.first == key; }))
+    if (key.empty() || !system || std::ranges::any_of(m_systems, [&](const std::pair<std::string, System>& entry) { return entry.first == key; }))
         throw std::invalid_argument("Invalid or duplicate system: " + key);
     m_systems.emplace_back(std::move(key), std::move(system));
 }
@@ -53,21 +53,21 @@ void Simulation::play(const World& source, const Registry& registry)
     *this = std::move(candidate);
 }
 
-/// A script retains state while its entity, slot and key match. Copy parameters
-/// before dispatch so a callback editing its own entity cannot invalidate them.
+// A script retains state while its entity, slot and key match. Copy parameters
+// before dispatch so a callback editing its own entity cannot invalidate them.
 void Simulation::bind()
 {
-    std::erase_if(m_instances, [this](auto& pair) {
+    std::erase_if(m_instances, [this](const std::pair<const Id, std::vector<Instance>>& pair) {
         return !m_world->contains(pair.first) || m_world->at(pair.first).scripts.empty();
     });
     for (auto& [id, entity] : m_world->entities()) {
         if (entity.scripts.empty())
             continue;
-        auto& slots = m_instances[id];
+        std::vector<Instance>& slots = m_instances[id];
         slots.resize(entity.scripts.size());
         for (size_t i = 0; i < slots.size(); ++i) {
-            auto& script = entity.scripts[i];
-            auto& slot = slots[i];
+            const Script& script = entity.scripts[i];
+            Instance& slot = slots[i];
             if (!slot.tick || slot.key != script.key) {
                 slot.tick = m_prototypes.at(script.key);
                 slot.key = script.key;
@@ -112,19 +112,19 @@ void Simulation::step(glm::vec3 input, Controls controls)
 void Simulation::update(glm::vec3 input, Controls controls)
 {
     Step tick { input, m_ticks * Step::seconds, glm::mat3(1), controls };
-    for (auto& system : m_systems)
+    for (System& system : m_systems)
         system(*m_world, tick);
     bind();
     for (auto& [id, slots] : m_instances) {
         if (!m_world->visible(id))
             continue;
-        auto entityStep = tick;
-        if (auto parent = m_world->parent(id)) {
+        Step entityStep = tick;
+        if (Id parent = m_world->parent(id)) {
             // The determinant can underflow in float even for an invertible parent.
-            auto basis = glm::dmat3(m_world->matrix(parent));
+            glm::dmat3 basis(m_world->matrix(parent));
             entityStep.worldToParent = glm::mat3(glm::inverse(basis));
         }
-        for (auto& slot : slots)
+        for (Instance& slot : slots)
             slot.tick(m_world->at(id), slot.parameters, entityStep);
     }
     ++m_ticks;

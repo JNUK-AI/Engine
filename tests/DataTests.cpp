@@ -5,29 +5,36 @@
 #include <sstream>
 #include <unistd.h>
 
-/** @file Exercises the data contracts shared by the player and editor. */
+/// @file
+/// @brief Exercises the data contracts shared by the player and editor.
 using namespace Engine;
 
+/// @brief Import a convex OBJ face.
+/// @details Checks triangulation and relative vertex indexing in memory.
 TEST(Assets, ReadsConvexObjFacesAndRelativeReferences)
 {
     std::istringstream source("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf -4/1 -3/2 -2/3 -1/4 # quad\n");
-    auto mesh = readObj(source);
+    Mesh mesh = readObj(source);
     ASSERT_EQ(mesh->size(), 6u);
     EXPECT_FLOAT_EQ(mesh->front().normal.z, 1);
 }
 
+/// @brief Check invalid OBJ input.
+/// @details Exercises empty streams, malformed references and degenerate faces.
 TEST(Assets, RejectsEmptyMalformedAndDegenerateMeshes)
 {
-    for (auto face : { "", "f 1 2", "f 1 2 4", "f 1 2 0", "f 1 1 2", "f 1a 2 3", "v nan 0 0", "f -4 -3 -2" }) {
+    for (const char* face : { "", "f 1 2", "f 1 2 4", "f 1 2 0", "f 1 1 2", "f 1a 2 3", "v nan 0 0", "f -4 -3 -2" }) {
         std::istringstream source(std::string("v 0 0 0\nv 1 0 0\nv 0 1 0\n") + face);
         EXPECT_THROW(readObj(source), std::runtime_error) << face;
     }
 }
 
+/// @brief Reject invalid polygon boundaries.
+/// @details Exercises shapes that cannot be safely triangulated as a convex fan.
 TEST(Assets, RejectsInvalidPolygonsBeforeTriangulation)
 {
     const char* points = "v 0 0 0\nv 3 0 0\nv 3 3 0\nv 0 3 0\nv 1 1 0\nv 0 3 1\n";
-    for (auto indices : { "1 2 5 4", "1 3 2 4", "1 2 3 6", "1 2 3 4 2 3 4" }) {
+    for (const char* indices : { "1 2 5 4", "1 3 2 4", "1 2 3 6", "1 2 3 4 2 3 4" }) {
         SCOPED_TRACE(indices);
         std::istringstream source(std::string(points) + "f " + indices);
         EXPECT_THROW(readObj(source), std::runtime_error);
@@ -40,48 +47,61 @@ TEST(Assets, RejectsInvalidPolygonsBeforeTriangulation)
     EXPECT_EQ(readObj(straightEdge)->size(), 6u);
 }
 
+/// @brief Check normal generation at different scales.
+/// @details Compares winding and unit length across extreme coordinate magnitudes.
 TEST(Assets, PreservesWindingAndUnitNormalsAcrossCoordinateScales)
 {
-    for (auto size : { "1e-12", "1", "1e12" }) {
+    for (const char* size : { "1e-12", "1", "1e12" }) {
         SCOPED_TRACE(size);
         std::stringstream source;
         source << "v 0 0 0\nv " << size << " 0 0\nv " << size << ' ' << size << " 0\nv 0 " << size << " 0\nf 4 3 2 1";
-        auto mesh = readObj(source);
+        Mesh mesh = readObj(source);
         ASSERT_EQ(mesh->size(), 6u);
-        for (auto& vertex : *mesh)
+        for (const Vertex& vertex : *mesh)
             EXPECT_FLOAT_EQ(vertex.normal.z, -1);
     }
 }
 
+/// @brief Inspect built-in mesh normals.
+/// @details Checks primitive vertices for finite directions with nonzero length.
 TEST(Assets, PrimitivesContainFiniteNonzeroNormals)
 {
     Registry registry;
-    for (auto key : { "Cube", "Sphere", "Plane", "Cylinder" }) {
-        auto mesh = registry.mesh(key);
+    for (const char* key : { "Cube", "Sphere", "Plane", "Cylinder" }) {
+        Mesh mesh = registry.mesh(key);
         ASSERT_GT(mesh->size(), 0u);
         EXPECT_EQ(mesh->size() % 3, 0u);
-        for (auto& vertex : *mesh)
+        for (const Vertex& vertex : *mesh)
             EXPECT_NEAR(glm::length(vertex.normal), 1, .0001);
     }
 }
 
-/** Owns an isolated project directory for each test. */
+/// @brief Isolate filesystem persistence checks.
+/// @details Each test owns a temporary project directory and an independent registry.
 class Persistence : public testing::Test {
 protected:
-    std::filesystem::path root = std::filesystem::temp_directory_path() / ("engine-tests-" + std::to_string(getpid()));
-    std::filesystem::path file = root / "test.world";
-    Registry registry;
+    std::filesystem::path root = std::filesystem::temp_directory_path() / ("engine-tests-" + std::to_string(getpid())); ///< Isolated test directory.
+    std::filesystem::path file = root / "test.world"; ///< Default project destination.
+    Registry registry; ///< Definitions used during reload.
+
+    /// @brief Create the fixture directory.
+    /// @details Fails the test if a new isolated directory cannot be created.
     void SetUp() override { ASSERT_TRUE(std::filesystem::create_directory(root)); }
+
+    /// @brief Clean up fixture files.
+    /// @details Removes the temporary directory and the projects and linked assets created inside it.
     void TearDown() override { std::filesystem::remove_all(root); }
 };
 
+/// @brief Round-trip an authored scene.
+/// @details Reloads hierarchy, components and a linked asset from a temporary project.
 TEST_F(Persistence, RoundTripHierarchyComponentsAndLinkedAssets)
 {
     registry.addBehaviour("Drive", { { "speed", 3 } }, [](Entity&, const Parameters&, const Step&) { });
     World world;
     world.erase(world.create("removed"));
-    auto id = world.create("Box: 1");
-    auto& original = world.at(id);
+    Id id = world.create("Box: 1");
+    Entity& original = world.at(id);
     original.surface = registry.surface("Cube");
     original.surface->roughness = .25f;
     original.transform.rotation.x = 43;
@@ -89,13 +109,13 @@ TEST_F(Persistence, RoundTripHierarchyComponentsAndLinkedAssets)
     original.light = Light { { 1, .2f, .1f }, 4 };
     original.scripts.push_back(registry.script("Drive"));
     original.scripts.front().parameters.at("speed") = 19;
-    auto child = world.create("asset");
+    Id child = world.create("asset");
     world.reparent(child, id);
     std::ofstream(root / "part.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     world.at(child).surface = importObj(root / "part.obj");
     world.at(child).enabled = false;
     saveProject(file, world);
-    auto loaded = loadProject(file, registry);
+    World loaded = loadProject(file, registry);
     EXPECT_EQ(loaded.at(id), original);
     EXPECT_FALSE(loaded.at(child).enabled);
     EXPECT_EQ(loaded.parent(child), id);
@@ -107,33 +127,39 @@ TEST_F(Persistence, RoundTripHierarchyComponentsAndLinkedAssets)
     EXPECT_EQ(contents.str().find(root.string()), std::string::npos);
 }
 
+/// @brief Protect a live world on load failure.
+/// @details Attempts to replace it with a malformed project and checks the original state.
 TEST_F(Persistence, InvalidFileCannotReplaceLiveWorld)
 {
     World live;
-    auto id = live.create("keep");
-    for (auto data : { "", "version: 97\nentities: []", "version: 1\nentities: [{}", "version: 1\nentities: [{id: 0}]", "version: 1\nentities: [{id: 1, name: A, parent: 1}]" }) {
+    Id id = live.create("keep");
+    for (const char* data : { "", "version: 97\nentities: []", "version: 1\nentities: [{}", "version: 1\nentities: [{id: 0}]", "version: 1\nentities: [{id: 1, name: A, parent: 1}]" }) {
         std::ofstream(file) << data;
         EXPECT_THROW(live = loadProject(file, registry), std::exception);
         EXPECT_EQ(live.at(id).name, "keep");
     }
 }
 
+/// @brief Protect the destination on validation failure.
+/// @details Attempts an invalid save over an existing file and checks its contents.
 TEST_F(Persistence, InvalidSavePreservesExistingFile)
 {
     World world;
-    auto id = world.create("keep");
+    Id id = world.create("keep");
     saveProject(file, world);
     world.at(id).transform.scale.x = 0;
     EXPECT_THROW(saveProject(file, world), std::exception);
     EXPECT_EQ(loadProject(file, registry).at(id).transform.scale.x, 1);
 }
 
+/// @brief Verify atomic file replacement.
+/// @details A hard link retains the old contents while the destination resolves to the new project.
 TEST_F(Persistence, PublishReplacesTheDirectoryEntryAndPreservesTheOldFile)
 {
     World world;
-    auto id = world.create("original");
+    Id id = world.create("original");
     saveProject(file, world);
-    auto old = root / "previous.world";
+    std::filesystem::path old = root / "previous.world";
     std::filesystem::create_hard_link(file, old);
     world.at(id).name = "updated";
     saveProject(file, world);
@@ -142,6 +168,8 @@ TEST_F(Persistence, PublishReplacesTheDirectoryEntryAndPreservesTheOldFile)
     EXPECT_EQ(loadProject(file, registry).at(id).name, "updated");
 }
 
+/// @brief Check frame extraction through a hierarchy.
+/// @details Exercises inherited visibility and composed transforms for scene components.
 TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
 {
     Registry registry;
@@ -149,14 +177,14 @@ TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
     View fallback;
     fallback.eye.x = 10;
     EXPECT_EQ(extract(world, fallback).view.eye.x, 10);
-    auto root = world.create("camera");
+    Id root = world.create("camera");
     world.at(root).camera.emplace();
     world.at(root).transform.position.z = 6;
-    auto box = world.create("box");
+    Id box = world.create("box");
     world.reparent(box, root);
     world.at(box).surface = registry.surface("Cube");
     world.at(box).light.emplace();
-    auto frame = extract(world, fallback);
+    Frame frame = extract(world, fallback);
     ASSERT_EQ(frame.draws.size(), 1u);
     EXPECT_EQ(frame.draws[0].id, box);
     EXPECT_EQ(frame.draws[0].model[3].z, 6);
@@ -168,38 +196,42 @@ TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
     EXPECT_EQ(extract(world, fallback).view.eye.x, 10);
 }
 
+/// @brief Check frame ownership and camera conventions.
+/// @details Examines geometry lifetime, vertical field of view and negative-Z projection.
 TEST(Extraction, FrameRetainsGeometryAndUsesVerticalDegreesAndNegativeZ)
 {
     World world;
-    auto id = world.create("camera");
+    Id id = world.create("camera");
     world.at(id).camera = Lens { 90 };
     world.at(id).transform.rotation.y = 90;
-    auto second = world.create("second");
+    Id second = world.create("second");
     world.at(second).camera = Lens { 45 };
     world.at(second).surface = Registry().surface("Cube");
-    auto frame = extract(world, { });
+    Frame frame = extract(world, { });
     world.erase(second);
     ASSERT_EQ(frame.draws.size(), 1u);
     ASSERT_TRUE(frame.draws.front().surface.mesh);
     EXPECT_EQ(frame.draws.front().surface.mesh->size(), 36u);
     EXPECT_NEAR(frame.view.target.x, -1, .0001);
     EXPECT_NEAR(frame.view.target.z, 0, .0001);
-    auto projection = frame.view.projection(2);
+    glm::mat4 projection = frame.view.projection(2);
     EXPECT_NEAR(projection[0][0], .5f, .0001);
     EXPECT_NEAR(projection[1][1], 1, .0001);
     EXPECT_EQ(extract(world, View(), false).view.verticalFov, View().verticalFov);
 }
 
+/// @brief Reject unresolved project dependencies.
+/// @details Exercises cyclic hierarchy data, unavailable modules and broken asset links.
 TEST_F(Persistence, RejectsCyclesMissingModulesAndBrokenLinks)
 {
     World world;
-    auto id = world.create("root");
-    auto child = world.create("child");
+    Id id = world.create("root");
+    Id child = world.create("child");
     world.reparent(child, id);
     saveProject(file, world);
     std::ifstream saved(file);
     std::string contents(std::istreambuf_iterator<char>(saved), { });
-    auto pos = contents.find("parent: 0");
+    size_t pos = contents.find("parent: 0");
     ASSERT_NE(pos, std::string::npos);
     contents.replace(pos, 9, "parent: 2");
     std::ofstream(file) << contents;
@@ -216,20 +248,24 @@ TEST_F(Persistence, RejectsCyclesMissingModulesAndBrokenLinks)
     EXPECT_THROW(loadProject(file, registry), std::runtime_error);
 }
 
+/// @brief Round-trip a blank project.
+/// @details Checks that loading an empty world leaves the entity table empty.
 TEST_F(Persistence, SaveAndLoadEmptyWorld)
 {
     saveProject(file, World());
     EXPECT_TRUE(loadProject(file, registry).entities().empty());
 }
 
+/// @brief Preserve shared OBJ storage.
+/// @details Checks that repeated references resolve to the same mesh after a reload.
 TEST_F(Persistence, SharedAssetStaysSharedAfterLoad)
 {
     World world;
-    auto id = world.create("asset");
+    Id id = world.create("asset");
     std::ofstream(root / "mesh.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     world.at(id).surface = importObj(root / "mesh.obj");
-    auto other = world.duplicate(id);
+    Id other = world.duplicate(id);
     saveProject(file, world);
-    auto loaded = loadProject(file, registry);
+    World loaded = loadProject(file, registry);
     EXPECT_EQ(loaded.at(id).surface->mesh, loaded.at(other).surface->mesh);
 }

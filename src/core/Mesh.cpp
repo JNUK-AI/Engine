@@ -9,21 +9,36 @@
 
 namespace Engine {
 namespace {
+    /// @brief Represent a mesh position or direction.
+    /// @details Primitive generators and OBJ decoding use the same three-component object space.
     using Point = glm::vec3;
+
+    /// @brief Accumulate mesh vertices before publication.
+    /// @details Every consecutive triple defines one independently shaded triangle.
     using Triangles = std::vector<Vertex>;
 
-    /// Float cross products can underflow or overflow even for finite OBJ coordinates.
+    /// @brief Append a triangle with a flat normal.
+    /// @details Computes the cross product in double precision to reduce overflow and underflow. Degenerate
+    /// faces throw std::runtime_error.
+    /// @param out Vertex buffer to extend.
+    /// @param a First position.
+    /// @param b Second position.
+    /// @param c Third position completing the winding.
     void triangle(Triangles& out, Point a, Point b, Point c)
     {
-        auto cross = glm::cross(glm::dvec3(b) - glm::dvec3(a), glm::dvec3(c) - glm::dvec3(a));
-        auto area = glm::length(cross);
+        glm::dvec3 cross = glm::cross(glm::dvec3(b) - glm::dvec3(a), glm::dvec3(c) - glm::dvec3(a));
+        double area = glm::length(cross);
         if (!(area > 0) || !std::isfinite(area))
             throw std::runtime_error("Invalid or degenerate triangle");
         Point normal(cross / area);
         out.insert(out.end(), { { a, normal }, { b, normal }, { c, normal } });
     }
 
-    /// A fan is valid only for a planar, convex boundary traversed once.
+    /// @brief Triangulate a validated polygon boundary.
+    /// @details Checks planarity, convexity and traversal before constructing a fan. Rejects invalid faces
+    /// with std::runtime_error.
+    /// @param out Destination triangle list.
+    /// @param face Ordered polygon positions in either winding.
     void triangulate(Triangles& out, const std::vector<Point>& face)
     {
         if (face.size() < 3)
@@ -41,15 +56,15 @@ namespace {
         }
         if (glm::length(area) == 0)
             throw std::runtime_error("Degenerate face");
-        auto normal = glm::normalize(area);
+        glm::dvec3 normal = glm::normalize(area);
         double turning = 0;
         std::vector<Point> corners;
         for (size_t i = 0; i < face.size(); ++i) {
-            auto point = offset(i);
+            glm::dvec3 point = offset(i);
             if (std::abs(glm::dot(normal, point)) > extent * 1e-6)
                 throw std::runtime_error("Nonplanar face");
-            auto incoming = point - offset(i ? i - 1 : face.size() - 1);
-            auto outgoing = offset((i + 1) % face.size()) - point;
+            glm::dvec3 incoming = point - offset(i ? i - 1 : face.size() - 1);
+            glm::dvec3 outgoing = offset((i + 1) % face.size()) - point;
             double cross = glm::dot(normal, glm::cross(incoming, outgoing));
             double dot = glm::dot(incoming, outgoing);
             if (cross < 0 || (cross == 0 && dot <= 0))
@@ -66,41 +81,57 @@ namespace {
             triangle(out, corners[0], corners[i - 1], corners[i]);
     }
 
+    /// @brief Split a quadrilateral into triangles.
+    /// @details Preserves the winding supplied by the primitive generator.
+    /// @param out Destination triangle list.
+    /// @param a First corner.
+    /// @param b Second corner.
+    /// @param c Third corner.
+    /// @param d Fourth corner.
     void quad(Triangles& out, Point a, Point b, Point c, Point d)
     {
         triangle(out, a, b, c);
         triangle(out, a, c, d);
     }
 
-    /// Generate six outward-facing unit faces from three orthogonal bases.
+    /// @brief Build a unit cube.
+    /// @details Expands three orthogonal bases into six outward-facing squares.
+    /// @return Shared triangle list centred at the origin.
     Mesh cube()
     {
         auto data = std::make_shared<Triangles>();
         glm::mat3 axes(.5f);
         for (int i = 0; i < 3; ++i) {
             for (float sign : { -1.f, 1.f }) {
-                auto n = axes[i] * sign;
-                auto a = axes[(i + 1) % 3] * sign;
-                auto b = axes[(i + 2) % 3];
+                glm::vec3 n = axes[i] * sign;
+                glm::vec3 a = axes[(i + 1) % 3] * sign;
+                Point b = axes[(i + 2) % 3];
                 quad(*data, n - a - b, n + a - b, n + a + b, n - a + b);
             }
         }
         return data;
     }
 
+    /// @brief Sample a circle in the XZ plane.
+    /// @details A full revolution spans 48 equal angular steps.
+    /// @param slice Angular step measured from positive X.
+    /// @return Unit direction toward the selected rim point.
     Point radial(int slice)
     {
         float angle = slice * glm::two_pi<float>() / 48;
         return { std::cos(angle), 0, std::sin(angle) };
     }
 
+    /// @brief Build a closed unit cylinder.
+    /// @details Joins two rings of radius 0.5 around the Y axis and caps both ends.
+    /// @return Shared triangles for the side wall and both caps.
     Mesh cylinder()
     {
         auto data = std::make_shared<Triangles>();
         Point top(0, .5f, 0);
         for (int i = 0; i < 48; ++i) {
-            auto a = radial(i) * .5f;
-            auto b = radial(i + 1) * .5f;
+            glm::vec3 a = radial(i) * .5f;
+            glm::vec3 b = radial(i + 1) * .5f;
             quad(*data, a - top, a + top, b + top, b - top);
             triangle(*data, top, b + top, a + top);
             triangle(*data, -top, a - top, b - top);
@@ -108,12 +139,16 @@ namespace {
         return data;
     }
 
+    /// @brief Build a smooth unit-diameter sphere.
+    /// @details Samples longitude and latitude with radial normals and omits degenerate triangles at the
+    /// poles.
+    /// @return Shared sphere vertices centred at the origin.
     Mesh sphere()
     {
         auto data = std::make_shared<Triangles>();
         auto point = [](int i, int j) {
             float angle = (j - 12) * glm::pi<float>() / 24;
-            auto n = radial(i) * std::cos(angle) + Point(0, std::sin(angle), 0);
+            glm::vec3 n = radial(i) * std::cos(angle) + Point(0, std::sin(angle), 0);
             return Vertex { n * .5f, n };
         };
         for (int i = 0; i < 48; ++i) {
@@ -127,13 +162,18 @@ namespace {
         return data;
     }
 
-    /// OBJ positions are one-based, or count backwards from the vertices seen so far.
+    /// @brief Resolve an OBJ face position index.
+    /// @details Positive indices start at one. Negative indices count from the current end. Invalid
+    /// references throw std::runtime_error.
+    /// @param points Positions read so far.
+    /// @param token Face token, optionally including UV and normal indices.
+    /// @return Object-space position referenced by the token.
     Point position(const std::vector<Point>& points, std::string_view token)
     {
-        auto digits = token.substr(0, token.find('/'));
+        std::string_view digits = token.substr(0, token.find('/'));
         long index = 0;
-        auto end = digits.data() + digits.size();
-        auto result = std::from_chars(digits.data(), end, index);
+        const char* end = digits.data() + digits.size();
+        std::from_chars_result result = std::from_chars(digits.data(), end, index);
         if (result.ec != std::errc() || result.ptr != end || !index)
             throw std::runtime_error("Invalid position index");
         long offset = index < 0 ? static_cast<long>(points.size()) + index : index - 1;
@@ -157,7 +197,7 @@ void Registry::addMesh(std::string key, Mesh mesh)
 {
     if (key.empty() || !mesh || mesh->empty() || mesh->size() % 3)
         throw std::invalid_argument("Expected a named triangle list");
-    for (const auto& vertex : *mesh) {
+    for (const Vertex& vertex : *mesh) {
         glm::vec4 paint(vertex.tint, vertex.unlit);
         if (!glm::all(glm::greaterThanEqual(paint, glm::vec4(0))) || !glm::all(glm::lessThanEqual(paint, glm::vec4(1))))
             throw std::invalid_argument("Invalid vertex colour");

@@ -8,14 +8,14 @@ void extendProject(Registry& registry)
     using namespace Courageous;
     Geometry mesh;
     Passage path;
-    auto crewPorts = crewPortholes();
+    Portholes crewPorts = crewPortholes();
     hull(mesh, crewPorts);
     mesh.publish(registry, "Courageous hull");
     landingArea(mesh);
     mesh.publish(registry, "Flight deck");
     lift(mesh);
     mesh.publish(registry, "Aircraft lift");
-    for (auto level : { upper, lower }) {
+    for (float level : { upper, lower }) {
         bool top = level == upper;
         plating(mesh, top ? rgb(0x68777a) : rgb(0x556568), level, { -hangarHalf, hangarHalf, hangarFore, hangarAft });
         mesh.publish(registry, top ? "Upper hangar" : "Lower hangar");

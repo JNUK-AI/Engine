@@ -2,14 +2,21 @@
 #include "Geometry.h"
 
 namespace Courageous {
-// A single station list registers the inboard lining, outer plating and glass.
+/// @brief Align portholes across multiple skins.
+/// @details The lining, outer plate and glazed sleeves share one ordered list of stations.
 struct Portholes {
-    float y;
-    float aperture;
-    std::vector<float> stations;
+    float y; ///< Height of the row centre in metres.
+    float aperture; ///< Clear radius in metres.
+    std::vector<float> stations; ///< Longitudinal centres in ascending order, in metres.
 
-    // Cut a strip of plate between two vertical edges, following the hull's
-    // taper in X. The corners of each cutout sit under the circular flange.
+    /// @brief Cut openings in a tapered vertical plate.
+    /// @details Interpolates the side position along the hull and leaves rectangular apertures covered at the
+    /// corners by flanges.
+    /// @param g Mesh receiving the plate.
+    /// @param paint Surface tint.
+    /// @param fore Forward lower corner.
+    /// @param aft Aft lower corner.
+    /// @param top Absolute upper elevation in metres.
     void plate(Geometry& g, Colour paint, Point fore, Point aft, float top) const
     {
         auto at = [&](float z) {
@@ -24,7 +31,7 @@ struct Portholes {
         float cut = aperture + .002f;
         strip(fore, aft, fore.y, y - cut);
         strip(fore, aft, y + cut, top);
-        auto start = fore;
+        Point start = fore;
         for (float z : stations) {
             if (z <= fore.z || z >= aft.z)
                 continue;
@@ -34,8 +41,13 @@ struct Portholes {
         strip(start, aft, y - cut, y + cut);
     }
 
-    // One hollow sleeve from the passage to the open air. The flanges
-    // cover the cutout diagonals and hold the edges of the single pane.
+    /// @brief Fit a glazed sleeve through an opening.
+    /// @details A hollow barrel and two flanges surround one translucent pane, preserving a clear sightline.
+    /// @param g Mesh receiving the fitting.
+    /// @param side Sign of the X axis used for both face coordinates.
+    /// @param z Longitudinal centre in metres.
+    /// @param inside First face coordinate before applying the side sign.
+    /// @param outside Second face coordinate along the same axis.
     void fit(Geometry& g, float side, float z, float inside, float outside) const
     {
         Point centre(side * inside, y, z);
@@ -48,7 +60,7 @@ struct Portholes {
             return Point(0, std::sin(angle), std::cos(angle));
         };
         for (int i = 0; i < segments; ++i) {
-            auto a = radial(i), b = radial(i + 1);
+            Point a = radial(i), b = radial(i + 1);
             auto band = [&](Colour paint, float x1, float r1, float x2, float r2) {
                 Point p = centre + out * x1, q = centre + out * x2;
                 g.quad(paint, p + a * r1, p + b * r1, q + b * r2, q + a * r2);
@@ -61,7 +73,7 @@ struct Portholes {
             band(steel, depth, aperture, depth, rim);
             band(dark, depth, rim, depth - .1f, rim);
             if (i % 4 == 2) {
-                auto bolt = centre + a * (aperture * 1.34f);
+                Point bolt = centre + a * (aperture * 1.34f);
                 g.tube(brass, bolt + out * .002f, bolt - out * .009f, aperture * .055f, 6);
             }
         }
@@ -70,6 +82,9 @@ struct Portholes {
     }
 };
 
+/// @brief Lay out the crew accommodation portholes.
+/// @details Offsets stations at bulkheads and hull joints to keep the sleeves clear.
+/// @return Eye-height row shared by the hull and interior walls.
 inline Portholes crewPortholes()
 {
     Portholes row { mess + eyes, .12f, { } };

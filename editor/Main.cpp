@@ -11,17 +11,18 @@ namespace {
 using namespace Studio;
 namespace UI = ImGui;
 
-/// Use system typography on Fedora with ImGui's built-in font as a portable fallback.
+/// @brief Configure the editor appearance.
+/// @details Loads system typography when available and retains ImGui’s built-in font as a fallback.
 void theme()
 {
-    auto& io = UI::GetIO();
+    ImGuiIO& io = UI::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
     io.IniFilename = nullptr;
     const char* font = "/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf";
     if (fs::exists(font))
         io.Fonts->AddFontFromFileTTF(font, 17.f);
-    auto& style = UI::GetStyle();
+    ImGuiStyle& style = UI::GetStyle();
     style.FrameRounding = 4;
     style.PopupRounding = 6;
     style.GrabRounding = 3;
@@ -31,7 +32,7 @@ void theme()
     style.ItemSpacing = { 8, 7 };
     style.WindowMinSize = { 165, 110 };
     style.ScrollbarSize = 12;
-    auto* colors = style.Colors;
+    ImVec4* colors = style.Colors;
     colors[ImGuiCol_Text] = { .88f, .90f, .93f, 1 };
     colors[ImGuiCol_TextDisabled] = { .59f, .64f, .70f, 1 };
     colors[ImGuiCol_WindowBg] = { .105f, .116f, .137f, 1 };
@@ -45,16 +46,20 @@ void theme()
     colors[ImGuiCol_Tab] = colors[ImGuiCol_TabDimmed] = colors[ImGuiCol_MenuBarBg];
     colors[ImGuiCol_TabSelected] = colors[ImGuiCol_TabDimmedSelected] = colors[ImGuiCol_FrameBg];
     colors[ImGuiCol_Header] = { .12f, .31f, .305f, 1 };
-    for (auto slot : { ImGuiCol_ButtonHovered, ImGuiCol_HeaderHovered, ImGuiCol_TabHovered, ImGuiCol_FrameBgHovered })
+    for (ImGuiCol_ slot : { ImGuiCol_ButtonHovered, ImGuiCol_HeaderHovered, ImGuiCol_TabHovered, ImGuiCol_FrameBgHovered })
         colors[slot] = { .19f, .36f, .39f, 1 };
-    for (auto slot : { ImGuiCol_ButtonActive, ImGuiCol_HeaderActive, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrabActive })
+    for (ImGuiCol_ slot : { ImGuiCol_ButtonActive, ImGuiCol_HeaderActive, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrabActive })
         colors[slot] = { .13f, .50f, .46f, 1 };
-    for (auto slot : { ImGuiCol_CheckMark, ImGuiCol_TabSelectedOverline, ImGuiCol_SliderGrab, ImGuiCol_TabDimmedSelectedOverline })
+    for (ImGuiCol_ slot : { ImGuiCol_CheckMark, ImGuiCol_TabSelectedOverline, ImGuiCol_SliderGrab, ImGuiCol_TabDimmedSelectedOverline })
         colors[slot] = { .33f, .87f, .74f, 1 };
 }
 
-/// Shut down UI backends while their window and GL context are still alive.
+/// @brief Manage the desktop UI backends.
+/// @details The UI must shut down while the host window and graphics context remain alive.
 struct Interface {
+    /// @brief Initialize the ImGui session.
+    /// @details Binds the SDL and OpenGL backends to the desktop host.
+    /// @param desktop Host whose window and current context outlive the session.
     explicit Interface(const Desktop& desktop)
     {
         IMGUI_CHECKVERSION();
@@ -64,6 +69,8 @@ struct Interface {
         ImGui_ImplOpenGL3_Init("#version 330 core");
     }
 
+    /// @brief Release UI resources.
+    /// @details Shuts down both platform backends before destroying the ImGui context.
     ~Interface()
     {
         ImGui_ImplOpenGL3_Shutdown();
@@ -72,6 +79,10 @@ struct Interface {
     }
 };
 
+/// @brief Drain pending SDL events.
+/// @details Forwards input to the UI and camera while routing drops and shutdown through editor guards.
+/// @param editor Editor receiving file and lifecycle commands.
+/// @param desktop Desktop receiving focus and motion events.
 void events(Editor& editor, Desktop& desktop)
 {
     SDL_Event event;
@@ -88,10 +99,13 @@ void events(Editor& editor, Desktop& desktop)
     }
 }
 
-/// Feed the normal shortcut pipeline with distinct press and release frames.
+/// @brief Replay smoke-test input.
+/// @details Feeds the normal shortcut and pointer paths with distinct press and release frames.
+/// @param frame Zero-based automation frame.
+/// @param center Last viewport centre in screen coordinates.
 void automate(int frame, ImVec2 center)
 {
-    auto& io = UI::GetIO();
+    ImGuiIO& io = UI::GetIO();
     if (frame >= 17 && frame <= 24) {
         // Select the visible mesh, release, then drag the centre translation handle.
         float offset = std::clamp(frame - 21, 0, 2) * 24.f;
@@ -122,10 +136,13 @@ void automate(int frame, ImVec2 center)
     io.AddKeyEvent(keys[index], pressed);
 }
 
-/// Optional smoke diagnostics, captured before presentation in top-left order.
+/// @brief Write optional smoke-test screenshots.
+/// @details Reads selected frames before presentation and writes top-down PPM files under ENGINE_CAPTURE_DIR.
+/// @param size Drawable dimensions in pixels.
+/// @param frame Replay frame used for selection and naming.
 void capture(glm::ivec2 size, int frame)
 {
-    auto directory = std::getenv("ENGINE_CAPTURE_DIR");
+    char* directory = std::getenv("ENGINE_CAPTURE_DIR");
     if (!directory || (frame != 2 && frame != 4 && frame != 10))
         return;
     std::vector<unsigned char> pixels(size.x * size.y * 3);
@@ -145,7 +162,7 @@ void Editor::checkSmoke(int frame) const
     bool hasCube = frame >= 3 && (frame < 5 || frame >= 7);
     bool playing = frame >= 9 && frame < 13;
     bool paused = frame >= 11 && frame < 13;
-    auto& draft = m_document.draft();
+    const World& draft = m_document.draft();
     if (draft.entities().size() != (hasCube ? 1u : 0u))
         throw std::runtime_error("Unexpected entity count at frame " + std::to_string(frame));
     if (frame >= 19 && !m_selected)
@@ -160,11 +177,16 @@ void Editor::checkSmoke(int frame) const
 }
 }
 
-/// Desktop editor entry. No content is created unless requested by the user or smoke test.
+/// @brief Run the desktop or hidden editor.
+/// @details Starts empty unless a launch path or automation fixture is supplied. Diagnostics go to standard
+/// error.
+/// @param argc Argument count including the executable.
+/// @param argv Command line with optional mode and project path.
+/// @return Zero on success, one on failure or two for invalid usage.
 int main(int argc, char** argv)
 try {
     using namespace Studio;
-    auto option = argc > 1 ? std::string_view(argv[1]) : std::string_view();
+    std::string_view option = argc > 1 ? std::string_view(argv[1]) : std::string_view();
     bool smoke = argc == 3 && option == "--smoke";
     bool hidden = option == "--mcp-headless";
     bool controlled = hidden || option == "--mcp";
@@ -189,12 +211,15 @@ try {
         editor.serveHidden();
         return 0;
     }
+
+    /// @brief Measure interactive frame intervals.
+    /// @details Uses a monotonic clock so wall-clock adjustments cannot change elapsed frame time.
     using Clock = std::chrono::steady_clock;
-    auto last = Clock::now();
+    Clock::time_point last = Clock::now();
     for (int frame = 0; !editor.closed() && (!smoke || frame < 33); ++frame) {
         events(editor, desktop);
         // The captured pointer must not activate the toolbar or editor panels.
-        constexpr auto mouseFlags = ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange;
+        constexpr ImGuiConfigFlags mouseFlags = ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange;
         if (desktop.mouseLook())
             UI::GetIO().ConfigFlags |= mouseFlags;
         else
@@ -205,12 +230,12 @@ try {
             automate(frame, editor.viewportCenter());
         UI::NewFrame();
         ImGuizmo::BeginFrame();
-        auto now = Clock::now();
+        Clock::time_point now = Clock::now();
         double seconds = std::chrono::duration<double>(now - last).count();
         editor.draw(seconds, desktop);
         last = now;
         UI::Render();
-        auto size = desktop.size();
+        glm::ivec2 size = desktop.size();
         glViewport(0, 0, size.x, size.y);
         glClearColor(.1f, .1f, .12f, 1);
         glClear(GL_COLOR_BUFFER_BIT);

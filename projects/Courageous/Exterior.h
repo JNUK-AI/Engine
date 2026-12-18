@@ -2,10 +2,16 @@
 #include "Portholes.h"
 
 namespace Courageous {
-// Loft the hull through transverse stations. The bulged waterline is wider than
-// the original topsides. The anti-fouling below the boot stripe is visible in Edit.
+/// @brief Loft the hull through transverse stations.
+/// @details Joins the topsides, waterline bulges and submerged plating with openings aligned to the crew
+/// spaces.
+/// @param g Mesh receiving the shell.
+/// @param ports Crew porthole row shared with accommodation.
 inline void hull(Geometry& g, const Portholes& ports)
 {
+    /// @brief Specify one transverse hull section.
+    /// @details The rail and belt half-widths are mirrored about the centreline at the given longitudinal
+    /// station.
     struct Station {
         float z, rail, belt;
     };
@@ -21,9 +27,9 @@ inline void hull(Geometry& g, const Portholes& ports)
             return std::array<Point, 8> { { { shoulder, lower, s.z }, { shoulder, water + 2.3f, s.z }, { x * .975f, water + .55f, s.z }, { x, water, s.z },
                 { x * .99f, water - 1.f, s.z }, { x * .89f, water - 5, s.z }, { x * .63f, water - 7.75f, s.z }, { 0, water - 8.46f, s.z } } };
         };
-        auto a = section(stations[0]);
+        std::array<Point, 8> a = section(stations[0]);
         for (size_t i = 1; i < std::size(stations); ++i) {
-            auto b = section(stations[i]);
+            std::array<Point, 8> b = section(stations[i]);
             if (b[0].z > ports.stations.front() && a[0].z < ports.stations.back()) {
                 ports.plate(g, grey, a[1], b[1], lower);
                 for (float z : ports.stations) {
@@ -51,6 +57,11 @@ inline void hull(Geometry& g, const Portholes& ports)
     }
 }
 
+/// @brief Add a deck gun on a pedestal.
+/// @details Angles the barrel forward and outboard from the mounting.
+/// @param g Mesh receiving the gun.
+/// @param base Centre of the mounting foot.
+/// @param side Negative one for port, positive one for starboard.
 inline void mounting(Geometry& g, Point base, float side)
 {
     g.tube(dark, base, base + Point(0, .28f, 0), 1.2f, 16);
@@ -59,7 +70,9 @@ inline void mounting(Geometry& g, Point base, float side)
     g.tube(dark, base + Point(0, 1.52f, 0), base + Point(side * 3.48f, 2.32f, -2.24f), .16f, 12, .085f);
 }
 
-// Outboard gun platforms, davits and boats, seen over the deck edge.
+/// @brief Build the outboard fittings.
+/// @details Places gun platforms, davits and boats below the flight deck edge.
+/// @param g Mesh receiving the exterior details.
 inline void fittings(Geometry& g)
 {
     for (float side : { -1.f, 1.f }) {
@@ -76,10 +89,10 @@ inline void fittings(Geometry& g)
                 g.tube(steel, { x, -1.5f, end }, { x, upper - .8f, end }, .036f);
             }
             for (float edge : { -1.f, 1.f }) {
-                auto a = Point(x + edge * 1.32f, upper, z - 3.15f);
-                auto b = Point(x + edge * 1.18f, upper, z + 4.6f);
-                auto bow = Point(x, upper + .24f, z - 5.28f);
-                auto keel = Point(x, upper - 1.22f, z - 3.15f);
+                Point a(x + edge * 1.32f, upper, z - 3.15f);
+                Point b(x + edge * 1.18f, upper, z + 4.6f);
+                Point bow(x, upper + .24f, z - 5.28f);
+                Point keel(x, upper - 1.22f, z - 3.15f);
                 g.quad(grey, a, b, { x, upper - 1.22f, z + 4.6f }, keel);
                 g.triangle(pale, bow, a, keel);
                 g.tube(timber, a, b, .08f);
@@ -92,6 +105,10 @@ inline void fittings(Geometry& g)
     }
 }
 
+/// @brief Build the forward flying-off deck.
+/// @details Follows the tapered walking boundary from the hangar mouth toward the stem.
+/// @param g Mesh receiving plating and fittings.
+/// @param path Walking constraints for deck equipment.
 inline void forecastle(Geometry& g, Passage& path)
 {
     float tip = forecastleHalf(-110);
@@ -110,16 +127,19 @@ inline void forecastle(Geometry& g, Passage& path)
     g.quad(grey, { -tip, upper, -110 }, { tip, upper, -110 }, { 3, lower, -110 }, { -3, lower, -110 });
 }
 
-// A row of recessed windows between the sill and the underside of the roof.
-// The two side rows supply the shared corner posts.
+/// @brief Glaze a row of bridge windows.
+/// @details Eight recessed panes span the sill. Side rows provide the corner posts.
+/// @param g Mesh receiving frames and glass.
+/// @param start First end of the window run.
+/// @param end Other end, ordered so the cross product of the span and up points inward.
 inline void bridgeWindows(Geometry& g, Point start, Point end)
 {
     constexpr int count = 8;
     constexpr float post = .1f;
     constexpr float seal = .025f;
     constexpr float height = 2.5f - .96f;
-    auto across = glm::normalize(end - start);
-    auto inward = glm::cross(across, Point(0, 1, 0));
+    Point across = glm::normalize(end - start);
+    Point inward = glm::cross(across, Point(0, 1, 0));
     float pitch = glm::distance(start, end) / count;
     auto size = [&](float width, float h, float depth) {
         return glm::abs(across) * width + Point(0, h, 0) + glm::abs(inward) * depth;
@@ -127,11 +147,11 @@ inline void bridgeWindows(Geometry& g, Point start, Point end)
     if (across.z != 0)
         g.box(pale, start + Point(0, height / 2, 0), size(post, height, post));
     for (int i = 0; i < count; ++i) {
-        auto base = start + across * (i * pitch);
+        Point base = start + across * (i * pitch);
         if (across.z != 0 || i + 1 < count)
             g.box(pale, base + across * pitch + Point(0, height / 2, 0), size(post, height, post));
         float opening = pitch - post;
-        auto centre = base + across * (pitch / 2);
+        Point centre = base + across * (pitch / 2);
         for (float y : { seal / 2, height - seal / 2 })
             g.box(dark, centre + Point(0, y, 0), size(opening, seal, .065f));
         for (float side : { -1.f, 1.f })
@@ -143,6 +163,11 @@ inline void bridgeWindows(Geometry& g, Point start, Point end)
     }
 }
 
+/// @brief Enclose the island below the bridge.
+/// @details Cuts both skins of each side wall and fits a glazed sleeve through each aligned opening.
+/// @param g Mesh receiving the island walls.
+/// @param bottom Lower elevation in metres.
+/// @param top Upper elevation in metres.
 inline void islandWalls(Geometry& g, float bottom, float top)
 {
     Portholes ports { 1.82f, .215f, { } };
@@ -173,6 +198,11 @@ inline void islandWalls(Geometry& g, float bottom, float top)
     g.tube(signal, { 14.18f, 2.4f, -30.98f }, { 14.18f, 2.4f, 4.98f }, .055f);
 }
 
+/// @brief Build the island and wheelhouse.
+/// @details Combines the glazed bridge, instrument fittings, mast and funnel while keeping the stair entrance
+/// open.
+/// @param g Mesh receiving the superstructure.
+/// @param path Walking constraints for the island and bridge.
 inline void island(Geometry& g, Passage& path)
 {
     path.block(flight, 12, -13, 5, 36);
@@ -223,7 +253,7 @@ inline void island(Geometry& g, Passage& path)
     g.tube(brass, { 11, bridge + 1.16f, -29 }, { 11, bridge + 1.16f, -28.55f }, .13f, 16);
     Point hub(11, bridge + 1.16f, -28.67f);
     auto spoke = [](int i) {
-        auto phase = glm::two_pi<float>() * i / 24;
+        float phase = glm::two_pi<float>() * i / 24;
         return Point(std::cos(phase), std::sin(phase), 0);
     };
     for (int i = 0; i < 24; ++i) {
@@ -260,7 +290,7 @@ inline void island(Geometry& g, Passage& path)
     g.tube(steel, { 12, 14, -17 }, { 12, 15.65f, -17 }, 1.17f, 16);
     for (int i = 0; i < 24; ++i) {
         auto at = [&](int j, float y) {
-            auto angle = j * glm::two_pi<float>() / 24;
+            float angle = j * glm::two_pi<float>() / 24;
             return Point(12 + 2.38f * std::cos(angle), y, -5 + .1f * y + 5.28f * std::sin(angle));
         };
         for (auto [bottom, top] : { std::pair(3.2f, 12.f), std::pair(12.f, 14.6f) })
@@ -271,6 +301,9 @@ inline void island(Geometry& g, Passage& path)
     }
 }
 
+/// @brief Surround the ship with sea and sky.
+/// @details A deterministic wave grid meets the distant water below a graded horizon.
+/// @param g Mesh receiving the environment.
 inline void atlantic(Geometry& g)
 {
     constexpr float extent = 264;
@@ -282,7 +315,7 @@ inline void atlantic(Geometry& g)
         };
         // Meet the square wave grid at its perimeter, including the corners.
         auto edge = [&](int j) {
-            auto dir = point(j, 0, 1);
+            Point dir = point(j, 0, 1);
             return Point(0, water, 0) + dir * (extent / std::max(std::abs(dir.x), std::abs(dir.z)));
         };
         g.gradient(rgb(0xe0e1d7), rgb(0x78a8c8), point(i, water, 1250), point(i + 1, water, 1250), point(i + 1, 410, 1250), point(i, 410, 1250));
@@ -299,7 +332,7 @@ inline void atlantic(Geometry& g)
         float noise = std::sin(x * 71.718f + z * 89.381f) * 3745.63f;
         float fade = glm::smoothstep(90.f, 245.f, std::hypot(x, z));
         float crest = noise - std::floor(noise);
-        auto tint = glm::mix(rgb(0x123849), rgb(0x528399), crest * crest);
+        Colour tint = glm::mix(rgb(0x123849), rgb(0x528399), crest * crest);
         return glm::mix(tint, rgb(0x295466), fade);
     };
     for (float x = -extent; x < extent; x += 6) {

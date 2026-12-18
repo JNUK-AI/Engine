@@ -6,28 +6,47 @@
 
 namespace Engine::Tools {
 namespace {
+    /// @brief Require a valid operation precondition.
+    /// @details Throws std::invalid_argument with a client-facing diagnostic if the check fails.
+    /// @param ok Condition required for the operation.
+    /// @param reason Rejection message.
     void require(bool ok, const std::string& reason)
     {
         if (!ok)
             throw std::invalid_argument(reason);
     }
 
+    /// @brief Encode a three-component value.
+    /// @details Preserves the component order used for positions, angles and colours.
+    /// @param v Vector to serialize.
+    /// @return JSON array in X, Y, Z order.
     Json vector(glm::vec3 v)
     {
         return Json::array({ v.x, v.y, v.z });
     }
 
+    /// @brief Decode a validated coordinate triple.
+    /// @details Reads three numeric entries in display order and converts to single precision.
+    /// @param value Three-element JSON array.
+    /// @return Vector with matching X, Y and Z components.
     glm::vec3 coordinates(const Json& value)
     {
         return { value.at(0).get<float>(), value.at(1).get<float>(), value.at(2).get<float>() };
     }
 
+    /// @brief Select the world visible to model tools.
+    /// @details An active preview takes precedence over the authored draft even while paused.
+    /// @param target Host state to inspect.
+    /// @return Borrowed world valid until the session or document changes.
     const World& current(const ControlTarget& target)
     {
         return target.simulation.active() ? target.simulation.world() : target.document.draft();
     }
 
-    /// The runtime fallback deliberately matches the standalone player.
+    /// @brief Resolve the model inspection view.
+    /// @details During Play, camera extraction uses the same fallback as the standalone player.
+    /// @param target Host containing the editor and runtime views.
+    /// @return Current camera snapshot.
     View camera(const ControlTarget& target)
     {
         if (target.simulation.active())
@@ -35,10 +54,15 @@ namespace {
         return target.view;
     }
 
-    /// Return model-relevant values without reading linked files or exposing filesystem paths.
+    /// @brief Describe a single entity for model inspection.
+    /// @details Reports component and hierarchy data without reading linked files or exposing their paths.
+    /// @param world World used to resolve transforms and visibility.
+    /// @param id Live entity identity.
+    /// @param entity Component bundle associated with the identity.
+    /// @return Entity description for a page of results.
     Json describe(const World& world, Id id, const Entity& entity)
     {
-        auto& t = entity.transform;
+        const Transform& t = entity.transform;
         Json result {
             { "id", id }, { "name", entity.name }, { "parent", world.parent(id) },
             { "enabled", entity.enabled }, { "visible", world.visible(id) },
@@ -46,7 +70,7 @@ namespace {
             { "worldPosition", vector(glm::vec3(world.matrix(id)[3])) }, { "behaviours", Json::array() }
         };
         if (entity.surface) {
-            const auto& s = *entity.surface;
+            const Surface& s = *entity.surface;
             result["mesh"] = s.key.empty() ? "(linked OBJ)" : s.key;
             result["color"] = vector(s.color);
             result["metallic"] = s.metallic;
@@ -56,11 +80,16 @@ namespace {
             result["camera"] = { { "verticalFov", entity.camera->verticalFov } };
         if (entity.light)
             result["light"] = { { "intensity", entity.light->intensity }, { "color", vector(entity.light->color) } };
-        for (auto& script : entity.scripts)
+        for (const Script& script : entity.scripts)
             result["behaviours"].push_back({ { "key", script.key }, { "parameters", script.parameters } });
         return result;
     }
 
+    /// @brief Inspect a page of the current world.
+    /// @details Walks in increasing ID order and includes the active view and available project definitions.
+    /// @param target Editor bindings to inspect.
+    /// @param args Optional exclusive cursor and page limit.
+    /// @return Inspection payload with a continuation cursor when more entities remain.
     Json inspect(const ControlTarget& target, const Json& args)
     {
         Json result { { "entities", Json::array() }, { "meshes", Json::array() }, { "behaviours", Json::object() } };
@@ -68,8 +97,8 @@ namespace {
             result["meshes"].push_back(key);
         for (auto& [key, entry] : target.registry.behaviours())
             result["behaviours"][key] = entry.first;
-        const auto& world = current(target);
-        auto& entities = world.entities();
+        const World& world = current(target);
+        const std::map<Id, Entity>& entities = world.entities();
         auto it = entities.upper_bound(args.value("after", Id { 0 }));
         size_t limit = args.value("limit", 32u);
         while (it != entities.end() && result["entities"].size() < limit) {
@@ -78,11 +107,16 @@ namespace {
         }
         if (it != entities.end())
             result["nextAfter"] = result["entities"].back()["id"];
-        auto view = camera(target);
+        View view = camera(target);
         result["view"] = { { "eye", vector(view.eye) }, { "target", vector(view.target) }, { "verticalFov", view.verticalFov } };
         return result;
     }
 
+    /// @brief Apply geometry and material edits.
+    /// @details Resolves registered meshes and permits explicit removal of the surface.
+    /// @param entity Candidate entity to update.
+    /// @param edit Validated component fields.
+    /// @param registry Available mesh definitions.
     void surface(Entity& entity, const Json& edit, const Registry& registry)
     {
         if (edit.contains("mesh")) {
@@ -101,30 +135,34 @@ namespace {
         if (!edit.contains("color") && !edit.contains("metallic") && !edit.contains("roughness"))
             return;
         require(entity.surface.has_value(), "Material fields require a mesh");
-        auto& s = *entity.surface;
+        Surface& s = *entity.surface;
         if (edit.contains("color"))
             s.color = coordinates(edit["color"]);
         s.metallic = edit.value("metallic", s.metallic);
         s.roughness = edit.value("roughness", s.roughness);
     }
 
-    /// Missing fields preserve components. Explicit null removes an optional component.
+    /// @brief Update optional components and behaviours.
+    /// @details Omitted fields are preserved. Explicit null removes an optional component where allowed.
+    /// @param entity Candidate entity to update.
+    /// @param edit Validated component changes.
+    /// @param registry Mesh and behaviour definitions.
     void components(Entity& entity, const Json& edit, const Registry& registry)
     {
         surface(entity, edit, registry);
         if (edit.contains("camera")) {
-            auto& lens = edit["camera"];
+            const Json& lens = edit["camera"];
             if (lens.is_null())
                 entity.camera.reset();
             else
                 entity.camera = Lens { lens.value("verticalFov", entity.camera.value_or(Lens()).verticalFov) };
         }
         if (edit.contains("light")) {
-            auto& lamp = edit["light"];
+            const Json& lamp = edit["light"];
             if (lamp.is_null())
                 entity.light.reset();
             else {
-                auto light = entity.light.value_or(Light());
+                Light light = entity.light.value_or(Light());
                 if (lamp.contains("color"))
                     light.color = coordinates(lamp["color"]);
                 light.intensity = lamp.value("intensity", light.intensity);
@@ -134,10 +172,10 @@ namespace {
         if (!edit.contains("behaviours"))
             return;
         entity.scripts.clear();
-        for (auto& entry : edit["behaviours"]) {
+        for (const Json& entry : edit["behaviours"]) {
             auto key = entry.at("key").get<std::string>();
             require(registry.behaviours().contains(key), "Unregistered behaviour: " + key);
-            auto script = registry.script(key);
+            Script script = registry.script(key);
             if (entry.contains("parameters")) {
                 for (auto& [name, value] : entry["parameters"].items()) {
                     require(script.parameters.contains(name), "Unknown parameter for " + key + ": " + name);
@@ -148,6 +186,13 @@ namespace {
         }
     }
 
+    /// @brief Apply one operation to a candidate world.
+    /// @details Handles creation, subtree operations and component changes. Invalid identities or parent
+    /// links throw before publication.
+    /// @param world Scratch world to modify.
+    /// @param registry Available project definitions.
+    /// @param edit One validated operation.
+    /// @return Affected identity, including the former ID on deletion.
     Id applyEdit(World& world, const Registry& registry, const Json& edit)
     {
         auto op = edit.at("op").get<std::string>();
@@ -167,7 +212,7 @@ namespace {
         }
         if (edit.contains("parent"))
             require(world.reparent(id, edit.at("parent").get<Id>()), "Missing parent or hierarchy cycle");
-        auto& entity = world.at(id);
+        Entity& entity = world.at(id);
         entity.name = edit.value("name", entity.name);
         entity.enabled = edit.value("enabled", entity.enabled);
         if (edit.contains("position"))
@@ -180,14 +225,19 @@ namespace {
         return id;
     }
 
-    /// A failed edit, including a late failure in a batch, never touches history.
+    /// @brief Process an atomic batch of edits.
+    /// @details Validates the complete candidate before a single commit. Failed operations and dry runs leave
+    /// history and selection unchanged.
+    /// @param target Editor state to publish into on success.
+    /// @param args Ordered edits and optional dry-run flag.
+    /// @return Affected IDs, candidate count and dry-run status.
     Json transaction(ControlTarget& target, const Json& args)
     {
-        auto& doc = target.document;
+        Document& doc = target.document;
         World candidate = doc.draft();
         Json ids = Json::array();
         bool dry = args.value("dryRun", false);
-        for (auto& edit : args.at("edits")) {
+        for (const Json& edit : args.at("edits")) {
             try {
                 ids.push_back(applyEdit(candidate, target.registry, edit));
                 require(candidate.entities().size() <= std::max<size_t>(4096, doc.draft().entities().size()), "Model editing capacity reached");
@@ -208,40 +258,50 @@ namespace {
         return result;
     }
 
+    /// @brief Change selection and editor framing.
+    /// @details Checks the entity and the view direction before publishing either change.
+    /// @param target Editor selection and view to update.
+    /// @param args Optional selection, eye, target and focus controls.
+    /// @return Resolved eye and target coordinates.
     Json setView(ControlTarget& target, const Json& args)
     {
-        auto& world = target.document.draft();
+        World& world = target.document.draft();
         Id selected = args.value("select", target.selected);
         require(!selected || world.contains(selected), "Selection does not exist");
-        auto view = target.view;
+        View view = target.view;
         if (args.contains("eye"))
             view.eye = coordinates(args["eye"]);
         if (args.contains("target"))
             view.target = coordinates(args["target"]);
         if (args.value("focus", false)) {
             require(selected && !args.contains("target"), "Focus needs a selection and no explicit target");
-            auto center = glm::vec3(world.matrix(selected)[3]);
+            glm::vec3 center(world.matrix(selected)[3]);
             if (!args.contains("eye"))
                 view.eye += center - view.target;
             view.target = center;
         }
-        auto forward = view.target - view.eye;
+        glm::vec3 forward = view.target - view.eye;
         require(glm::length(forward) > .001f && glm::length(glm::cross(glm::normalize(forward), view.up)) > .001f, "Eye and target must define a nonvertical view");
         target.view = view;
         target.selected = selected;
         return { { "eye", vector(view.eye) }, { "target", vector(view.target) } };
     }
 
+    /// @brief Drive the disposable simulation.
+    /// @details Explicit steps use a paused session. If a step throws, the failed preview is stopped before
+    /// propagation.
+    /// @param target Editor state containing the authored world and preview.
+    /// @param args Requested action and optional tick inputs.
     void preview(ControlTarget& target, const Json& args)
     {
-        auto& session = target.simulation;
+        Simulation& session = target.simulation;
         auto action = args.at("action").get<std::string>();
         if (action != "step")
             require(!args.contains("ticks") && !args.contains("movement") && !args.contains("look") && !args.contains("fast"), "Input and ticks apply only to step");
         if (action == "play")
             session.play(target.document.draft(), target.registry);
         else if (action == "step") {
-            auto movement = args.contains("movement") ? coordinates(args["movement"]) : glm::vec3(0);
+            glm::vec3 movement = args.contains("movement") ? coordinates(args["movement"]) : glm::vec3(0);
             require(glm::length(movement) <= 1.f, "Movement length must be at most one");
             Controls controls;
             if (args.contains("look"))
@@ -270,7 +330,7 @@ namespace {
 
 Json summary(const ControlTarget& target, bool canSave)
 {
-    auto& session = target.simulation;
+    Simulation& session = target.simulation;
     return {
         { "mode", !session.active() ? "editing" : session.paused() ? "paused"
                                                                    : "playing" },
@@ -285,7 +345,7 @@ Json execute(ControlTarget& target, const std::string& name, const Json& args, b
         return inspect(target, args);
     if (name == "engine_capture") {
         require(bool(target.capture), "This host has no renderer");
-        auto frame = target.simulation.active() ? extract(current(target), View()) : extract(current(target), target.view, false);
+        Frame frame = target.simulation.active() ? extract(current(target), View()) : extract(current(target), target.view, false);
         return { { "image", target.capture(frame) } };
     }
     if (name == "engine_preview") {

@@ -7,37 +7,60 @@
 #include <vector>
 
 namespace Courageous::Lettering {
-// A contour starts with a point. Subsequent entries are either another
-// point or a quadratic control and its endpoint. Cap height is 100 units.
+/// @brief Describe a point on a sign outline.
+/// @details The first knot anchors the path. Later knots encode straight or quadratic segments in a 100-unit
+/// cap height.
 struct Knot {
-    float x, y;
-    float endX = -1, endY = 0;
+    float x; ///< Horizontal position or control coordinate.
+    float y; ///< Vertical position or control coordinate.
+    float endX = -1; ///< Curve endpoint X, negative for a straight segment.
+    float endY = 0; ///< Curve endpoint Y.
 };
 
+/// @brief Represent a nonhorizontal contour segment.
+/// @details Endpoints are ordered by height for the even-odd fill sweep.
 struct Edge {
-    glm::vec2 low, high;
+    glm::vec2 low; ///< Lower intersection endpoint.
+    glm::vec2 high; ///< Upper intersection endpoint.
 
+    /// @brief Intersect the edge with a horizontal line.
+    /// @details Linearly interpolates between the lower and upper endpoints.
+    /// @param y Height in glyph units within the edge span.
+    /// @return Horizontal coordinate in glyph units.
     float at(float y) const
     {
         return std::lerp(low.x, high.x, (y - low.y) / (high.y - low.y));
     }
 };
 
+/// @brief Store the outline and advance width of a painted capital.
+/// @details Curves become line segments so each horizontal strip can be tiled exactly once.
 class Glyph {
 public:
+    /// @brief Prepare a glyph for scan conversion.
+    /// @details Closes each supplied contour and orders the heights at which the sweep changes.
+    /// @param extent Width in glyph units.
+    /// @param outside Outer silhouette, empty for a space.
+    /// @param inside Optional first interior contour.
+    /// @param second Optional second interior contour.
     Glyph(float extent, std::initializer_list<Knot> outside = { }, std::initializer_list<Knot> inside = { }, std::initializer_list<Knot> second = { })
         : width(extent)
     {
-        for (auto path : { outside, inside, second }) {
+        for (std::initializer_list<Lettering::Knot> path : { outside, inside, second }) {
             if (path.size())
                 contour(path);
         }
         std::ranges::sort(m_levels);
     }
 
-    // Split at every contour vertex. An even-odd sweep across each strip
-    // tiles both colours, including the holes in letters such as B and R.
-    void fill(auto paint) const
+    /// @brief Tile the glyph and its background.
+    /// @details An even-odd sweep alternates ink and background at each crossing, preserving the holes in
+    /// letters such as B.
+    /// @tparam Paint Callable that emits a trapezoid.
+    /// @param paint Receives left and right pairs of bottom and top X coordinates, lower and upper heights
+    ///     and an ink flag.
+    template <typename Paint>
+    void fill(Paint paint) const
     {
         std::vector<glm::vec2> cuts;
         float bottom = 0;
@@ -45,14 +68,14 @@ public:
             if (top == bottom)
                 continue;
             cuts.clear();
-            for (const auto& edge : m_edges) {
+            for (const Lettering::Edge& edge : m_edges) {
                 if (edge.low.y <= bottom && edge.high.y >= top)
                     cuts.emplace_back(edge.at(bottom), edge.at(top));
             }
             std::ranges::sort(cuts, { }, [](glm::vec2 cut) { return cut.x + cut.y; });
             glm::vec2 left(0);
             bool ink = false;
-            for (auto right : cuts) {
+            for (glm::vec2 right : cuts) {
                 paint(left, right, bottom, top, ink);
                 left = right;
                 ink = !ink;
@@ -62,13 +85,16 @@ public:
         }
     }
 
-    const float width;
+    const float width; ///< Horizontal advance in glyph units.
 
 private:
+    /// @brief Flatten and close an outline.
+    /// @details Subdivides each quadratic into eight chords and records nonhorizontal edges for the sweep.
+    /// @param path Nonempty path beginning with the starting point.
     void contour(std::initializer_list<Knot> path)
     {
         glm::vec2 start(path.begin()->x, path.begin()->y);
-        auto pen = start;
+        glm::vec2 pen = start;
         auto line = [&](glm::vec2 point) {
             if (pen.y != point.y) {
                 m_edges.push_back(pen.y < point.y ? Edge { pen, point } : Edge { point, pen });
@@ -76,13 +102,13 @@ private:
             }
             pen = point;
         };
-        for (auto knot : std::span(path).subspan(1)) {
+        for (Lettering::Knot knot : std::span(path).subspan(1)) {
             glm::vec2 point(knot.x, knot.y);
             if (knot.endX < 0) {
                 line(point);
                 continue;
             }
-            auto from = pen;
+            glm::vec2 from = pen;
             glm::vec2 to(knot.endX, knot.endY);
             for (int i = 1; i <= 8; ++i) {
                 float t = i / 8.f;
@@ -92,11 +118,14 @@ private:
         line(start);
     }
 
-    std::vector<Edge> m_edges;
-    std::vector<float> m_levels { 100 };
+    std::vector<Edge> m_edges; ///< Nonhorizontal edges used for intersections.
+    std::vector<float> m_levels { 100 }; ///< Strip boundaries including the cap height.
 };
 
-// Original condensed capitals for the ship's painted boards.
+/// @brief Construct a condensed shipboard character.
+/// @details The outlines use a cap height of 100 units. Unsupported characters reserve a blank advance.
+/// @param letter Capital letter or direction symbol.
+/// @return Glyph ready to tile with a paint callback.
 inline Glyph capital(char letter)
 {
     switch (letter) {

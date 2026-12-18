@@ -4,25 +4,46 @@
 
 namespace Engine {
 namespace {
-    /// Keep the JSON implementation private to the adapter.
+    // Keep the JSON implementation private to the adapter.
     using Tools::Json;
 
+    /// @brief Serialize a single JSON value.
+    /// @details Replaces malformed UTF-8 and omits indentation so each response fits a single transport
+    /// record.
+    /// @param value Value to encode.
+    /// @return Compact JSON without an ending newline.
     std::string serialize(const Json& value)
     {
         return value.dump(-1, ' ', false, Json::error_handler_t::replace);
     }
 
+    /// @brief Build a JSON-RPC error reply.
+    /// @details Pairs the error code and message with the original request identifier.
+    /// @param id Request identifier or null for an unidentifiable request.
+    /// @param code Protocol error code.
+    /// @param message Human-readable explanation.
+    /// @return Serialized error envelope.
     std::string failure(const Json& id, int code, std::string message)
     {
         return serialize({ { "jsonrpc", "2.0" }, { "id", id }, { "error", { { "code", code }, { "message", std::move(message) } } } });
     }
 
+    /// @brief Build a successful JSON-RPC reply.
+    /// @details Moves the result into the response under the caller’s identifier.
+    /// @param id Request identifier.
+    /// @param result Protocol result payload.
+    /// @return Serialized result envelope.
     std::string success(const Json& id, Json result)
     {
         return serialize({ { "jsonrpc", "2.0" }, { "id", id }, { "result", std::move(result) } });
     }
 
-    /// Preserve the text fallback for clients without structured result support.
+    /// @brief Convert a tool result to MCP content blocks.
+    /// @details Extracts PNG data into its own image block and preserves a text representation of the
+    /// remaining fields.
+    /// @param data Tool response to package.
+    /// @param error Whether the operation failed.
+    /// @return Content array and tool error indicator wrapped in an object.
     Json content(Json data, bool error)
     {
         Json blocks = Json::array();
@@ -35,12 +56,16 @@ namespace {
     }
 }
 
-/// Protocol state lasts for one client. A snapshot also detects edits made by the user.
+/// @brief Track protocol state for one client.
+/// @details An authored snapshot detects changes made through both editor gestures and remote transactions.
 struct ModelControl::Impl {
-    /// Gate tool calls until the client completes negotiation.
-    enum class Phase { Initial,
-        Negotiated,
-        Ready };
+    /// @brief Track MCP negotiation progress.
+    /// @details Tool use becomes available only after initialization and the client’s acknowledgement.
+    enum class Phase {
+        Initial, ///< Waiting for the initialize request.
+        Negotiated, ///< Version agreed, awaiting the initialized notification.
+        Ready ///< Discovery and tool requests are available.
+    };
     ControlTarget target; ///< Live editor references on the owner thread.
     const std::filesystem::path launch; ///< Write scope fixed before negotiation.
     World observed; ///< Last seen authoring state, independent of runtime changes.
@@ -48,7 +73,9 @@ struct ModelControl::Impl {
     Phase phase { Phase::Initial }; ///< MCP lifecycle phase.
     std::string status { "MCP waiting" }; ///< Short trusted status message.
 
-    /// Pin the starting document and permitted save destination.
+    /// @brief Initialize client bindings.
+    /// @details Captures the starting document and fixes the project path permitted for saves.
+    /// @param bindings Live editor references and capture callback.
     explicit Impl(ControlTarget bindings)
         : target(std::move(bindings))
         , launch(target.file)
@@ -56,7 +83,8 @@ struct ModelControl::Impl {
     {
     }
 
-    /// Compare on requests only, so idle rendering does no extra document work.
+    /// @brief Update the observed document revision.
+    /// @details Advances the counter only when a request observes a change in the draft.
     void sync()
     {
         if (observed != target.document.draft()) {
@@ -65,7 +93,13 @@ struct ModelControl::Impl {
         }
     }
 
-    /// Distinguish rejected tool operations from malformed protocol messages.
+    /// @brief Validate and run one discovered tool.
+    /// @details Checks host availability, argument schema and optional revision before dispatch. Rejections
+    /// become tool errors.
+    /// @param tool Definition selected from the discovery list.
+    /// @param args Arguments supplied by the client.
+    /// @param busy Whether local gestures prevent execution.
+    /// @return MCP content carrying a result or rejection and revision.
     Json invoke(const Json& tool, const Json& args, bool busy)
     {
         auto name = tool.at("name").get<std::string>();
@@ -77,7 +111,7 @@ struct ModelControl::Impl {
             Tools::check(tool.at("inputSchema"), args);
             if (args.contains("expectedRevision") && args.at("expectedRevision") != revision)
                 throw std::invalid_argument("Stale revision. Inspect the world again.");
-            auto result = Tools::execute(target, name, args, writable);
+            Json result = Tools::execute(target, name, args, writable);
             sync();
             result.update(Tools::summary(target, writable));
             result["revision"] = revision;
@@ -89,7 +123,11 @@ struct ModelControl::Impl {
         }
     }
 
-    /// Process handshake, ping, tool discovery and invocation only.
+    /// @brief Route a parsed protocol message.
+    /// @details Handles initialization, ping, discovery and calls while enforcing the negotiation phase.
+    /// @param msg Incoming JSON-RPC message.
+    /// @param busy Whether the host is handling local input.
+    /// @return Serialized protocol response or empty text for a notification.
     std::string dispatch(const Json& msg, bool busy)
     {
         if (!msg.is_object() || !msg.contains("method") || !msg.at("method").is_string()
@@ -103,10 +141,10 @@ struct ModelControl::Impl {
             }
             return { };
         }
-        const auto& id = msg.at("id");
+        const Json& id = msg.at("id");
         if (!id.is_string() && !id.is_number_integer())
             return failure(nullptr, -32600, "Expected an integer or string id");
-        auto params = msg.value("params", Json::object());
+        Json params = msg.value("params", Json::object());
         if (!params.is_object())
             return failure(id, -32602, "Expected object params");
         if (method == "ping")
@@ -122,14 +160,14 @@ struct ModelControl::Impl {
         }
         if (phase != Phase::Ready)
             return failure(id, -32002, "Complete MCP initialization first");
-        const auto& tools = Tools::definitions();
+        const Json& tools = Tools::definitions();
         if (method == "tools/list")
             return success(id, { { "tools", tools } });
         if (method != "tools/call")
             return failure(id, -32601, "Unknown method");
         if (!params.contains("name") || !params.at("name").is_string())
             return failure(id, -32602, "Missing tool name");
-        auto found = std::find_if(tools.begin(), tools.end(), [&](auto& tool) { return tool.at("name") == params.at("name"); });
+        auto found = std::find_if(tools.begin(), tools.end(), [&](const Json& tool) { return tool.at("name") == params.at("name"); });
         if (found == tools.end())
             return failure(id, -32602, "Unknown tool");
         return success(id, invoke(*found, params.value("arguments", Json::object()), busy));
@@ -153,7 +191,7 @@ std::string ModelControl::request(std::string_view line, bool busy)
     if (line.size() > maxRequest)
         return failure(nullptr, -32600, "Request too large");
     try {
-        auto message = Json::parse(line, [](int depth, Json::parse_event_t, Json&) {
+        Json message = Json::parse(line, [](int depth, Json::parse_event_t, Json&) {
             if (depth > 32)
                 throw std::invalid_argument("Excessive nesting");
             return true;

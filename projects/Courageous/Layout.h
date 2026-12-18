@@ -4,9 +4,11 @@
 #include <engine/Simulation.h>
 
 namespace Courageous {
+/// @brief Represent a position or displacement aboard ship.
+/// @details Coordinates use metres with positive X to starboard, negative Z toward the bow and Y zero at
+/// flight deck level.
 using Point = glm::vec3;
 
-// Ship coordinates in metres. Starboard is +X, the bow is -Z and the flight deck is Y=0.
 constexpr float foot = .3048f;
 constexpr float length = 786.75f * foot;
 constexpr float beam = 90.5f * foot;
@@ -30,9 +32,14 @@ constexpr float radius = .3f;
 constexpr float stairHalf = 1.15f;
 constexpr float run = 6;
 
+/// @brief Connect two deck landings with a straight stair.
+/// @details The aft station and common run determine the stairwell used by both mesh generation and walking.
 struct Stairs {
-    float x, aft, aftLevel, foreLevel;
-    const char* destination;
+    float x; ///< Centre X in metres.
+    float aft; ///< Aft landing Z in metres.
+    float aftLevel; ///< Aft elevation in metres.
+    float foreLevel; ///< Forward elevation in metres.
+    const char* destination; ///< Static text for the stair sign.
 };
 constexpr Stairs stairs[] = {
     { -10, 28, flight, upper, "HANGARS" },
@@ -44,20 +51,37 @@ constexpr Stairs stairs[] = {
     { 8, -14, flight, bridge, "BRIDGE" }
 };
 
+/// @brief Bound a rectangular footprint in ship coordinates.
+/// @details X increases from port to starboard and Z increases from fore to aft.
 struct Bounds {
-    float left, right, fore, aft;
+    float left; ///< Port X limit.
+    float right; ///< Starboard X limit.
+    float fore; ///< Forward Z limit.
+    float aft; ///< Aft Z limit.
+
+    /// @brief Test a position against the footprint.
+    /// @details Edges are inclusive. Positive margins shrink the area and negative margins expand it.
+    /// @param x Transverse position in metres.
+    /// @param z Longitudinal position in metres.
+    /// @param margin Clearance from each edge in metres.
+    /// @return True if the point lies within the adjusted rectangle.
     bool contains(float x, float z, float margin) const
     {
         return x >= left + margin && x <= right - margin && z >= fore + margin && z <= aft - margin;
     }
 };
 
+/// @brief Locate a horizontal footprint at a deck height.
+/// @details The same representation describes walkable areas and obstacles.
 struct Platform {
-    float level;
-    Bounds area;
+    float level; ///< Height relative to the flight deck in metres.
+    Bounds area; ///< Horizontal extent at this height.
 };
 
-// The former flying-off deck narrows from the hangar mouth towards the stem.
+/// @brief Measure the flying-off deck at a station.
+/// @details The half-width tapers linearly from the hangar mouth toward the stem.
+/// @param z Longitudinal coordinate in metres.
+/// @return Distance in metres from centreline to the deck edge.
 inline float forecastleHalf(float z)
 {
     return 11.6f + .135f * (z - hangarFore);
@@ -71,34 +95,48 @@ constexpr Platform decks[] = {
     { bridge, { 6.85f, 15, -32, -20 } },
 };
 
-// The ship is static. Add solid footprints alongside their visible fittings at build time.
+/// @brief Constrain a walking camera to the ship.
+/// @details The project records solid footprints alongside visible fittings as it builds the ship.
 struct Passage {
-    std::vector<Platform> solids;
+    std::vector<Platform> solids; ///< Blocked footprints grouped by their deck elevation.
+
+    /// @brief Register an obstacle on a deck.
+    /// @details The collision check expands this footprint by the walker’s radius.
+    /// @param level Deck elevation in metres.
+    /// @param x Centre X in metres.
+    /// @param z Centre Z in metres.
+    /// @param width Full extent along X in metres.
+    /// @param depth Full extent along Z in metres.
     void block(float level, float x, float z, float width, float depth)
     {
         solids.push_back({ level, { x - width / 2, x + width / 2, z - depth / 2, z + depth / 2 } });
     }
 
-    // At most 7 cm per tick. Match a landing to the current height before accepting
-    // an incline. Each well has one entrance at each end and no lateral exits.
+    /// @brief Attempt a short step with deck and stair clearance.
+    /// @details Matches the current floor height before entering an incline and blocks lateral exits from
+    /// stairwells. Intended for displacements up to 7 cm per tick.
+    /// @param from Starting eye position in metres.
+    /// @param dx Transverse displacement in metres.
+    /// @param dz Longitudinal displacement in metres.
+    /// @return Adjusted eye position, or the original position if blocked.
     Point tryMove(Point from, float dx, float dz) const
     {
         float x = from.x + dx, z = from.z + dz;
         float y = from.y - eyes;
         constexpr float step = .09f;
-        for (auto stair : stairs) {
+        for (Stairs stair : stairs) {
             float across = std::abs(x - stair.x);
             float along = stair.aft - z;
             if (across > stairHalf + radius || along < 0 || along > run)
                 continue;
             if (y < std::min(stair.foreLevel, stair.aftLevel) - step || y > std::max(stair.foreLevel, stair.aftLevel) + step)
                 continue;
-            auto level = std::lerp(stair.aftLevel, stair.foreLevel, along / run);
+            float level = std::lerp(stair.aftLevel, stair.foreLevel, along / run);
             if (across > stairHalf - radius || std::abs(y - level) > step)
                 return from;
             return { x, level + eyes, z };
         }
-        for (auto deck : decks) {
+        for (Platform deck : decks) {
             if (std::abs(y - deck.level) > step)
                 continue;
             bool inside = deck.area.contains(x, z, radius);
@@ -108,7 +146,7 @@ struct Passage {
                 inside = std::abs(x - 8) <= stairHalf - radius && z <= -20;
             if (!inside)
                 return from;
-            for (auto& obstacle : solids) {
+            for (const Platform& obstacle : solids) {
                 if (obstacle.level == deck.level && obstacle.area.contains(x, z, -radius))
                     return from;
             }
@@ -117,13 +155,19 @@ struct Passage {
         return from;
     }
 
-    void operator()(Engine::Entity& entity, const Engine::Parameters&, const Engine::Step& tick) const
+    /// @brief Apply a fixed tick of first-person movement.
+    /// @details Limits pitch to 85 degrees either side of level and resolves axes separately to slide along
+    /// bulkheads.
+    /// @param entity Runtime camera whose pose is updated.
+    /// @param parameters Unused settings required by the behaviour interface.
+    /// @param tick Movement, look and speed inputs for this update.
+    void operator()(Engine::Entity& entity, [[maybe_unused]] const Engine::Parameters& parameters, const Engine::Step& tick) const
     {
-        auto& pose = entity.transform;
+        Engine::Transform& pose = entity.transform;
         pose.rotation.x = std::clamp(pose.rotation.x + tick.controls.look.y, -85.f, 85.f);
         pose.rotation.y = std::remainder(pose.rotation.y - tick.controls.look.x, 360.f);
-        auto yaw = glm::radians(pose.rotation.y);
-        auto stride = float(tick.seconds) * (tick.controls.fast ? 4.f : 1.5f);
+        float yaw = glm::radians(pose.rotation.y);
+        float stride = float(tick.seconds) * (tick.controls.fast ? 4.f : 1.5f);
         float dx = stride * (tick.input.x * std::cos(yaw) + tick.input.z * std::sin(yaw));
         float dz = stride * (tick.input.z * std::cos(yaw) - tick.input.x * std::sin(yaw));
         // Resolve axes independently so the walker slides along bulkheads.
