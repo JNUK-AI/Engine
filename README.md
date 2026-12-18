@@ -2,9 +2,9 @@
 
 A C++23 3D engine for Linux with a native editor, a standalone player and reusable CMake targets. Start with an empty project. The grid, navigation camera and manipulation handles are editor tools. Nothing is added to a project until you create it.
 
-[![Engine editor showing a mechanical orrery with Saturn selected in the hierarchy, move handles in the viewport, and material and Spin settings in the Inspector](docs/images/editor.png)](docs/images/editor.png)
+[![Engine editor paused on the flight deck of HMS Courageous, with a Fairey Swordfish in the viewport and the Officer of the watch camera selected in the Hierarchy and Inspector](docs/images/editor.png)](docs/images/editor.png)
 
-*In this example, Saturn’s rings are linked OBJ meshes. During Play, the Spin behaviour rotates the planet and its rings together at 24° per second.*
+*The [HMS Courageous project](projects/Courageous/README.md) in the editor’s Play mode. Walk the flight deck, fold the Swordfish’s wings and ride the aircraft lift into the upper hangar.*
 
 ## Run on this PC
 
