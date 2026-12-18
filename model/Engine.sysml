@@ -301,7 +301,11 @@ package EngineDesign {
                A registered sky layer shall show a single sun aligned with the
                directional light from any eye position. Cloud cover on sky layers shall
                range from zero (clear) to one (obscured sun, reduced direct
-               light, increased diffuse fill and distance haze). Material libraries shall
+               light, increased diffuse fill and distance haze). Runtime sky
+               weather shall animate rain in front of visible surfaces and
+               change gloss and diffuse response only on opted-in wet layers
+               independently of rainfall. Preserve picking and dry defaults.
+               Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
                Selected finishes shall reflect a registered panoramic environment
                with roughness filtering and visible screen-space geometry.
@@ -607,7 +611,8 @@ package EngineDesign {
                Move a receiver between stacked rooms, checking endpoint colours,
                intermediate brightness, picking and invalid links.
                Compare sunward and off-axis sky pixels after moving the eye.
-               Reject invalid cover and compare clear and overcast lighting and picking.
+               Reject invalid cover and wet layer masks. Compare clear and
+               overcast lighting, animated rain, wet and dry pixels and picking.
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour and invalid layer indices.
                Verify reflected panorama colour and layer isolation with fixed geometry.

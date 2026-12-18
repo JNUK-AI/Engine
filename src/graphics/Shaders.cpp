@@ -263,6 +263,8 @@ uniform vec3 lampDepth;
 uniform bool translucent;
 uniform vec3 sun;
 uniform float cloudCover;
+uniform uint wetLayers;
+uniform vec3 precipitation; // Rain, retained water and repeating phase.
 uniform vec2 drift;
 const vec3 horizon = vec3(.78,.81,.84);
 uniform sampler2DArrayShadow shadows;
@@ -497,6 +499,17 @@ float cloudHash(vec2 p)
     h += dot(h, h.yzx + 33.33);
     return fract((h.x + h.y) * h.z);
 }
+/// @brief Interpolate repeatable lattice noise.
+/// @details Ease both axes to keep the gradient continuous at cell boundaries.
+/// @param p Position in noise cells.
+/// @return Unit interval sample.
+float weatherNoise(vec2 p)
+{
+    vec2 cell = floor(p), f = smoothstep(vec2(0), vec2(1), fract(p));
+    float a = mix(cloudHash(cell), cloudHash(cell + vec2(1,0)), f.x);
+    float b = mix(cloudHash(cell + vec2(0,1)), cloudHash(cell + vec2(1)), f.x);
+    return mix(a,b,f.y);
+}
 /// @brief Project a layered cloud deck onto the sky.
 /// @details Rotate successive noise octaves and fade the deck into haze at grazing angles.
 /// @param ray Unit viewing direction.
@@ -508,10 +521,7 @@ vec3 clouds(vec3 ray, vec3 clearSky)
     vec2 p = ray.xz * (1.65 / (elevation + .08)) + drift;
     float density = 0.0, amplitude = .5;
     for (int i = 0; i < 7; ++i) {
-        vec2 cell = floor(p), f = smoothstep(vec2(0), vec2(1), fract(p));
-        float a = mix(cloudHash(cell), cloudHash(cell + vec2(1,0)), f.x);
-        float b = mix(cloudHash(cell + vec2(0,1)), cloudHash(cell + vec2(1)), f.x);
-        density += amplitude * mix(a,b,f.y);
+        density += amplitude * weatherNoise(p);
         amplitude *= .51;
         p = mat2(1.62,1.23,-1.23,1.62) * p + vec2(7.3,11.4);
     }
@@ -520,7 +530,47 @@ vec3 clouds(vec3 ray, vec3 clearSky)
     vec3 deck = mix(vec3(.91,.92,.94), vec3(.46,.51,.58), smoothstep(.14,.87,thickness));
     deck += .13 * pow(max(dot(ray,sun),0.0), 6.0);
     vec3 sky = mix(clearSky,deck,opacity);
-    return mix(sky,horizon,smoothstep(0.0,.5,cloudCover) * exp(-6.0 * elevation));
+    return mix(sky * (1.0 - .22*precipitation.x),horizon,smoothstep(0.0,.5,cloudCover) * exp(-6.0 * elevation));
+}
+/// @brief Sample wind-slanted streaks on parallel vertical planes.
+/// @details Intersect the eye ray with the next four world-space planes. Fade
+/// nearby streaks and stop at the visible surface so distant rain stays behind it.
+/// @param origin Eye position in the local plane basis, in metres.
+/// @param ray Unit direction in the same basis.
+/// @param distanceLimit Distance to the visible surface in metres.
+/// @return Accumulated streak coverage.
+float rainPlanes(vec3 origin, vec3 ray, float distanceLimit)
+{
+    if (abs(ray.z) < .08) return 0.0;
+    float side = sign(ray.z);
+    float plane = floor(origin.z * .5) + step(0.0,side);
+    float total = 0.0;
+    for (int i = 0; i < 4; ++i, plane += side) {
+        float t = (plane * 2.0 - origin.z) / ray.z;
+        if (t > min(distanceLimit,16.0)) break;
+        vec2 p = origin.xy + t * ray.xy;
+        float column = (p.x + .14*p.y) * 4.0;
+        vec2 cell = vec2(floor(column),plane);
+        float seed = cloudHash(cell + 67.2);
+        float fall = p.y * .55 + precipitation.z * (4.0 + floor(seed*3.0));
+        float y = abs(fract(fall + cloudHash(cell+3.1)) - .5);
+        float x = abs(fract(column) - (.12 + .76 * seed));
+        float streak = (1.0-smoothstep(.0,.045,y)) * (1.0-smoothstep(.0,.012+.006*t,x));
+        total += streak * smoothstep(.4,1.8,t) * (1.0-smoothstep(6.0,16.0,t));
+    }
+    return total;
+}
+/// @brief Composite precipitation without changing depth or identity.
+/// @details Cross two sets of planes to cover all horizontal viewing angles.
+/// @param background Display colour of the surface or sky.
+/// @return Colour including the intervening rain.
+vec3 rainfall(vec3 background)
+{
+    if (precipitation.x <= 0.0) return background;
+    vec3 ray = normalize(world-eye);
+    float limit = length(world-eye);
+    float amount = rainPlanes(eye,ray,limit) + rainPlanes(eye.zyx,ray.zyx,limit);
+    return mix(background,vec3(.79,.86,.93),min(.65,amount*.54*precipitation.x));
 }
 /// @brief Shade a visible fragment and write its picking identity.
 /// @details Discard empty coverage and mix the lit, reflective and unlit contributions before blending.
@@ -566,7 +616,7 @@ void main()
         }
     }
     if (paint.a >= 1.0 && id != selected) {
-        color = vec4(pigment, coverage);
+        color = vec4(rainfall(pigment), coverage);
         return;
     }
     vec3 n = normalize(direction);
@@ -602,6 +652,17 @@ void main()
             slopes *= (.79 - .56*distant) * (1.0 - paint.a);
             matte = min(1.0, matte + .19*distant);
         }
+        float film = 0.0;
+        if (precipitation.y > 0.0 && layerIndex <= 32u && (wetLayers & (1u << (layerIndex-1u))) != 0u) {
+            // Vary film thickness in world metres across boundaries between streamed tiles.
+            vec2 patchUV = world.xz * vec2(.82,1.27);
+            float pool = .55*weatherNoise(patchUV) + .3*weatherNoise(patchUV*3.7) + .15*weatherNoise(patchUV*11.3);
+            pool = mix(pool,.5,smoothstep(15.0,45.0,depth));
+            film = precipitation.y * (.48 + .52*smoothstep(.34,.64,pool));
+            base *= 1.0 - .76*precipitation.y;
+            matte = mix(matte,.065,film);
+            slopes *= 1.0 - .85*film;
+        }
         n = mappedNormal(n, dx, dy, u, w, slopes);
         localAO = response.a;
         metal = mix(metallic, 1.0, response.z);
@@ -618,6 +679,18 @@ void main()
         float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
         vec3 fresnel = mix(f0, vec3(1), edge * (1.0 - matte));
         vec3 fill = diffuseFill * diffuse * vec3(.9,.97,1.06) * (.21 + .115 * n.y + cloudCover * (.32 + .10 * n.y));
+        if (film > 0.0) {
+            vec3 ray = reflect(-v,n);
+            float grazing = 1.0 - clamp(dot(n,v),0.0,1.0);
+            float sheen = .025 + .8*pow(grazing,3.0);
+            fresnel = mix(fresnel,vec3(sheen),film);
+            vec3 skyLight = mix(environment,vec3(.44,.49,.55)*sky,cloudCover);
+            if (matte < .46 && ray.y > .01 && depth < 55.0) {
+                vec3 reflected = screenRay(ray,skyLight,vec3(.65,.71,.78),texelFetch(hitDepth,ivec2(gl_FragCoord.xy),0).xyz);
+                skyLight = mix(skyLight,reflected,.8*(1.0-smoothstep(.18,.46,matte))*(1.0-smoothstep(35.0,55.0,depth)));
+            }
+            environment = mix(environment,skyLight,film);
+        }
         if (layerIndex <= 32u && (reflectiveLayers & (1u << (layerIndex-1u))) != 0u) {
             vec3 ray = reflect(-v,n);
             // Longitude repeats. Keep latitude inside the last complete mip texel
@@ -733,13 +806,13 @@ void main()
         mapped = mix(mapped, sky, (1.0 - coverage) * mix(.42, 1.0, grazing));
     }
     if (cloudCover > 0.0) {
-        float distanceRatio = length(world - eye) / 680.0;
+        float distanceRatio = length(world - eye) / mix(680.0,360.0,precipitation.x);
         mapped = mix(mapped,horizon,exterior * cloudCover * (1.0 - exp(-distanceRatio * distanceRatio)));
     }
     mapped = mix(mapped, pigment, paint.a);
     if (id == selected)
         mapped = mix(mapped, vec3(.26,.96,.79), .10 + .55 * pow(1.0 - clamp(dot(geometric,v), 0.0, 1.0), 3.0));
-    color = vec4(mapped, coverage);
+    color = vec4(rainfall(mapped), coverage);
 }
 )glsl";
 }

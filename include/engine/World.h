@@ -102,12 +102,28 @@ struct DetailMaps {
     unsigned skyLayer { 0 }; ///< One-based unlit sky layer showing the directional sun, or zero to disable.
     float diffuseFill { 1 }; ///< Fraction of exterior diffuse ambient light retained, in [0, 1].
     unsigned waterLayer { 0 }; ///< One-based wave tile with multiscale slopes and haze, zero disables it.
+    std::uint32_t wetLayers { 0 }; ///< Bit zero opts the first detail layer into wet shading.
     float cloudCover { 0 }; ///< Sky cover from zero (clear) to one (overcast). Requires a sky layer when nonzero.
 
     /// @brief Check the dimensions of all images before registration or upload.
     /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects
     /// frames assembled directly without the registry.
     void validate() const;
+};
+
+/// @brief Override the authored sky during simulation.
+/// @details All values are unit fractions. Rain phase wraps once per second.
+struct Weather {
+    float cloudCover { 0 }; ///< Fraction of cloud cover.
+    float rain { 0 }; ///< Precipitation intensity.
+    float wetness { 0 }; ///< Accumulated surface water.
+    float phase { 0 }; ///< Position in the repeating rainfall animation.
+
+    /// @brief Compare weather snapshots.
+    /// @details Compare all four fractions exactly.
+    /// @param other Snapshot to compare.
+    /// @return True for identical states.
+    bool operator==(const Weather& other) const = default;
 };
 
 /// @brief Pair geometry with its material.
@@ -136,6 +152,7 @@ struct Surface {
     glm::vec2 amplitudes { 0 };
     /// Runtime offset in repeating texture coordinates for translucent vertices and procedural sky clouds.
     glm::vec2 drift { 0 };
+    std::optional<Weather> weather { }; ///< Runtime override for a registered sky only.
 
     /// @brief Compare surface snapshots.
     /// @details Mesh identity avoids a scan of the shared vertex data.

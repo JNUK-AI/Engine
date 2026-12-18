@@ -95,7 +95,9 @@ Set `Vertex::uv` in repeats and give all three corners of a triangle the same `V
 
 Set `DetailMaps::skyLayer` to a one-based, fully unlit sky layer to show a solar disc and halo in the shadow caster’s light direction. Zero disables the disc. `diffuseFill` scales exterior diffuse ambient light across the library from zero to one (default). Direct light and reflections keep their strength.
 
-Set `DetailMaps::cloudCover` on a sky library from 0 (clear, the default) to 1 (overcast). The highest cover among submitted mesh libraries controls the whole frame. It dims sunlight, lifts diffuse fill and adds exterior haze. Animate the cloud pattern with the sky surface’s `drift` in cloud texture units.
+Set `DetailMaps::cloudCover` on a sky library from 0 (clear, the default) to 1 (overcast). Animate clouds with the sky surface’s `drift`. Set `Surface::weather` on the runtime sky to override the library. Its four unit fractions are cloud cover, rain intensity, retained wetness and rain animation phase. Advance the phase from zero to one every simulation second and wrap. The submitted sky with highest cover controls the frame. The last sky wins ties.
+
+Set bit N−1 in `DetailMaps::wetLayers` for each layer N that should darken and become glossy with retained water. A zero mask preserves the dry finish. Wetness is independent of rain so the project can control drying. Rain streaks are procedural and stop at the visible fragment. They do not test for overhead shelter. Wet reflections sample nearby on-screen geometry with a sky fallback.
 
 For outdoor reflections, set `DetailMaps::environment` to a one-based equirectangular colour layer. Encode linear radiance as RGB divided by 128. Longitude starts at −X and increases through −Z to +X at the centre, with +Y at the top (V = 1). Set bit `n − 1` of `reflectiveLayers` to opt in finish `n` among the first 32 layers. A zero mask preserves studio reflections. Surface roughness filters the panorama and fades screen-space reflections. Local interior boxes take precedence.
 

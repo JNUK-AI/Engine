@@ -1044,6 +1044,7 @@ struct Renderer::Impl {
         const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
         glUniform1i(material.location("hasDetails"), maps != nullptr);
         glUniform1ui(material.location("reflectiveLayers"), maps ? maps->reflectiveLayers : 0);
+        glUniform1ui(material.location("wetLayers"), maps ? maps->wetLayers : 0);
         glUniform1ui(material.location("waterLayer"), maps ? maps->waterLayer : 0);
         glUniform1ui(material.location("skyLayer"), maps ? maps->skyLayer : 0);
         glUniform1f(material.location("diffuseFill"), maps ? maps->diffuseFill : 1.f);
@@ -1180,12 +1181,17 @@ struct Renderer::Impl {
         glEnable(GL_DEPTH_TEST);
         material.use();
         shadows.bind(material, !casters.empty());
-        float cloudCover = 0;
+        Weather weather;
         for (const Draw& item : frame.draws) {
-            if (item.surface.mesh && item.surface.details)
-                cloudCover = std::max(cloudCover, item.surface.details->cloudCover);
+            const Surface& surface = item.surface;
+            if (!surface.mesh || !surface.details || !surface.details->skyLayer)
+                continue;
+            Weather sky = surface.weather.value_or(Weather { surface.details->cloudCover });
+            if (sky.cloudCover >= weather.cloudCover)
+                weather = sky;
         }
-        glUniform1f(material.location("cloudCover"), cloudCover);
+        glUniform1f(material.location("cloudCover"), std::min(weather.cloudCover, 1.f));
+        material.set("precipitation", glm::clamp(glm::vec3(weather.rain, weather.wetness, weather.phase), 0.f, 1.f));
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, visibilityTextures[1]);
         glUniform1i(material.location("occlusion"), 1);

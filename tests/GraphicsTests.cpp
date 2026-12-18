@@ -1407,6 +1407,79 @@ TEST(Raster, DirectionalSky)
     EXPECT_EQ(renderer.pick(100, 100), 42u);
 }
 
+/// @brief Check opt-in wet shading and animated precipitation.
+/// @details Compare the same material in dry and wet weather, then sample falling rain on an unlit sky.
+TEST(Raster, RainAndWetness)
+{
+    Desktop desktop("Rain", true);
+    Renderer renderer;
+    Registry registry;
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->skyLayer = 1;
+    maps->layers.resize(2);
+    for (DetailLayer& layer : maps->layers) {
+        layer.colour.push_back({ 128, 128, 128, 255 });
+        layer.response.push_back({ 128, 128, 0, 255 });
+    }
+    maps->wetLayers = 4;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->wetLayers = 2;
+    maps->validate();
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    for (Vertex& vertex : *mesh)
+        vertex.detail = 2;
+    Frame frame;
+    frame.view.eye = { 0, 1, 0 };
+    frame.view.target = { 0, 0, 0 };
+    frame.view.up = { 0, 0, -1 };
+    Surface surface;
+    surface.mesh = mesh;
+    surface.details = maps;
+    surface.color = glm::vec3(.85f);
+    surface.roughness = 1;
+    frame.draws.push_back({ 42, glm::mat4(1), surface });
+    Surface& item = frame.draws.front().surface;
+    item.weather = Weather { 1 };
+    renderer.render(frame, 101, 101);
+    int dry = renderer.pixel(50, 50).r;
+    item.weather->wetness = 1;
+    renderer.render(frame, 101, 101);
+    EXPECT_LT(renderer.pixel(50, 50).r, dry - 5);
+    auto excluded = std::make_shared<DetailMaps>(*maps);
+    excluded->wetLayers = 0;
+    item.details = excluded;
+    renderer.render(frame, 101, 101);
+    EXPECT_EQ(renderer.pixel(50, 50).r, dry);
+
+    auto sky = std::make_shared<std::vector<Vertex>>(*mesh);
+    for (Vertex& vertex : *sky) {
+        vertex.detail = 1;
+        vertex.unlit = 1;
+        vertex.position = { vertex.position.x * 60, vertex.position.z * 60, -20 };
+    }
+    item.mesh = sky;
+    item.color = glm::vec3(.15f);
+    frame.view = { { 0, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 }, 60 };
+    auto sample = [&](float phase) {
+        item.weather = Weather { 0, 1, 0, phase };
+        renderer.render(frame, 101, 101);
+        EXPECT_EQ(renderer.pick(50, 50), 42u);
+        std::vector<int> pixels;
+        for (int y = 5; y < 96; y += 3)
+            for (int x = 5; x < 96; x += 3)
+                pixels.push_back(renderer.pixel(x, y).r);
+        return pixels;
+    };
+    std::vector<int> first = sample(0);
+    EXPECT_NE(first, sample(.17f));
+    EXPECT_EQ(first, sample(0));
+    // A surface closer than the near rain fade must occlude every streak.
+    frame.view.eye.z = -19.8f;
+    frame.view.target.z = -20;
+    EXPECT_EQ(sample(0), sample(.17f));
+}
+
 /// @brief Fade water detail without tinting the distant haze.
 /// @details A dark tile must disappear at the unlit horizon only on the designated layer.
 TEST(Raster, WaterHorizon)
