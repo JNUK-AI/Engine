@@ -2,6 +2,7 @@
 #include "Geometry.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace Courageous {
 namespace {
@@ -345,18 +346,109 @@ void Sailor::begin(Engine::World& world, Engine::Id camera, bool pressed)
 {
     perspective.begin(world.at(camera).transform, pressed);
     start = world.at(camera).transform.position;
-    if (perspective.following() && !figure.body) {
+    if (!figure.body) {
         figure.create(world, parts);
         figure.articulate(world, joints);
         world.at(figure.arms[0]).surface = leftSleeve;
     }
-    if (!perspective.following())
-        figure.resetStride();
-    if (figure.body)
-        world.at(figure.body).enabled = perspective.following();
+    // Keep one gait through camera changes, even when the body is hidden.
+    world.at(figure.body).enabled = perspective.following();
 }
 
-void Sailor::follow(Engine::World& world, Engine::Id camera, const Passage& path)
+namespace {
+    /// @brief Distinguish contact surfaces beneath a shoe.
+    /// @details Narrow steel treads ring differently from broad steel plates.
+    enum class Footing {
+        Wood, ///< Timber boards on the flight and mess decks.
+        Plate, ///< Steel deck or lift platform.
+        Tread ///< Narrow companionway step.
+    };
+
+    /// @brief Resolve the finish at touchdown.
+    /// @details Use the actual sole height to exclude flat landings from the
+    /// nearby stair flight. Lift platforms interrupt the flight deck boards.
+    /// @param sole Contact in ship metres.
+    /// @param support Nearby stair or null on an uninterrupted deck.
+    /// @return Material struck by the shoe.
+    Footing footing(Point sole, const Engine::StairFlight* support)
+    {
+        if (support && sole.y > std::min(support->start.y, support->end.y) + .001f
+            && sole.y < std::max(support->start.y, support->end.y) - .001f)
+            return Footing::Tread;
+        if (std::abs(sole.y - mess) < .001f)
+            return Footing::Wood;
+        if (std::abs(sole.y - flight) < .001f) {
+            for (const Engine::Lift& lift : aircraftLifts) {
+                if (lift.contains(sole))
+                    return Footing::Plate;
+            }
+            return Footing::Wood;
+        }
+        return Footing::Plate;
+    }
+
+    /// @brief Synthesize a heel strike followed by the softer sole slap.
+    /// @details A short filtered noise burst excites damped resonances. Boards
+    /// absorb the impact quickly, plates ring lower than the narrow treads.
+    /// @param surface Material underfoot.
+    /// @param variant Variation in shoe pitch, contact delay and noise seed.
+    /// @return Shared mono samples at 48 kHz, tapered to silence.
+    std::shared_ptr<const std::vector<float>> strike(Footing surface, unsigned variant)
+    {
+        bool wood = surface == Footing::Wood;
+        bool tread = surface == Footing::Tread;
+        float pitch = 1 + .025f * (float(variant) - 1.5f);
+        float resonance = wood ? 123.f : tread ? 493.f
+                                               : 218.f;
+        float damping = wood ? 38.f : tread ? 24.f
+                                            : 16.f;
+        auto sound = std::make_shared<std::vector<float>>(14400);
+        uint32_t seed = 7321 + variant;
+        float low = 0, high = 0;
+        for (size_t i = 0; i < sound->size(); ++i) {
+            float t = float(i) / 48000;
+            seed = 1664525u * seed + 1013904223u;
+            float noise = float(seed >> 8) / 8388608.f - 1;
+            low += .055f * (noise - low);
+            high += (wood ? .25f : .55f) * (noise - high);
+            auto impact = [&](float age) {
+                if (age < 0)
+                    return 0.f;
+                float phase = 2 * std::numbers::pi_v<float> * pitch * age;
+                float thump = (.21f * std::sin(phase * 81) + .72f * low) * std::exp(-45 * age);
+                float click = .42f * (high - low) * std::exp(-110 * age);
+                float ring = (.11f * std::sin(phase * resonance) + .05f * std::sin(phase * resonance * 2.37f)) * std::exp(-damping * age);
+                return glm::smoothstep(0.f, .001f, age) * (thump + click + ring);
+            };
+            float slap = impact(t - (tread ? .024f : .046f) - variant * .002f);
+            (*sound)[i] = (impact(t) + .48f * slap) * (1 - glm::smoothstep(.25f, .3f, t));
+        }
+        return sound;
+    }
+
+    /// @brief Select a reusable footfall variation.
+    /// @details Prepare all three surfaces once so the audio thread only mixes samples.
+    /// @param surface Material at the planted shoe.
+    /// @param index Number of previous audible steps.
+    /// @return Recording for this step.
+    std::shared_ptr<const std::vector<float>> footstep(Footing surface, unsigned index)
+    {
+        /// @brief Group impacts by finish and variation.
+        /// @details The bank shares sample storage with playing cues.
+        using Bank = std::array<std::array<std::shared_ptr<const std::vector<float>>, 4>, 3>;
+        static const Bank sounds = [] {
+            Bank result;
+            for (Footing material : { Footing::Wood, Footing::Plate, Footing::Tread }) {
+                for (unsigned i = 0; i < 4; ++i)
+                    result[unsigned(material)][i] = strike(material, i);
+            }
+            return result;
+        }();
+        return sounds[unsigned(surface)][index % 4];
+    }
+}
+
+void Sailor::update(Engine::World& world, Engine::Id camera, const Passage& path, double time)
 {
     Engine::Transform& view = world.at(camera).transform;
     Point delta = view.position - start;
@@ -367,7 +459,14 @@ void Sailor::follow(Engine::World& world, Engine::Id camera, const Passage& path
             break;
         }
     }
+    // A hangar starting arrangement can relocate the walker on tick zero.
+    if (time == 0 && glm::length(delta) > .1f)
+        delta = { };
     figure.pose(world, view, eyes, delta, support);
+    if (figure.footfall && std::hypot(delta.x, delta.z) > .00001f)
+        world.sounds.push_back({ time, footstep(footing(*figure.footfall, support), steps++) });
+    if (!perspective.following())
+        return;
     Point back = Engine::FollowCamera::backward(view);
     // A moving lift locks walking, but the camera can still travel inside its outline.
     int platform = -1;

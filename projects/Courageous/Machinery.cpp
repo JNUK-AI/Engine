@@ -1,10 +1,61 @@
 #include "Machinery.h"
 #include "Decks.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
 
 namespace Courageous {
+constexpr float turbineStations[] = { 18, 32 }; ///< Engine room centres along Z in metres.
+constexpr float turbineOffset = 4.8f; ///< Port and starboard bed offsets in metres.
+
+/// @brief Synthesize the propulsion plant running at cruising speed.
+/// @details Slightly different shaft harmonics beat against one another.
+/// Integer cycles over twelve seconds and a noise filter warmed from the
+/// loop tail avoid a discontinuity where the recording wraps.
+/// @return Immutable mono samples at 48 kHz shared across sessions.
+static std::shared_ptr<const std::vector<float>> propulsionLoop()
+{
+    constexpr int count = 12 * 48000;
+    auto samples = std::make_shared<std::vector<float>>(count);
+    uint32_t seed = 78675;
+    for (float& sample : *samples) {
+        seed = 1664525u * seed + 1013904223u;
+        sample = float(seed >> 8) / 8388608.f - 1;
+    }
+    float vibration = 0, steam = 0;
+    for (int i = -4096; i < count; ++i) {
+        float noise = (*samples)[i < 0 ? count + i : i];
+        vibration += .018f * (noise - vibration);
+        steam += .27f * (noise - steam);
+        if (i < 0)
+            continue;
+        double phase = glm::two_pi<double>() * i / count;
+        double shaft = 555 * phase + .18 * std::sin(3 * phase);
+        double rumble = .085 * std::sin(shaft) + .033 * std::sin(558 * phase)
+            + .045 * std::sin(2 * shaft) + .028 * std::sin(3 * shaft + .6);
+        double gears = .014 * std::sin(9 * shaft) + .007 * std::sin(18 * shaft);
+        double pulse = 1 + .12 * std::sin(37 * phase);
+        (*samples)[i] = float(rumble + pulse * (gears + .57 * vibration + .09 * steam));
+    }
+    return samples;
+}
+
+Engine::AmbientLayer engineSound(Point eye)
+{
+    static const std::shared_ptr<const std::vector<float>> loop = propulsionLoop();
+    float depth = std::clamp((eyes - eye.y) / -machineryFloor, 0.f, 1.f);
+    // Low vibration travels through the hull. Higher gear and steam sounds
+    // become distinct within roughly one room of a turbine shaft.
+    float proximity = 0;
+    for (float z : turbineStations) {
+        Point delta(std::abs(eye.x) - turbineOffset, eye.y - (machineryFloor + 1.86f), eye.z - z);
+        proximity = std::max(proximity, 1 / (1 + glm::dot(delta, delta) / (13 * 13)));
+    }
+    float gain = .04f + .28f * depth * depth + .65f * proximity * (.08f + .92f * depth);
+    return { loop, { gain, .05f + .95f * depth * proximity } };
+}
+
 /// @brief Enclose the machinery spaces and protect the open lower gallery.
 /// @details The side passages overlook the boilers and turbines. Full-width
 /// platforms at the ends connect the port and starboard runs.
@@ -191,8 +242,8 @@ void machinery(Geometry& g, Passage& path)
         g.tube(steel, { 2.8f, mess - .95f, z }, { 6.2f, mess - .6f, z }, .87f);
     }
     for (float side : { -1.f, 1.f }) {
-        for (float z : { 18.f, 32.f })
-            machineSet(g, path, { side * 4.8f, machineryFloor, z }, true);
+        for (float z : turbineStations)
+            machineSet(g, path, { side * turbineOffset, machineryFloor, z }, true);
         for (float x : { 2.4f, 5.8f }) {
             machineSet(g, path, { side * x, gallery, -35 }, false);
             fuelPump(g, path, side * x);

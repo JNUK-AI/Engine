@@ -1,5 +1,6 @@
 #include <SDL_opengl.h>
 #include <algorithm>
+#include <cmath>
 #include <engine/Desktop.h>
 #include <engine/Renderer.h>
 #include <iostream>
@@ -52,6 +53,8 @@ Desktop::Desktop(const char* title, bool hidden)
 Desktop::~Desktop()
 {
     setMouseLook(false);
+    if (m_audio)
+        SDL_CloseAudioDevice(m_audio);
     SDL_GL_DeleteContext(m_context);
     SDL_DestroyWindow(m_window);
     SDL_Quit();
@@ -99,8 +102,133 @@ void Desktop::handleEvent(const SDL_Event& event)
         m_motion += glm::vec2(event.motion.xrel, -float(event.motion.yrel));
 }
 
+void AmbientPlayer::render(std::span<const float> loop, AmbientMix target, std::span<float> output, bool accumulate)
+{
+    // Smooth controls over roughly 40 ms and blend with a one-pole
+    // low-pass at 280 Hz. Keep the filter warm even at full brightness.
+    constexpr float smoothing = 1.f / (48000 * .04f);
+    target.rate = std::isfinite(target.rate) ? std::clamp(target.rate, .25f, 2.f) : 1.f;
+    target.gain = std::clamp(target.gain, 0.f, 1.f);
+    target.brightness = std::clamp(target.brightness, 0.f, 1.f);
+    for (float& sample : output) {
+        m_current.gain += smoothing * (target.gain - m_current.gain);
+        m_current.brightness += smoothing * (target.brightness - m_current.brightness);
+        m_current.rate += smoothing * (target.rate - m_current.rate);
+        // Interpolate through the loop seam without resetting motor phase.
+        size_t index = static_cast<size_t>(m_cursor);
+        size_t next = index + 1 == loop.size() ? 0 : index + 1;
+        float input = std::lerp(loop[index], loop[next], float(m_cursor - index));
+        m_low += .036f * (input - m_low);
+        sample = (accumulate ? sample : 0.f) + m_current.gain * glm::mix(m_low, input, m_current.brightness);
+        m_cursor += m_current.rate;
+        while (m_cursor >= loop.size())
+            m_cursor -= loop.size();
+    }
+}
+
+bool AmbientMixer::sync(const World* world)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto& [id, voice] : m_voices)
+        voice.active = false;
+    auto activate = [&](Id id, const AmbientLayer& source) {
+        if (!source.loop || source.loop->empty())
+            return;
+        Voice& voice = m_voices[id];
+        if (voice.source.loop != source.loop)
+            voice.player = { };
+        voice.source = source;
+        voice.active = true;
+    };
+    if (world) {
+        activate(0, { world->ambience, world->ambientMix });
+        for (const auto& [id, entity] : world->entities()) {
+            if (entity.ambience && world->visible(id))
+                activate(id, *entity.ambience);
+        }
+    }
+    std::erase_if(m_voices, [](const std::pair<const Id, Voice>& entry) { return !entry.second.active; });
+    if (!world) {
+        m_impacts.clear();
+        m_lastCue = -1;
+        return false;
+    }
+    // Release recordings here, never in the device callback. Multiple ticks
+    // in one advance may contain several impacts, including simultaneous ones.
+    std::erase_if(m_impacts, [](const Impact& sound) { return sound.cursor == std::ssize(*sound.samples); });
+    double first = -1;
+    for (const SoundCue& cue : world->sounds) {
+        if (cue.time <= m_lastCue || !cue.samples || cue.samples->empty())
+            continue;
+        if (first < 0)
+            first = cue.time;
+        std::ptrdiff_t delay = std::lround((cue.time - first) * 48000);
+        m_impacts.push_back({ cue.samples, -delay, std::clamp(cue.gain, 0.f, 1.f) });
+    }
+    if (first >= 0)
+        m_lastCue = world->sounds.back().time;
+    return !m_voices.empty() || !m_impacts.empty();
+}
+
+void AmbientMixer::render(std::span<float> output)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::ranges::fill(output, 0.f);
+    for (auto& [id, voice] : m_voices)
+        voice.player.render(*voice.source.loop, voice.source.mix, output, true);
+    for (Impact& sound : m_impacts) {
+        for (float& sample : output) {
+            if (sound.cursor == std::ssize(*sound.samples))
+                break;
+            if (sound.cursor >= 0)
+                sample += sound.gain * (*sound.samples)[sound.cursor];
+            ++sound.cursor;
+        }
+    }
+    for (float& sample : output)
+        sample = std::clamp(sample, -1.f, 1.f);
+}
+
+bool Desktop::playingAmbience() const
+{
+    return m_audio && SDL_GetAudioDeviceStatus(m_audio) == SDL_AUDIO_PLAYING;
+}
+
+void Desktop::updateAmbience(const Simulation& session)
+{
+    if (!m_mixer.sync(session.active() ? &session.world() : nullptr)) {
+        if (m_audio)
+            SDL_CloseAudioDevice(m_audio);
+        m_audio = 0;
+        m_audioUnavailable = false;
+        return;
+    }
+    if (!m_audio && !m_audioUnavailable) {
+        SDL_AudioSpec spec { };
+        spec.freq = 48000;
+        spec.format = AUDIO_F32SYS;
+        spec.channels = 1;
+        spec.samples = 1024;
+        spec.userdata = this;
+        spec.callback = [](void* context, Uint8* buffer, int bytes) {
+            Desktop& host = *static_cast<Desktop*>(context);
+            host.m_mixer.render({ reinterpret_cast<float*>(buffer), bytes / sizeof(float) });
+        };
+        if (SDL_WasInit(SDL_INIT_AUDIO) || !SDL_InitSubSystem(SDL_INIT_AUDIO))
+            m_audio = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
+        m_audioUnavailable = !m_audio;
+        if (!m_audio)
+            std::clog << "Ambient audio unavailable: " << SDL_GetError() << '\n';
+    }
+    if (!m_audio)
+        return;
+    if (playingAmbience() == session.paused())
+        SDL_PauseAudioDevice(m_audio, session.paused());
+}
+
 Controls Desktop::controls(double seconds, const Registry& registry, const Simulation& session)
 {
+    updateAmbience(session);
     setMouseLook(m_focused && session.active() && !session.paused() && registry.wantsMouseLook(session.world()));
     const Uint8* keys = SDL_GetKeyboardState(nullptr);
     glm::vec2 arrows(keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT], keys[SDL_SCANCODE_UP] - keys[SDL_SCANCODE_DOWN]);

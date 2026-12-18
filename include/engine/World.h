@@ -123,6 +123,15 @@ struct Surface {
     /// Optional material tiles supplied by the registered mesh.
     std::shared_ptr<const DetailMaps> details { };
 
+    /// Runtime XZ wave vectors (radians/metre) and phases (radians) for translucent vertices.
+    glm::vec3 swell { 0 };
+    /// Secondary XZ wave vector (radians/metre) and phase (radians).
+    glm::vec3 chop { 0 };
+    /// Runtime vertical amplitudes in metres, attenuated by the unlit weight.
+    glm::vec2 amplitudes { 0 };
+    /// Runtime offset in repeating texture coordinates for translucent vertices.
+    glm::vec2 drift { 0 };
+
     /// @brief Compare surface snapshots.
     /// @details Mesh identity avoids a scan of the shared vertex data.
     /// @param other Surface to compare.
@@ -151,6 +160,9 @@ struct Lens {
     /// Vertical field of view in degrees, from 5 to 150.
     float verticalFov { 55 };
 
+    /// Runtime world-space orientation offset applied about the eye after resolving the hierarchy.
+    glm::mat3 viewRotation { 1 };
+
     /// @brief Compare projection settings.
     /// @details The owning entity supplies the pose separately.
     /// @param other Lens to compare.
@@ -177,6 +189,33 @@ struct Script {
     bool operator==(const Script& other) const = default;
 };
 
+/// @brief Control runtime ambience without replacing the sample loop.
+/// @details Unit values preserve the original recording.
+struct AmbientMix {
+    float gain { 1 }; ///< Linear output multiplier in [0, 1].
+    float brightness { 1 }; ///< Blend from low-pass filtered to full spectrum in [0, 1].
+    float rate { 1 }; ///< Playback speed relative to the recording, clamped to [0.25, 2].
+
+    /// @brief Compare playback settings.
+    /// @details All controls participate in snapshot equality.
+    /// @param other Settings to compare.
+    /// @return True when both controls match.
+    bool operator==(const AmbientMix& other) const = default;
+};
+
+/// @brief Attach a runtime sound to a visible entity.
+/// @details Systems supply the listener-dependent mix and immutable mono samples.
+struct AmbientLayer {
+    std::shared_ptr<const std::vector<float>> loop; ///< Normalized 48 kHz recording.
+    AmbientMix mix; ///< Independent playback targets.
+
+    /// @brief Compare playback sources.
+    /// @details Samples are compared by shared identity.
+    /// @param other Source to compare.
+    /// @return True if both the loop and controls match.
+    bool operator==(const AmbientLayer& other) const = default;
+};
+
 /// @brief Group the editable components of a scene node.
 /// @details World owns its identity and parent link, allowing component edits without structural changes.
 struct Entity {
@@ -195,11 +234,29 @@ struct Entity {
     /// Ordered attachments, with independent callback state during Play.
     std::vector<Script> scripts;
 
+    /// Optional Play-only sound, muted with the containing subtree.
+    std::optional<AmbientLayer> ambience;
+
     /// @brief Compare editable entity state.
     /// @details Identity and parent links are compared separately by World.
     /// @param other Entity to compare.
     /// @return True when all fields and ordered attachments match.
     bool operator==(const Entity& other) const = default;
+};
+
+/// @brief Play a finite mono recording once.
+/// @details Systems timestamp cues with the current fixed tick. The desktop
+/// shares the immutable samples while the tail plays across later frames.
+struct SoundCue {
+    double time; ///< Simulation seconds at the start of the tick.
+    std::shared_ptr<const std::vector<float>> samples; ///< Normalized 48 kHz mono recording.
+    float gain { 1 }; ///< Linear amplitude multiplier in [0, 1].
+
+    /// @brief Compare cue snapshots.
+    /// @details Uses shared sample identity.
+    /// @param other Cue to compare.
+    /// @return True for identical time, recording and gain.
+    bool operator==(const SoundCue& other) const = default;
 };
 
 /// @brief Own an ordered forest of scene entities.
@@ -275,6 +332,12 @@ public:
 
     /// Runtime opening fractions supplied by systems. Not persisted with authored entities.
     glm::vec3 apertures { 0 };
+
+    /// Optional runtime loop of normalized mono samples at 48 kHz, shared with the desktop.
+    std::shared_ptr<const std::vector<float>> ambience;
+
+    std::vector<SoundCue> sounds; ///< One-shot cues collected during the latest advance or single step.
+    AmbientMix ambientMix; ///< Runtime playback targets, excluded from project files.
 
     /// @brief Compare complete world snapshots.
     /// @details History includes the identity allocator so future creation remains deterministic.

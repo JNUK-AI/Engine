@@ -1,6 +1,8 @@
 #include "Portals.h"
+#include "Machinery.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace Courageous {
 void Portals::bind(Engine::World& world)
@@ -11,6 +13,8 @@ void Portals::bind(Engine::World& world)
             continue;
         if (entity.surface->key == "Swordfish" && world.visible(id))
             formation = id;
+        if (entity.surface->key == "Machinery spaces")
+            plant = id;
         if (entity.surface->key == "Upper hangar")
             hangar = id;
         if (entity.surface->key == "Aircraft lift") {
@@ -56,6 +60,143 @@ void Portals::advance(int index, Engine::World& world, Point* eye)
     world.apertures[index] = drive.fraction();
 }
 
+namespace {
+    /// @brief Share a mono recording between instances of a drive.
+    /// @details Immutable 48 kHz samples remain valid through playback.
+    using Recording = std::shared_ptr<const std::vector<float>>;
+
+    /// @brief Synthesize rail chatter or the heavier hoist motor.
+    /// @details Integer cycles over two seconds and a filter primed from
+    /// the tail keep the loop continuous as playback speed varies.
+    /// @param door Select rolling shutters instead of an aircraft lift.
+    /// @param second Vary the paired leaf or aft lift to avoid coherent doubling.
+    /// @return Normalized mono samples.
+    Recording motor(bool door, bool second)
+    {
+        constexpr int count = 96000;
+        auto samples = std::make_shared<std::vector<float>>(count);
+        uint32_t seed = second ? 1939 : 1928;
+        for (float& sample : *samples) {
+            seed = 1664525u * seed + 1013904223u;
+            sample = float(seed >> 8) / 8388608.f - 1;
+        }
+        float low = 0, scrape = 0;
+        for (int i = -2048; i < count; ++i) {
+            float noise = (*samples)[i < 0 ? count + i : i];
+            low += .048f * (noise - low);
+            scrape += .42f * (noise - scrape);
+            if (i < 0)
+                continue;
+            double cycle = std::numbers::pi * i / 48000;
+            double shaft = cycle * ((door ? 312 : 176) + int(second)) + .14 * std::sin(9 * cycle);
+            if (door) {
+                double roller = std::pow(.5 + .5 * std::cos(25 * cycle + int(second)), 8);
+                (*samples)[i] = float(.054 * std::sin(shaft) + .031 * std::sin(4 * shaft)
+                    + .36 * low + (.15 + .55 * roller) * (scrape - low));
+            } else {
+                double load = 1 + .14 * std::sin(13 * cycle);
+                (*samples)[i] = float(load * (.12 * std::sin(shaft) + .052 * std::sin(2 * shaft) + .026 * std::sin(7 * shaft) + .42 * low) + .06 * scrape);
+            }
+        }
+        return samples;
+    }
+
+    /// @brief Synthesize the latch or platform settling against its stop.
+    /// @details Two damped strikes give the shutter a short metallic click
+    /// and the lift a lower, longer impact.
+    /// @param door Select the shutter latch.
+    /// @return Finite mono recording with a quiet tail.
+    Recording stopSound(bool door)
+    {
+        auto samples = std::make_shared<std::vector<float>>(24000);
+        auto hit = [door](double age) {
+            if (age < 0)
+                return 0.;
+            double phase = age * 2 * std::numbers::pi * (door ? 187 : 72);
+            return .36 * std::sin(phase) * std::exp(-32 * age)
+                + .14 * std::sin(phase * 2.74) * std::exp(-15 * age)
+                + .22 * std::sin(phase * 8.3) * std::exp(-124 * age);
+        };
+        for (size_t i = 0; i < samples->size(); ++i) {
+            double t = double(i) / 48000;
+            (*samples)[i] = float(hit(t) + .48 * hit(t - (door ? .032 : .075)));
+        }
+        return samples;
+    }
+}
+
+void Portals::soundDrives(Engine::World& world, const Point* eye, Point travel, double time) const
+{
+    for (int index = 0; index < 3; ++index) {
+        bool door = index == 0;
+        float closest = 0;
+        for (int part = 0; part < (door ? 2 : 1); ++part) {
+            Engine::Id id = door ? doors[part] : lifts[index - 1];
+            if (!world.contains(id))
+                continue;
+            Engine::Entity& source = world.at(id);
+            if (!eye || !travel[index] || !world.visible(id)) {
+                source.ambience.reset();
+                continue;
+            }
+            Point offset = Point(world.matrix(id)[3]) - *eye;
+            float range = door ? 9.f : 12.f;
+            float gain = 1 / (1 + glm::dot(offset, offset) / (range * range));
+            closest = std::max(closest, gain);
+            if (drives[index].arrived()) {
+                source.ambience.reset();
+                continue;
+            }
+            // A smoothstep drive peaks at 1.5 times its mean speed.
+            float speed = std::min(1.f, std::abs(travel[index]) * (door ? doorTicks : liftTicks) / 1.5f);
+            float rate = .54f + .48f * speed + (travel[index] < 0 ? .06f : 0.f);
+            static const Recording motors[] = { motor(true, false), motor(true, true), motor(false, false), motor(false, true) };
+            float level = gain * (.16f + .84f * speed) * (door ? .65f : 1.f);
+            source.ambience = Engine::AmbientLayer { motors[door ? part : index + 1], { level, .35f + .65f * gain, rate } };
+        }
+        if (closest > 0 && drives[index].arrived()) {
+            static const Recording latch = stopSound(true);
+            static const Recording landing = stopSound(false);
+            world.sounds.push_back({ time, door ? latch : landing, closest });
+        }
+    }
+}
+
+/// @brief Estimate how much of the sea the walker can hear.
+/// @details Blend between decks on stairs and lifts. The flying-off deck is
+/// outside despite being level with the upper hangar. Its doors and the
+/// open lower stern admit surf into their respective bays.
+/// @param eye Walker's eye position in ship metres before follow-camera offsets.
+/// @param openings Bow door and lift travel fractions.
+/// @return Fraction of open-water gain and brightness from zero to one.
+static float seaExposure(Point eye, Point openings)
+{
+    float level = eye.y - eyes;
+    float side = std::abs(eye.x);
+    float rail = glm::smoothstep(3.f, flightWidth / 2, side);
+    float end = glm::smoothstep(50.f, 95.f, std::abs(eye.z));
+    float deck = .78f + .22f * std::max(rail, end);
+    deck = glm::mix(deck, .3f, glm::smoothstep(flight, bridge, level));
+
+    float bow = 1 - glm::smoothstep(hangarFore, hangarFore + 16, eye.z);
+    float outside = 1 - glm::smoothstep(hangarFore - 2, hangarFore, eye.z);
+    float doorway = openings.x * (1 - glm::smoothstep(4.f, hangarHalf, side));
+    float top = glm::mix(.09f, 1.f, bow * glm::mix(doorway, 1.f, outside));
+    for (int i : { 0, 1 }) {
+        float distance = std::hypot(eye.x, eye.z - liftStations[i]);
+        float shaft = openings[i + 1] * (1 - glm::smoothstep(4.f, 12.f, distance));
+        top = std::max(top, .09f + .16f * shaft);
+    }
+    float bottom = .05f;
+    if (arrangement() == Arrangement::Original) {
+        float stern = glm::smoothstep(hangarAft - 18, hangarAft, eye.z);
+        bottom += .59f * stern * (1 - glm::smoothstep(6.f, 9.f, side));
+    }
+    float inside = glm::mix(.025f, bottom, glm::smoothstep(mess, lower, level));
+    inside = glm::mix(inside, top, glm::smoothstep(lower, upper, level));
+    return glm::mix(inside, deck, glm::smoothstep(upper, flight, level));
+}
+
 void Portals::operator()(Engine::World& world, const Engine::Step& tick)
 {
     if (tick.time == 0)
@@ -65,6 +206,7 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     if (camera)
         sailor.begin(world, camera, tick.input.y < 0);
     Point* eye = camera ? &world.at(camera).transform.position : nullptr;
+    Point previous = world.apertures;
     for (int i = 0; bound && i < 3; ++i) {
         if (i && (!world.contains(lifts[i - 1]) || handling.destination == i - 1))
             continue;
@@ -86,9 +228,23 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     if (camera) {
         movement.controls.look.x = sailor.perspective.turn(tick.controls.look.x, 180);
         path(world.at(camera), { }, movement);
+        if (world.ambience) {
+            float exposure = seaExposure(*eye, world.apertures);
+            world.ambientMix.gain *= exposure;
+            world.ambientMix.brightness *= exposure;
+        }
     }
-    if (camera && sailor.perspective.following())
-        sailor.follow(world, camera, path);
+    soundDrives(world, eye, world.apertures - previous, tick.time);
+    if (world.contains(plant)) {
+        Engine::Entity& source = world.at(plant);
+        if (eye && world.visible(plant)) {
+            Point local(glm::inverse(world.matrix(plant)) * glm::vec4(*eye, 1));
+            source.ambience = engineSound(local);
+        } else
+            source.ambience.reset();
+    }
+    if (camera)
+        sailor.update(world, camera, path, tick.time);
     path.solids.resize(fixed);
 }
 }

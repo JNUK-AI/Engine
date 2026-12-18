@@ -92,6 +92,8 @@ layout(location=3) in float unlit;
 layout(location=4) in float opacity;
 layout(location=5) in vec2 uv;
 layout(location=6) in uint detail;
+uniform vec3 swell, chop;
+uniform vec2 amplitudes, drift;
 centroid out vec2 coordinates;
 flat out uint layerIndex;
 // A covered edge can miss the pixel centre. Interpolate inside the primitive
@@ -106,13 +108,24 @@ centroid out vec3 direction;
 /// @details Transform the normal with the inverse transpose and pass through paint and coverage.
 void main()
 {
-    vec4 p = model * vec4(position, 1);
+    vec3 local = position;
+    vec3 facing = normal;
+    coordinates = uv;
+    if (opacity < 1.0) {
+        coordinates += drift;
+        vec3 plane = vec3(position.xz, 1.0);
+        vec2 phase = vec2(dot(swell, plane), dot(chop, plane));
+        vec2 height = amplitudes * (1.0 - unlit);
+        local.y += dot(height, sin(phase));
+        vec2 slope = height * cos(phase);
+        facing.xz -= facing.y * (slope.x * swell.xy + slope.y * chop.xy);
+    }
+    vec4 p = model * vec4(local, 1);
     paint = vec4(tint, unlit);
     coverage = opacity;
-    coordinates = uv;
     layerIndex = detail;
     world = p.xyz;
-    direction = transpose(inverse(mat3(model))) * normal;
+    direction = transpose(inverse(mat3(model))) * facing;
     gl_Position = vp * p;
 }
 )glsl";

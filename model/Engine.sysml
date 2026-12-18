@@ -265,7 +265,8 @@ package EngineDesign {
     requirement <R07> extraction {
         subject system : Engine;
         doc /* Extract visible model matrices, camera, surfaces and point lights
-               and snapshot runtime aperture fractions independently of the graphics API. Supply a fallback view. */
+               and apply runtime camera orientation offsets in world axes without moving the eye.
+               Snapshot runtime aperture fractions independently of the graphics API. Supply a fallback view. */
     }
     requirement <R08> raster {
         subject system : Engine;
@@ -281,6 +282,7 @@ package EngineDesign {
                skip lighting for fragments with no covered samples.
                Interpolate registered vertex RGB multipliers, unlit weights and
                opacity. Blend translucent layers back to front over opaque geometry.
+               Allow runtime waves to displace translucent surfaces and scroll their detail independently.
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
                Zero opacity shall leave colour, depth and picking unchanged.
                Defaults shall preserve the opaque lit material.
@@ -327,6 +329,13 @@ package EngineDesign {
         subject system : Engine;
         doc /* A player shall open an authored file and use the same modules,
                fixed-step simulation and renderer without loading editor UI.
+               Both hosts shall play optional ambient loops during Play, pause them with simulation and tolerate unavailable audio.
+               Mix visible entity loops with global ambience, preserving independent
+               playback positions and bounding the summed output.
+               Play overlapping sound cues once, preserving the spacing of
+               fixed-tick events received in one frame. Clear them on stop.
+               Smooth changes to ambient gain, playback rate and high-frequency content without restarting playback.
+               Scale individual finite cues before mixing.
                Accept the same sample selection at launch as the editor.
                Keep text input disabled so held WASD movement keys do not
                invoke character selection. */
@@ -341,6 +350,7 @@ package EngineDesign {
                Share runtime aperture fractions with behaviours after system updates.
                Provide reusable heading-relative walking, articulated biped motion and
                a switchable follow camera that preserves the walker pose when obstructed.
+               Report the landing position once per completed jointed step.
                Jointed bipeds shall bend elbows and knees and step according to
                resolved displacement, keeping the supporting foot level and
                stationary on a flat floor throughout its stance. On stair flights,
@@ -484,7 +494,7 @@ package EngineDesign {
         subject sut : Engine;
         doc /* Check walking direction, opposing limb motion and camera restoration
                across held input and obstruction. Measure joint flexion, planted feet
-               and forward, reverse and lateral strides at different headings.
+               and single-tick landing reports during forward, reverse and lateral strides at different headings.
                Check stationary turns, planted toe and heel, settling, rapid turns, decay after saturation, diagonal transitions, reversals, stance stability, approach strides, follow pitch under limited headroom, sightlines above rising treads and successive stance heights on ascent and descent, floor and stair clearance,
                blocked and reversed motion, passenger height and shaft access.
                Create and remove entities in a world system and count callbacks
@@ -543,7 +553,7 @@ package EngineDesign {
     verification def Extraction {
         subject sut : Engine;
         doc /* Inspect the frame for inherited transforms, visible lights and
-               camera selection. Disable the parent and check that its subtree
+               camera selection. Check view rotation independently of camera pose. Disable the parent and check that its subtree
                disappears and the fallback view returns. Check aperture snapshot isolation. */
         objective { verify extraction; }
     }
@@ -560,7 +570,7 @@ package EngineDesign {
                Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty
                grid pixels, vertex colour interpolation, unlit weights and the
-               colour change from a point light. Verify translucent layers,
+               colour change from a point light. Verify wave displacement and picking, translucent layers,
                sky reflection, occlusion, picking and zero opacity in different draw orders.
                Compare mapped colour and highlights across layers, transforms
                and minification. Check plain surfaces and IDs alongside them.
@@ -592,6 +602,10 @@ package EngineDesign {
     verification def Standalone {
         subject sut : Engine;
         doc /* Run the player on a saved project with a registered behaviour.
+               Check ambient playback and pause with a dummy device.
+               Check combined levels, limiting and continued playback after hiding a source.
+               Check loop frequency at reduced speed, cue gain, timing, overlap, completion and stop.
+               Compare low and high frequency output and check continuous gain transitions.
                Check that the player desktop starts with text input disabled.
                Check sample selection and invalid values. Remove the file
                and check that the player reports failure. */

@@ -428,24 +428,33 @@ void atlantic(Geometry& g)
         };
         g.patch({ ocean(i, false), ocean(i + 1, false), ocean(i + 1, true), ocean(i, true) });
     }
-    // Deterministic short chop, fading into the distant water at the perimeter.
-    auto ripple = [](float x, float z) {
-        float wave = .09f * std::sin(z * 1.36f + .46f * x) + .06f * std::cos(x - z * 1.95f);
-        return Point(x, water + wave * (1 - glm::smoothstep(230.f, extent, std::hypot(x, z))), z);
+    // A deep blue floor below the keel keeps the editor grid and background
+    // out of the transmitted colour while letting the submerged hull show.
+    auto deep = [](float x, float z) {
+        return Engine::Vertex { { x, water - 14, z }, { 0, 1, 0 }, rgb(0x052634), 1 };
     };
+    g.patch({ deep(-extent, -extent), deep(-extent, extent), deep(extent, extent), deep(extent, -extent) });
     auto sea = [&](float x, float z) {
-        float noise = std::sin(x * 71.718f + z * 89.381f) * 3745.63f;
         float fade = glm::smoothstep(135.f, 255.f, std::hypot(x, z));
-        float crest = noise - std::floor(noise);
-        Colour tint = glm::mix(rgb(0x103241), rgb(0x244f5d), crest * crest);
-        Point p = ripple(x, z);
+        float side = std::abs(x);
+        float fromBow = z + length / 2;
+        // The bow wave spreads beyond the beam and breaks up astern.
+        float ridge = side - (2.f + .31f * fromBow + 1.1f * std::sin(.15f * z));
+        float wash = glm::smoothstep(0.f, 9.f, fromBow) * std::exp(-.095f * ridge * ridge - .008f * std::max(0.f, fromBow));
+        float trail = glm::smoothstep(100.f, 125.f, z) * (1 - glm::smoothstep(230.f, extent, z));
+        float width = 6 + .13f * std::max(0.f, z - 110);
+        float wake = trail * std::exp(-side * side / (width * width));
+        float flecks = glm::fract(std::sin(x * 71.718f + z * 89.381f) * 3745.63f);
+        float foam = (wash + wake) * (.55f + .4f * flecks);
+        Colour tint = glm::mix(rgb(0x154354), rgb(0xcde6e5), foam);
+        Point p(x, water + .36f * wash, z);
         return Engine::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0x647f8d), fade),
-            glm::mix(.08f, 1.f, fade), 1, coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
+            glm::mix(.08f, 1.f, fade), glm::mix(.7f + .25f * foam, 1.f, fade), coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
     };
     // Preserve the fine grid around the hull. Offshore, the material carries
     // the short-wave detail. Shared coordinate steps keep every seam watertight.
     for (float x = -extent; x < extent;) {
-        float nextX = x + (x < -48 || x >= 48 ? 18 : 6);
+        float nextX = x + (x < -48 || x >= 48 ? 18 : 3);
         for (float z = -extent; z < extent;) {
             float nextZ = z + (z < -128 || z >= 128 ? 4 : 2);
             // This grid-aligned opening stays inside the waterline belt, even at wave troughs.

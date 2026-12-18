@@ -196,6 +196,24 @@ TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
     EXPECT_EQ(extract(world, fallback).view.eye.x, 10);
 }
 
+/// @brief Keep a runtime view correction independent of the walking pose.
+/// @details Apply a world-space quarter turn about Z after the camera's yaw.
+TEST(Extraction, RotateAboutEye)
+{
+    World world;
+    Entity& camera = world.at(world.create("Look"));
+    camera.transform.position = { 1, 2, 3 };
+    camera.transform.rotation.y = 90;
+    camera.camera.emplace();
+    camera.camera->viewRotation = glm::mat3(0, 1, 0, -1, 0, 0, 0, 0, 1);
+    View view = extract(world, { }).view;
+    EXPECT_EQ(view.eye, camera.transform.position);
+    EXPECT_NEAR(view.target.y, 1, .0001);
+    EXPECT_NEAR(view.up.x, -1, .0001);
+    EXPECT_EQ(camera.transform.rotation.z, 0);
+    EXPECT_EQ(extract(world, View(), false).view.up, View().up);
+}
+
 /// @brief Check frame ownership and camera conventions.
 /// @details Examines geometry lifetime, vertical field of view and negative-Z projection.
 TEST(Extraction, FrameRetainsGeometryAndUsesVerticalDegreesAndNegativeZ)

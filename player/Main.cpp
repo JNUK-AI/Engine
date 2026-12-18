@@ -46,6 +46,8 @@ try {
         Clock::time_point now = Clock::now();
         double seconds = smoke ? Step::seconds : std::chrono::duration<double>(now - last).count();
         simulation.advance(seconds, desktop.movement(), desktop.controls(seconds, registry, simulation));
+        if (!simulation.world().sounds.empty())
+            desktop.updateAmbience(simulation);
         last = now;
         glm::ivec2 size = desktop.size();
         int width = size.x;

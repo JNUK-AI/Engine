@@ -973,6 +973,10 @@ struct Renderer::Impl {
     {
         material.set("model", item.model);
         material.set("albedo", item.surface.color);
+        material.set("swell", item.surface.swell);
+        material.set("chop", item.surface.chop);
+        glUniform2fv(material.location("amplitudes"), 1, glm::value_ptr(item.surface.amplitudes));
+        glUniform2fv(material.location("drift"), 1, glm::value_ptr(item.surface.drift));
         glUniform1f(material.location("metallic"), item.surface.metallic);
         glUniform1f(material.location("roughness"), item.surface.roughness);
         glUniform1ui(material.location("id"), item.id);
@@ -1049,13 +1053,20 @@ struct Renderer::Impl {
         glEnablei(GL_BLEND, 0);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        const Draw* bound = nullptr;
-        for (const Layer& layer : layers) {
-            if (bound != layer.item) {
-                bindSurface(*layer.item, *layer.geometry);
-                bound = layer.item;
-            }
-            glDrawArrays(GL_TRIANGLES, layer.first, 3);
+        // Preserve sorted order while submitting consecutive triangles of a
+        // single surface together. A wave grid can have thousands of them.
+        std::array<GLint, 512> starts;
+        std::array<GLsizei, 512> counts;
+        counts.fill(3);
+        for (size_t i = 0; i < layers.size();) {
+            const Layer& first = layers[i];
+            bindSurface(*first.item, *first.geometry);
+            do {
+                size_t count = 0;
+                while (count < starts.size() && i < layers.size() && layers[i].item == first.item)
+                    starts[count++] = layers[i++].first;
+                glMultiDrawArrays(GL_TRIANGLES, starts.data(), counts.data(), GLsizei(count));
+            } while (i < layers.size() && layers[i].item == first.item);
         }
         glDisablei(GL_BLEND, 0);
     }

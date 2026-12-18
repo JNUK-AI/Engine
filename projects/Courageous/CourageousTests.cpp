@@ -126,6 +126,151 @@ protected:
 };
 }
 
+/// @brief Check the water around the moving carrier.
+/// @details Require partial coverage near the hull while the sky remains opaque.
+TEST_F(DeckWalk, Underway)
+{
+    int translucent = 0;
+    bool bowWash = false, wake = false;
+    for (const Vertex& vertex : *registry.mesh("North Atlantic")) {
+        if (vertex.position.y > 0)
+            EXPECT_EQ(vertex.opacity, 1);
+        else if (vertex.opacity > 0 && vertex.opacity < 1)
+            ++translucent;
+        if (vertex.opacity < 1 && vertex.tint.r > .33f && std::abs(vertex.position.x) < 20) {
+            bowWash |= vertex.position.z == -90 && std::abs(vertex.position.x) >= 12;
+            wake |= vertex.position.z > 130 && vertex.position.z < 150 && vertex.position.x == 0;
+        }
+    }
+    EXPECT_GT(translucent, 1000);
+    EXPECT_TRUE(bowWash);
+    EXPECT_TRUE(wake);
+    glm::vec3 eye = walk({ }, 1);
+    const World& runtime = session.world();
+    const Surface& sea = *runtime.at(14).surface;
+    float initial = sea.swell.z;
+    EXPECT_LT(glm::distance(eye, walk({ }, 59)), .001f);
+    EXPECT_NEAR(sea.drift.y, -.25f, .0001f);
+    EXPECT_GT(sea.amplitudes.x, 0);
+    EXPECT_GT(std::abs(sea.swell.z - initial + 8 * sea.swell.y), .1f);
+    EXPECT_EQ(draft.at(14).surface->drift.y, 0);
+    ASSERT_TRUE(runtime.ambience);
+    float peak = 0;
+    for (float sample : *runtime.ambience)
+        peak = std::max(peak, std::abs(sample));
+    EXPECT_GT(peak, .02f);
+    EXPECT_LT(peak, 1);
+    session.stop();
+    session.play(draft, registry);
+    session.pause(true);
+    walk({ }, 1);
+    EXPECT_EQ(session.world().at(14).surface->swell.z, initial);
+    session.stop();
+    draft.at(14).enabled = false;
+    session.play(draft, registry);
+    session.pause(true);
+    walk({ }, 1);
+    EXPECT_FALSE(session.world().ambience);
+}
+
+/// @brief Follow the long swell without changing the deck walking frame.
+/// @details Compare the Atlantic and camera with the deck over a full cycle,
+/// then replay in calm and heavy seas to check scaling and limits.
+TEST_F(DeckWalk, SwellResponse)
+{
+    glm::vec3 start = walk({ }, 0);
+    glm::vec3 peak(0), trough(0), previous(0);
+    for (int i = 0; i < 720; ++i) {
+        session.step(i < 60 ? forward : glm::vec3(0));
+        const Entity& ocean = session.world().at(14);
+        glm::vec3 angles = ocean.transform.rotation;
+        peak = glm::max(peak, angles);
+        trough = glm::min(trough, angles);
+        if (i > 0)
+            ASSERT_LT(glm::distance(previous, angles), .025f);
+        previous = angles;
+        glm::vec3 pivot(ocean.transform.matrix() * glm::vec4(0, -17, 0, 1));
+        ASSERT_LT(glm::distance(pivot, glm::vec3(0, -17, 0)), .0001f);
+        ASSERT_GT(angles.x * std::cos(ocean.surface->swell.z), -.0001f);
+        ASSERT_LT(angles.z * std::cos(ocean.surface->swell.z + .4f), .0001f);
+    }
+    EXPECT_GT(peak.x, .15f);
+    EXPECT_LT(trough.x, -.15f);
+    EXPECT_GT(peak.z, .5f);
+    EXPECT_LT(trough.z, -.5f);
+    View view = extract(session.world(), { }).view;
+    EXPECT_NEAR(view.eye.y, start.y, .001);
+    EXPECT_NEAR(view.eye.z, start.z - 1.5f, .001);
+    EXPECT_GT(std::abs(view.up.x), .0005f);
+    EXPECT_EQ(draft.at(14).transform.rotation, glm::vec3(0));
+    auto replay = [&](float state) {
+        session.stop();
+        draft.at(1).scripts.front().parameters["Sea state"] = state;
+        session.play(draft, registry);
+        session.pause(true);
+        session.step({ });
+        return session.world().at(14).transform.rotation;
+    };
+    EXPECT_EQ(replay(-1), glm::vec3(0));
+    EXPECT_EQ(session.world().at(14).surface->amplitudes, glm::vec2(0));
+    EXPECT_EQ(extract(session.world(), { }).view.up.x, 0);
+    glm::vec3 normal = replay(1);
+    glm::vec3 rough = replay(2);
+    EXPECT_NEAR(session.world().at(14).surface->amplitudes.x, .96f, .001);
+    EXPECT_GT(std::abs(rough.z), std::abs(normal.z));
+    EXPECT_LT(std::abs(rough.z), 2.f);
+    EXPECT_LT(std::abs(rough.x), .6f);
+    EXPECT_EQ(replay(10), rough);
+}
+
+/// @brief Listen to the same sea from exposed and enclosed locations.
+/// @details Compare sea states, descend the aft stairs, then probe hangar
+/// openings and confirm that switching to follow mode preserves the listener.
+TEST_F(DeckWalk, SurfExposure)
+{
+    auto listen = [&](glm::vec3 eye, float state = 1) {
+        session.stop();
+        draft.at(1).transform.position = eye;
+        draft.at(1).scripts.front().parameters.at("Sea state") = state;
+        session.play(draft, registry);
+        session.pause(true);
+        session.step({ });
+        return session.world().ambientMix;
+    };
+    glm::vec3 start(-4, 1.65f, 40);
+    AmbientMix calm = listen(start, 0);
+    AmbientMix normal = listen(start);
+    AmbientMix rough = listen(start, 2);
+    EXPECT_GT(calm.gain, 0);
+    EXPECT_LT(calm.gain, normal.gain);
+    EXPECT_LT(normal.gain, rough.gain);
+    EXPECT_LT(calm.brightness, rough.brightness);
+    EXPECT_LE(rough.gain, 1);
+    EXPECT_LT(listen({ 8, 4.85f, -26 }).gain, normal.gain);
+    EXPECT_GT(listen({ 0, -3.53f, -95 }).gain, .8f * normal.gain);
+    EXPECT_GT(listen({ 0, -8.71f, 99 }).gain, .4f * normal.gain);
+    AmbientMix bow = listen({ 0, -3.53f, -62 });
+    press(1, 181);
+    EXPECT_LT(session.world().ambientMix.gain, bow.gain * .4f);
+    AmbientMix rail = listen({ -10, 1.65f, 28 });
+    EXPECT_GT(rail.gain, normal.gain);
+    const World& live = session.world();
+    std::shared_ptr<const std::vector<float>> loop = live.ambience;
+    float previous = rail.gain;
+    for (int i = 0; i < 240; ++i) {
+        session.step(forward);
+        ASSERT_LT(std::abs(live.ambientMix.gain - previous), .02f);
+        previous = live.ambientMix.gain;
+    }
+    AmbientMix hangar = live.ambientMix;
+    EXPECT_LT(hangar.gain, .16f * normal.gain);
+    EXPECT_LT(hangar.brightness, .2f * normal.brightness);
+    session.step({ 0, -1, 0 });
+    EXPECT_EQ(live.ambientMix, hangar);
+    EXPECT_EQ(live.ambience, loop);
+    EXPECT_LT(listen({ -10, -11.51f, 0 }).gain, hangar.gain);
+}
+
 /// @brief Check that sunlight reaches Courageous and its shadow reaches the Atlantic.
 /// @details Sample the mesh materials for the enclosing sky, nearby waves and solid ship assemblies.
 TEST_F(DeckWalk, ShipShadowsReachTheWater)
@@ -915,6 +1060,59 @@ TEST_F(DeckWalk, UptakeStopsWalkerButLeavesLobbyOpen)
     EXPECT_NEAR(walk(port, 160).x, 5.84, .05);
 }
 
+/// @brief Listen for turbine noise through successive decks and rooms.
+/// @details Sample the port aisle at both engine sets, check the follow
+/// camera and sea state, and remove machinery without affecting the surf.
+TEST_F(DeckWalk, EngineRumble)
+{
+    auto listen = [&](glm::vec3 eye, float state = 1) {
+        session.stop();
+        draft.at(1).transform.position = eye;
+        draft.at(1).scripts.front().parameters.at("Sea state") = state;
+        session.play(draft, registry);
+        session.pause(true);
+        session.step({ });
+        return session.world().at(24).ambience->mix;
+    };
+    session.step({ });
+    const Entity& plant = session.world().at(24);
+    ASSERT_TRUE(plant.ambience);
+    ASSERT_TRUE(plant.ambience->loop);
+    EXPECT_NE(plant.ambience->loop, session.world().ambience);
+    EXPECT_FALSE(draft.at(24).ambience);
+    double energy = 0;
+    for (float sample : *plant.ambience->loop)
+        energy += sample * sample;
+    EXPECT_GT(energy / plant.ambience->loop->size(), .001);
+    AmbientMix deck = listen({ -8, 1.65f, 18 });
+    AmbientMix hangar = listen({ -8, -3.53f, 18 });
+    AmbientMix mess = listen({ -8, -11.51f, 18 });
+    AmbientMix gallery = listen({ -8, -17.35f, 18 });
+    AmbientMix pumps = listen({ -8, -20.45f, -40 });
+    AmbientMix boilers = listen({ -8, -20.45f, -12 });
+    AmbientMix engines = listen({ -8, -20.45f, 18 });
+    EXPECT_GT(deck.gain, 0);
+    EXPECT_LT(deck.gain, .1f * engines.gain);
+    EXPECT_LT(deck.gain, hangar.gain);
+    EXPECT_LT(hangar.gain, mess.gain);
+    EXPECT_LT(mess.gain, gallery.gain);
+    EXPECT_LT(gallery.gain, engines.gain);
+    EXPECT_LT(pumps.gain, boilers.gain);
+    EXPECT_LT(boilers.gain, engines.gain);
+    EXPECT_GT(engines.brightness, deck.brightness);
+    EXPECT_GT(listen({ -8, -20.45f, 32 }).gain, boilers.gain);
+    EXPECT_EQ(listen({ -8, -20.45f, 18 }, 0), engines);
+    session.step({ 0, -1, 0 });
+    EXPECT_EQ(session.world().at(24).ambience->mix, engines);
+    session.stop();
+    draft.at(24).enabled = false;
+    session.play(draft, registry);
+    session.pause(true);
+    session.step({ });
+    EXPECT_FALSE(session.world().at(24).ambience);
+    EXPECT_TRUE(session.world().ambience);
+}
+
 /// @brief Follow the port companionways into the machinery spaces.
 /// @details Visit the forward generators, boilers and aft turbines, test the machinery
 /// collision boundaries and return to the crew deck by the same stairs.
@@ -1052,6 +1250,65 @@ TEST_F(DeckWalk, PortalConfiguration)
     EXPECT_EQ(ceiling.b > ceiling.r, lowered);
 }
 
+/// @brief Listen to simultaneous lift and shutter movement.
+/// @details Change listener position at the same stroke, reverse the doors,
+/// and require exactly one attenuated arrival impact per drive.
+TEST_F(DeckWalk, DriveSound)
+{
+    auto start = [&](glm::vec3 eye) {
+        session.stop();
+        draft.at(1).transform.position = eye;
+        session.play(draft, registry);
+        session.pause(true);
+        session.step({ });
+    };
+    start({ 0, 1.65f, -18 });
+    const World& live = session.world();
+    Id door = 0;
+    for (const auto& [id, entity] : live.entities()) {
+        if (entity.surface && entity.surface->key == "Bow shutter")
+            door = id;
+    }
+    ASSERT_NE(door, 0u);
+    EXPECT_FALSE(live.at(4).ambience);
+    EXPECT_FALSE(live.at(door).ambience);
+    press(7, 1);
+    ASSERT_TRUE(live.at(4).ambience);
+    ASSERT_TRUE(live.at(5).ambience);
+    ASSERT_TRUE(live.at(door).ambience);
+    AmbientLayer slow = *live.at(4).ambience;
+    EXPECT_NE(slow.loop, live.at(door).ambience->loop);
+    press(0, 89);
+    float distantDoor = live.at(door).ambience->mix.gain;
+    EXPECT_GT(live.at(4).ambience->mix.gain, 5 * live.at(5).ambience->mix.gain);
+    EXPECT_GT(live.at(4).ambience->mix.rate, slow.mix.rate);
+    EXPECT_GT(live.at(4).ambience->mix.gain, slow.mix.gain);
+    press(1, 1);
+    EXPECT_TRUE(live.at(door).ambience);
+    EXPECT_TRUE(live.sounds.empty());
+    press(0, 89);
+    EXPECT_FALSE(live.at(door).ambience);
+    ASSERT_EQ(live.sounds.size(), 1u);
+    float distantStop = live.sounds.front().gain;
+    press(0, 120);
+    EXPECT_FALSE(live.at(4).ambience);
+    EXPECT_FALSE(live.at(5).ambience);
+    ASSERT_EQ(live.sounds.size(), 2u);
+    EXPECT_GT(live.sounds[0].gain, 5 * live.sounds[1].gain);
+    press(0, 1);
+    EXPECT_TRUE(live.sounds.empty());
+    press(6, 1);
+    EXPECT_TRUE(live.at(4).ambience);
+    EXPECT_TRUE(live.at(5).ambience);
+    start({ 0, -3.53f, -62 });
+    press(1, 90);
+    ASSERT_TRUE(session.world().at(door).ambience);
+    EXPECT_GT(session.world().at(door).ambience->mix.gain, 3 * distantDoor);
+    press(0, 90);
+    ASSERT_EQ(session.world().sounds.size(), 1u);
+    EXPECT_GT(session.world().sounds.front().gain, 3 * distantStop);
+}
+
 /// @brief Reverse independent actuators and ride a platform during Play.
 /// @details Start on the forward platform, check simultaneous motion, landing stops and session isolation.
 TEST_F(DeckWalk, LiveMachinery)
@@ -1097,6 +1354,12 @@ TEST_F(DeckWalk, DoorObstruction)
     walk({ }, 300);
     EXPECT_GE(session.world().apertures.x, .075f);
     EXPECT_LT(session.world().apertures.x, .2f);
+    for (const auto& [id, entity] : session.world().entities()) {
+        if (entity.surface && entity.surface->key == "Bow shutter") {
+            EXPECT_FALSE(entity.ambience);
+        }
+    }
+    EXPECT_TRUE(session.world().sounds.empty());
     session.step({ }, Controls { .actions = 1 });
     walk({ }, 300);
     EXPECT_FLOAT_EQ(session.world().apertures.x, 1);
@@ -1115,7 +1378,10 @@ TEST_F(DeckWalk, LiftClearance)
     float stalled = session.world().apertures.y;
     EXPECT_GT(stalled, .45f);
     EXPECT_LT(stalled, .6f);
+    EXPECT_FALSE(session.world().at(4).ambience);
+    EXPECT_TRUE(session.world().sounds.empty());
     EXPECT_NEAR(walk({ 0, 0, 1 }, 340).y, -3.53f, .001f);
+    EXPECT_TRUE(session.world().at(4).ambience);
     walk({ }, 180);
     EXPECT_FLOAT_EQ(session.world().apertures.y, 1);
     session.stop();
@@ -1399,6 +1665,85 @@ TEST_F(DeckWalk, RatingProportions)
         EXPECT_NEAR(sole, 0, .001f);
     }
     EXPECT_EQ(shoes, 2);
+}
+
+/// @brief Check contact timing, cadence and material selection.
+/// @details Compare the left shoe on identical first steps, then sample a
+/// stair, steel deck and aircraft lift. Passive lift travel stays silent.
+TEST_F(DeckWalk, Footsteps)
+{
+    auto start = [&](glm::vec3 position) {
+        session.stop();
+        draft.at(1).transform.position = position;
+        session.play(draft, registry);
+        session.pause(true);
+    };
+    auto first = [&](glm::vec3 position, bool fast = false) {
+        start(position);
+        for (int tick = 1; tick <= 30; ++tick) {
+            session.step(forward, Controls { .fast = fast });
+            if (!session.world().sounds.empty())
+                return tick;
+        }
+        return 0;
+    };
+    glm::vec3 deck(-4, 1.65f, 40);
+    int normal = first(deck);
+    ASSERT_GT(normal, 0);
+    std::shared_ptr<const std::vector<float>> wood = session.world().sounds.front().samples;
+    ASSERT_TRUE(wood);
+    int fast = first(deck, true);
+    ASSERT_GT(fast, 0);
+    EXPECT_LT(fast, normal);
+    ASSERT_GT(first({ -10, -3.53f, 21 }), 0);
+    std::shared_ptr<const std::vector<float>> steel = session.world().sounds.front().samples;
+    ASSERT_GT(first({ -10, 1.65f, 28 }), 0);
+    std::shared_ptr<const std::vector<float>> stair = session.world().sounds.front().samples;
+    EXPECT_NE(*wood, *steel);
+    EXPECT_NE(*wood, *stair);
+    EXPECT_NE(*steel, *stair);
+    ASSERT_GT(first({ 0, 1.65f, -18 }), 0);
+    EXPECT_EQ(session.world().sounds.front().samples, steel);
+    start({ 0, 1.65f, -18 });
+    for (int tick = 0; tick < 290; ++tick) {
+        session.step(forward, Controls { .actions = tick == 0 ? 2u : 0u });
+        ASSERT_TRUE(session.world().sounds.empty());
+    }
+    start(deck);
+    session.step({ 0, -1, 0 });
+    for (int tick = 1; tick <= normal; ++tick) {
+        session.step(forward);
+        EXPECT_EQ(session.world().sounds.size(), tick == normal ? 1u : 0u);
+    }
+    ASSERT_EQ(session.world().sounds.size(), 1u);
+    EXPECT_EQ(session.world().sounds.front().samples, wood);
+    int shoes = 0;
+    for (const Draw& draw : extract(session.world(), { }).draws) {
+        if (draw.surface.key == "Deck shoe") {
+            ++shoes;
+            EXPECT_NEAR(draw.model[3].y, .09f, .001f);
+        }
+    }
+    EXPECT_EQ(shoes, 2);
+    // Change camera during the stride. It must still take a full step.
+    session.step({ 0, -1, -1 });
+    EXPECT_TRUE(session.world().sounds.empty());
+    for (int i = 2; i <= 22; ++i) {
+        session.step(forward);
+        EXPECT_EQ(session.world().sounds.size(), i == 22 ? 1u : 0u);
+    }
+    walk({ }, 60);
+    EXPECT_TRUE(session.world().sounds.empty());
+    start({ -4, 1.65f, -74 });
+    walk(forward, 120);
+    for (int tick = 0; tick < 60; ++tick) {
+        session.step(forward);
+        EXPECT_TRUE(session.world().sounds.empty());
+    }
+    start(deck);
+    session.pause(false);
+    session.advance(8 * Step::seconds, forward, Controls { .fast = true });
+    EXPECT_EQ(session.world().sounds.size(), 1u);
 }
 
 /// @brief Measure real shoe vertices during a starboard sidestep.

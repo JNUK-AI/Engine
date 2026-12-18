@@ -1,10 +1,66 @@
 #pragma once
 #include <SDL.h>
 #include <engine/Simulation.h>
+#include <mutex>
 #include <optional>
 #include <span>
 
 namespace Engine {
+/// @brief Stream a continuous ambient loop.
+/// @details The audio thread owns the cursor and filter history for one device.
+class AmbientPlayer {
+public:
+    /// @brief Fill a mono output buffer at 48 kHz.
+    /// @details Preserve playback position across blocks and control changes.
+    /// @param loop Nonempty fixed recording borrowed for the device lifetime.
+    /// @param target Current level and brightness targets.
+    /// @param output Destination samples.
+    /// @param accumulate Add to existing samples instead of replacing them.
+    void render(std::span<const float> loop, AmbientMix target, std::span<float> output, bool accumulate = false);
+
+private:
+    double m_cursor { 0 }; ///< Fractional playback position in samples.
+    AmbientMix m_current { 0, 0 }; ///< Smoothed controls, fading in from silence.
+    float m_low { 0 }; ///< History of the low-pass filter.
+};
+
+/// @brief Mix independently controlled loops and finite sounds into a desktop output.
+/// @details Key voices by entity ID, reserving zero for global ambience.
+/// Only the host thread changes ownership of sample storage.
+class AmbientMixer {
+public:
+    /// @brief Synchronize active loops and playback targets.
+    /// @details Retain the cursor and filter of every unchanged recording.
+    /// @param world Borrowed runtime snapshot or null on stop.
+    /// @return True when a loop or finite sound needs playback.
+    bool sync(const World* world);
+
+    /// @brief Mix active loops without allocating on the audio thread.
+    /// @details Limit the sum to the normalized sample range.
+    /// @param output Mono samples at 48 kHz to overwrite.
+    void render(std::span<float> output);
+
+private:
+    /// @brief Pair a recording with its continuous playback state.
+    /// @details The mixer retains a shared recording until the source disappears.
+    struct Voice {
+        AmbientLayer source; ///< Current recording and controls.
+        AmbientPlayer player; ///< Independent phase and filter.
+        bool active { false }; ///< Source present in the latest snapshot.
+    };
+    /// @brief Play a finite sound independently of looping voices.
+    /// @details A negative sample cursor delays the onset within a group of ticks.
+    struct Impact {
+        std::shared_ptr<const std::vector<float>> samples; ///< Shared mono PCM.
+        std::ptrdiff_t cursor; ///< Signed sample offset from the start.
+        float gain; ///< Amplitude at the listener when the cue was emitted.
+    };
+    std::vector<Impact> m_impacts; ///< Overlapping one-shot sounds.
+    double m_lastCue { -1 }; ///< Most recent submitted simulation time in seconds.
+    std::map<Id, Voice> m_voices; ///< Live sources.
+    std::mutex m_mutex; ///< Serializes host updates with audio blocks.
+};
+
 /// @brief Own the SDL video session, window and OpenGL context.
 /// @details Keep the host alive and its context current until all graphics and UI resources have been
 /// released.
@@ -68,7 +124,12 @@ public:
     /// @return True if mouse look is enabled.
     bool mouseLook() const;
 
-    /// @brief Sample camera input and synchronize mouse capture.
+    /// @brief Query ambient playback.
+    /// @details A missing output device or paused session reports silence.
+    /// @return True while the device is playing.
+    bool playingAmbience() const;
+
+    /// @brief Sample camera input and synchronize mouse capture and ambient playback.
     /// @details Focused, running sessions can request relative motion. Each sample consumes the pending mouse
     /// deltas once.
     /// @param seconds Elapsed seconds for arrow-key rotation.
@@ -76,6 +137,12 @@ public:
     /// @param session Simulation supplying the active camera.
     /// @return Look displacement in degrees and the current Shift modifier.
     Controls controls(double seconds, const Registry& registry, const Simulation& session);
+
+    /// @brief Synchronize the desktop audio device with the session.
+    /// @details Call after a sound-producing update to avoid a frame of latency.
+    /// Repeated calls at the same tick leave active cues playing.
+    /// @param session Current host session, possibly inactive.
+    void updateAmbience(const Simulation& session);
 
     /// @brief Present the completed frame.
     /// @details Swaps the window’s OpenGL buffers on the host thread.
@@ -86,6 +153,9 @@ private:
     /// @details Drops stale deltas on transitions and logs SDL errors so window motion can still be used.
     /// @param enabled Whether to capture pointer motion.
     void setMouseLook(bool enabled);
+    SDL_AudioDeviceID m_audio { 0 }; ///< Optional playback device.
+    AmbientMixer m_mixer; ///< Shared desktop output for all active sources.
+    bool m_audioUnavailable { false }; ///< Suppress repeated open attempts until playback stops.
     bool m_focused { false }; ///< Keyboard focus of the host window.
     bool m_mouseLook { false }; ///< Requested relative motion mode.
     unsigned m_actions { 0 }; ///< Number key presses since the last input sample.

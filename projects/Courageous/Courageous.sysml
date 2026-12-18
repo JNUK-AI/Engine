@@ -17,13 +17,53 @@ package CourageousDesign {
                of less than 1.5 degrees over at most 100 ms. Keep the sailor
                balanced when alternating diagonal and straight travel. Step
                in place when rotating without walking. Preserve direct first-person look,
-               walking and deck interactions. */
+               walking and deck interactions. In both views sound each moving
+               footfall on contact with a distinct wooden flight deck thud,
+               steel deck or lift clang, or stair tread clack. Stay silent at
+               rest, against an obstruction and during passive lift travel. */
     }
     assert satisfy sailorView by editor;
     assert satisfy sailorView by player;
+    requirement <R02> underway {
+        subject system : Walkthrough;
+        doc /* In Play, carry the walker with the ship at 8 m/s through
+               independently travelling translucent swells. Show bow wash and
+               a trailing wake. Scale swell height, gentle pitch and roll together
+               with sea state. Follow the swell slope with partial camera
+               stabilization while keeping walking and deck contact ship-relative.
+               Calm water shall leave the deck level. When audio is available, increase surf
+               level and brightness with sea state. Follow the walker's exposure,
+               strongly attenuating and muffling surf below decks while admitting
+               sound near open hangar ends and on the flying-off deck.
+               Mix a faint engine rumble on the flight deck with the surf.
+               Increase engine presence with depth and proximity to the turbines
+               independently of sea state and camera mode. */
+    }
+    assert satisfy underway by editor;
+    assert satisfy underway by player;
+    requirement <R03> driveSound {
+        subject system : Walkthrough;
+        doc /* Sound each lift and the paired bow doors during actual travel.
+               Match motor pitch and intensity to speed in both directions.
+               Attenuate with distance to the walker. Stop on obstruction
+               and sound a single impact only at a reached endpoint. */
+    }
+    assert satisfy driveSound by editor;
+    assert satisfy driveSound by player;
     verification def DeckWalk {
         subject sut : Walkthrough;
-        objective { verify sailorView; }
+        objective { verify sailorView; verify underway; verify driveSound; }
+        doc /* Compare simultaneous sources at different ranges, speed changes,
+               reversal, end stops, blocked movement and automatic resumption. */
+        doc /* Check water coverage, aft drift, independent swell phase,
+               pitch and roll over a swell cycle, calm and bounded high sea states,
+               walking with stable deck footing, camera compensation, bounded surf samples and restart.
+               Compare calm and rough surf, stairs, sheltered spaces, camera
+               changes, open and closed bow doors and the stern rail.
+               Check engine levels on descent, through the boiler rooms and
+               beside both turbine sets, and silence without machinery. */
+        doc /* Compare shoe contacts with wooden, steel and stair sounds,
+               walking and fast cadence, camera changes and stationary travel. */
         doc /* Check alternating steps on the spot, rapid turning and decay while walking, diagonal transitions, perspective changes, held input, figure dimensions, cap and collar, shoe contact on deck and on ascending and descending stairs, camera clearance on descent and continuity at both landings, sidesteps, return and restart. */
     }
 }

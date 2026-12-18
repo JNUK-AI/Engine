@@ -18,6 +18,28 @@ For an exterior view and editing, use the matching editor. Select **Courageous h
 ./build/courageous/editor projects/Courageous/Courageous.world
 ```
 
+### Sea state
+
+Before Play, select **Officer of the watch** in the editor. Under **Deck walk**, set **Sea state** to 0 for a level deck, 1 for the default gentle swell or 2 for twice the wave height. Fractional values work. Play limits the setting to 0–2. It is a relative scale.
+
+The default swell passes about every ten seconds. The ship pitches up to 0.26° and rolls up to 0.62°, with roll following slightly later. The camera partially follows the horizon in both walking views. The deck remains your reference for walking, stairs and lifts. Setting the swell to zero leaves the ship underway with a wake and sound.
+
+Rougher seas make the wash louder and bring out the hiss of spray. Walk towards a rail or out onto the flying-off deck to hear it more clearly. The bridge muffles the surf. Below decks it fades to a low rumble, with more sound near the open bow doors, the open stern and lowered lifts. The sound follows the sailor in both camera modes.
+
+### Engine sound
+
+Listen for a low rumble under the surf on the flight deck. It grows stronger as you descend. On the machinery floor, walk aft from the pumps through the boiler rooms. The gear whine and steam become clearer as you approach the four turbines in the two engine rooms. The synthesized engines run at a steady cruising speed regardless of sea state. Switching camera modes keeps the listener with the sailor.
+
+### Aircraft lifts and bow doors
+
+Press **1** near the upper hangar’s forward opening to hear the paired shutters roll and latch. **2** and **3** operate the forward and aft lifts. Each hoist winds up and slows with its platform, then settles with a low clunk. Reversing travel changes the motor pitch. A blocked mechanism goes quiet until it can move again. The sound fades with distance from each moving part and follows the sailor in both views.
+
+### Footsteps
+
+In both views, the sailor’s shoe contacts set the pace of the footsteps. Listen for a short thud on the wooden flight and mess decks, a metallic impact on steel plating and aircraft lifts, and a brighter clack on the stairs. Hold Shift to speed up. Standing still, pushing against a wall or riding a lift without walking produces no new footsteps.
+
+### Walking controls
+
 The focused window captures the mouse automatically during Play. Pause, stop or switch windows to release the pointer. Resuming Play in the focused window captures it again.
 
 The flight deck uses 4× multisample anti-aliasing by default. Compare the distant centre line, railings and aircraft rigging from the starting position with `./build/courageous/player --msaa 8 projects/Courageous/Courageous.world`. The editor's **View → MSAA** menu lists the same 2×, 4× and 8× settings and disables unsupported choices.
@@ -124,7 +146,7 @@ The seven [Swordfish](Aircraft.cpp) share a parked airframe with open crew stati
 
 ## Development
 
-The [ship finishes](Finishes.cpp) are generated once per process and shared by the assemblies. The flight deck uses staggered boards with grain, plugs and wear along the landing path. Painted steel has plate joints, rivets and streaks. Furniture, brass fittings and fabric have separate finishes. The cloud cover and short waves are static. These details are illustrative. They use the engine's [material maps](../../docs/Extensions.md#material-detail) and require no external texture files.
+The [ship finishes](Finishes.cpp) are generated once per process and shared by the assemblies. The flight deck uses staggered boards with grain, plugs and wear along the landing path. Painted steel has plate joints, rivets and streaks. Furniture, brass fittings and fabric have separate finishes. The cloud cover is static. In Play the ship makes 8 m/s towards the bow. Coordinates stay relative to the deck, so the water runs aft under two independent wave trains. Translucent water reveals the hull below the waterline. Look over the bow for breaking wash or aft for the wake. A generated surf loop follows Play and Pause when an audio device is available. These details are illustrative. They use the engine's [material maps](../../docs/Extensions.md#material-detail) and require no external texture files.
 
 Exterior paint, plate and flight-deck boards have separate rain and wear patterns. Damp patches darken and smooth the underlying finish. The exterior and near water reflect a panorama generated from the Atlantic sky colours and cloud pattern. Smooth patches also pick up nearby visible geometry through short screen-space rays. These reflections use approximate lighting and revert to the panorama off screen.
 

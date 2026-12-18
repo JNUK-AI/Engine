@@ -11,6 +11,7 @@ struct Sailor {
     Engine::Surface leftSleeve { }; ///< Decorated sleeve carrying the rating insignia.
     Engine::Biped figure { }; ///< Uniformed runtime hierarchy.
     Engine::FollowCamera perspective { }; ///< Requested view and saved eye pose.
+    unsigned steps { 0 }; ///< Alternates recorded shoe impacts across camera changes.
     Point start { }; ///< Eye position before walking in metres.
 
     /// @brief Assemble the jumper, cap, sleeves and bell-bottom trousers.
@@ -26,11 +27,12 @@ struct Sailor {
     /// @param pressed Current Q state.
     void begin(Engine::World& world, Engine::Id camera, bool pressed);
 
-    /// @brief Follow the resolved walker and swing opposing limbs with travel.
+    /// @brief Advance shoe contacts in either view and position the optional follow camera.
     /// @details Probe the walking corridor in short steps to shorten the boom near obstacles.
     /// @param world Runtime ship.
     /// @param camera Walking camera ID.
     /// @param path Current ship and aircraft collision geometry.
-    void follow(Engine::World& world, Engine::Id camera, const Passage& path);
+    /// @param time Start of this fixed tick in simulation seconds.
+    void update(Engine::World& world, Engine::Id camera, const Passage& path, double time);
 };
 }

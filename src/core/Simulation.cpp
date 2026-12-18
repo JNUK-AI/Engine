@@ -87,6 +87,7 @@ void Simulation::advance(double seconds, glm::vec3 input, Controls controls)
 {
     if (!active() || paused() || !std::isfinite(seconds) || seconds <= 0)
         return;
+    m_world->sounds.clear();
     constexpr int maxSteps = 8;
     // Accumulate in ticks. Round only within a trillionth of a tick at
     // integral boundaries so a 144 Hz display cannot defer tick 60 by one frame.
@@ -110,8 +111,10 @@ void Simulation::advance(double seconds, glm::vec3 input, Controls controls)
 
 void Simulation::step(glm::vec3 input, Controls controls)
 {
-    if (paused())
+    if (paused()) {
+        m_world->sounds.clear();
         update(input, controls);
+    }
 }
 
 void Simulation::update(glm::vec3 input, Controls controls)

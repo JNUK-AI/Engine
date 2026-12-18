@@ -103,6 +103,7 @@ struct Biped {
     float armSpread = 0; ///< Rest angle from vertical in degrees.
     float swingAngle = 22; ///< Peak limb rotation in degrees.
     float cadence = 4.5f; ///< Radians per metre travelled.
+    std::optional<glm::vec3> footfall; ///< World sole contact in metres on the landing tick only.
     float phase = 0; ///< Current gait phase in radians.
 
     /// @brief Create the hierarchy once in a runtime world.

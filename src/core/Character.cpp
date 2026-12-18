@@ -162,6 +162,7 @@ void Biped::articulate(World& world, const std::array<Surface, 3>& parts)
 
 void Biped::resetStride()
 {
+    footfall.reset();
     m_initialized = false;
     m_stopping = false;
     m_progress = 0;
@@ -230,6 +231,7 @@ namespace {
 
 void Biped::stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displacement, glm::vec3 right, float yaw, float floor, const StairFlight* stairs)
 {
+    footfall.reset();
     glm::vec3 axis(0);
     float depth = 0;
     int count = stairs ? stairs->treadCount() : 0;
@@ -403,6 +405,7 @@ void Biped::stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displace
     }
     if (m_progress == 1) {
         foot.y = landing.y;
+        footfall = foot + glm::vec3(0, floor, 0);
         m_swing = 1 - m_swing;
         m_progress = 0;
         if (!moving && glm::distance(m_anchors[m_swing], contact(neutral[m_swing])) < .001f

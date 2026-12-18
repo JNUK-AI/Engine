@@ -840,6 +840,160 @@ TEST(MouseLook, OnlyTheFirstVisibleCameraMayRequestCapture)
     EXPECT_FALSE(registry.wantsMouseLook(world));
 }
 
+/// @brief Check wave displacement against the picking buffer.
+/// @details Shift a translucent plane above a horizontal sightline while preserving opaque geometry.
+TEST(Raster, WaveDisplacement)
+{
+    Desktop desktop("Waves", true);
+    Renderer renderer;
+    Registry registry;
+    Surface surface = registry.surface("Plane");
+    auto mesh = std::make_shared<std::vector<Vertex>>(*surface.mesh);
+    for (Vertex& vertex : *mesh)
+        vertex.opacity = .7f;
+    surface.mesh = mesh;
+    Frame frame { { { 0, .25f, 1 }, { 0, 0, 0 } }, { { 7, glm::mat4(1), surface } }, { } };
+    renderer.render(frame, 65, 65);
+    EXPECT_EQ(renderer.pick(32, 32), 7u);
+    frame.draws.front().surface.amplitudes.x = .5f;
+    frame.draws.front().surface.swell.z = 1.57f;
+    renderer.render(frame, 65, 65);
+    EXPECT_EQ(renderer.pick(32, 32), 0u);
+    frame.draws.front().surface = registry.surface("Plane");
+    renderer.render(frame, 65, 65);
+    EXPECT_EQ(renderer.pick(32, 32), 7u);
+}
+
+/// @brief Check gain smoothing and selective muffling on real callback samples.
+/// @details Feed constant and alternating samples through the same player, changing
+/// controls between blocks. Check that attenuation does not reset loop phase.
+TEST(Standalone, AmbientMixTransitions)
+{
+    AmbientPlayer player;
+    std::vector<float> loop { .5f, -.5f };
+    std::vector<float> output(24001);
+    player.render(loop, { }, output);
+    EXPECT_NEAR(output.back(), .5f, .001f);
+    player.render(loop, { .1f, 1 }, output);
+    EXPECT_NEAR(output.front(), -.5f, .001f);
+    EXPECT_NEAR(output.back(), -.05f, .001f);
+    player.render(loop, { .1f, 0 }, output);
+    EXPECT_LT(std::abs(output.back()), .003f);
+    loop[1] = .5f;
+    player.render(loop, { .1f, 0 }, output);
+    EXPECT_NEAR(output.back(), .05f, .001f);
+}
+
+/// @brief Mix independent sources and keep the global loop running.
+/// @details Hide a parent between odd-length blocks and check phase,
+/// saturation and the remaining active voice.
+TEST(Standalone, LayeredAmbience)
+{
+    World world;
+    Id root = world.create("Parent");
+    Id child = world.create("Source");
+    world.reparent(child, root);
+    world.ambience = std::make_shared<const std::vector<float>>(std::initializer_list<float> { .5f, -.5f });
+    world.at(child).ambience = AmbientLayer { std::make_shared<const std::vector<float>>(3, .8f), { .5f, 1 } };
+    AmbientMixer mixer;
+    std::vector<float> block(24001);
+    mixer.sync(&world);
+    mixer.render(block);
+    EXPECT_NEAR(block.back(), .9f, .001f);
+    EXPECT_NEAR(block[23999], -.1f, .001f);
+    world.at(root).enabled = false;
+    mixer.sync(&world);
+    mixer.render(block);
+    EXPECT_NEAR(block.front(), -.5f, .001f);
+    world.at(root).enabled = true;
+    world.at(child).ambience->mix.gain = 1;
+    mixer.sync(&world);
+    mixer.render(block);
+    EXPECT_FLOAT_EQ(block.back(), 1);
+    world.ambience.reset();
+    mixer.sync(&world);
+    mixer.render(block);
+    EXPECT_NEAR(block.front(), .8f, .001f);
+    mixer.sync(nullptr);
+    mixer.render(block);
+    EXPECT_EQ(block.back(), 0);
+}
+
+/// @brief Play batched impacts once and allow tails to overlap.
+/// @details One tick is 800 samples. Repeated sync must not retrigger a
+/// recording, and stop must discard all pending audio.
+TEST(Standalone, SoundCues)
+{
+    World world;
+    auto sample = std::make_shared<const std::vector<float>>(1000, .25f);
+    world.sounds = { { 1, sample }, { 1 + Step::seconds, sample } };
+    AmbientMixer mixer;
+    ASSERT_TRUE(mixer.sync(&world));
+    std::vector<float> block(900);
+    mixer.render(block);
+    EXPECT_EQ(block[799], .25f);
+    EXPECT_EQ(block[800], .5f);
+    mixer.sync(&world);
+    mixer.render(block);
+    EXPECT_EQ(block[99], .5f);
+    EXPECT_EQ(block[100], .25f);
+    EXPECT_FALSE(mixer.sync(&world));
+    mixer.render(block);
+    EXPECT_EQ(block.back(), 0);
+    world.sounds = { { 2, sample } };
+    ASSERT_TRUE(mixer.sync(&world));
+    EXPECT_FALSE(mixer.sync(nullptr));
+    mixer.render(block);
+    EXPECT_EQ(block.front(), 0);
+}
+
+/// @brief Check variable motor pitch and distance-scaled impacts.
+/// @details Count rising edges after the half-speed transition settles and
+/// measure simultaneous samples with independent cue gains.
+TEST(Standalone, DrivePlayback)
+{
+    AmbientPlayer player;
+    std::vector<float> loop { -.5f, -.5f, .5f, .5f };
+    std::vector<float> block(48000);
+    player.render(loop, { 1, 1, .5f }, block);
+    int crossings = 0;
+    for (size_t i = 24000; i < block.size(); ++i)
+        crossings += block[i - 1] < 0 && block[i] >= 0;
+    EXPECT_NEAR(crossings, 3000, 2);
+    World world;
+    auto impact = std::make_shared<const std::vector<float>>(1, .5f);
+    world.sounds = { { 0, impact, .1f }, { 0, impact, .5f } };
+    AmbientMixer mixer;
+    ASSERT_TRUE(mixer.sync(&world));
+    mixer.render(block);
+    EXPECT_FLOAT_EQ(block[0], .3f);
+    EXPECT_EQ(block[1], 0);
+}
+
+/// @brief Check ambient playback without speakers.
+/// @details The dummy backend starts on demand and pauses with Play.
+TEST(Standalone, AmbientLoop)
+{
+    ASSERT_EQ(SDL_setenv("SDL_AUDIODRIVER", "dummy", 1), 0);
+    Desktop desktop("Sound", true);
+    Registry registry;
+    World world;
+    Simulation session;
+    world.ambience = std::make_shared<const std::vector<float>>(4096, .01f);
+    session.play(world, registry);
+    desktop.controls(0, registry, session);
+    EXPECT_TRUE(desktop.playingAmbience());
+    session.pause(true);
+    desktop.controls(0, registry, session);
+    EXPECT_FALSE(desktop.playingAmbience());
+    session.pause(false);
+    desktop.controls(0, registry, session);
+    EXPECT_TRUE(desktop.playingAmbience());
+    session.stop();
+    desktop.controls(0, registry, session);
+    EXPECT_FALSE(desktop.playingAmbience());
+}
+
 /// @brief Keep held movement keys out of the text input method.
 /// @details Check the desktop immediately after startup, before the player polls keyboard input.
 TEST(Standalone, MovementDoesNotStartTextEntry)

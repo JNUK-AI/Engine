@@ -562,6 +562,33 @@ TEST(Modules, EllipticalLoft)
     }
 }
 
+/// @brief Match landing reports to the articulated shoe.
+/// @details Count only the first grounded tick following a swing.
+TEST(WorldSystems, Footfall)
+{
+    World world;
+    Biped figure;
+    figure.create(world, { });
+    figure.articulate(world, { });
+    Transform eye;
+    eye.position.y = 1.65f;
+    glm::vec3 move(0, 0, -.025f);
+    int reports = 0;
+    for (int tick = 0; tick < 60; ++tick) {
+        eye.position += move;
+        figure.pose(world, eye, 1.65f, move);
+        if (!figure.footfall)
+            continue;
+        glm::vec3 sole(world.matrix(figure.feet[reports % 2])[3]);
+        sole.y -= figure.ankleHeight;
+        EXPECT_LT(glm::distance(sole, *figure.footfall), .001f);
+        ++reports;
+    }
+    EXPECT_EQ(reports, 3);
+    figure.resetStride();
+    EXPECT_FALSE(figure.footfall);
+}
+
 /// @brief Check joint hierarchy and direction-dependent foot placement.
 /// @details Compare successive sole positions over multiple steps, then stop on a rising platform.
 TEST(WorldSystems, BipedFootPlacement)

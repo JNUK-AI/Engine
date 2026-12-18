@@ -420,6 +420,8 @@ void Editor::draw(double seconds, Desktop& desktop)
                 m_simulation.step(movement, controls);
             else
                 m_simulation.advance(seconds, movement, controls);
+            if (!m_simulation.world().sounds.empty())
+                desktop.updateAmbience(m_simulation);
         } catch (const std::exception& error) {
             m_simulation.stop();
             m_error = error.what();
