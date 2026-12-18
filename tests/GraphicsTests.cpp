@@ -1257,6 +1257,56 @@ TEST(Raster, CeilingTransition)
     EXPECT_LE(jump, 8);
 }
 
+/// @brief Cross a gap between two stacked lighting boxes.
+/// @details Check continuous indoor shading, unlinked exterior space and invalid destinations.
+TEST(Raster, StackedInteriors)
+{
+    Desktop desktop("Stacked interiors", true);
+    Renderer renderer;
+    Registry registry;
+    Surface surface = registry.surface("Plane");
+    surface.color = glm::vec3(.6f);
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->layers.push_back({ { glm::u8vec4(128) }, { glm::u8vec4(128) } });
+    maps->interiors.resize(2);
+    Interior& upper = maps->interiors[0];
+    Interior& lower = maps->interiors[1];
+    upper.low = { -2, 0, -2 };
+    upper.high = { 2, 2, 2 };
+    upper.faces.assign(6, glm::vec3(.15f));
+    lower.low = { -2, -3, -2 };
+    lower.high = { 2, -1, 2 };
+    lower.faces.assign(6, glm::vec3(.02f));
+    surface.details = maps;
+    Frame frame { { { 0, 2, 0 }, { 0, 0, 0 }, { 0, 0, -1 } }, { { 42, glm::mat4(1), surface } }, { } };
+    auto read = [&](float y) {
+        frame.draws.front().model[3].y = y;
+        renderer.render(frame, 33, 33);
+        EXPECT_EQ(renderer.pick(16, 16), 42u);
+        return int(renderer.pixel(16, 16).g);
+    };
+    int outside = read(-.5f);
+    upper.blendBelow = 2;
+    maps->validate();
+    int previous = read(0);
+    EXPECT_GT(outside, previous + 20);
+    EXPECT_GT(previous, read(-1) + 15);
+    for (int step = 1; step <= 40; ++step) {
+        int current = read(-step / 40.f);
+        EXPECT_NEAR(current, previous, 5);
+        previous = current;
+    }
+    upper.blendBelow = 3;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    upper.blendBelow = 2;
+    lower.high.y = .1f;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    lower.high.y = -1;
+    lower.blendBelow = 1;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+}
+
 /// @brief Keep the sky disc aligned with directional shadows.
 /// @details Translate the eye under a plane and check the sky layer, ordinary paint and shaded fill.
 TEST(Raster, DirectionalSky)

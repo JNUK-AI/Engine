@@ -83,6 +83,9 @@ struct Interior {
     /// Optional +Y face map of transition depths as fractions of room height in [0,1].
     /// Zero or an empty map keeps the hard ceiling boundary.
     std::vector<float> ceilingBlend { };
+    /// One-based index of a later interior strictly below this one. Blend across
+    /// the gap where their footprints overlap. Zero leaves the gap outdoors.
+    unsigned blendBelow { 0 };
 };
 
 /// @brief Share material tiles across registered meshes.

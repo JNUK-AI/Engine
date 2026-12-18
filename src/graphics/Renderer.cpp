@@ -999,6 +999,7 @@ struct Renderer::Impl {
                 int transfer = 6 * maps->interiors.size();
                 for (const Interior& room : maps->interiors) {
                     std::string index = "[" + std::to_string(i++) + "]";
+                    glUniform1i(material.location("blendBelow" + index), int(room.blendBelow) - 1);
                     glUniform1i(material.location("transferBase" + index), room.daylight.empty() ? -1 : transfer);
                     if (!room.daylight.empty())
                         transfer += 6;

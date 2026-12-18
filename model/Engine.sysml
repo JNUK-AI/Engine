@@ -318,6 +318,9 @@ package EngineDesign {
                A per-texel ceiling transition shall blend exterior light, including
                shadowed sunlight, into interior shading as a surface descends
                through an opening. Solid ceilings shall retain their original response.
+               Between explicitly linked stacked interiors, interpolate lighting
+               across the vertical gap within their common footprint. Reject
+               missing, overlapping or upward links. Unlinked gaps remain outside.
                Lighting shall preserve picking identity. */
     }
     requirement <R09> interaction {
@@ -584,6 +587,8 @@ package EngineDesign {
                and bound the change in consecutive pixel values.
                Lower a surface through a ceiling opening and compare consecutive
                samples, endpoints, picking and a solid ceiling. Reject invalid blend maps.
+               Move a receiver between stacked rooms, checking endpoint colours,
+               intermediate brightness, picking and invalid links.
                Compare sunward and off-axis sky pixels after moving the eye.
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour and invalid layer indices.

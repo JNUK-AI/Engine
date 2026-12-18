@@ -269,7 +269,7 @@ uniform sampler2D hitDepth;
 uniform sampler2D hitColour;
 uniform mat4 vp;
 uniform int roomCount;
-uniform int transferBase[8];
+uniform int transferBase[8], blendBelow[8];
 uniform vec3 apertures;
 
 /// @brief Reconstruct local radiance from independent daylight contributions.
@@ -598,15 +598,32 @@ void main()
     vec3 mist = vec3(0);
     float transmission = 1.0;
     float exterior = 1.0;
+    vec3 outdoor = lit;
+    int second = -1;
+    float lowerWeight = 0.0;
     for (int i=0; i<roomCount; ++i) {
+        if (second >= 0 && i != second) continue;
         vec3 p = (world-roomLow[i])/(roomHigh[i]-roomLow[i]);
-        if (any(lessThan(p,vec3(0))) || any(greaterThan(p,vec3(1)))) continue;
+        if (any(lessThan(p.xz,vec2(0))) || any(greaterThan(p.xz,vec2(1)))) continue;
+        if (i == second) {
+            p.y = 1.0;
+        } else if (p.y < 0.0) {
+            int below = blendBelow[i];
+            if (below < 0) continue;
+            if (world.y <= roomHigh[below].y || any(lessThan(world.xz,roomLow[below].xz))
+                || any(greaterThan(world.xz,roomHigh[below].xz))) continue;
+            // Sample the facing boundaries, keeping both reflection rays inside
+            // their boxes. Only receivers in the gap need a second lookup.
+            second = below;
+            lowerWeight = 1.0-smoothstep(roomHigh[below].y,roomLow[i].y,world.y);
+            p.y = 0.0;
+        } else if (p.y > 1.0) continue;
         // Interpolate opposite lightmaps through the volume for suspended geometry.
         float first = float(i*6);
         vec3 across = mix(roomLight(i,vec3(p.zy,first),1.0).rgb,
                           roomLight(i,vec3(p.zy,first+1.0),1.0).rgb,p.x);
         vec4 ceiling = roomLight(i,vec3(p.xz,first+3.0),2.0);
-        exterior = ceiling.a < 1.0 ? smoothstep(ceiling.a,1.0,p.y) : 0.0;
+        float skyWeight = ceiling.a < 1.0 ? smoothstep(ceiling.a,1.0,p.y) : 0.0;
         vec3 vertical = mix(roomLight(i,vec3(p.xz,first+2.0),1.0).rgb,ceiling.rgb,p.y);
         vec3 fill = mix(across,vertical,.25+.65*n.y*n.y);
         vec3 ray = reflect(-v,n);
@@ -620,7 +637,11 @@ void main()
         float grazing = pow(1.0-max(0.0,dot(n,v)),5.0);
         vec3 fresnel = mix(mix(vec3(.04),base,metal),vec3(1),grazing);
         vec3 interior = (diffuse*fill + fresnel*reflected*(1.0-.65*matte))*ambient*localAO;
-        lit = mix(interior,lit,exterior);
+        float weight = i == second ? lowerWeight : 1.0;
+        lit = mix(lit,mix(interior,outdoor,skyWeight),weight);
+        exterior = mix(exterior,skyWeight,weight);
+        vec3 scatter = vec3(0);
+        float visibility = 1.0;
         // Integrate scattering only on the segment inside this room.
         vec3 span = roomHigh[i]-roomLow[i];
         vec3 travel = (eye-world)/span;
@@ -638,10 +659,12 @@ void main()
             vec3 floorLight = roomLight(i,vec3(q.xz,first+2.0),lod).rgb;
             vec3 overhead = roomLight(i,vec3(q.xz,first+3.0),lod).rgb;
             // Composite from the receiver towards the eye, attenuating distant scatter.
-            mist = mix(.65*mix(floorLight,overhead,q.y),mist,through);
-            transmission *= through;
+            scatter = mix(.65*mix(floorLight,overhead,q.y),scatter,through);
+            visibility *= through;
         }
-        break;
+        mist = mix(mist,scatter,weight);
+        transmission = mix(transmission,visibility,weight);
+        if (second < 0 || i == second) break;
     }
     if (exterior > 0.0 && dot(geometric, sun) > 0.0)
         lit += shade(n, v, sun, diffuse, highlight) * (exterior * 1.35 * sunlight(geometric, depth));

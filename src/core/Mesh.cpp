@@ -197,7 +197,16 @@ void DetailMaps::validate() const
         throw std::invalid_argument("Invalid panorama or reflecting layer");
     if (interiors.size() > 8)
         throw std::invalid_argument("Too many interior probes");
-    for (const Interior& room : interiors) {
+    for (size_t i = 0; i < interiors.size(); ++i) {
+        const Interior& room = interiors[i];
+        if (room.blendBelow) {
+            if (room.blendBelow <= i + 1 || room.blendBelow > interiors.size())
+                throw std::invalid_argument("Expected a later interior below this room");
+            const Interior& below = interiors[room.blendBelow - 1];
+            if (below.high.y >= room.low.y || below.high.x <= room.low.x || below.low.x >= room.high.x
+                || below.high.z <= room.low.z || below.low.z >= room.high.z)
+                throw std::invalid_argument("Expected stacked interiors with a common footprint and vertical gap");
+        }
         if (room.resolution < 1 || room.resolution > 4096 || room.resolution != interiors.front().resolution
             || (!room.daylight.empty() && room.daylight.size() != room.faces.size())
             || (!room.ceilingBlend.empty() && room.ceilingBlend.size() != size_t(room.resolution * room.resolution))
