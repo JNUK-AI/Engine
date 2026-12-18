@@ -74,3 +74,13 @@ The [DeckWalk tests](CourageousTests.cpp) cover this demonstration's dimensions,
 cmake --build --preset dev --target courageous_tests
 ctest --preset headless -L demo
 ```
+
+With desktop hosts enabled, the [moving-cube benchmark](ShadowBenchmark.cpp) adds a cube to an in-memory frame and moves it 10 cm between renders. It reports median frame times at 640 × 360 and checks for at least 75% fewer shadow triangles than the original full redraw of 52 views. For comparable timings, run the release build on the same device without other tests running.
+
+```sh
+cmake --preset courageous
+cmake --build --preset courageous --target courageous_tests
+SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DISABLE=true \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  ctest --test-dir build/courageous -V -R '^FlightDeck[.]MovingCubeShadowBudget$'
+```

@@ -6,6 +6,7 @@
 #include <array>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <limits>
 #include <stdexcept>
 
 namespace Engine {
@@ -113,7 +114,7 @@ namespace {
     };
 
     /// @brief Own a GPU copy of a shared mesh.
-    /// @details Precomputes opaque ranges and translucent triangle centres once per upload.
+    /// @details Precomputes opaque ranges, solid bounds and translucent triangle centres once per upload.
     class Geometry {
     public:
         /// @brief Index a translucent triangle for sorting.
@@ -139,6 +140,8 @@ namespace {
                 if (a.opacity == 1 && b.opacity == 1 && c.opacity == 1) {
                     // Fully unlit triangles can form a sky enclosure around the whole scene.
                     if (a.unlit < 1 || b.unlit < 1 || c.unlit < 1) {
+                        m_low = glm::min(m_low, glm::min(a.position, glm::min(b.position, c.position)));
+                        m_high = glm::max(m_high, glm::max(a.position, glm::max(b.position, c.position)));
                         if (!m_solid.empty() && m_solid.back().first + m_solid.back().second == i)
                             m_solid.back().second += 3;
                         else
@@ -209,6 +212,29 @@ namespace {
         /// @return True if any opaque triangle interacts with lighting.
         bool casts() const { return !m_solid.empty(); }
 
+        /// @brief Test the solid bounds against one light's clip volume.
+        /// @details Pull the six clip planes into mesh space so rotations, shear and nonuniform
+        /// scale need no special cases. Reject only if the most positive corner is outside.
+        /// @param lightModel Object-to-clip matrix also used by the depth shader.
+        /// @return True if the solid mesh could contribute depth to this view.
+        bool intersects(const glm::mat4& lightModel) const
+        {
+            glm::mat4 rows = glm::transpose(lightModel);
+            glm::vec4 magnitude(glm::max(glm::abs(m_low), glm::abs(m_high)), 1);
+            for (int axis = 0; axis < 3; ++axis) {
+                // Allow for rounding in both clip coordinates near shared edges.
+                float margin = 8 * std::numeric_limits<float>::epsilon()
+                    * glm::dot(glm::abs(rows[3]) + glm::abs(rows[axis]), magnitude);
+                for (float sign : { -1.f, 1.f }) {
+                    glm::vec4 plane = rows[3] + sign * rows[axis];
+                    glm::vec3 corner = glm::mix(m_low, m_high, glm::greaterThan(glm::vec3(plane), glm::vec3(0)));
+                    if (glm::dot(plane, glm::vec4(corner, 1)) < -margin)
+                        return false;
+                }
+            }
+            return true;
+        }
+
         /// @brief Submit solid triangles for visibility testing.
         /// @details Requires this geometry's array and the light or camera transform to be bound.
         void drawSolid() const
@@ -225,6 +251,8 @@ namespace {
     private:
         std::vector<std::pair<GLint, GLsizei>> m_opaque; ///< Opaque runs as first vertex and count.
         std::vector<std::pair<GLint, GLsizei>> m_solid; ///< Opaque runs excluding fully unlit faces.
+        glm::vec3 m_low { std::numeric_limits<float>::max() }; ///< Minimum solid coordinates in mesh space.
+        glm::vec3 m_high { std::numeric_limits<float>::lowest() }; ///< Maximum solid coordinates in mesh space.
         std::vector<Triangle> m_translucent; ///< Visible triangles requiring blending.
         GLuint m_array; ///< Vertex array name.
         GLuint m_buffer; ///< Interleaved vertex buffer name.
@@ -239,9 +267,54 @@ namespace {
             throw std::runtime_error(std::string("Cannot allocate ") + name + " framebuffer");
     }
 
-    /// @brief Collect the solid instances for visibility testing.
-    /// @details Each entry borrows uploaded geometry and stores its object-to-world transform.
-    using Casters = std::vector<std::pair<const Geometry*, glm::mat4>>;
+    /// @brief Describe one solid instance for visibility testing.
+    /// @details The renderer defers eviction until both snapshots have been compared.
+    struct Caster {
+        Id id; ///< Entity identity across frames.
+        const Geometry* geometry; ///< Borrowed upload, shared by instances.
+        glm::mat4 model; ///< Object-to-world transform for this snapshot.
+    };
+
+    /// @brief Collect solid instances in entity order.
+    /// @details A frame may contain multiple instances of the same geometry.
+    using Casters = std::vector<Caster>;
+
+    /// @brief Collect the old and new locations that can change shadow depth.
+    /// @details Merge in ID order so inserting or removing one instance leaves unrelated
+    /// instances untouched. A mesh replacement at a fixed pose changes both bounds.
+    /// @param previous Solid instances of the last frame.
+    /// @param current Solid instances of the new frame.
+    /// @return Removed and added instances, with both poses of each moved instance.
+    Casters changedCasters(const Casters& previous, const Casters& current)
+    {
+        Casters changes;
+        auto old = previous.begin();
+        for (const Caster& caster : current) {
+            while (old != previous.end() && old->id < caster.id)
+                changes.push_back(*old++);
+            if (old != previous.end() && old->id == caster.id) {
+                const Caster& prior = *old++;
+                if (prior.geometry == caster.geometry && prior.model == caster.model)
+                    continue;
+                changes.push_back(prior);
+            }
+            changes.push_back(caster);
+        }
+        changes.insert(changes.end(), old, previous.end());
+        return changes;
+    }
+
+    /// @brief Check whether a stationary light view needs fresh depth.
+    /// @details A departing caster must also invalidate its former shadow.
+    /// @param matrix World-to-light clip transform.
+    /// @param changes Previous and current instances of changed casters.
+    /// @return True if any affected bounds overlap the view.
+    bool needsRedraw(const glm::mat4& matrix, const Casters& changes)
+    {
+        return std::ranges::any_of(changes, [&](const Caster& caster) {
+            return caster.geometry->intersects(matrix * caster.model);
+        });
+    }
 
     /// @brief Manage directional and point-light shadows for a single rendering context.
     /// @details Both kinds of light share a depth shader, framebuffer and solid geometry.
@@ -323,20 +396,24 @@ namespace {
         {
             checkTarget("shadow");
             glClear(GL_DEPTH_BUFFER_BIT);
-            for (const auto& [geometry, model] : casters) {
-                program.set("lightModel", matrix * model);
-                geometry->bind();
-                geometry->drawSolid();
+            for (const Caster& caster : casters) {
+                glm::mat4 lightModel = matrix * caster.model;
+                if (!caster.geometry->intersects(lightModel))
+                    continue;
+                program.set("lightModel", lightModel);
+                caster.geometry->bind();
+                caster.geometry->drawSolid();
             }
         }
 
-        /// @brief Refresh depth cubes for moved lamps or a changed scene.
+        /// @brief Refresh all faces for moved lamps and individual faces for changed casters.
         /// @details Orient the six 90-degree views in OpenGL cube lookup order. Colour, intensity
         /// and camera motion leave the stored depths valid. Dropped slots are invalidated.
         /// @param lights Visible lamps in the material shader's order.
         /// @param count Number of active slots, bounded by maxLights.
         /// @param casters Opaque lighting geometry for all faces.
-        void updateLamps(const std::vector<PointLight>& lights, int count, const Casters& casters)
+        /// @param changes Old and new instances that may affect stationary lamps.
+        void updateLamps(const std::vector<PointLight>& lights, int count, const Casters& casters, const Casters& changes)
         {
             constexpr glm::vec3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
             constexpr glm::vec3 directions[] { x, -x, y, -y, z, -z };
@@ -344,13 +421,17 @@ namespace {
             glViewport(0, 0, lampResolution, lampResolution);
             for (int i = 0; i < count; ++i) {
                 glm::vec3 origin = lights[i].position;
-                if (i < cachedLights && origins[i] == origin)
+                bool stationary = i < cachedLights && origins[i] == origin;
+                if (stationary && changes.empty())
                     continue;
                 if (!cubes[i])
                     allocateCube(i);
                 for (int face = 0; face < 6; ++face) {
+                    glm::mat4 matrix = lampProjection * glm::lookAt(origin, origin + directions[face], up[face]);
+                    if (stationary && !needsRedraw(matrix, changes))
+                        continue;
                     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, cubes[i], 0);
-                    drawDepth(lampProjection * glm::lookAt(origin, origin + directions[face], up[face]), casters);
+                    drawDepth(matrix, casters);
                 }
                 origins[i] = origin;
             }
@@ -380,14 +461,20 @@ namespace {
         }
 
         /// @brief Refresh changed directional layers and lamp cubes.
-        /// @details Reuse depth maps while their transforms and the solid geometry are unchanged.
+        /// @details Reuse depth when the projection and the casters within it are unchanged.
         /// @param frame Camera and visible lamps.
         /// @param count Number of lamps shaded by the material pass.
         /// @param projection Perspective transform of the viewport.
         /// @param casters Nonempty sequence of uploaded geometry and object-to-world transforms.
-        /// @param changed True if any instance or mesh changed since the previous draw.
-        void update(const Frame& frame, int count, const glm::mat4& projection, const Casters& casters, bool changed)
+        /// @param previous Solid instances from the preceding frame, empty if no depth was drawn.
+        void update(const Frame& frame, int count, const glm::mat4& projection, const Casters& casters, const Casters& previous)
         {
+            // An empty frame skips shadow rendering, so no old depth is valid on re-entry.
+            Casters changes;
+            if (previous.empty())
+                cachedLights = 0;
+            else
+                changes = changedCasters(previous, casters);
             if (!target)
                 allocate();
             glBindFramebuffer(GL_FRAMEBUFFER, target);
@@ -395,15 +482,13 @@ namespace {
             program.use();
             for (int layer = 0; layer < 4; ++layer) {
                 glm::mat4 matrix = fit(frame.view, projection, layer);
-                if (!changed && matrix == matrices[layer])
+                if (!previous.empty() && matrix == matrices[layer] && !needsRedraw(matrix, changes))
                     continue;
                 glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, maps, 0, layer);
                 drawDepth(matrix, casters);
                 matrices[layer] = matrix;
             }
-            if (changed)
-                cachedLights = 0;
-            updateLamps(frame.lights, count, casters);
+            updateLamps(frame.lights, count, casters, changes);
         }
 
         /// @brief Bind shadow sampling inputs to the material program.
@@ -451,8 +536,8 @@ struct Renderer::Impl {
     ShadowMaps shadows;
     /// Weak ownership permits collection after the last snapshot expires.
     std::map<std::weak_ptr<const std::vector<Vertex>>, Geometry, std::owner_less<>> cache;
-    /// Previous solid instances. Pointers are valid until the next cache eviction.
-    Casters casters;
+    /// Previous solid instances. Their uploads remain valid through the next shadow update.
+    Casters previous;
     /// Core profile requires a bound VAO even for generated fullscreen vertices.
     GLuint emptyArray;
     /// Offscreen framebuffer shared by colour and picking.
@@ -538,25 +623,24 @@ struct Renderer::Impl {
     }
 
     /// @brief Upload new meshes and collect the solid instances for the visibility passes.
-    /// @details Invalidate cached comparisons before a replacement mesh can reuse an evicted address.
+    /// @details Extracted frames already use ID order. Accept manually reordered draws as well.
     /// @param frame Current geometry and transforms.
-    /// @return True when all light depth maps must be regenerated.
-    bool prepareGeometry(const Frame& frame)
+    /// @return Solid instances in ID order borrowing entries from the geometry cache.
+    Casters prepareGeometry(const Frame& frame)
     {
-        if (std::erase_if(cache, [](const decltype(cache)::value_type& entry) { return entry.first.expired(); }))
-            casters.clear();
         Casters current;
+        current.reserve(frame.draws.size());
         for (const Draw& item : frame.draws) {
             const Mesh& mesh = item.surface.mesh;
             if (!mesh)
                 continue;
             const Geometry& geometry = cache.try_emplace(mesh, mesh).first->second;
             if (geometry.casts())
-                current.emplace_back(&geometry, item.model);
+                current.push_back({ item.id, &geometry, item.model });
         }
-        bool changed = current != casters;
-        casters = std::move(current);
-        return changed;
+        if (!std::ranges::is_sorted(current, { }, &Caster::id))
+            std::ranges::stable_sort(current, { }, &Caster::id);
+        return current;
     }
 
     /// @brief Estimate screen-space ambient occlusion from visible solids.
@@ -565,7 +649,8 @@ struct Renderer::Impl {
     /// @param camera World-space eye and orientation.
     /// @param view World-to-eye transform.
     /// @param projection Perspective projection for the current aspect ratio.
-    void drawAmbient(const View& camera, const glm::mat4& view, const glm::mat4& projection)
+    /// @param casters All current solid instances, independent of light visibility.
+    void drawAmbient(const View& camera, const glm::mat4& view, const glm::mat4& projection, const Casters& casters)
     {
         glBindFramebuffer(GL_FRAMEBUFFER, visibilityTargets[0]);
         glViewport(0, 0, width, height);
@@ -576,10 +661,10 @@ struct Renderer::Impl {
         surfaces.set("view", view);
         surfaces.set("vp", projection * view);
         surfaces.set("eye", camera.eye);
-        for (const auto& [geometry, model] : casters) {
-            surfaces.set("model", model);
-            geometry->bind();
-            geometry->drawSolid();
+        for (const Caster& caster : casters) {
+            surfaces.set("model", caster.model);
+            caster.geometry->bind();
+            caster.geometry->drawSolid();
         }
 
         glBindFramebuffer(GL_FRAMEBUFFER, visibilityTargets[1]);
@@ -670,7 +755,7 @@ struct Renderer::Impl {
     /// @param selected Entity to highlight, or zero for none.
     void draw(const Frame& frame, bool grid, Id selected)
     {
-        bool changed = prepareGeometry(frame);
+        Casters casters = prepareGeometry(frame);
         int count = static_cast<int>(std::min<size_t>(ShadowMaps::maxLights, frame.lights.size()));
         glm::mat4 view = frame.view.view();
         glm::mat4 projection = frame.view.projection(float(width) / height);
@@ -682,8 +767,8 @@ struct Renderer::Impl {
         glDepthFunc(GL_LESS);
         if (!casters.empty()) {
             glEnable(GL_DEPTH_TEST);
-            shadows.update(frame, count, projection, casters, changed);
-            drawAmbient(frame.view, view, projection);
+            shadows.update(frame, count, projection, casters, previous);
+            drawAmbient(frame.view, view, projection, casters);
         }
 
         glBindFramebuffer(GL_FRAMEBUFFER, target);
@@ -724,6 +809,9 @@ struct Renderer::Impl {
         glBindVertexArray(0);
         glUseProgram(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        // Keep removed meshes alive through the comparison of old and new bounds.
+        previous = std::move(casters);
+        std::erase_if(cache, [](const decltype(cache)::value_type& entry) { return entry.first.expired(); });
     }
 
     /// @brief Read one offscreen pixel.

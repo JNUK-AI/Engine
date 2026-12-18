@@ -1,5 +1,22 @@
 # Verification record
 
+## Shadow culling and cache reuse
+
+The [R08 regression](../tests/GraphicsTests.cpp) first [counted 4,368 shadow triangles](../build/shadow-profile.dIGyfG/red.xml) after a small move in a seven-cube scene. It now counts 276, covering the far cascade and one face of each of eight lamps. The test also checks a change of face, removal, mesh replacement, cache eviction and lamp movement. Pixel probes check that moving a blocker across the lamp restores light on the original face and along cube seams.
+
+The [Courageous benchmark](../projects/Courageous/README.md#demonstration-checks) alternates seven stationary frames with seven 10 cm moves after warm-up. It uses a 640 × 360 target, a GL primitive query and a wait for frame completion. Subtracting the stationary count isolates the extra shadow draws. The [original release build](../build/shadow-profile.dIGyfG/demo-red.xml) exceeded the budget on all seven moves. The [optimized build](../build/shadow-profile.dIGyfG/benchmark.xml) and [repeat run](../build/shadow-profile.dIGyfG/repeat.xml) passed every move.
+
+| Measure | Original | Optimized |
+|---|---:|---:|
+| Stationary frame triangles | 866,646 | 866,646 |
+| Moving frame triangles | 22,791,354 | 5,679,199 |
+| Shadow triangles per move | 21,924,708 | 4,812,553 |
+| Median moving frame time | 680.6 ms | 341.4 ms |
+
+Shadow submissions fell 78.05%, exceeding the 75% target. The repeat median was 335.3 ms. Times are specific to Mesa llvmpipe and do not gate the test. No physical GPU was available. In a [separate comparison](../build/shadow-profile.dIGyfG/compare.cpp) of 15 carrier snapshots, all RGBA bytes and 34,560 sampled picking IDs [matched between builds](../build/shadow-profile.dIGyfG/image-comparison.log).
+
+All 92 checks passed in [headless dev](../build/shadow-profile.dIGyfG/headless.xml), [Courageous release](../build/shadow-profile.dIGyfG/release.xml) and [Clang sanitizer](../build/shadow-profile.dIGyfG/sanitize.xml) builds. ASan, LSan and UBSan ran outside the tracer with the Gallium preload. All [12 raster cases](../build/shadow-profile.dIGyfG/gl33.xml) passed with Mesa limited to OpenGL 3.3 and GLSL 330. With desktop hosts disabled, the [23 demo checks](../build/shadow-profile.dIGyfG/no-hosts.xml) passed without the graphics benchmark. The Courageous player smoke test, source checks, format check and Doxygen build passed.
+
 ## Engine and demonstration coverage
 
 The [trace check](../cmake/Trace.cmake) initially reported an unassigned `DeckWalk` suite when the ship requirement was removed. All 18 remaining requirements now map to independent Engine suites. With a temporary copy of the model, assigning `DeckWalk` to R08 failed both [Engine traceability](../build/demo-separation/collision-engine.log) and [demo isolation](../build/demo-separation/collision-demo.log). Removing the R08 allocation also [failed traceability](../build/demo-separation/orphan.log).
@@ -137,7 +154,7 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R05 | Assets | Both windings, relative indices, extreme coordinate scales, unit normals and rejection of malformed, concave, nonplanar and self-crossing faces |
 | R06 | Persistence | Project round trips, invalid input, shared assets, relative paths and file replacement verified using a hard link |
 | R07 | Extraction | Camera choice, fallback, vertical projection angle, local −Z, mesh lifetime, visibility and point lights |
-| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, colour and ID readbacks, depth, grid, resize, light contribution, directional and point-light shadows, ambient occlusion and top-left coordinates |
+| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, colour and ID readbacks, depth, grid, resize, light contribution, directional and point-light shadows, per-view culling and reuse, ambient occlusion and top-left coordinates |
 | R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus and run the result |
 | R10 | Standalone | Three frames in an independent player and nonzero exit for a missing project |
 | R11 | WorldSystems | Registration order, spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |

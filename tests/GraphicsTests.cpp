@@ -1,4 +1,4 @@
-#include <SDL_opengl.h>
+#include "FrameProbe.h"
 #include <engine/Desktop.h>
 #include <engine/Renderer.h>
 #include <engine/Simulation.h>
@@ -161,6 +161,70 @@ TEST(Raster, LitPaneReflectsTheSkyFromBothSides)
         float ground = sample(1);
         EXPECT_GT(sky, ground + 5);
     }
+}
+
+/// @brief Count shadow triangles independently of driver speed.
+/// @details Six nearby cubes occupy distinct faces of each lamp and all cascades. A distant
+/// cube touches just the far cascade and one face per lamp. Subtract an unchanged frame to
+/// exclude the colour and ambient passes from the query.
+TEST(Raster, ShadowViewsCullAndReuseIndependentCasters)
+{
+    Desktop desktop("Shadow submissions", true);
+    Renderer renderer;
+    Registry registry;
+    Frame frame;
+    frame.view.eye = { 0, 0, 5 };
+    for (int i = 0; i < 8; ++i)
+        frame.lights.push_back({ { 0, .05f * i, 0 }, { } });
+    for (int axis = 0; axis < 3; ++axis) {
+        for (float sign : { -1.f, 1.f }) {
+            glm::mat4 model(1);
+            model[3][axis] = sign * 3;
+            frame.draws.push_back({ Id(frame.draws.size() + 1), model, registry.surface("Cube") });
+        }
+    }
+    frame.draws.push_back({ 7, glm::mat4(1), registry.surface("Cube") });
+    frame.draws.back().model[3].x = 200;
+    FrameProbe probe;
+    auto shadowTriangles = [&] {
+        GLuint first = probe.measure(renderer, frame, 65, 65).triangles;
+        GLuint stable = probe.measure(renderer, frame, 65, 65).triangles;
+        return first - stable;
+    };
+    constexpr GLuint cube = 12;
+    EXPECT_EQ(shadowTriangles(), (4 * 6 + 1 + 8 * 7) * cube);
+    std::swap(frame.draws[0], frame.draws[1]);
+    frame.lights.front().light.intensity *= 2;
+    EXPECT_EQ(shadowTriangles(), 0u);
+    frame.lights.front().position.x = .1f;
+    EXPECT_EQ(shadowTriangles(), 7 * cube);
+    frame.draws.back().model[3].x = 201;
+    EXPECT_EQ(shadowTriangles(), (7 + 8 * 2) * cube);
+    // Crossing to -X also refreshes the vacated +X faces, each with one static cube.
+    frame.draws.back().model[3].x = -201;
+    EXPECT_EQ(shadowTriangles(), (7 + 8 * 3) * cube);
+    frame.draws.pop_back();
+    EXPECT_EQ(shadowTriangles(), (6 + 8) * cube);
+    frame.draws.push_back({ 7, glm::mat4(1), registry.surface("Cube") });
+    frame.draws.back().model[3].x = 5000;
+    EXPECT_EQ(shadowTriangles(), 0u);
+
+    // Replace the upload at a fixed pose. Only its solid part at +200 m counts.
+    auto mixed = std::make_shared<std::vector<Vertex>>();
+    for (int part = 0; part < 3; ++part) {
+        for (Vertex vertex : *frame.draws.back().surface.mesh) {
+            vertex.position.x -= part ? 5200 : 4800;
+            vertex.opacity = part == 1 ? .5f : 1.f;
+            vertex.unlit = part == 2 ? 1.f : 0.f;
+            mixed->push_back(vertex);
+        }
+    }
+    frame.draws.back().surface.mesh = std::move(mixed);
+    EXPECT_EQ(shadowTriangles(), (7 + 8 * 2) * cube);
+    // Release the last reference. Its previous bounds must survive until invalidation.
+    frame.draws.back().surface = registry.surface("Cube");
+    EXPECT_EQ(shadowTriangles(), (6 + 8) * cube);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
 /// @brief Check sunlight visibility across the cascade range.
@@ -382,6 +446,11 @@ TEST(Raster, PointShadowsCoverAllDirections)
         frame.lights.clear();
         int off = sample();
         frame.lights.push_back({ n * 5.f, { { 1, 0, 0 }, 80 } });
+        EXPECT_NEAR(sample(), off, 1);
+        // Cross the lamp to vacate the original face or seam completely.
+        frame.draws[1].model[3] = glm::vec4(n * 7.5f, 1);
+        EXPECT_GT(sample(), off + 30);
+        frame.draws[1].model[3] = glm::vec4(n * 2.5f, 1);
         EXPECT_NEAR(sample(), off, 1);
         frame.draws[1].model[3] += glm::vec4(side * 3.f, 0);
         EXPECT_GT(sample(), off + 30);

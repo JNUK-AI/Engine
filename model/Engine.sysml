@@ -157,7 +157,8 @@ package EngineDesign {
     }
     part def Renderer {
         doc /* Resolves visible components into a frame and draws colour and entity
-               IDs with a shared depth buffer. Blend translucent triangles after
+               IDs with a shared depth buffer. Cache depth independently for
+               each directional cascade and point-light face. Blend translucent triangles after
                opaque surfaces. Picking returns zero for a miss. */
         action extractFrame { in item data : World; out item renderData : Frame; }
         action draw { in item renderData : Frame; }
@@ -277,6 +278,10 @@ package EngineDesign {
                Moving a light or a blocker shall update visibility. A blocker
                shall attenuate only the lights it occludes. Translucent and
                fully unlit triangles shall transmit directional and point light.
+               Each shadow view shall exclude solid mesh bounds wholly outside
+               any of its clip planes. Reuse the depth of an unchanged view
+               when neither the previous nor the current bounds of any changed
+               caster intersect it, including additions and removals.
                Lighting shall preserve picking identity. */
     }
     requirement <R09> interaction {
@@ -486,7 +491,10 @@ package EngineDesign {
                Sample point shadows in all six directions and across cube
                edges. Move lights and blockers independently. With eight point
                lights, check independent shadows, transmission through
-               translucent and unlit faces, and picking. */
+               translucent and unlit faces, and picking. Count submitted triangles
+               on initial, unchanged and moving frames to check culling and
+               independent reuse across cascades and cube faces. Check that
+               leaving a view clears the old shadow, including at cube seams. */
         objective { verify raster; }
     }
     verification def Interaction {
