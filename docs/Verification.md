@@ -47,7 +47,7 @@ All 94 checks passed in [headless dev](../build/msaa/headless.xml), [standard re
 
 The [R08 regression](../tests/GraphicsTests.cpp) first [counted 4,368 shadow triangles](../build/shadow-profile.dIGyfG/red.xml) after a small move in a seven-cube scene. It now counts 276, covering the far cascade and one face of each of eight lamps. The test also checks a change of face, removal, mesh replacement, cache eviction and lamp movement. Pixel probes check that moving a blocker across the lamp restores light on the original face and along cube seams.
 
-The [Courageous benchmark](../projects/Courageous/README.md#demonstration-checks) alternates seven stationary frames with seven 10 cm moves after warm-up. It uses a 640 × 360 target, a GL primitive query and a wait for frame completion. Subtracting the stationary count isolates the extra shadow draws. The [original release build](../build/shadow-profile.dIGyfG/demo-red.xml) exceeded the budget on all seven moves. The [optimized build](../build/shadow-profile.dIGyfG/benchmark.xml) and [repeat run](../build/shadow-profile.dIGyfG/repeat.xml) passed every move.
+The [Courageous benchmark](../projects/Courageous/Reference.md#demonstration-checks) alternates seven stationary frames with seven 10 cm moves after warm-up. It uses a 640 × 360 target, a GL primitive query and a wait for frame completion. Subtracting the stationary count isolates the extra shadow draws. The [original release build](../build/shadow-profile.dIGyfG/demo-red.xml) exceeded the budget on all seven moves. The [optimized build](../build/shadow-profile.dIGyfG/benchmark.xml) and [repeat run](../build/shadow-profile.dIGyfG/repeat.xml) passed every move.
 
 | Measure | Original | Optimized |
 |---|---:|---:|
