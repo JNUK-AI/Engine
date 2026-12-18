@@ -41,6 +41,8 @@ Desktop::Desktop(const char* title, bool hidden)
         SDL_Quit();
         throw std::runtime_error("Cannot open OpenGL 3.3: " + error);
     }
+    // SDL enables text composition by default, which can intercept held movement keys.
+    SDL_StopTextInput();
     m_focused = SDL_GetKeyboardFocus() == m_window;
     SDL_SetWindowMinimumSize(m_window, 880, 560);
     SDL_GL_SetSwapInterval(hidden ? 0 : 1);

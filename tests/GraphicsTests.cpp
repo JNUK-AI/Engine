@@ -838,3 +838,11 @@ TEST(MouseLook, OnlyTheFirstVisibleCameraMayRequestCapture)
     ASSERT_TRUE(world.reparent(walker, free));
     EXPECT_FALSE(registry.wantsMouseLook(world));
 }
+
+/// @brief Keep held movement keys out of the text input method.
+/// @details Check the desktop immediately after startup, before the player polls keyboard input.
+TEST(Standalone, MovementDoesNotStartTextEntry)
+{
+    Desktop desktop("Keyboard movement", true);
+    EXPECT_FALSE(SDL_IsTextInputActive());
+}

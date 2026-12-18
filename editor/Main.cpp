@@ -66,6 +66,7 @@ struct Interface {
         UI::CreateContext();
         theme();
         ImGui_ImplSDL2_InitForOpenGL(desktop.window(), desktop.context());
+        SDL_StartTextInput();
         ImGui_ImplOpenGL3_Init("#version 330 core");
     }
 
@@ -74,6 +75,7 @@ struct Interface {
     ~Interface()
     {
         ImGui_ImplOpenGL3_Shutdown();
+        SDL_StopTextInput();
         ImGui_ImplSDL2_Shutdown();
         UI::DestroyContext();
     }

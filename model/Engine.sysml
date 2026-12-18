@@ -312,7 +312,9 @@ package EngineDesign {
         subject system : Engine;
         doc /* A player shall open an authored file and use the same modules,
                fixed-step simulation and renderer without loading editor UI.
-               Accept the same sample selection at launch as the editor. */
+               Accept the same sample selection at launch as the editor.
+               Keep text input disabled so held WASD movement keys do not
+               invoke character selection. */
     }
 
     requirement <R11> worldSystems {
@@ -536,6 +538,7 @@ package EngineDesign {
     verification def Standalone {
         subject sut : Engine;
         doc /* Run the player on a saved project with a registered behaviour.
+               Check that the player desktop starts with text input disabled.
                Check sample selection and invalid values. Remove the file
                and check that the player reports failure. */
         objective { verify standalone; }

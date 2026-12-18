@@ -17,7 +17,8 @@ public:
     static std::optional<int> takeSamples(std::span<char*>& arguments);
 
     /// @brief Create the desktop drawable.
-    /// @details Initializes SDL and a core OpenGL context. Initialization failures throw std::runtime_error.
+    /// @details Initializes SDL and a core OpenGL context. Text input starts disabled for gameplay.
+    /// Initialization failures throw std::runtime_error.
     /// @param title Window title as a null-terminated string.
     /// @param hidden Create an invisible drawable for automation.
     explicit Desktop(const char* title, bool hidden = false);
