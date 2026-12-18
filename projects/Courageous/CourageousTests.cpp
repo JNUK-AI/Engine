@@ -1310,3 +1310,40 @@ TEST_F(DeckWalk, AircraftLiftDaylight)
         EXPECT_LT(sky, 1.5f);
     }
 }
+
+/// @brief Switch between eye level and following the rating.
+/// @details Holding Q must toggle once and the camera offset must never move the walker.
+TEST_F(DeckWalk, SailorView)
+{
+    glm::vec3 start = walk({ }, 0);
+    glm::vec3 toggle { 0, -1, 0 };
+    glm::vec3 behind = walk(toggle, 10);
+    EXPECT_GT(behind.z, start.z + 1);
+    Frame frame = extract(session.world(), { });
+    EXPECT_TRUE(std::ranges::any_of(frame.draws, [](const Draw& draw) { return draw.surface.key == "Naval rating"; }));
+    EXPECT_NEAR(walk(forward, 60).z, behind.z - 1.5f, .002f);
+    EXPECT_NEAR(walk(toggle, 1).z, start.z - 1.5f, .002f);
+    frame = extract(session.world(), { });
+    EXPECT_FALSE(std::ranges::any_of(frame.draws, [](const Draw& draw) { return draw.surface.key == "Naval rating"; }));
+    walk({ }, 1);
+    walk(toggle, 1);
+    session.stop();
+    session.play(draft, registry);
+    session.pause(true);
+    EXPECT_EQ(walk({ }, 1), start);
+}
+
+/// @brief Keep the sailor in view while riding the forward lift.
+/// @details The walking interlock must hold the feet without collapsing the camera boom.
+TEST_F(DeckWalk, SailorOnLift)
+{
+    session.stop();
+    draft.at(1).transform.position = { 0, 1.65f, -18 };
+    session.play(draft, registry);
+    session.pause(true);
+    session.step({ 0, -1, 0 }, Controls { .actions = 2 });
+    EXPECT_GT(walk(forward, 149).z, -17);
+    glm::vec3 eye = walk({ 0, -1, 0 }, 1);
+    EXPECT_NEAR(eye.z, -18, .001f);
+    EXPECT_NEAR(eye.y, session.world().at(4).transform.position.y + 1.65f, .001f);
+}

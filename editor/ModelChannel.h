@@ -30,7 +30,7 @@ public:
     /// @brief Expose the latest session status.
     /// @details The editor displays this trusted message alongside local feedback.
     /// @return Borrowed protocol status string.
-    const std::string& status() const { return m_server.status(); }
+    const std::string& status() const;
 
 private:
     /// @brief Write queued reply bytes.

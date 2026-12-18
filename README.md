@@ -37,7 +37,7 @@ cmake --build --preset courageous --target player editor
 ./build/courageous/player projects/Courageous/Courageous.world
 ```
 
-Use the top-row number keys in the player or in the editor’s Play mode.
+Press **Q** to switch between first person and following a sailor in period uniform. Use the top-row number keys in the player or in the editor’s Play mode.
 
 | Key | Action |
 |---|---|

@@ -28,6 +28,7 @@ The flight deck uses 4× multisample anti-aliasing by default. Compare the dista
 | A / D | Sidestep left or right |
 | Mouse movement or arrow keys | Look around without holding a button. Looking up or down leaves your feet on the deck |
 | Hold Shift | Travel at 4 m/s |
+| Q | Switch between first person (default) and following a sailor in Royal Navy uniform |
 | 1 | Open or close the paired bow doors |
 | 2 | Lower or raise the forward aircraft lift |
 | 3 | Lower or raise the aft aircraft lift |
@@ -36,6 +37,8 @@ The flight deck uses 4× multisample anti-aliasing by default. Compare the dista
 | 6 | Tow a folded Swordfish onto the aft lift, or unload its cargo |
 | Space in the player, F6 in the editor | Pause or resume |
 | Esc | Exit the player or stop the editor preview |
+
+In third person the camera pulls closer near obstacles and returns to eye level when space is too tight. It follows the sailor again once clear. The same walking and aircraft controls work in either view. See the [walkthrough requirements](Courageous.sysml).
 
 ## Transfer a Swordfish
 
@@ -48,7 +51,7 @@ From the normal flight-deck start, face the parked aircraft and use the top-row 
 
 To return, fold the wings and repeat **5**, **2**, **5**, **4**, waiting for each movement to finish. Use **6** and **3** for the aft route. The nearest aircraft is selected by distance on your deck. An occupied lift always unloads first. The lower hangar has no lift connection.
 
-The [handling system](Handling.h) runs one automatic tow at a time. The platform must be stationary at the aircraft's deck. A blocked route or occupied destination prevents towing. Move other aircraft out of the way first. The lift stays locked during loading and unloading. Wings stay folded aboard. If you obstruct a tow or wing sweep, step clear and it will resume. Stop Play to restore the original formation.
+The [handling system](Handling.cpp) runs one automatic tow at a time. The platform must be stationary at the aircraft's deck. A blocked route or occupied destination prevents towing. Move other aircraft out of the way first. The lift stays locked during loading and unloading. Wings stay folded aboard. If you obstruct a tow or wing sweep, step clear and it will resume. Stop Play to restore the original formation.
 
 ## Start inside the hangar
 
@@ -64,11 +67,11 @@ COURAGEOUS_HANGAR=lifts ./build/courageous/player projects/Courageous/Courageous
 * **bow** faces the opening onto the flying-off deck. The lower stern stays closed.
 * **lifts** faces the forward well with both platforms at upper hangar level. The flight-deck walker stops at the open wells.
 
-Press 1, 2 or 3 once to start travel and again to reverse it. The doors take three simulation seconds for a full stroke and each lift takes five. These are illustrative timings. The [mechanisms](Portals.h) operate independently in the player and editor Play mode. Pause freezes travel. Stop discards all motion and restores the initial configuration.
+Press 1, 2 or 3 once to start travel and again to reverse it. The doors take three simulation seconds for a full stroke and each lift takes five. These are illustrative timings. The [mechanisms](Portals.cpp) operate independently in the player and editor Play mode. Pause freezes travel. Stop discards all motion and restores the initial configuration.
 
 Stand on a stationary platform to ride between the upper hangar and flight deck. You can look around during travel and walk off at either landing. Open wells block entry from the flight deck. Closing doors wait for the walker to clear the gap. A descending lift waits if you are underneath. Step clear to let it finish or press the same key to reverse.
 
-The choice is local to the process and leaves the saved world unchanged. The access stairs stay open. The [workshop fittings](Hangar.h) include lathes, chain blocks and trolleys in the port passages. The handwheels and door fittings are scenery.
+The choice is local to the process and leaves the saved world unchanged. The access stairs stay open. The [workshop fittings](Hangar.cpp) include lathes, chain blocks and trolleys in the port passages. The handwheels and door fittings are scenery.
 
 ## Find your way
 
@@ -99,7 +102,7 @@ The carrier has a starboard island, transverse arresting wires, two catapult tra
 
 The supplied panoramic section of *Courageous* (`2M3T492.jpg`) guides the order of the crew spaces and shows six uptake positions below the hangars. Its inset looking forward shows the uptakes bending to starboard beside both hangars, an outer lobby and a wing store under the flight deck. In the model, follow the starboard lobby forward from the lower landing to see the casings. Look up just aft of the forward lift in the upper hangar for the wing rack. The raised fire curtains are aft of midships.
 
-The illustration is a cutaway through several parts of the ship. It does not give a floor plan. The model fits rooms to the existing passage and stair layout. The paired rooms, furnishings, casing widths, common collector, three upper risers and curtain on the lower level are interpretations. The [machinery spaces](Machinery.h) follow the section’s arrangement of forward auxiliaries, boiler banks amidships and engine rooms aft. The three boilers abreast and the turn of the uptakes towards starboard come from the transverse inset. The four banks feed the six branches above them. The port stairs, open gallery, bulkhead openings, pump positions and turbine details are reconstructed for the walkthrough.
+The illustration is a cutaway through several parts of the ship. It does not give a floor plan. The model fits rooms to the existing passage and stair layout. The paired rooms, furnishings, casing widths, common collector, three upper risers and curtain on the lower level are interpretations. The [machinery spaces](Machinery.cpp) follow the section’s arrangement of forward auxiliaries, boiler banks amidships and engine rooms aft. The three boilers abreast and the turn of the uptakes towards starboard come from the transverse inset. The four banks feed the six branches above them. The port stairs, open gallery, bulkhead openings, pump positions and turbine details are reconstructed for the walkthrough.
 
 | Walkable level | Metres below flight deck | Features |
 |---|---:|---|
@@ -111,23 +114,23 @@ The levels fit inside the existing hull, with the machinery floor above the keel
 
 The supplied *Courageous* sectional illustration shows raised galleries in both hangars and a shallow peaked girder above the stern opening. The model leaves gaps in the raised galleries for the parked Swordfish with their wings spread. These galleries are scenery. Use the floor-level passages to walk around the aircraft. The perforated beams and overhead rails take their appearance from the supplied *Furious* hangar photograph. Their spacing and hole pattern are illustrative.
 
-The seven [Swordfish](Aircraft.h) share a parked airframe with open crew stations, a nine-cylinder radial engine and a red-nosed practice torpedo. The camouflage, roundels and fin flash combine details from the supplied photographs. They are illustrative and do not identify a particular aircraft aboard *Courageous* in 1939.
+The seven [Swordfish](Aircraft.cpp) share a parked airframe with open crew stations, a nine-cylinder radial engine and a red-nosed practice torpedo. The camouflage, roundels and fin flash combine details from the supplied photographs. They are illustrative and do not identify a particular aircraft aboard *Courageous* in 1939.
 
 ## Development
 
-The [ship finishes](Finishes.h) are generated once per process and shared by the assemblies. The flight deck uses staggered boards with grain, plugs and wear along the landing path. Painted steel has plate joints, rivets and streaks. Furniture, brass fittings and fabric have separate finishes. The cloud cover and short waves are static. These details are illustrative. They use the engine's [material maps](../../docs/Extensions.md#material-detail) and require no external texture files.
+The [ship finishes](Finishes.cpp) are generated once per process and shared by the assemblies. The flight deck uses staggered boards with grain, plugs and wear along the landing path. Painted steel has plate joints, rivets and streaks. Furniture, brass fittings and fabric have separate finishes. The cloud cover and short waves are static. These details are illustrative. They use the engine's [material maps](../../docs/Extensions.md#material-detail) and require no external texture files.
 
 Exterior paint, plate and flight-deck boards have separate rain and wear patterns. Damp patches darken and smooth the underlying finish. The exterior and near water reflect a panorama generated from the Atlantic sky colours and cloud pattern. Smooth patches also pick up nearby visible geometry through short screen-space rays. These reflections use approximate lighting and revert to the panorama off screen.
 
-The shared renderer casts sunlight shadows from the Swordfish, island and hull onto the deck and nearby waves. The [Atlantic mesh](Exterior.h) fades the water back to its authored colour offshore and keeps the sky unlit. Glass in the bridge and portholes admits sunlight. Below decks, screen-space ambient occlusion shades visible corners around the beams, bunks and stairs. Each of the eight local lamps casts its own shadows, so bulkheads block light between rooms and furniture shades the deck. The shadow maps stay cached while you walk.
+The shared renderer casts sunlight shadows from the Swordfish, island and hull onto the deck and nearby waves. The [Atlantic mesh](Exterior.cpp) fades the water back to its authored colour offshore and keeps the sky unlit. Glass in the bridge and portholes admits sunlight. Below decks, screen-space ambient occlusion shades visible corners around the beams, bunks and stairs. Each of the eight local lamps casts its own shadows, so bulkheads block light between rooms and furniture shades the deck. The shadow maps stay cached while you walk.
 
-The eight working light sources sit at the mouths of [ceiling fittings](Geometry.h), 10 cm below the supporting deck or beam. A steel housing blocks upward light and the warm white diffuser faces the room. The hangar pendants contribute to the bake. The remaining fittings are decorative. When moving a working lamp, keep its position in [Courageous.world](Courageous.world) aligned with the fitting in [Decks.h](Decks.h) or [Exterior.h](Exterior.h).
+The eight working light sources sit at the mouths of [ceiling fittings](Geometry.cpp), 10 cm below the supporting deck or beam. A steel housing blocks upward light and the warm white diffuser faces the room. The hangar pendants contribute to the bake. The remaining fittings are decorative. When moving a working lamp, keep its position in [Courageous.world](Courageous.world) aligned with the fitting in [Decks.h](Decks.cpp) or [Exterior.h](Exterior.cpp).
 
-The [interior bake](Illumination.h) generates four fire bays and four gallery volumes once per process. It estimates three diffuse bounces between the deck, overhead and side walls at each longitudinal station. Lamp rows and daylight apertures are approximations. The model uses warm and cool RGB values and extinction of 0.0015 inverse metres in the upper fire bays and 0.007 elsewhere. Three additional lightmap channels store independent daylight contributions for the doors and two lifts. A ceiling map follows the stepped lift outlines and blends sunlight and reflections into hangar lighting over the first four metres below each opening. Each frame mixes the daylight channels by current travel for diffuse fill, box reflections, screen-space hit lighting and haze. This approximates intermediate openings without rebaking geometry. Other moving objects do not alter the baked bounce. Screen-space reflections use visible solid tints with the local box as fallback. The oil films, tread wear, corrosion, recessed padeyes and haze are visual approximations.
+The [interior bake](Illumination.cpp) generates four fire bays and four gallery volumes once per process. It estimates three diffuse bounces between the deck, overhead and side walls at each longitudinal station. Lamp rows and daylight apertures are approximations. The model uses warm and cool RGB values and extinction of 0.0015 inverse metres in the upper fire bays and 0.007 elsewhere. Three additional lightmap channels store independent daylight contributions for the doors and two lifts. A ceiling map follows the stepped lift outlines and blends sunlight and reflections into hangar lighting over the first four metres below each opening. Each frame mixes the daylight channels by current travel for diffuse fill, box reflections, screen-space hit lighting and haze. This approximates intermediate openings without rebaking geometry. Other moving objects do not alter the baked bounce. Screen-space reflections use visible solid tints with the local box as fallback. The oil films, tread wear, corrosion, recessed padeyes and haze are visual approximations.
 
-The [sign lettering](Lettering.h) uses original, proportionally spaced capitals and arrows. The outlines, including the curved strokes, share a single plane with the background of each board. The type is illustrative and needs no installed fonts.
+The [sign lettering](Lettering.cpp) uses original, proportionally spaced capitals and arrows. The outlines, including the curved strokes, share a single plane with the background of each board. The type is illustrative and needs no installed fonts.
 
-The [world file](Courageous.world) assembles the camera, registered meshes and eight lights. The [geometry helpers](Geometry.h) group triangles by assembly. [Decks](Decks.h), [exterior](Exterior.h) and [aircraft](Aircraft.h) supply the shapes and collision footprints. The [porthole rows](Portholes.h) align the glazing with openings in the walls and hull. The ship uses +X to starboard, −Z forward, Y = 0 at flight deck level. The walker has a 1.65 m eye height and a nominal 0.30 m radius. The stairs use a continuous walking slope over individual visible treads. Large obstacles have simplified footprints. Small fittings are decorative.
+The [world file](Courageous.world) assembles the camera, registered meshes and eight lights. The [geometry helpers](Geometry.cpp) group triangles by assembly. [Decks](Decks.cpp), [exterior](Exterior.cpp) and [aircraft](Aircraft.cpp) supply the shapes and collision footprints. The [porthole rows](Portholes.cpp) align the glazing with openings in the walls and hull. The ship uses +X to starboard, −Z forward, Y = 0 at flight deck level. The walker has a 1.65 m eye height and a nominal 0.30 m radius. The [ship layout](Layout.h) uses [Engine navigation](../../include/engine/Navigation.h) for stair slopes, door clearance, lift travel and obstacle checks. Each stair uses a continuous walking slope over individual visible treads. Large obstacles have simplified footprints. Small fittings are decorative.
 
 Navigation uses the fixed ship layout in the extension. Moving or hiding a mesh in the editor does not move its collision boundary. Keep the root camera and ship assemblies aligned and change the layout in source when moving structures. Rebuild the courageous preset after changes.
 

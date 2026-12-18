@@ -135,4 +135,38 @@ void Simulation::update(glm::vec3 input, Controls controls)
     }
     ++m_ticks;
 }
+
+const std::vector<std::pair<std::string, System>>& Registry::systems() const { return m_systems; }
+
+Mesh Registry::mesh(const std::string& key) const { return m_meshes.at(key); }
+
+Surface Registry::surface(const std::string& key) const
+{
+    Surface result;
+    setMesh(result, key);
+    return result;
+}
+
+Script Registry::script(const std::string& key) const { return { key, m_behaviours.at(key).first }; }
+
+Tick Registry::tick(const std::string& key) const { return m_behaviours.at(key).second; }
+
+const std::map<std::string, Mesh>& Registry::meshes() const { return m_meshes; }
+
+const std::map<std::string, std::pair<Parameters, Tick>>& Registry::behaviours() const { return m_behaviours; }
+
+void Simulation::pause(bool paused)
+{
+    m_paused = active() && paused;
+    if (m_paused) {
+        m_pendingLook = { };
+        m_pendingActions = 0;
+    }
+}
+
+bool Simulation::paused() const { return m_paused; }
+
+bool Simulation::active() const { return m_world.has_value(); }
+
+const World& Simulation::world() const { return m_world.value(); }
 }

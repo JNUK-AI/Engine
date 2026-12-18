@@ -41,12 +41,12 @@ public:
     /// @brief Access the SDL window.
     /// @details Use on the host thread while this desktop remains alive.
     /// @return Borrowed window handle.
-    SDL_Window* window() const { return m_window; }
+    SDL_Window* window() const;
 
     /// @brief Access the current graphics context.
     /// @details The desktop retains ownership through shutdown.
     /// @return Borrowed SDL OpenGL context.
-    SDL_GLContext context() const { return m_context; }
+    SDL_GLContext context() const;
 
     /// @brief Measure the drawable.
     /// @details The result accounts for display scaling and can differ from logical window size.
@@ -66,7 +66,7 @@ public:
     /// @brief Check whether the camera owns pointer motion.
     /// @details The host tracks the requested mode even when native capture is unavailable.
     /// @return True if mouse look is enabled.
-    bool mouseLook() const { return m_mouseLook; }
+    bool mouseLook() const;
 
     /// @brief Sample camera input and synchronize mouse capture.
     /// @details Focused, running sessions can request relative motion. Each sample consumes the pending mouse

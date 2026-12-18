@@ -86,4 +86,6 @@ bool ModelChannel::pump(bool busy, int waitMs)
         m_output += '\n';
     return flush(0);
 }
+
+const std::string& ModelChannel::status() const { return m_server.status(); }
 }

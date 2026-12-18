@@ -116,4 +116,10 @@ void Desktop::swap() const
 {
     SDL_GL_SwapWindow(m_window);
 }
+
+SDL_Window* Desktop::window() const { return m_window; }
+
+SDL_GLContext Desktop::context() const { return m_context; }
+
+bool Desktop::mouseLook() const { return m_mouseLook; }
 }

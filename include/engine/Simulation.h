@@ -90,13 +90,13 @@ public:
     /// @brief Enumerate world updates.
     /// @details Simulation copies the callbacks in this order at the start of Play.
     /// @return Borrowed sequence of keys and system prototypes.
-    const std::vector<std::pair<std::string, System>>& systems() const { return m_systems; }
+    const std::vector<std::pair<std::string, System>>& systems() const;
 
     /// @brief Resolve a registered mesh.
     /// @details A missing key throws std::out_of_range.
     /// @param key Registered geometry name.
     /// @return Shared ownership of immutable vertices.
-    Mesh mesh(const std::string& key) const { return m_meshes.at(key); }
+    Mesh mesh(const std::string& key) const;
 
     /// @brief Replace geometry and detail maps while preserving material controls.
     /// @details Clears any linked file path. A missing key throws std::out_of_range.
@@ -108,34 +108,29 @@ public:
     /// @details A missing key throws std::out_of_range.
     /// @param key Registered geometry name.
     /// @return Surface retaining the mesh and its registry key.
-    Surface surface(const std::string& key) const
-    {
-        Surface result;
-        setMesh(result, key);
-        return result;
-    }
+    Surface surface(const std::string& key) const;
 
     /// @brief Create an editable behaviour attachment.
     /// @details Copies parameter defaults so edits remain local. Missing keys throw std::out_of_range.
     /// @param key Registered behaviour name.
     /// @return New script with its own parameter map.
-    Script script(const std::string& key) const { return { key, m_behaviours.at(key).first }; }
+    Script script(const std::string& key) const;
 
     /// @brief Instantiate a behaviour callback.
     /// @details Copies the prototype and its value captures. Missing keys throw std::out_of_range.
     /// @param key Registered behaviour name.
     /// @return Independent callback copy.
-    Tick tick(const std::string& key) const { return m_behaviours.at(key).second; }
+    Tick tick(const std::string& key) const;
 
     /// @brief List the available geometry.
     /// @details The editor uses these names to populate its palette.
     /// @return Read-only mesh table owned by the registry.
-    const std::map<std::string, Mesh>& meshes() const { return m_meshes; }
+    const std::map<std::string, Mesh>& meshes() const;
 
     /// @brief List the available behaviours.
     /// @details The inspector uses the defaults to construct editable fields.
     /// @return Read-only table of default parameters and callback prototypes.
-    const std::map<std::string, std::pair<Parameters, Tick>>& behaviours() const { return m_behaviours; }
+    const std::map<std::string, std::pair<Parameters, Tick>>& behaviours() const;
 
 private:
     std::vector<std::pair<std::string, System>> m_systems; ///< Ordered system prototypes.
@@ -173,29 +168,22 @@ public:
     /// @brief Suspend or resume updates.
     /// @details Pausing clears pending look input. A stopped session remains stopped.
     /// @param paused True to pause an active session.
-    void pause(bool paused)
-    {
-        m_paused = active() && paused;
-        if (m_paused) {
-            m_pendingLook = { };
-            m_pendingActions = 0;
-        }
-    }
+    void pause(bool paused);
 
     /// @brief Check whether simulation time is suspended.
     /// @details A paused session retains its world and permits single stepping.
     /// @return True only for a live, paused session.
-    bool paused() const { return m_paused; }
+    bool paused() const;
 
     /// @brief Check for a runtime world.
     /// @details Both running and paused sessions retain a world.
     /// @return True from successful Play until stop().
-    bool active() const { return m_world.has_value(); }
+    bool active() const;
 
     /// @brief Inspect simulated state.
     /// @details Throws std::bad_optional_access while stopped. Stopping invalidates the reference.
     /// @return Borrowed runtime world.
-    const World& world() const { return m_world.value(); }
+    const World& world() const;
 
     /// @brief Advance a running session by elapsed time.
     /// @details Runs at most eight ticks, dropping excess stall time. Look accumulates until ticks run and is

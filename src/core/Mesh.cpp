@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <engine/MeshBuilder.h>
 #include <engine/Project.h>
 #include <fstream>
 #include <glm/gtc/constants.hpp>
@@ -99,17 +100,9 @@ namespace {
     /// @return Shared triangle list centred at the origin.
     Mesh cube()
     {
-        auto data = std::make_shared<Triangles>();
-        glm::mat3 axes(.5f);
-        for (int i = 0; i < 3; ++i) {
-            for (float sign : { -1.f, 1.f }) {
-                glm::vec3 n = axes[i] * sign;
-                glm::vec3 a = axes[(i + 1) % 3] * sign;
-                Point b = axes[(i + 2) % 3];
-                quad(*data, n - a - b, n + a - b, n + a + b, n - a + b);
-            }
-        }
-        return data;
+        MeshBuilder<> builder;
+        builder.box(Point(1), Point(0), Point(1));
+        return builder.release();
     }
 
     /// @brief Sample a circle in the XZ plane.

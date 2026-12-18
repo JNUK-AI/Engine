@@ -50,7 +50,7 @@ public:
     /// @brief Check whether shutdown has been accepted.
     /// @details A pending discard prompt keeps the editor open.
     /// @return True when the host can tear down the UI.
-    bool closed() const { return m_closed; }
+    bool closed() const;
 
     /// @brief Initialize the project at launch.
     /// @details Opening loads the existing file. Creating reserves a destination and rejects an existing
@@ -62,7 +62,7 @@ public:
     /// @brief Locate the last viewport centre.
     /// @details The input replay uses this position to target the rendered scene.
     /// @return Centre in screen coordinates.
-    ImVec2 viewportCenter() const { return m_center; }
+    ImVec2 viewportCenter() const;
 
     /// @brief Verify an automated editor frame.
     /// @details Throws std::runtime_error when interactions leave unexpected document, selection or Play
@@ -220,7 +220,7 @@ private:
     /// @brief Access the authoring world.
     /// @details Editor commands always address the document even when a preview exists.
     /// @return Borrowed mutable draft.
-    World& world() { return m_document.draft(); }
+    World& world();
     const Registry& m_registry; ///< Shared definitions provided by the host.
     Renderer m_renderer; ///< Viewport and capture renderer.
     Document m_document; ///< Authored state and undo history.

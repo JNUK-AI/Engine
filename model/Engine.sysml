@@ -239,6 +239,8 @@ package EngineDesign {
         doc /* External C++ modules shall register named meshes and parameterised
                behaviours without editing engine code. Reject duplicate keys.
                Reject vertex tint, unlit weights or opacity outside the unit interval.
+               Modules shall be able to compose triangles, patches, boxes and tapered
+               tubes into reusable translated assemblies with project-defined vertex paint.
                Registered meshes may share detail maps. Reject malformed maps,
                nonfinite texture coordinates and inconsistent or missing layers. */
     }
@@ -333,7 +335,12 @@ package EngineDesign {
                erase entities before each fixed tick. New behaviours shall run that tick.
                Removed entities shall receive no subsequent updates. Deliver six numbered
                action presses once on the next fixed tick, including short frames.
-               Share runtime aperture fractions with behaviours after system updates. */
+               Share runtime aperture fractions with behaviours after system updates.
+               Provide reusable heading-relative walking, articulated biped motion and
+               a switchable follow camera that preserves the walker pose when obstructed.
+               Projects shall compose floor obstacles, stair flights, sliding doors
+               and passenger lifts. Reversible drives shall pause at obstructions
+               and carry riders without allowing entry into an open shaft. */
     }
 
     requirement <R12> modelProtocol {
@@ -457,7 +464,10 @@ package EngineDesign {
     }
     verification def WorldSystems {
         subject sut : Engine;
-        doc /* Create and remove entities in a world system and count callbacks
+        doc /* Check walking direction, opposing limb motion and camera restoration
+               across held input and obstruction. Check floor and stair clearance,
+               blocked and reversed motion, passenger height and shaft access.
+               Create and remove entities in a world system and count callbacks
                in the same tick. Check that parameter edits preserve callback
                state and a fresh session resets system state. Check delivery of pending six-bit actions and aperture updates. */
         objective { verify worldSystems; }
@@ -478,7 +488,8 @@ package EngineDesign {
     }
     verification def Modules {
         subject sut : Engine;
-        doc /* Resolve a registered mesh with and without detail maps. Reject invalid
+        doc /* Compose and reuse primitive assemblies and check normals and tint.
+               Resolve a registered mesh with and without detail maps. Reject invalid
                vertex colours, opacity, map sizes, coordinates and layer indices,
                duplicate keys and missing keys. Retry after failed registration.
                Measure Move in world metres per second, Spin in degrees per

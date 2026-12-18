@@ -1,0 +1,84 @@
+#include "Layout.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <string_view>
+
+namespace Courageous {
+Arrangement arrangement()
+{
+    static const Arrangement value = [] {
+        const char* setting = std::getenv("COURAGEOUS_HANGAR");
+        std::string_view option = setting ? setting : "";
+        if (option == "closed")
+            return Arrangement::Closed;
+        if (option == "bow")
+            return Arrangement::Bow;
+        if (option == "lifts")
+            return Arrangement::Lifts;
+        return Arrangement::Original;
+    }();
+    return value;
+}
+
+float forecastleHalf(float z)
+{
+    return z < -91 ? .2f + 10.f * (z + length / 2) / (length / 2 - 91) : 11.6f + .056f * (z - hangarFore);
+}
+
+Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
+{
+    float x = from.x + dx, z = from.z + dz;
+    float y = from.y - eyes;
+    Point proposed(x, from.y, z);
+    if (bowDoor.blocks(proposed, openings.x, walkerShape))
+        return from;
+    for (int i = 0; i < 2; ++i) {
+        const Engine::Lift& lift = aircraftLifts[i];
+        float travel = openings[i + 1];
+        if (lift.riding(from, travel, walkerShape) || lift.blocks(proposed, travel, walkerShape))
+            return from;
+    }
+    for (const Stairs& stair : stairs) {
+        if (std::optional<Point> result = stair.route.step(from, x, z, walkerShape))
+            return *result;
+    }
+    for (Platform deck : decks) {
+        if (std::abs(y - deck.level) > walkerShape.step)
+            continue;
+        bool inside = deck.area.contains(x, z, radius);
+        if (deck.level == flight && z < flightFore + radius) {
+            float across = x / (flightWidth / 2 - radius);
+            float along = std::min(0.f, z - flightFore) / (noseLength - radius);
+            inside = across * across + along * along <= 1;
+        }
+        if (deck.level == upper && z < hangarFore + radius)
+            inside = z >= -length / 2 + radius && std::abs(x) < forecastleHalf(z) - radius;
+        if (deck.level == bridge && z > -20 - radius)
+            inside = std::abs(x - 8) <= stairHalf - radius && z <= -20;
+        if (!inside || blocked(deck.level, x, z, radius))
+            return from;
+        return { x, deck.level + eyes, z };
+    }
+    return from;
+}
+
+void Passage::operator()(Engine::Entity& entity, [[maybe_unused]] const Engine::Parameters& parameters, const Engine::Step& tick) const
+{
+    Engine::Transform& pose = entity.transform;
+    if (tick.time == 0 && arrangement() != Arrangement::Original) {
+        pose.position = { -4.5f, upper + eyes, -2 };
+        pose.rotation = { 1, -148, 0 };
+        if (arrangement() == Arrangement::Bow) {
+            pose.position = { -3, upper + eyes, -51 };
+            pose.rotation = { 1, -11, 0 };
+        } else if (arrangement() == Arrangement::Lifts) {
+            pose.position = { -4, upper + eyes, -6 };
+            pose.rotation = { 7, -18, 0 };
+        }
+    }
+    Point delta = Engine::WalkingMotion { 1.5f, 4.f }.displacement(pose, tick);
+    // Resolve axes independently so the walker slides along bulkheads.
+    pose.position = tryMove(tryMove(pose.position, delta.x, 0, tick.apertures), 0, delta.z, tick.apertures);
+}
+}

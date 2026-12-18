@@ -139,4 +139,20 @@ bool Document::redo()
     m_draft = m_committed;
     return true;
 }
+
+Id World::parent(Id id) const { return m_parents.at(id); }
+
+bool World::contains(Id id) const { return m_entities.contains(id); }
+
+Entity& World::at(Id id) { return m_entities.at(id); }
+
+const Entity& World::at(Id id) const { return m_entities.at(id); }
+
+const std::map<Id, Entity>& World::entities() const { return m_entities; }
+
+World& Document::draft() { return m_draft; }
+
+const World& Document::draft() const { return m_draft; }
+
+bool Document::dirty() const { return m_saved != m_draft; }
 }

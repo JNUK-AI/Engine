@@ -19,6 +19,8 @@ When committing, follow [the commit convention](CONTRIBUTING.md). Use a Conventi
 
 ## Code and ownership
 
+- Reusable objects and behaviours belong in Engine. Projects and extensions should compose these objects or inherit from them. Keep project-specific assets, configuration and rules in the project or extension.
+- Put C++ implementations in `.cpp` files wherever possible. Keep declarations and their documentation in headers, along with definitions that callers need at compile time, such as templates and `constexpr` functions.
 - Compile as C++23 with extensions disabled. Follow the WebKit style in [.clang-format](.clang-format). Use descriptive names, small functions, RAII and explicit ownership. Explain non-obvious decisions inline.
 - Document every type and function, including private methods and helpers, at its declaration or inline definition. Write a Doxygen `@brief` summary and `@details` description, `@tparam` for each template parameter, `@param` for each argument and `@return` for every returned value. Include units, lifetimes, error handling and side effects where relevant.
 - Write explicit types unless the initializer makes the type obvious (for example `new T`, `std::make_unique<T>()` or `get<T>()`), the type is an iterator, or the language requires deduction, as for structured bindings and lambda closure types.

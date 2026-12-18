@@ -246,30 +246,30 @@ public:
     /// @details A stale entity ID throws std::out_of_range.
     /// @param id Child to query.
     /// @return Parent ID or zero for a root entity.
-    Id parent(Id id) const { return m_parents.at(id); }
+    Id parent(Id id) const;
 
     /// @brief Check an entity reference.
     /// @details Zero is reserved and never appears in the entity table.
     /// @param id Candidate identity.
     /// @return True if the entity exists.
-    bool contains(Id id) const { return m_entities.contains(id); }
+    bool contains(Id id) const;
 
     /// @brief Edit an entity by ID.
     /// @details A stale ID throws std::out_of_range. Reacquire after replacing the world.
     /// @param id Entity to edit.
     /// @return Borrowed mutable component bundle.
-    Entity& at(Id id) { return m_entities.at(id); }
+    Entity& at(Id id);
 
     /// @brief Inspect an entity by ID.
     /// @details A stale ID throws std::out_of_range. The world owns the result.
     /// @param id Entity to inspect.
     /// @return Borrowed read-only component bundle.
-    const Entity& at(Id id) const { return m_entities.at(id); }
+    const Entity& at(Id id) const;
 
     /// @brief Enumerate entities in ID order.
     /// @details Traversal includes disabled nodes. Use visible() to filter their branches.
     /// @return Read-only reference to the world’s entity table.
-    const std::map<Id, Entity>& entities() const { return m_entities; }
+    const std::map<Id, Entity>& entities() const;
 
     /// Runtime opening fractions supplied by systems. Not persisted with authored entities.
     glm::vec3 apertures { 0 };

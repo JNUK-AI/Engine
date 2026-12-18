@@ -15,17 +15,17 @@ public:
     /// @brief Access the editable world.
     /// @details Changes take effect immediately and can be grouped by commit().
     /// @return Mutable reference to the current draft.
-    World& draft() { return m_draft; }
+    World& draft();
 
     /// @brief Inspect the authored state.
     /// @details The draft includes pending edits and remains independent of Play.
     /// @return Read-only reference to the current draft.
-    const World& draft() const { return m_draft; }
+    const World& draft() const;
 
     /// @brief Check for unsaved work.
     /// @details The comparison includes edits made since the last commit.
     /// @return True when the draft differs from the saved snapshot.
-    bool dirty() const { return m_saved != m_draft; }
+    bool dirty() const;
 
     /// @brief Record a successful save.
     /// @details Commits pending changes and makes the resulting draft the clean point.

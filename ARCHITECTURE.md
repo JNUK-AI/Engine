@@ -27,7 +27,7 @@ flowchart TD
 | Boundary | Responsibility and entry points |
 |---|---|
 | `Engine::Core` | [World and components](include/engine/World.h), [document history](include/engine/Document.h), [simulation](include/engine/Simulation.h), [project files](include/engine/Project.h) and [frame extraction](include/engine/Frame.h). Uses GLM for maths and yaml-cpp for persistence. |
-| `Engine::Graphics` | [Renderer](src/graphics/Renderer.cpp) and [shaders](src/graphics/Shaders.h). Converts a frame into OpenGL colour, depth and picking data. |
+| `Engine::Graphics` | [Renderer](src/graphics/Renderer.cpp) and [shaders](src/graphics/Shaders.cpp). Converts a frame into OpenGL colour, depth and picking data. |
 | `engine_desktop` | [Desktop](src/desktop/Desktop.cpp) owns the SDL window and GL context, samples movement and swaps buffers. |
 | `project_module` | [Project registration](extensions/Project.cpp) installs the same compiled behaviours and optional extension in both hosts. |
 | `editor` and `engine_ui` | [Editor host](editor/Main.cpp), [commands and document](editor/Editor.cpp), [inspector](editor/Inspector.cpp) and [viewport](editor/Viewport.cpp). Dear ImGui and ImGuizmo provide panels and transform handles. |
@@ -35,6 +35,8 @@ flowchart TD
 | `Engine::Control` | [ModelControl](include/engine/Control.h) accepts JSON-RPC messages and borrows host state. The editor supplies transport and image capture. |
 
 [CMake](CMakeLists.txt) builds the core and graphics libraries in both standalone and embedded builds. `ENGINE_BUILD_HOSTS` defaults on for a top-level build and off when embedded. The host option also controls the MCP adapter, project module and launcher.
+
+Keep public declarations and their contracts in headers. Put implementation in the corresponding `.cpp` files. Templates and functions used in constant expressions remain visible to callers. The [Courageous library](projects/Courageous/Library.cmake) compiles the ship once for its dedicated hosts and walkthrough tests.
 
 ## State ownership
 
@@ -56,6 +58,12 @@ An inspector drag may update the draft over many frames. Committing a changed ge
 [Project.cpp](src/core/Project.cpp) writes versioned YAML. Loading creates a candidate world, resolves registered components and linked OBJ geometry, then connects parents after all IDs exist. A failed load leaves the active document intact. Linked paths are relative to the project on disk. Repeated references share geometry during load. Saving validates data, writes and synchronises a temporary sibling, then renames it over the destination.
 
 ### Simulation and extensions
+
+[MeshBuilder](include/engine/MeshBuilder.h) assembles coloured primitives into immutable meshes. The built-in cube uses the default paint. [Courageous geometry](projects/Courageous/Geometry.cpp) extends the builder with ship fittings and supplies its own material layers and texture coordinates.
+
+[Character helpers](include/engine/Character.h) provide heading-relative walking, a five-part biped and a follow camera. Each project owns the runtime instances, input bindings, surfaces and collision rules. [Courageous](projects/Courageous/Sailor.cpp) restores the eye pose before machinery moves, poses the sailor after walking and limits camera reach using the ship layout.
+
+[Navigation](include/engine/Navigation.h) provides footprint collision queries, stair flights, sliding doors and passenger lifts. Each moving object pairs its geometry with a session-owned travel drive. [Courageous](projects/Courageous/Portals.cpp) binds the drives to ship entities and controls, checks aircraft interlocks and publishes the resulting travel fractions for lighting and walking. Its [layout](projects/Courageous/Layout.h) defines the deck outlines, labelled stair routes and stepped lift wells.
 
 [Simulation.cpp](src/core/Simulation.cpp) copies the authored world on the first Play. Play resumes a paused session with its clock and callbacks intact. A second Play while running fails. Stop releases the copy before a new session starts. Real-time advancement runs at 60 Hz with at most eight ticks per call. Paused sessions can advance one tick explicitly. Each tick has three ordered phases.
 

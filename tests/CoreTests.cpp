@@ -1,4 +1,7 @@
+#include <engine/Character.h>
 #include <engine/Document.h>
+#include <engine/MeshBuilder.h>
+#include <engine/Navigation.h>
 #include <engine/Simulation.h>
 #include <gtest/gtest.h>
 
@@ -408,4 +411,128 @@ TEST(WorldSystems, ActionEdges)
     sim.step({ });
     EXPECT_EQ(presses, (std::vector<unsigned> { 63, 0, 0 }));
     EXPECT_FLOAT_EQ(world.apertures.x, 0);
+}
+
+/// @brief Compose primitives without a project extension.
+/// @details Check translation, winding, tint and independent reuse after releasing a mesh.
+TEST(Modules, PrimitiveAssemblies)
+{
+    MeshBuilder<> part, assembly;
+    glm::vec3 red(1, 0, 0);
+    part.box(red, glm::vec3(0), glm::vec3(2));
+    assembly.append(part, { 3, 0, 0 });
+    Mesh box = assembly.release();
+    ASSERT_EQ(box->size(), 36u);
+    for (const Vertex& vertex : *box) {
+        EXPECT_EQ(vertex.tint, red);
+        EXPECT_FLOAT_EQ(glm::dot(vertex.position - glm::vec3(3, 0, 0), vertex.normal), 1);
+    }
+    EXPECT_THROW(assembly.tube(red, glm::vec3(0), glm::vec3(0), 1), std::invalid_argument);
+    assembly.tube(red, { 0, 0, 0 }, { 0, 2, 0 }, 1, 8, .5f);
+    Mesh tube = assembly.release();
+    ASSERT_EQ(tube->size(), 96u);
+    EXPECT_GT(tube->front().normal.y, 0);
+    EXPECT_EQ(part.release()->size(), 36u);
+}
+
+/// @brief Walk, animate and restore a root camera independently of the project.
+/// @details Hold the toggle across ticks, obstruct the view and release before switching back.
+TEST(WorldSystems, CharacterMotion)
+{
+    Transform eye;
+    Step tick { { 0, 0, -1 }, 0, glm::mat3(1), { { 90, 0 }, true } };
+    FollowCamera camera;
+    camera.begin(eye, true);
+    glm::vec3 delta = WalkingMotion { 2, 6 }.displacement(eye, tick);
+    EXPECT_NEAR(delta.x, .1f, .0001f);
+    eye.position += delta;
+    Transform resolved = eye;
+    Biped figure;
+    World world;
+    Registry registry;
+    Surface cube = registry.surface("Cube");
+    figure.create(world, { cube, cube, cube });
+    figure.pose(world, eye, 1.8f, glm::length(delta));
+    EXPECT_THROW(figure.create(world, { cube, cube, cube }), std::logic_error);
+    EXPECT_NEAR(world.at(figure.body).transform.position.y, -1.8f, .001f);
+    EXPECT_LT(world.at(figure.arms[0]).transform.rotation.x * world.at(figure.legs[0]).transform.rotation.x, 0);
+    EXPECT_TRUE(camera.place(eye, 2));
+    EXPECT_LT(eye.position.x, 0);
+    camera.begin(eye, true);
+    EXPECT_EQ(eye, resolved);
+    EXPECT_TRUE(camera.following());
+    EXPECT_FALSE(camera.place(eye, 0));
+    EXPECT_EQ(eye, resolved);
+    camera.begin(eye, false);
+    camera.begin(eye, true);
+    EXPECT_FALSE(camera.following());
+}
+
+/// @brief Resolve footprint and stair collisions without a project.
+/// @details Check clearance, a lateral exit, a different floor and a rotated stair.
+TEST(WorldSystems, FloorAndStairClearance)
+{
+    CollisionMap map;
+    map.block(2, 3, 4, 2, 2);
+    EXPECT_TRUE(map.blocked(2, 1.8f, 4, .25f));
+    EXPECT_FALSE(map.blocked(2, 1.7f, 4, .25f));
+    EXPECT_FALSE(map.blocked(0, 3, 4, .25f));
+    WalkerShape shape { 1.5f, .25f, .1f, 2 };
+    StairFlight stair { { 1, 0, 3 }, { 5, 2, 3 }, 1 };
+    glm::vec3 from(3, 2.5f, 3);
+    EXPECT_EQ(stair.step(from, 3.125f, 3, shape), glm::vec3(3.125f, 2.5625f, 3));
+    EXPECT_EQ(stair.step(from, 3, 3.8f, shape), from);
+    EXPECT_EQ(stair.step(from, 4, 3, shape), from);
+    EXPECT_FALSE(stair.step(from, 7, 3, shape));
+}
+
+/// @brief Stop closing leaves at a walker and resume from the same tick.
+/// @details Exercise partial travel, reversal, endpoint clamping and invalid durations.
+TEST(WorldSystems, SlidingDoorDrive)
+{
+    EXPECT_THROW(TravelDrive(0), std::invalid_argument);
+    TravelDrive drive(4, true);
+    SlidingDoor door { { 3, 2, 5 }, 2, 3, .1f };
+    WalkerShape shape { 1.5f, .25f, .1f, 2 };
+    glm::vec3 eye(4, 3.5f, 5);
+    drive.reverse();
+    door.advance(drive, &eye, shape);
+    float partial = drive.fraction();
+    EXPECT_NEAR(partial, .84375f, .0001f);
+    door.advance(drive, &eye, shape);
+    EXPECT_EQ(drive.fraction(), partial);
+    EXPECT_TRUE(door.blocks(eye, .5f, shape));
+    EXPECT_FALSE(door.blocks(eye, partial, shape));
+    EXPECT_FALSE(door.blocks({ 10, 3.5f, 5 }, .5f, shape));
+    drive.reverse();
+    door.advance(drive, &eye, shape);
+    EXPECT_TRUE(drive.arrived());
+    EXPECT_EQ(door.leaf(1, drive.fraction()), glm::vec3(6, 3.5f, 5));
+    door.advance(drive, &eye, shape);
+    EXPECT_EQ(drive.fraction(), 1);
+}
+
+/// @brief Carry a passenger and protect both lift landings.
+/// @details Check open shafts and a blocked descent in translated coordinates.
+TEST(WorldSystems, PassengerLift)
+{
+    constexpr Footprint sections[] = { { -2, 2, -1, 1 } };
+    Lift lift { { 5, 4, 6 }, 0, sections };
+    WalkerShape shape { 1.5f, .25f, .1f, 2 };
+    TravelDrive drive(4);
+    drive.reverse();
+    glm::vec3 eye(5, 5.5f, 6);
+    lift.advance(drive, &eye, shape);
+    EXPECT_FLOAT_EQ(eye.y, lift.height(drive.fraction()) + shape.eyes);
+    EXPECT_TRUE(lift.riding(eye, drive.fraction(), shape));
+    EXPECT_TRUE(lift.blocks({ 5, 5.5f, 6 }, drive.fraction(), shape));
+    eye.y = shape.eyes;
+    lift.advance(drive, &eye, shape);
+    EXPECT_EQ(drive.fraction(), .5f);
+    lift.advance(drive, &eye, shape);
+    EXPECT_EQ(drive.fraction(), .5f);
+    lift.advance(drive, nullptr, shape);
+    EXPECT_TRUE(lift.blocks(eye, drive.fraction(), shape));
+    lift.advance(drive, nullptr, shape);
+    EXPECT_FALSE(lift.blocks(eye, drive.fraction(), shape));
 }

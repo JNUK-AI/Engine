@@ -435,4 +435,10 @@ void Editor::draw(double seconds, Desktop& desktop)
         m_document.commit();
     dialogs();
 }
+
+bool Editor::closed() const { return m_closed; }
+
+ImVec2 Editor::viewportCenter() const { return m_center; }
+
+World& Editor::world() { return m_document.draft(); }
 }

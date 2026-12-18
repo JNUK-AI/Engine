@@ -20,6 +20,41 @@ Select an object, choose **Add component → Pulse**, then play. A project that 
 
 Choose unique, stable keys and avoid the editor creation labels Empty, Camera and Point light. Persisted parameter names are part of the file contract. The loader supplies defaults for newly added settings and rejects unknown keys. A module should capture owned state by value. A shared pointer or reference captured in a callback shares its target across copies.
 
+## Compose a mesh
+
+Include [MeshBuilder.h](../include/engine/MeshBuilder.h) and build a mesh in metres inside `extendProject`. This example makes a stool with a round seat and four legs.
+
+```cpp
+Engine::MeshBuilder<> stool, leg;
+glm::vec3 wood(.6f, .4f, .2f);
+leg.box(wood, { 0, .2f, 0 }, { .04f, .4f, .04f });
+for (float x : { -.12f, .12f })
+    for (float z : { -.12f, .12f })
+        stool.append(leg, { x, 0, z });
+stool.tube(wood, { 0, .4f, 0 }, { 0, .44f, 0 }, .22f, 32);
+registry.addMesh("Stool", stool.release());
+```
+
+`append` copies the source. `release` transfers the assembled vertices and empties the builder. To project textures onto primitives, supply a paint type with the same constructor and vertex method as `MeshPaint`. [Courageous geometry](../projects/Courageous/Geometry.cpp) shows how to extend the builder with project-specific fittings.
+
+## Compose a walking character
+
+Keep one [FollowCamera and Biped](../include/engine/Character.h) per walker in a world system. Create the figure once with body, arm and leg surfaces. Model the body relative to the feet and each limb relative to its joint. Reacquire the camera by ID after creating entities.
+
+1. Call `FollowCamera::begin` with the root transform and current toggle state to restore eye level.
+2. Use `WalkingMotion::displacement` to apply look and compute a step. Resolve collisions and apply the resulting translation.
+3. Call `Biped::pose` with the physical eye pose, eye height and horizontal distance actually travelled.
+4. Check clearance along `FollowCamera::backward` and pass the available distance to `place`. Use its return value to enable or hide the body. The [sailor](../projects/Courageous/Sailor.cpp) shows how project rules can account for moving platforms and low ceilings.
+
+## Compose a walkable structure
+
+[Navigation.h](../include/engine/Navigation.h) uses metres, Y up and eye positions in world coordinates. Define a `WalkerShape` for eye height, horizontal radius, maximum step and required headroom. The collision queries assume short steps and axis-aligned rectangular obstacles. Subdivide long moves to avoid skipping obstacles.
+
+- Use `CollisionMap::block` to add an obstacle to a floor. Pass the floor’s exact elevation to `blocked` after resolving which floor supports the walker.
+- Give `StairFlight` two landing centres and a half-width. Use `height` to place visible treads. When `step` returns an empty optional, continue testing other surfaces. An unchanged eye position means the stair blocked the step.
+- Pair each `SlidingDoor` or `Lift` with a separate `TravelDrive` in the world system. Reverse on a control edge. Call the mechanism’s `advance` once per tick with the physical eye position before applying any camera offset. Read the drive fraction to position the door leaves or platform. Use that same fraction for passage and shaft checks.
+- Keep lift footprint storage alive for the lifetime of every lift copy. The [carrier layout](../projects/Courageous/Layout.h) uses static rectangles shared by rendering, walking and lighting. Each moving lift can carry one walker. The project handles other cargo and traffic.
+
 ## Material detail
 
 Pass a shared immutable [`DetailMaps`](../include/engine/World.h) as the third argument of `addMesh`. Each `DetailLayer` contains two square images of `size × size` RGBA bytes in row order starting at UV (0, 0). The renderer repeats each image, filters its mipmaps independently and uses up to 4× anisotropic filtering where available.
@@ -33,15 +68,15 @@ Set `Vertex::uv` in repeats and give all three corners of a triangle the same `V
 
 For outdoor reflections, set `DetailMaps::environment` to a one-based equirectangular colour layer. Encode linear radiance as RGB divided by 128. Longitude starts at −X and increases through −Z to +X at the centre, with +Y at the top (V = 1). Set bit `n − 1` of `reflectiveLayers` to opt in finish `n` among the first 32 layers. A zero mask preserves studio reflections. Surface roughness filters the panorama and fades screen-space reflections. Local interior boxes take precedence.
 
-Optionally supply up to eight world-space `Interior` boxes in `DetailMaps::interiors`. The first containing box replaces the studio environment for the library’s lit surfaces. Supply six square linear RGB faces per box, ordered −X, +X, −Y, +Y, −Z, +Z. Their increasing horizontal and vertical axes are ZY, XZ and XY respectively. Use the same resolution from 1 to 4096 for every box and nonnegative extinction in inverse metres. For moving openings, optionally populate `Interior::daylight` with one vector per face texel in the same order. Each component stores the gain for a separate source of cool daylight. World systems set `World::apertures` to three normalized opening fractions. Behaviours receive the result in `Step::apertures` and frame extraction snapshots it. These runtime values are excluded from project files. The boxes stay fixed as meshes move. For overhead openings, supply an optional `Interior::ceilingBlend` array with one value per +Y face texel, in the same XZ order. Each value from zero to one specifies the fraction of room height over which exterior lighting fades into the interior as a surface descends. Zero or an empty map retains a hard boundary. The [Courageous bake](../projects/Courageous/Illumination.h) illustrates the layout.
+Optionally supply up to eight world-space `Interior` boxes in `DetailMaps::interiors`. The first containing box replaces the studio environment for the library’s lit surfaces. Supply six square linear RGB faces per box, ordered −X, +X, −Y, +Y, −Z, +Z. Their increasing horizontal and vertical axes are ZY, XZ and XY respectively. Use the same resolution from 1 to 4096 for every box and nonnegative extinction in inverse metres. For moving openings, optionally populate `Interior::daylight` with one vector per face texel in the same order. Each component stores the gain for a separate source of cool daylight. World systems set `World::apertures` to three normalized opening fractions. Behaviours receive the result in `Step::apertures` and frame extraction snapshots it. These runtime values are excluded from project files. The boxes stay fixed as meshes move. For overhead openings, supply an optional `Interior::ceilingBlend` array with one value per +Y face texel, in the same XZ order. Each value from zero to one specifies the fraction of room height over which exterior lighting fades into the interior as a surface descends. Zero or an empty map retains a hard boundary. The [Courageous bake](../projects/Courageous/Illumination.cpp) illustrates the layout.
 
-The registry rejects nonfinite coordinates, inconsistent or missing layer indices and incomplete images. Use `Registry::surface` to resolve the mesh and its maps or `Registry::setMesh` to change geometry while keeping the material controls. A saved project needs only the existing mesh key. The [carrier extension](../projects/Courageous/Finishes.h) builds its tiles in memory.
+The registry rejects nonfinite coordinates, inconsistent or missing layer indices and incomplete images. Use `Registry::surface` to resolve the mesh and its maps or `Registry::setMesh` to change geometry while keeping the material controls. A saved project needs only the existing mesh key. The [carrier extension](../projects/Courageous/Finishes.cpp) builds its tiles in memory.
 
 ## Translucent meshes
 
 Set `Vertex::opacity` in the registered triangle list. A mesh can mix opaque frames with translucent panes. The renderer interpolates opacity and blends colour over the scene. Lit translucent surfaces have a view-dependent studio sky reflection. Use `unlit = 1` for the tinted colour alone. Zero opacity leaves the scene and picking unchanged. Otherwise the nearest visible surface receives the pick.
 
-Use one sheet for thin glass. Triangles render from both sides. Overlapping transparent triangles are sorted by centre depth, so split large or intersecting faces where their depth order changes. See the [bridge panes](../projects/Courageous/Geometry.h) for an example.
+Use one sheet for thin glass. Triangles render from both sides. Overlapping transparent triangles are sorted by centre depth, so split large or intersecting faces where their depth order changes. See the [bridge panes](../projects/Courageous/Geometry.cpp) for an example.
 
 An opaque triangle casts shadows from sunlight and point lights and contributes to ambient occlusion when all three vertices have `opacity = 1` and at least one has `unlit < 1`. Give every corner of a sky enclosure or a glowing bulb `unlit = 1` to let light through. Glass can receive shadows while leaving the lighting of objects behind it intact.
 

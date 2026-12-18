@@ -1,0 +1,206 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace Engine {
+/// @brief Describe a walker for local clearance queries.
+/// @details All dimensions are in metres. Queries use eye positions with Y up.
+struct WalkerShape {
+    float eyes; ///< Eye height above the supporting surface.
+    float radius; ///< Horizontal clearance on either side.
+    float step; ///< Maximum vertical change in one step.
+    float clearance; ///< Required free height under a descending lift.
+};
+
+/// @brief Bound an axis-aligned rectangle in the XZ plane.
+/// @details Limits are inclusive and expressed in metres.
+struct Footprint {
+    float left; ///< Minimum X.
+    float right; ///< Maximum X.
+    float minZ; ///< Minimum Z.
+    float maxZ; ///< Maximum Z.
+
+    /// @brief Test a position against the rectangle.
+    /// @details Positive margins shrink the area and negative margins expand it.
+    /// @param x World or local X in metres.
+    /// @param z Corresponding Z in metres.
+    /// @param margin Clearance from each edge in metres.
+    /// @return Whether the adjusted rectangle contains the point.
+    bool contains(float x, float z, float margin) const;
+};
+
+/// @brief Place a footprint on a horizontal plane.
+/// @details Use the same coordinates for walkable surfaces and obstacles.
+struct Platform {
+    float level; ///< Floor elevation in metres.
+    Footprint area; ///< Horizontal extent.
+};
+
+/// @brief Collect rectangular obstacles on discrete floors.
+/// @details Use resolved floor elevations for exact matching. Queries test short steps, not swept volumes.
+struct CollisionMap {
+    std::vector<Platform> solids; ///< Static obstacles and temporary moving footprints.
+
+    /// @brief Add a centred obstacle.
+    /// @details The footprint excludes the querying walker's clearance.
+    /// @param level Floor elevation in metres.
+    /// @param x Centre X in metres.
+    /// @param z Centre Z in metres.
+    /// @param width Full X extent in metres.
+    /// @param depth Full Z extent in metres.
+    void block(float level, float x, float z, float width, float depth);
+
+    /// @brief Check clearance on one floor.
+    /// @details Expands each solid by the given radius on both axes.
+    /// @param level Floor elevation in metres.
+    /// @param x Proposed X in metres.
+    /// @param z Proposed Z in metres.
+    /// @param radius Horizontal clearance in metres.
+    /// @return True on contact with any expanded obstacle.
+    bool blocked(float level, float x, float z, float radius) const;
+};
+
+/// @brief Connect two landings by a straight flight in any horizontal direction.
+/// @details Walkers follow a continuous slope over the visible treads.
+struct StairFlight {
+    glm::vec3 start; ///< First landing centre in metres.
+    glm::vec3 end; ///< Opposite landing centre in metres.
+    float halfWidth; ///< Distance from centreline to either rail in metres.
+
+    /// @brief Sample the walking surface.
+    /// @details Interpolates in either ascent or descent order.
+    /// @param fraction Distance along the flight from zero to one.
+    /// @return Surface height in metres.
+    float height(float fraction) const;
+
+    /// @brief Resolve a short step near the flight.
+    /// @details Prevents lateral entry through a rail and excessive changes in height.
+    /// @param from Current eye position in metres.
+    /// @param x Proposed X in metres.
+    /// @param z Proposed Z in metres.
+    /// @param shape Walking clearance.
+    /// @return Adjusted eyes, unchanged eyes if blocked, or no result outside the flight.
+    std::optional<glm::vec3> step(glm::vec3 from, float x, float z, WalkerShape shape) const;
+};
+
+/// @brief Move reversibly between two stops in fixed ticks.
+/// @details Preview the next fraction before committing so an obstruction can pause motion.
+class TravelDrive {
+public:
+    /// @brief Start stationary at either stop.
+    /// @details Throws invalid_argument for a nonpositive duration.
+    /// @param duration Full travel in simulation ticks.
+    /// @param extended Start at full extension when true.
+    explicit TravelDrive(int duration, bool extended = false);
+
+    /// @brief Reverse the requested direction.
+    /// @details Keeps the current position, including when obstructed.
+    void reverse();
+
+    /// @brief Check whether motion is complete.
+    /// @details A blocked drive retains its target.
+    /// @return True only at the requested stop.
+    bool arrived() const;
+
+    /// @brief Read the displacement.
+    /// @details Eases in and out while retaining exact endpoints.
+    /// @return Normalized extension from zero to one.
+    float fraction() const;
+
+    /// @brief Advance one permitted tick.
+    /// @details Further ticks at the requested stop are harmless.
+    void advance();
+
+    /// @brief Preview a proposed motion.
+    /// @details Preserves position and direction.
+    /// @return Normalized extension after one permitted tick.
+    float next() const;
+
+private:
+    int m_duration; ///< Full travel in ticks.
+    int m_tick; ///< Current extension in ticks.
+    bool m_extended; ///< Requested stop.
+};
+
+/// @brief Operate paired leaves sliding along X across a passage.
+/// @details The opening spans twice the leaf width. The passage boundaries extend to its sides.
+struct SlidingDoor {
+    glm::vec3 sill; ///< Centre of the threshold in metres.
+    float width; ///< Travel and width of each leaf in metres.
+    float height; ///< Leaf height in metres.
+    float halfDepth; ///< Clearance on either side of the door plane in metres.
+
+    float frameHalfWidth = 2 * width; ///< Distance in metres to the outer edge of each fixed pocket.
+
+    /// @brief Locate a leaf centre.
+    /// @details Leaves meet at the sill centre when closed.
+    /// @param side Negative one for left or positive one for right.
+    /// @param fraction Normalized opening.
+    /// @return Leaf position in metres.
+    glm::vec3 leaf(float side, float fraction) const;
+
+    /// @brief Check passage through the current gap.
+    /// @details Only checks walkers on the sill level.
+    /// @param eye Proposed eye position in metres.
+    /// @param fraction Normalized opening.
+    /// @param shape Walking clearance.
+    /// @return Whether the walker intersects a closed portion of the passage.
+    bool blocks(glm::vec3 eye, float fraction, WalkerShape shape) const;
+
+    /// @brief Advance unless the leaves would close on a walker.
+    /// @details Opening always proceeds. A blocked closure retries on the next tick.
+    /// @param drive Runtime travel state.
+    /// @param eye Borrowed eye position in metres or null for an empty passage.
+    /// @param shape Walking clearance.
+    void advance(TravelDrive& drive, const glm::vec3* eye, WalkerShape shape) const;
+};
+
+/// @brief Operate a vertical lift between two floors.
+/// @details The platform may sit slightly above the lower floor when fully descended.
+struct Lift {
+    glm::vec3 top; ///< Origin at the upper landing in metres.
+    float bottom; ///< Lower floor elevation in metres.
+    std::span<const Footprint> sections; ///< Local rectangles whose storage must outlive the lift.
+    float offset = 0; ///< Platform height above the bottom stop in metres.
+    float contact = .04f; ///< Rider contact tolerance in metres.
+    float landing = .05f; ///< Landing interlock tolerance in metres.
+
+    /// @brief Locate the platform.
+    /// @details Interpolates the two physical stop heights.
+    /// @param fraction Normalized downward travel.
+    /// @return Platform elevation in metres.
+    float height(float fraction) const;
+
+    /// @brief Query the union of platform sections.
+    /// @details Ignores elevation.
+    /// @param point World position in metres.
+    /// @param margin Signed inset in metres, negative to expand.
+    /// @return Whether any adjusted section contains the point.
+    bool contains(glm::vec3 point, float margin = 0) const;
+
+    /// @brief Identify a rider on a moving platform.
+    /// @details A walker at a stop can leave freely.
+    /// @param eye Eye position in metres.
+    /// @param fraction Normalized downward travel.
+    /// @param shape Walking clearance.
+    /// @return True for an embarked walker between stops.
+    bool riding(glm::vec3 eye, float fraction, WalkerShape shape) const;
+
+    /// @brief Protect an open shaft or insufficient headroom.
+    /// @details Applies at both landings, independently of rider motion.
+    /// @param eye Proposed eye position in metres.
+    /// @param fraction Normalized downward travel.
+    /// @param shape Walking clearance.
+    /// @return Whether to reject the proposed step.
+    bool blocks(glm::vec3 eye, float fraction, WalkerShape shape) const;
+
+    /// @brief Advance the platform and carry an embarked walker.
+    /// @details Stops for a straddled shaft or insufficient clearance below a descending platform.
+    /// @param drive Runtime travel state.
+    /// @param eye Borrowed mutable eye position in metres, or null for no walker.
+    /// @param shape Walking clearance.
+    void advance(TravelDrive& drive, glm::vec3* eye, WalkerShape shape) const;
+};
+}
