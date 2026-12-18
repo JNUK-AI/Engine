@@ -6,6 +6,8 @@ namespace Engine {
 /// @details The owning context must be current for construction, all operations and destruction.
 class Renderer {
 public:
+    static constexpr int defaultSamples = 4; ///< Requested samples per pixel on a new renderer.
+
     /// @brief Initialize the rendering pipeline.
     /// @details Creates context-local programs and framebuffer resources. Shader errors throw
     /// std::runtime_error.
@@ -14,6 +16,23 @@ public:
     /// @brief Release rendering resources.
     /// @details Deletes cached geometry and framebuffer objects on the current context.
     ~Renderer();
+
+    /// @brief Select multisample anti-aliasing for subsequent frames.
+    /// @details Applies at the next render, preserving the last resolved image and its IDs.
+    /// Larger settings are capped at the device limit. Other values throw std::invalid_argument
+    /// without changing the setting.
+    /// @param count Requested samples per pixel, either 2, 4 or 8.
+    void setSamples(int count);
+
+    /// @brief Read the effective sample count.
+    /// @details A new renderer requests four samples per pixel.
+    /// @return Samples per pixel selected for the next draw.
+    int samples() const;
+
+    /// @brief Query the highest available setting.
+    /// @details Colour, integer identity and depth attachments must support the same count.
+    /// @return Maximum of 2, 4 or 8 samples, or 1 when multisampling is unavailable.
+    int maxSamples() const;
 
     /// @brief Draw a frame into colour and ID attachments.
     /// @details Opaque lit triangles cast shadows from sunlight and the first eight point lights, and
@@ -28,7 +47,8 @@ public:
     void render(const Frame& frame, int width, int height, bool grid = false, Id selected = 0);
 
     /// @brief Read the picking attachment.
-    /// @details Coordinates start at the top left. Zero-opacity fragments do not take part in picking.
+    /// @details Coordinates start at the top left. The nearest covered sample wins even at a
+    /// partially covered edge. Zero-opacity fragments do not take part in picking.
     /// @param x Column in device pixels.
     /// @param y Row in device pixels.
     /// @return Nearest visible entity ID, or zero for background, grid or out-of-range pixels.

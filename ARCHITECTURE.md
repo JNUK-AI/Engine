@@ -79,7 +79,9 @@ On upload, the renderer bounds the solid triangles in mesh space. Each cascade a
 
 The ambient pass records normals and linear view depth at viewport resolution. A half-resolution spiral search estimates ambient occlusion within 1.2 metres, using visible surfaces only. Depth-aware upsampling applies it to sky fill. All three effects leave unlit colours unchanged.
 
-The final pass writes colour and integer entity IDs against the same depth buffer. It draws the opaque runs first, then sorts translucent triangles across instances by camera-space centre depth and blends their colours from far to near. Lit translucent surfaces include an approximate sky reflection. Fully transparent fragments leave both attachments and depth unchanged.
+The scene pass writes colour and integer entity IDs against the same multisample depth buffer. It draws the opaque runs first, then sorts translucent triangles across instances by camera-space centre depth and blends their colours from far to near. Lit translucent surfaces include an approximate sky reflection. Fully transparent fragments leave both attachments and depth unchanged.
+
+The renderer defaults to four samples per pixel. The hosts accept two, four or eight, capped by the common limit of the three attachment formats. If a driver allocates extra samples, a coverage mask and matching resolve indices select the requested count. Shadow and ambient passes keep their original resolutions. A fullscreen pass averages colour into the display texture and copies the ID of the closest covered sample into a separate integer texture. A thin edge remains selectable when it covers only part of a pixel.
 
 Picking reads the nearest visible ID and converts top-left UI coordinates to the GL origin. The editor displays the colour texture and adds manipulation handles. The player blits colour to the window. The geometry cache uses weak mesh ownership so expired entries can be evicted on the next draw.
 

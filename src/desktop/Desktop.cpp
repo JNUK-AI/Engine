@@ -1,10 +1,25 @@
 #include <SDL_opengl.h>
 #include <algorithm>
 #include <engine/Desktop.h>
+#include <engine/Renderer.h>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 namespace Engine {
+std::optional<int> Desktop::takeSamples(std::span<char*>& arguments)
+{
+    if (arguments.empty() || std::string_view(arguments.front()) != "--msaa")
+        return Renderer::defaultSamples;
+    if (arguments.size() < 2)
+        return std::nullopt;
+    std::string_view value = arguments[1];
+    if (value != "2" && value != "4" && value != "8")
+        return std::nullopt;
+    arguments = arguments.subspan(2);
+    return value.front() - '0';
+}
+
 Desktop::Desktop(const char* title, bool hidden)
 {
     if (SDL_Init(SDL_INIT_VIDEO))

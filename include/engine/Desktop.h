@@ -1,6 +1,8 @@
 #pragma once
 #include <SDL.h>
 #include <engine/Simulation.h>
+#include <optional>
+#include <span>
 
 namespace Engine {
 /// @brief Own the SDL video session, window and OpenGL context.
@@ -8,6 +10,12 @@ namespace Engine {
 /// released.
 class Desktop {
 public:
+    /// @brief Parse the optional leading MSAA setting shared by the desktop hosts.
+    /// @details Consume only a valid --msaa option and its value. No window is required.
+    /// @param arguments Command-line arguments after the executable name, advanced on success.
+    /// @return Requested samples, the renderer default if omitted, or no value for invalid input.
+    static std::optional<int> takeSamples(std::span<char*>& arguments);
+
     /// @brief Create the desktop drawable.
     /// @details Initializes SDL and a core OpenGL context. Initialization failures throw std::runtime_error.
     /// @param title Window title as a null-terminated string.

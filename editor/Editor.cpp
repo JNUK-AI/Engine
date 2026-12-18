@@ -12,9 +12,10 @@ namespace {
     constexpr ImVec4 accent { .33f, .87f, .74f, 1 }; ///< Highlight colour for the editor toolbar.
 }
 
-Editor::Editor(const Registry& registry)
+Editor::Editor(const Registry& registry, int samples)
     : m_registry(registry)
 {
+    m_renderer.setSamples(samples);
 }
 
 void Editor::start(const fs::path& path, bool createFile)
@@ -337,6 +338,14 @@ void Editor::menu()
             if (UI::MenuItem("Reset layout"))
                 m_resetLayout = true;
             UI::MenuItem("Grid", nullptr, &m_grid);
+            if (UI::BeginMenu("MSAA")) {
+                for (int count : { 2, 4, 8 }) {
+                    std::string label = std::to_string(count) + "×";
+                    if (UI::MenuItem(label.c_str(), nullptr, m_renderer.samples() == count, count <= m_renderer.maxSamples()))
+                        m_renderer.setSamples(count);
+                }
+                UI::EndMenu();
+            }
             UI::EndMenu();
         }
         UI::SetCursorPosX(UI::GetWindowWidth() * .43f);

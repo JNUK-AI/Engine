@@ -57,6 +57,37 @@ void main()
 }
 )glsl";
 
+/// Resolve the display colour and the closest visible entity at the same pixel.
+constexpr const char* resolveFragment = R"glsl(#version 330 core
+uniform sampler2DMS colours;
+uniform usampler2DMS identities;
+uniform sampler2DMS depths;
+uniform int samples;
+uniform int indices[8];
+layout(location=0) out vec4 color;
+layout(location=1) out uint identity;
+/// @brief Average the selected colour samples and preserve one exact entity ID.
+/// @details Empty samples contain the background and clear depth. A thin foreground
+/// edge remains selectable even when most of the pixel shows a more distant object.
+void main()
+{
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 sum = vec4(0);
+    float nearest = 1.0;
+    identity = 0u;
+    for (int i = 0; i < samples; ++i) {
+        int index = indices[i];
+        sum += texelFetch(colours, p, index);
+        float depth = texelFetch(depths, p, index).r;
+        if (depth < nearest) {
+            nearest = depth;
+            identity = texelFetch(identities, p, index).r;
+        }
+    }
+    color = sum / float(samples);
+}
+)glsl";
+
 /// Normals use the inverse transpose to handle nonuniform parent scale.
 constexpr const char* meshVertex = R"glsl(#version 330 core
 layout(location=0) in vec3 position;
@@ -64,12 +95,14 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
 layout(location=3) in float unlit;
 layout(location=4) in float opacity;
-out vec4 paint;
-out float coverage;
+// A covered edge can miss the pixel centre. Interpolate inside the primitive
+// to avoid extrapolating vertex colours or discarding a visible opacity ramp.
+centroid out vec4 paint;
+centroid out float coverage;
 uniform mat4 model;
 uniform mat4 vp;
-out vec3 world;
-out vec3 direction;
+centroid out vec3 world;
+centroid out vec3 direction;
 /// @brief Project a mesh corner and prepare its lighting inputs.
 /// @details Transform the normal with the inverse transpose and pass through paint and coverage.
 void main()
@@ -104,8 +137,8 @@ void main() {}
 
 /// Store view-space normals and positive linear depth for the ambient pass.
 constexpr const char* surfaceFragment = R"glsl(#version 330 core
-in vec3 direction;
-in vec3 world;
+centroid in vec3 direction;
+centroid in vec3 world;
 uniform mat4 view;
 uniform vec3 eye;
 layout(location=0) out vec4 surface;
@@ -172,10 +205,10 @@ void main()
 
 /// Shadowed sunlight, ambient sky fill and up to eight point lights in linear space.
 constexpr const char* meshFragment = R"glsl(#version 330 core
-in vec4 paint;
-in float coverage;
-in vec3 world;
-in vec3 direction;
+centroid in vec4 paint;
+centroid in float coverage;
+centroid in vec3 world;
+centroid in vec3 direction;
 layout(location=0) out vec4 color;
 layout(location=1) out uint identity;
 uniform vec3 eye;

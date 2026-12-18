@@ -157,9 +157,11 @@ package EngineDesign {
     }
     part def Renderer {
         doc /* Resolves visible components into a frame and draws colour and entity
-               IDs with a shared depth buffer. Cache depth independently for
-               each directional cascade and point-light face. Blend translucent triangles after
-               opaque surfaces. Picking returns zero for a miss. */
+               IDs with shared multisample depth. Cache depth independently for
+               each directional cascade and point-light face. Blend translucent
+               triangles after opaque surfaces. Resolve colour and picking
+               together. Picking returns zero for a miss. */
+        attribute samplesPerPixel : MeasurementReferences::CountValue = 4 [MeasurementReferences::one];
         action extractFrame { in item data : World; out item renderData : Frame; }
         action draw { in item renderData : Frame; }
         action pick { out attribute identifier : ScalarValues::Integer; }
@@ -263,6 +265,12 @@ package EngineDesign {
         subject system : Engine;
         doc /* The desktop OpenGL backend shall resize its target, shade triangles,
                depth test and return the nearest visible entity ID or zero at a pixel.
+               Offer 2, 4 and 8 samples per pixel for multisample anti-aliasing,
+               defaulting to 4. Limit the effective setting to device support.
+               Reject other requests without changing the current setting.
+               Average sample colours and pick the nearest covered sample's ID
+               without averaging IDs. Preserve these rules across resizes and
+               sample changes, including partial coverage against the grid.
                Interpolate registered vertex RGB multipliers, unlit weights and
                opacity. Blend translucent layers back to front over opaque geometry.
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
@@ -287,12 +295,15 @@ package EngineDesign {
     requirement <R09> interaction {
         subject system : Engine;
         doc /* Start empty. Support create, select, transform, configure components,
-               navigate, undo, save and preview from an interactive desktop editor. */
+               navigate, undo, save and preview from an interactive desktop editor.
+               Allow sample selection at launch and in the View menu. Apply it
+               to the viewport and model captures without modifying the project. */
     }
     requirement <R10> standalone {
         subject system : Engine;
         doc /* A player shall open an authored file and use the same modules,
-               fixed-step simulation and renderer without loading editor UI. */
+               fixed-step simulation and renderer without loading editor UI.
+               Accept the same sample selection at launch as the editor. */
     }
 
     requirement <R11> worldSystems {
@@ -494,20 +505,25 @@ package EngineDesign {
                translucent and unlit faces, and picking. Count submitted triangles
                on initial, unchanged and moving frames to check culling and
                independent reuse across cascades and cube faces. Check that
-               leaving a view clears the old shadow, including at cube seams. */
+               leaving a view clears the old shadow, including at cube seams.
+               Measure fractional coverage at the default and selected sample
+               counts. Check nearest IDs at mixed edges, misses, invalid settings,
+               resizes and changes of sample count at a fixed size. */
         objective { verify raster; }
     }
     verification def Interaction {
         subject sut : Engine;
         doc /* Start empty and drive the editor through creation, preview,
                picking, dragging, undo, redo, save and focus. Check the saved
-               transform and run the project in the player. */
+               transform and run the project in the player. Check sample
+               selection during editing and rejection of invalid launch values. */
         objective { verify interaction; }
     }
     verification def Standalone {
         subject sut : Engine;
         doc /* Run the player on a saved project with a registered behaviour.
-               Remove the file and check that the player reports failure. */
+               Check sample selection and invalid values. Remove the file
+               and check that the player reports failure. */
         objective { verify standalone; }
     }
 }

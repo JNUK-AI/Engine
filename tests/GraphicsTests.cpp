@@ -8,6 +8,89 @@
 /// @brief Checks real OpenGL buffers. Run hidden with the desktop or SDL offscreen.
 using namespace Engine;
 
+/// @brief Resolve partial colour coverage and the nearest integer ID independently.
+/// @details A red triangle ends at the centre of a pixel above a blue triangle.
+/// Reversing the submission order and removing the backing must preserve the edge hit.
+TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
+{
+    Desktop desktop("Multisample edges", true);
+    Renderer renderer;
+    EXPECT_EQ(renderer.samples(), std::min(4, renderer.maxSamples()));
+    Frame frame;
+    frame.view.eye = { 0, 0, 2 };
+    frame.view.verticalFov = 90;
+    constexpr Id front = 0xf0012345u;
+    constexpr Id back = 0x80000003u;
+    auto triangle = [](std::initializer_list<glm::vec3> points, glm::vec3 colour) {
+        auto vertices = std::make_shared<std::vector<Vertex>>();
+        for (glm::vec3 p : points)
+            vertices->push_back({ p, { 0, 0, 1 }, colour, 1 });
+        Surface surface;
+        surface.mesh = vertices;
+        surface.color = glm::vec3(1);
+        return surface;
+    };
+    frame.draws.push_back({ front, glm::mat4(1), triangle({ { -3, -3, 0 }, { 0, -3, 0 }, { 0, 3, 0 } }, { 1, 0, 0 }) });
+    frame.draws.push_back({ back, glm::mat4(1), triangle({ { -6, -6, -1 }, { 6, -6, -1 }, { 0, 6, -1 } }, { 0, 0, 1 }) });
+    for (int size : { 65, 93 }) {
+        int c = size / 2;
+        renderer.render(frame, size, size);
+        glm::u8vec4 edge = renderer.pixel(c, c);
+        if (renderer.samples() > 1) {
+            EXPECT_GT(edge.r, 0);
+            EXPECT_GT(edge.b, 0);
+        }
+        EXPECT_NEAR(edge.r + edge.b, 255, 1);
+        EXPECT_EQ(renderer.pick(c, c), edge.r ? front : back);
+        EXPECT_EQ(renderer.pick(c + 1, c), back);
+        std::swap(frame.draws[0], frame.draws[1]);
+    }
+    // Move a straight edge through one pixel. Its red fraction must be an
+    // integral number of samples, even when the driver rounds storage up.
+    for (int requested : { 2, 8, 4 }) {
+        SCOPED_TRACE(requested);
+        renderer.setSamples(requested);
+        int count = renderer.samples();
+        EXPECT_EQ(count, std::min(requested, renderer.maxSamples()));
+        EXPECT_THROW(renderer.setSamples(3), std::invalid_argument);
+        EXPECT_EQ(renderer.samples(), count);
+        int partial = 0;
+        for (int offset = -8; offset <= 8; ++offset) {
+            frame.draws.front().model[3].x = 4.f * offset / (16 * 65);
+            renderer.render(frame, 65, 65);
+            glm::u8vec4 edge = renderer.pixel(32, 32);
+            int covered = int(std::round(edge.r * count / 255.f));
+            EXPECT_NEAR(edge.r, 255.f * covered / count, 1);
+            EXPECT_NEAR(edge.r + edge.b, 255, 1);
+            EXPECT_EQ(renderer.pick(32, 32), covered ? front : back);
+            if (covered > 0 && covered < count)
+                ++partial;
+        }
+        if (count > 1) {
+            EXPECT_GT(partial, 0);
+        }
+    }
+    frame.draws.front().model[3].x = 0;
+    frame.draws.pop_back();
+    renderer.render(frame, 65, 65, true);
+    if (renderer.samples() > 1) {
+        EXPECT_EQ(renderer.pick(32, 32), front);
+        // Opacity reaches zero at the pixel centre. Covered samples to the
+        // left are still visible, so interpolation must stay inside the face.
+        auto fade = std::make_shared<std::vector<Vertex>>(*frame.draws.front().surface.mesh);
+        fade->front().position.x = -.08f;
+        (*fade)[1].opacity = (*fade)[2].opacity = 0;
+        frame.draws.front().surface.mesh = fade;
+        for (int requested : { 2, 4, 8 }) {
+            renderer.setSamples(requested);
+            renderer.render(frame, 65, 65, true);
+            EXPECT_EQ(renderer.pick(32, 32), front) << requested;
+        }
+    }
+    EXPECT_EQ(renderer.pick(33, 32), 0u);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 /// @brief Check depth and picking after a resize.
 /// @details Varies draw order while sampling the nearest visible surface.
 TEST(Raster, NearestPixelSurvivesResizeAndDrawOrder)

@@ -20,6 +20,8 @@ For an exterior view and editing, use the matching editor. Select **Courageous h
 
 The focused window captures the mouse automatically during Play. Pause, stop or switch windows to release the pointer. Resuming Play in the focused window captures it again.
 
+The flight deck uses 4× multisample anti-aliasing by default. Compare the distant centre line, railings and aircraft rigging from the starting position with `./build/courageous/player --msaa 8 projects/Courageous/Courageous.world`. The editor's **View → MSAA** menu lists the same 2×, 4× and 8× settings and disables unsupported choices.
+
 | Control | Effect |
 |---|---|
 | W / S | Walk forwards or backwards at 1.5 m/s |

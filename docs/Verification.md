@@ -1,5 +1,26 @@
 # Verification record
 
+## Multisample anti-aliasing
+
+The [R08 edge test](../tests/GraphicsTests.cpp) initially [missed a partially covered foreground](../build/msaa/red.xml) and returned the background object's ID. A [second failure](../build/msaa/opacity-red.xml) exposed an opacity gradient that reached zero at the pixel centre. Centroid interpolation now keeps the sample inside the covered triangle. Tests move an edge across one pixel, switch settings without a resize, resize the target, reverse the drawing order and reject invalid sample counts. They check fractional colours and exact 32-bit IDs, including over the grid.
+
+The [flight deck comparison](../build/msaa/compare.html) uses the starting walking camera in Courageous at 1440 × 900. The [release probe](../build/msaa/deck.cpp) renders a fixed scene, warms the shader and shadow caches, then times nine frames with a GPU completion wait. A second run reverses the order of the settings. Times below are medians across the 18 frames per setting and exclude presentation and image capture. The original renderer is from commit `6bf1ca3`.
+
+| Capture | First run | Reverse order | Combined median | Distant deck mean RGB error |
+|---|---:|---:|---:|---:|
+| [Original](../build/msaa/deck-1.png) | [132.8 ms](../build/msaa/before.log) | [141.6 ms](../build/msaa/repeat-1.log) | 139.0 ms | 2.29 |
+| [2×](../build/msaa/deck-2.png) | [696.0 ms](../build/msaa/2.log) | [739.5 ms](../build/msaa/repeat-2.log) | 717.5 ms | 1.74 |
+| [4× default](../build/msaa/deck-4.png) | [746.5 ms](../build/msaa/4.log) | [735.4 ms](../build/msaa/repeat-4.log) | 741.0 ms | 0.93 |
+| [8×](../build/msaa/deck-8.png) | [403.5 ms](../build/msaa/8.log) | [423.6 ms](../build/msaa/repeat-8.log) | 417.7 ms | 0.58 |
+
+The [comparison](../build/msaa/errors64.py) averages each 8 × 8 block of an 11,520 × 7,200 single-sample reference. Error is the mean absolute channel difference on a 0–255 scale over the 310 × 60 area starting at (540, 390) from the top left. At 4× it fell by 59.4%. The [measurements](../build/msaa/metrics64.log) also cover the mast, stair rails and aircraft. Repeated captures matched byte for byte. These are still images and do not measure shimmer in motion.
+
+Mesa llvmpipe 26.2.8 [allocated four samples for a request of two](../build/msaa/probe.log). The renderer used two positions for coverage and resolve. Both runs measured lower frame times at 8× than at 4× on this software driver. No physical GPU was available.
+
+The [R09 and R10 host tests](../tests/HostTests.cpp) first showed both hosts rejecting valid MSAA arguments. The Courageous player now passes its smoke run at all three settings. [Disposable MCP sessions](../build/msaa/mcp.log) returned distinct 640 × 360 PNGs at each setting and identical default and explicit 4× captures.
+
+All 94 checks passed in [headless dev](../build/msaa/headless.xml), [standard release](../build/msaa/release.xml), [Courageous release](../build/msaa/courageous.xml) and [Clang sanitizer](../build/msaa/sanitize.xml) runs. ASan, LSan and UBSan ran outside the process tracer with the Gallium preload. All [13 raster cases](../build/msaa/gl33.xml) passed with Mesa restricted to OpenGL 3.3 and GLSL 330. Source checks and Doxygen passed. The format check passed after correcting include order.
+
 ## Shadow culling and cache reuse
 
 The [R08 regression](../tests/GraphicsTests.cpp) first [counted 4,368 shadow triangles](../build/shadow-profile.dIGyfG/red.xml) after a small move in a seven-cube scene. It now counts 276, covering the far cascade and one face of each of eight lamps. The test also checks a change of face, removal, mesh replacement, cache eviction and lamp movement. Pixel probes check that moving a blocker across the lamp restores light on the original face and along cube seams.
@@ -154,9 +175,9 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R05 | Assets | Both windings, relative indices, extreme coordinate scales, unit normals and rejection of malformed, concave, nonplanar and self-crossing faces |
 | R06 | Persistence | Project round trips, invalid input, shared assets, relative paths and file replacement verified using a hard link |
 | R07 | Extraction | Camera choice, fallback, vertical projection angle, local −Z, mesh lifetime, visibility and point lights |
-| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, colour and ID readbacks, depth, grid, resize, light contribution, directional and point-light shadows, per-view culling and reuse, ambient occlusion and top-left coordinates |
-| R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus and run the result |
-| R10 | Standalone | Three frames in an independent player and nonzero exit for a missing project |
+| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, multisample colour and nearest ID resolve, depth, grid, resize, light contribution, directional and point-light shadows, per-view culling and reuse, ambient occlusion and top-left coordinates |
+| R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus, sample selection and invalid launch arguments |
+| R10 | Standalone | Three frames in an independent player, sample selection and rejection of invalid counts and missing projects |
 | R11 | WorldSystems | Registration order, spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |
 | R12 | ModelProtocol | Lifecycle, schema discovery, notification handling, malformed, oversized and deep input recovery |
 | R13 | ModelEditing | 64-edit limit, pagination, dry runs, full candidate validation, material and lens limits, undo and rejection of stale or busy requests |

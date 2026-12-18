@@ -39,6 +39,8 @@ Configure a new [stdio server](https://modelcontextprotocol.io/specification/202
 * **Hidden** uses `--mcp-headless`. The host still needs an OpenGL context. For a display-free session on this PC, set the client's server environment to `SDL_VIDEODRIVER=offscreen`. The process exits on input EOF and drops unsaved work.
 * **Manual** uses `./build/release/editor` without either flag. It reads no MCP commands.
 
+Captures share the editor's MSAA setting, which defaults to 4×. To select 2×, 4× or 8× at launch, put `--msaa` and the sample count before the mode flag, for example `editor --msaa 8 --mcp-headless Workshop.world`. In a visible session, **View → MSAA** changes subsequent captures without editing the document.
+
 Each server process owns one project session. Avoid concurrent writers to the same file. Save before ending a session. On graceful disconnection, the visible editor requests normal close and prompts for unsaved work. A client that kills the process can bypass that prompt.
 
 ## Available tools

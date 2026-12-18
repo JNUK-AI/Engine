@@ -15,12 +15,17 @@ namespace {
 /// @param binary Executable path.
 /// @param flag Command-line mode.
 /// @param path Project or test argument.
+/// @param samples Optional MSAA argument placed before the mode flag.
 /// @return Child exit code or negative one on launch, wait or abnormal exit failure.
-int run(std::string binary, std::string flag, std::string path)
+int run(std::string binary, std::string flag, std::string path, std::string samples = { })
 {
-    char* args[] = { binary.data(), flag.data(), path.data(), nullptr };
+    std::string option = "--msaa";
+    std::vector<char*> args { binary.data() };
+    if (!samples.empty())
+        args.insert(args.end(), { option.data(), samples.data() });
+    args.insert(args.end(), { flag.data(), path.data(), nullptr });
     pid_t pid;
-    if (posix_spawn(&pid, binary.c_str(), nullptr, nullptr, args, environ))
+    if (posix_spawn(&pid, binary.c_str(), nullptr, nullptr, args.data(), environ))
         return -1;
     int status;
     if (waitpid(pid, &status, 0) == pid && WIFEXITED(status))
@@ -44,6 +49,17 @@ TEST(Interaction, CreatePlayPickDragUndoRedoSaveAndRun)
     EXPECT_EQ(world.entities().begin()->second.surface->key, "Cube");
 }
 
+/// @brief Exercise explicit sample selection in the editor.
+/// @details Reject a malformed count before creating a project and pick and drag at two samples.
+TEST(Interaction, SelectMultisamplingAtLaunch)
+{
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-msaa-" + std::to_string(getpid()) + ".world");
+    EXPECT_EQ(run(EDITOR_PATH, "--smoke", path, "4x"), 2);
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_EQ(run(EDITOR_PATH, "--smoke", path, "2"), 0);
+    EXPECT_TRUE(std::filesystem::remove(path));
+}
+
 /// @brief Check standalone project startup.
 /// @details Runs a saved project and verifies a failed launch after removing the file.
 TEST(Standalone, OpenProjectAndRejectMissingFile)
@@ -55,6 +71,8 @@ TEST(Standalone, OpenProjectAndRejectMissingFile)
     world.at(id).scripts.push_back({ "Spin", { { "Degrees per second", 60 } } });
     saveProject(path, world);
     EXPECT_EQ(run(PLAYER_PATH, "--smoke", path), 0);
+    EXPECT_EQ(run(PLAYER_PATH, "--smoke", path, "8"), 0);
+    EXPECT_EQ(run(PLAYER_PATH, "--smoke", path, "3"), 2);
     std::filesystem::remove(path);
     EXPECT_EQ(run(PLAYER_PATH, "--smoke", path), 1);
 }

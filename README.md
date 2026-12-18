@@ -25,6 +25,8 @@ From the Engine directory, run the release build.
 
 The player uses the first enabled camera in ID order. Without a camera, it uses the initial view of the origin. Create a **Camera** to capture the current editor viewpoint. The editor's free camera does not change a saved camera.
 
+The editor and player default to **4× MSAA**. Choose **View → MSAA** in the editor or pass `--msaa 2`, `--msaa 4` or `--msaa 8` before the project path in either host. For example, run `./build/release/player --msaa 8 Test.world`. This setting lasts for the session and is capped by the device's support for colour, depth and picking buffers.
+
 ## Walk aboard HMS Courageous
 
 The optional [1939 carrier demonstration](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Pause with Space in the player or F6 in the editor to release the pointer.

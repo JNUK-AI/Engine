@@ -8,22 +8,25 @@
 /// @details Loads the registered project and presents its simulated view. Smoke mode exits after three
 /// frames.
 /// @param argc Argument count including the executable.
-/// @param argv Command line with optional smoke flag and project path.
+/// @param argv Command line with optional MSAA setting, optional smoke flag and project path.
 /// @return Zero on success, one on failure or two for invalid usage.
 int main(int argc, char** argv)
 try {
     using namespace Engine;
-    bool smoke = argc == 3 && std::string_view(argv[1]) == "--smoke";
-    if (argc != 2 && !smoke) {
-        std::cerr << "Usage: player path.world\n";
+    std::span<char*> arguments(argv + 1, argc - 1);
+    std::optional<int> samples = Desktop::takeSamples(arguments);
+    bool smoke = arguments.size() == 2 && std::string_view(arguments.front()) == "--smoke";
+    if (!samples || (arguments.size() != 1 && !smoke)) {
+        std::cerr << "Usage: player [--msaa 2|4|8] path.world\n";
         return 2;
     }
     Registry registry;
     registerProject(registry);
     Simulation simulation;
-    simulation.play(loadProject(argv[argc - 1], registry), registry);
+    simulation.play(loadProject(arguments.back(), registry), registry);
     Desktop desktop("Engine Player", smoke);
     Renderer renderer;
+    renderer.setSamples(*samples);
 
     /// @brief Measure standalone frame intervals.
     /// @details Uses monotonic time for input sampling and simulation updates.

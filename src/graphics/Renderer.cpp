@@ -6,6 +6,7 @@
 #include <array>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 
@@ -266,6 +267,149 @@ namespace {
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
             throw std::runtime_error(std::string("Cannot allocate ") + name + " framebuffer");
     }
+
+    /// @brief Own the multisample colour, identity and depth buffers for the material pass.
+    /// @details The single-sample target stays available for readback, the editor and presentation.
+    /// Each instance belongs to one renderer and its current graphics context.
+    struct MultisampleTarget {
+        Program resolve { Shader::backgroundVertex, Shader::resolveFragment }; ///< Fullscreen resolve.
+        GLuint target { 0 }; ///< Framebuffer for the final scene pass.
+        GLuint textures[3] { }; ///< RGBA8, R32UI and depth in resolve texture-unit order.
+        int maximum { 1 }; ///< Highest common setting supported by this context.
+        int samples { 1 }; ///< Effective sample count for the next draw.
+        int allocated { 0 }; ///< Setting used to configure the current attachments.
+        GLbitfield mask { 0 }; ///< Active sample bits when storage exceeds the requested count.
+
+        /// @brief Find a common sample limit and allocate object names.
+        /// @details Storage is deferred until the first viewport size is known.
+        MultisampleTarget()
+        {
+            GLint limit = 8;
+            for (GLenum parameter : { GL_MAX_SAMPLES, GL_MAX_COLOR_TEXTURE_SAMPLES, GL_MAX_INTEGER_SAMPLES, GL_MAX_DEPTH_TEXTURE_SAMPLES }) {
+                GLint value = 0;
+                glGetIntegerv(parameter, &value);
+                limit = std::min(limit, value);
+            }
+            for (int count : { 2, 4, 8 }) {
+                if (count <= limit)
+                    maximum = count;
+            }
+            samples = std::min(maximum, Renderer::defaultSamples);
+            glGenFramebuffers(1, &target);
+            glGenTextures(3, textures);
+        }
+
+        /// @brief Free the multisample attachments.
+        /// @details Requires the owning context to remain current.
+        ~MultisampleTarget()
+        {
+            glDeleteFramebuffers(1, &target);
+            glDeleteTextures(3, textures);
+        }
+
+        /// @brief Select coverage positions for the requested quality.
+        /// @details Drivers can round storage up, for example from two to four samples. In
+        /// that case choose samples near opposite quarter points to avoid a directional bias.
+        /// @param storage Number of samples per pixel in the bound draw framebuffer.
+        /// @return Indices for the resolve shader, with only the first samples entries used.
+        std::array<GLint, 8> sampleIndices(int storage) const
+        {
+            std::array<GLint, 8> indices { 0, 1, 2, 3, 4, 5, 6, 7 };
+            if (storage == samples)
+                return indices;
+            constexpr glm::vec2 points[] { { .25f, .25f }, { .75f, .75f }, { .75f, .25f }, { .25f, .75f },
+                { .5f, .125f }, { .5f, .875f }, { .125f, .5f }, { .875f, .5f } };
+            for (int i = 0; i < samples; ++i) {
+                float best = std::numeric_limits<float>::max();
+                for (int j = 0; j < storage; ++j) {
+                    if (std::find(indices.begin(), indices.begin() + i, j) != indices.begin() + i)
+                        continue;
+                    glm::vec2 position;
+                    glGetMultisamplefv(GL_SAMPLE_POSITION, j, glm::value_ptr(position));
+                    glm::vec2 delta = position - points[i];
+                    float distance = glm::dot(delta, delta);
+                    if (distance < best) {
+                        best = distance;
+                        indices[i] = j;
+                    }
+                }
+            }
+            return indices;
+        }
+
+        /// @brief Configure multisample storage and the resolve shader.
+        /// @details All formats use fixed locations so colour, depth and identity agree.
+        /// Throws std::runtime_error for incomplete attachments.
+        /// @param width Viewport width in pixels.
+        /// @param height Viewport height in pixels.
+        void allocate(int width, int height)
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, target);
+            constexpr GLenum formats[] { GL_RGBA8, GL_R32UI, GL_DEPTH_COMPONENT24 };
+            constexpr GLenum attachments[] { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_DEPTH_ATTACHMENT };
+            for (int i = 0; i < 3; ++i) {
+                glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, textures[i]);
+                glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, samples, formats[i], width, height, GL_TRUE);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, attachments[i], GL_TEXTURE_2D_MULTISAMPLE, textures[i], 0);
+            }
+            glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+            glDrawBuffers(2, attachments);
+            checkTarget("multisample");
+            GLint storage = 0;
+            glGetIntegerv(GL_SAMPLES, &storage);
+            std::array<GLint, 8> indices = sampleIndices(storage);
+            mask = 0;
+            if (storage > samples && storage <= 32) {
+                for (int i = 0; i < samples; ++i)
+                    mask |= 1u << indices[i];
+            }
+            resolve.use();
+            glUniform1i(resolve.location("colours"), 0);
+            glUniform1i(resolve.location("identities"), 1);
+            glUniform1i(resolve.location("depths"), 2);
+            glUniform1i(resolve.location("samples"), samples);
+            glUniform1iv(resolve.location("indices[0]"), samples, indices.data());
+            allocated = samples;
+        }
+
+        /// @brief Start drawing the colour and identity pass.
+        /// @details When storage is rounded up, limit coverage to the samples used for resolve.
+        /// @param destination Single-sample framebuffer for devices without multisampling.
+        void begin(GLuint destination) const
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, samples > 1 ? target : destination);
+            glEnable(GL_MULTISAMPLE);
+            if (mask) {
+                glSampleMaski(0, mask);
+                glEnable(GL_SAMPLE_MASK);
+            }
+        }
+
+        /// @brief Resolve the scene into the two single-sample output textures.
+        /// @details Reads all three attachments with depth testing and blending disabled.
+        /// @param destination Framebuffer for display and picking.
+        /// @param array Empty vertex array for the fullscreen triangle.
+        void finish(GLuint destination, GLuint array)
+        {
+            if (mask) {
+                glDisable(GL_SAMPLE_MASK);
+                glSampleMaski(0, ~0u);
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, destination);
+            glDisable(GL_DEPTH_TEST);
+            resolve.use();
+            glBindVertexArray(array);
+            for (int i = 0; i < 3; ++i) {
+                glActiveTexture(GL_TEXTURE0 + i);
+                glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, textures[i]);
+            }
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            for (int i = 2; i >= 0; --i) {
+                glActiveTexture(GL_TEXTURE0 + i);
+                glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+            }
+        }
+    };
 
     /// @brief Describe one solid instance for visibility testing.
     /// @details The renderer defers eviction until both snapshots have been compared.
@@ -532,6 +676,8 @@ struct Renderer::Impl {
     Program surfaces { Shader::meshVertex, Shader::surfaceFragment };
     /// Estimate ambient visibility from the camera-space surface texture.
     Program ambient { Shader::backgroundVertex, Shader::occlusionFragment };
+    /// Multisample scene attachments and the colour and picking resolve.
+    MultisampleTarget msaa;
     /// Stabilized sunlight and omnidirectional lamp depth maps.
     ShadowMaps shadows;
     /// Weak ownership permits collection after the last snapshot expires.
@@ -589,6 +735,8 @@ struct Renderer::Impl {
         if (w <= 0 || h <= 0)
             throw std::invalid_argument("Empty viewport");
         glActiveTexture(GL_TEXTURE0);
+        if (msaa.samples > 1 && (w != width || h != height || msaa.samples != msaa.allocated))
+            msaa.allocate(w, h);
         if (w == width && h == height)
             return;
         glBindFramebuffer(GL_FRAMEBUFFER, target);
@@ -771,7 +919,7 @@ struct Renderer::Impl {
             drawAmbient(frame.view, view, projection, casters);
         }
 
-        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        msaa.begin(target);
         glViewport(0, 0, width, height);
         glDisable(GL_DEPTH_TEST);
         glClear(GL_DEPTH_BUFFER_BIT);
@@ -806,6 +954,8 @@ struct Renderer::Impl {
         }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        if (msaa.samples > 1)
+            msaa.finish(target, emptyArray);
         glBindVertexArray(0);
         glUseProgram(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -838,6 +988,25 @@ Renderer::Renderer()
 }
 
 Renderer::~Renderer() = default;
+
+void Renderer::setSamples(int count)
+{
+    if (count != 2 && count != 4 && count != 8)
+        throw std::invalid_argument("MSAA requires 2, 4 or 8 samples");
+    m_impl->msaa.samples = std::min(count, maxSamples());
+    if (count != samples())
+        std::clog << "Requested " << count << "x MSAA, using " << samples() << " sample(s) per pixel on this device\n";
+}
+
+int Renderer::samples() const
+{
+    return m_impl->msaa.samples;
+}
+
+int Renderer::maxSamples() const
+{
+    return m_impl->msaa.maximum;
+}
 
 void Renderer::render(const Frame& frame, int width, int height, bool grid, Id selected)
 {

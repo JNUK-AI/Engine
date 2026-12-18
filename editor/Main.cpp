@@ -186,21 +186,23 @@ void Editor::checkSmoke(int frame) const
 int main(int argc, char** argv)
 try {
     using namespace Studio;
-    std::string_view option = argc > 1 ? std::string_view(argv[1]) : std::string_view();
-    bool smoke = argc == 3 && option == "--smoke";
+    std::span<char*> arguments(argv + 1, argc - 1);
+    std::optional<int> samples = Desktop::takeSamples(arguments);
+    std::string_view option = arguments.empty() ? std::string_view() : arguments.front();
+    bool smoke = arguments.size() == 2 && option == "--smoke";
     bool hidden = option == "--mcp-headless";
     bool controlled = hidden || option == "--mcp";
-    if (argc > 3 || (!controlled && !smoke && (argc > 2 || option.starts_with("--")))) {
-        std::cerr << "Usage: editor [--mcp | --mcp-headless] [path.world]\n";
+    if (!samples || arguments.size() > 2 || (!controlled && !smoke && (arguments.size() > 1 || option.starts_with("--")))) {
+        std::cerr << "Usage: editor [--msaa 2|4|8] [--mcp | --mcp-headless] [path.world]\n";
         return 2;
     }
     Registry registry;
     registerProject(registry);
     Desktop desktop(controlled ? "Engine | MCP" : "Engine", smoke || hidden);
     Interface interface(desktop);
-    Editor editor(registry);
-    if (argc > (controlled ? 2 : 1)) {
-        fs::path path = argv[argc - 1];
+    Editor editor(registry, *samples);
+    if (arguments.size() > (controlled ? 1u : 0u)) {
+        fs::path path = arguments.back();
         if (controlled && path.extension() != ".world")
             throw std::invalid_argument("MCP requires a .world project path");
         editor.start(path, smoke || (controlled && !fs::exists(path)));

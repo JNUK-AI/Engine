@@ -18,7 +18,8 @@ public:
     /// @brief Construct an empty editor.
     /// @details The graphics context must be current and outlive the editor.
     /// @param registry Populated project registry borrowed for the editor lifetime.
-    explicit Editor(const Registry& registry);
+    /// @param samples Requested MSAA samples per pixel for the viewport and model captures.
+    explicit Editor(const Registry& registry, int samples = Renderer::defaultSamples);
 
     /// @brief Enable standard-I/O model control.
     /// @details Binds the shared document, preview and capture callback and pins the initial save path.
