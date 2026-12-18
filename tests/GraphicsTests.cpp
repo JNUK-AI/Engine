@@ -943,11 +943,11 @@ TEST(MouseLook, NumberKeyEdges)
     desktop.handleEvent(focus);
     SDL_Event key { };
     key.type = SDL_KEYDOWN;
-    for (SDL_Scancode code : { SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3 }) {
+    for (SDL_Scancode code : { SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, SDL_SCANCODE_5, SDL_SCANCODE_6 }) {
         key.key.keysym.scancode = code;
         desktop.handleEvent(key);
     }
-    EXPECT_EQ(sample(), 7u);
+    EXPECT_EQ(sample(), 63u);
     EXPECT_EQ(sample(), 0u);
     key.key.repeat = 1;
     desktop.handleEvent(key);

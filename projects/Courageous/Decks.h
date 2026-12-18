@@ -408,10 +408,13 @@ inline void serviceGallery(Geometry& g, float level, float side)
     std::vector<std::pair<float, float>> gaps;
     for (Point aircraft : aircraftPositions)
         if (aircraft.y == level)
-            gaps.emplace_back(aircraft.z - 2.5f, aircraft.z + 2);
+            gaps.emplace_back(aircraft.z - 2.5f, aircraft.z + 5.5f);
     if (level == upper)
         for (float station : liftStations)
             gaps.emplace_back(station - 5.5f, station + 4);
+    if (level == upper)
+        for (float stand : hangarStands)
+            gaps.emplace_back(stand - 2.5f, stand + 5.5f);
     std::ranges::sort(gaps);
     for (auto [fore, aft] : gaps) {
         section(fore);
@@ -458,33 +461,33 @@ inline void uptakes(Geometry& g, Passage& path, float level)
 /// @param level Floor elevation in metres.
 inline void overheadStores(Geometry& g, float level)
 {
-    float y = level + 3.98f;
+    float y = level + 4.42f;
     g.tube({ dark, Finish::Cloth }, { -6.28f, y, 52 }, { 6.28f, y, 52 }, .29f, 16);
     g.box({ rgb(0x958367), Finish::Cloth }, { 0, y - .31f, 52.25f }, { 12.42f, .6f, .05f });
     g.box(steel, { 0, y - .6f, 52.25f }, { 12.54f, .09f, .1f });
     for (float side : { -1.f, 1.f }) {
-        g.box(steel, { side * 6.28f, y + .15f, 52 }, { .15f, .78f, .74f });
-        g.box(grey, { side * 6.28f, y + .68f, 52 }, { .12f, .42f, .18f });
+        g.box(steel, { side * 6.28f, y - .04f, 52 }, { .15f, .78f, .74f });
+        g.box(grey, { side * 6.28f, y + .39f, 52 }, { .12f, .14f, .18f });
     }
     if (level != upper)
         return;
     for (float x : { -2.22f, 0.f, 2.22f })
-        g.box(steel, { x, -1.29f, -5 }, { .16f, .14f, 8 });
-    g.box(steel, { 0, -1.26f, -1.08f }, { 4.6f, .44f, .16f });
+        g.box(steel, { x, -1.04f, -5 }, { .16f, .14f, 8 });
+    g.box(steel, { 0, -1.01f, -1.08f }, { 4.6f, .44f, .16f });
     for (float z : { -8.f, -5.f, -2.f }) {
-        g.box(grey, { 0, -1.41f, z }, { 4.84f, .12f, .14f });
+        g.box(grey, { 0, -1.16f, z }, { 4.84f, .12f, .14f });
         for (float side : { -1.f, 1.f })
-            g.box(grey, { side * 2.36f, -.85f, z }, { .12f, 1.1f, .14f });
+            g.box(grey, { side * 2.36f, -.725f, z }, { .12f, .85f, .14f });
     }
     for (float x : { -1.f, 1.f }) {
-        g.box({ pale, Finish::Cloth }, { x, -1.11f, -5 }, { 1.72f, .22f, 7.6f });
+        g.box({ pale, Finish::Cloth }, { x, -.86f, -5 }, { 1.72f, .22f, 7.6f });
         for (float z : { -8.f, -5.f, -2.f })
-            g.box(timber, { x, -1.29f, z }, { 1.96f, .14f, .16f });
+            g.box(timber, { x, -1.04f, z }, { 1.96f, .14f, .16f });
         for (int i = -5; i <= 5; ++i)
-            g.box(grey, { x, -1.227f, -5 + i * .64f }, { 1.7f, .022f, .025f });
-        g.tube({ pale, Finish::Cloth }, { x - .86f, -1.11f, -8.8f }, { x - .86f, -1.11f, -1.2f }, .11f, 12);
+            g.box(grey, { x, -.977f, -5 + i * .64f }, { 1.7f, .022f, .025f });
+        g.tube({ pale, Finish::Cloth }, { x - .86f, -.86f, -8.8f }, { x - .86f, -.86f, -1.2f }, .11f, 12);
     }
-    g.sign("WING STORE", { 0, -1.26f, -.98f }, .054f);
+    g.sign("WING STORE", { 0, -1.01f, -.98f }, .054f);
 }
 
 /// @brief Fit out a hangar and its side galleries.

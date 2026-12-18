@@ -328,7 +328,7 @@ package EngineDesign {
         subject system : Engine;
         doc /* Each play session shall own its system state. World systems may create and
                erase entities before each fixed tick. New behaviours shall run that tick.
-               Removed entities shall receive no subsequent updates. Deliver numbered
+               Removed entities shall receive no subsequent updates. Deliver six numbered
                action presses once on the next fixed tick, including short frames.
                Share runtime aperture fractions with behaviours after system updates. */
     }
@@ -347,7 +347,7 @@ package EngineDesign {
     requirement <R14> modelPreview {
         subject system : Engine;
         doc /* The model may select and frame a view, drive the same preview with bounded
-               fixed steps, movement, look, fast input and one-shot actions, inspect runtime state and
+               fixed steps, movement, look, fast input and six one-shot actions, inspect runtime state and
                stop without altering the draft. Edits during preview shall fail. */
     }
     requirement <R15> modelHost {
@@ -367,7 +367,7 @@ package EngineDesign {
         doc /* Both desktop hosts shall capture the mouse for a requesting active
                camera during focused Play. Motion shall turn the view without a
                button. Release on pause, stop or loss of focus and discard stale
-               motion. Both hosts shall forward number keys 1 through 3 once per press
+               motion. Both hosts shall forward number keys 1 through 6 once per press
                during focused Play, ignoring auto-repeat. Leave other projects and authoring navigation unchanged. */
     }
     requirement <R19> sourceChecks {
@@ -410,7 +410,7 @@ package EngineDesign {
     verification def MouseLook {
         subject sut : Engine;
         doc /* Check button-free motion and its consumption once per frame.
-               Check numbered actions, auto-repeat and lost focus.
+               Check all six numbered actions, auto-repeat and lost focus.
                Exercise pause, resume, stop and focus transitions. Check that
                only a requesting visible runtime camera takes the pointer. */
         objective { verify mouseLook; }
@@ -441,7 +441,7 @@ package EngineDesign {
         doc /* Select an entity and set the view. Check movement in world metres
                under a rotated and scaled parent. Resume the paused copy with
                Play and check that Stop leaves the authored transform intact.
-               Reject invalid look or action input and check one-shot delivery across stepped controls. */
+               Accept action masks 0 through 63. Reject invalid look or action input and check one-shot delivery across stepped controls. */
         objective { verify modelPreview; }
     }
     verification def ModelHost {
@@ -456,7 +456,7 @@ package EngineDesign {
         subject sut : Engine;
         doc /* Create and remove entities in a world system and count callbacks
                in the same tick. Check that parameter edits preserve callback
-               state and a fresh session resets system state. Check delivery of pending actions and aperture updates. */
+               state and a fresh session resets system state. Check delivery of pending six-bit actions and aperture updates. */
         objective { verify worldSystems; }
     }
     verification def Hierarchy {

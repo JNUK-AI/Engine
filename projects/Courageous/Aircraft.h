@@ -12,8 +12,9 @@ inline const Paint rubber { rgb(0x212127), Finish::Cloth };
 /// @param side Signed span direction, either -1 or 1.
 /// @param centre Centre of the root chord in metres.
 /// @param span Half span in metres.
+/// @param outer Optional destination for the folding section beyond the hinge.
 /// @param finish Marking layout or plain tail finish.
-inline void flyingSurface(Geometry& g, float side, Point centre, float span, Finish finish)
+inline void flyingSurface(Geometry& g, float side, Point centre, float span, Finish finish, Geometry* outer = nullptr)
 {
     bool tail = finish == Finish::Paint;
     float chord = tail ? .72f : .99f;
@@ -33,16 +34,24 @@ inline void flyingSurface(Geometry& g, float side, Point centre, float span, Fin
         return Engine::Vertex { p, glm::normalize(n), tail ? grey : Point(1), 0, 1, { x / 7, .5f - width * c / 2.2f }, unsigned(skin) };
     };
     float start = 0;
-    for (float end : { span * .34f, span * .65f, span - .59f, span - .32f, span - .15f, span - .06f, span - .015f, span }) {
+    for (float end : { outer ? wingRoot : 0.f, span * .34f, span * .65f, span - .59f, span - .32f, span - .15f, span - .06f, span - .015f, span }) {
+        if (end == 0)
+            continue;
+        Geometry& panel = outer && start >= wingRoot ? *outer : g;
         for (int i = 0; i < 24; ++i) {
             Finish skin = finish;
             if (!tail && i >= 12 && finish == Finish::UpperWing)
                 skin = Finish::WingUnderside;
             if (!tail && i < 12 && finish == Finish::LowerWing)
                 skin = Finish::WingCamouflage;
-            g.patch({ vertex(start, i, skin), vertex(start, i + 1, skin), vertex(end, i + 1, skin), vertex(end, i, skin) });
+            panel.patch({ vertex(start, i, skin), vertex(start, i + 1, skin), vertex(end, i + 1, skin), vertex(end, i, skin) });
+            // Recess the two root ribs so the closed hinge has no coincident faces.
+            if (outer && (end == wingRoot || start == wingRoot)) {
+                float root = wingRoot + (start == wingRoot ? .002f : -.002f);
+                panel.triangle(steel, centre + Point(side * root, 0, 0), vertex(root, i, skin).position, vertex(root, i + 1, skin).position);
+            }
             if (end == span)
-                g.triangle(tail ? grey : pale, centre + Point(side * span, 0, 0), vertex(end, i, skin).position, vertex(end, i + 1, skin).position);
+                panel.triangle(tail ? grey : pale, centre + Point(side * span, 0, 0), vertex(end, i, skin).position, vertex(end, i + 1, skin).position);
         }
         start = end;
     }
@@ -189,7 +198,8 @@ inline void airframeSkin(Geometry& g)
 /// @brief Build the parked Swordfish in local metres.
 /// @details Both main tyres and the tailwheel touch the deck. The practice torpedo hangs between the legs.
 /// @param g Mesh receiving the airframe and fittings.
-inline void swordfish(Geometry& g)
+/// @param wings Port and starboard folding panels in aircraft coordinates.
+inline void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
 {
     airframeSkin(g);
     radialEngine(g);
@@ -211,8 +221,9 @@ inline void swordfish(Geometry& g)
         for (float z : { -1.7f, .58f })
             g.tube(pale, wheel, { side * .43f, 1.65f, z }, .066f);
         g.tube(pale, wheel, { side * 1.46f, 1.47f, -.51f }, .079f);
-        flyingSurface(g, side, { 0, 3.63f, -.57f }, 6.935f, Finish::UpperWing);
-        flyingSurface(g, side, { 0, 1.43f, 0 }, 6.67f, Finish::LowerWing);
+        Geometry& wing = wings[side > 0];
+        flyingSurface(g, side, { 0, 3.63f, -.57f }, 6.935f, Finish::UpperWing, &wing);
+        flyingSurface(g, side, { 0, 1.43f, 0 }, 6.67f, Finish::LowerWing, &wing);
         flyingSurface(g, side, { 0, .99f, 7.06f }, 2.38f, Finish::Paint);
         g.tube(steel, { side * .1f, .61f, 7.24f }, { side * 1.63f, .99f, 7.02f }, .029f);
         g.tube(dark, { side * .05f, 2.08f, 7.12f }, { side * 1.63f, .99f, 7.02f }, .009f, 4);
@@ -221,10 +232,10 @@ inline void swordfish(Geometry& g)
             float last = 1.46f;
             for (float support : { 1.46f, 3.35f, 5.78f }) {
                 Point strutBase(side * support, 1.44f, offset), head(side * support, 3.63f, offset - .57f);
-                g.tube(pale, strutBase, head, .043f);
+                wing.tube(pale, strutBase, head, .043f);
                 if (last != support) {
-                    g.tube(dark, { side * last, 1.48f, offset }, head, .007f, 4);
-                    g.tube(dark, strutBase, { side * last, 3.61f, offset - .57f }, .007f, 4);
+                    wing.tube(dark, { side * last, 1.48f, offset }, head, .007f, 4);
+                    wing.tube(dark, strutBase, { side * last, 3.61f, offset - .57f }, .007f, 4);
                 }
                 last = support;
             }
@@ -247,20 +258,26 @@ inline void swordfish(Geometry& g)
     }
 }
 
-/// @brief Place aircraft on deck and in both hangars.
-/// @details Reuses one airframe and blocks the wing, nose, fuselage and tail footprints separately.
-/// @param g Mesh receiving translated aircraft.
-/// @param path Walking constraints receiving solid footprints.
-inline void aircraft(Geometry& g, Passage& path)
+/// @brief Register the authored formation and reusable runtime parts.
+/// @details Keep the original mesh key and UVs. Translate the outer panels to
+/// their hinge origins only after generating the complete editor mesh.
+/// @param registry Project mesh registry receiving four immutable triangle lists.
+inline void aircraft(Engine::Registry& registry)
 {
-    Geometry airframe;
-    swordfish(airframe);
+    Geometry body, formation;
+    std::array<Geometry, 2> wings;
+    swordfish(body, wings);
     for (Point p : aircraftPositions) {
-        g.append(airframe, p);
-        path.block(p.y, p.x, p.z, 13.87f, 2.12f);
-        path.block(p.y, p.x, p.z - .96f, 3.1f, 4.08f);
-        path.block(p.y, p.x, p.z + 3, 1.38f, 6);
-        path.block(p.y, p.x, p.z + 7, 4.76f, 2.18f);
+        formation.append(body, p);
+        for (const Geometry& wing : wings)
+            formation.append(wing, p);
+    }
+    formation.publishExterior(registry, "Swordfish");
+    body.publishExterior(registry, "Swordfish body");
+    for (int side : { 0, 1 }) {
+        Geometry panel;
+        panel.append(wings[side], -hinges[side]);
+        panel.publishExterior(registry, side ? "Swordfish starboard" : "Swordfish port");
     }
 }
 }

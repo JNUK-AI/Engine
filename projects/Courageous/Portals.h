@@ -1,5 +1,5 @@
 #pragma once
-#include "Layout.h"
+#include "Handling.h"
 #include <array>
 
 namespace Courageous {
@@ -8,6 +8,8 @@ namespace Courageous {
 /// without resetting travel. Each new simulation copies the unbound prototype.
 struct Portals {
     Engine::Surface leaf; ///< Shared registered shutter geometry.
+    Handling handling; ///< Session-local aircraft and tow state.
+    Passage path; ///< Static and moving obstacles for this walker.
     std::array<Engine::Id, 2> doors { }; ///< Port and starboard leaf IDs in the runtime world.
     std::array<Engine::Id, 2> lifts { }; ///< Forward and aft lift instances.
     std::array<int, 3> travel { }; ///< Elapsed opening ticks per actuator.
@@ -19,10 +21,12 @@ struct Portals {
     /// @param world Disposable simulation world.
     void bind(Engine::World& world)
     {
-        Engine::Id hangar = 0;
+        Engine::Id hangar = 0, formation = 0;
         for (const auto& [id, entity] : world.entities()) {
             if (!entity.surface)
                 continue;
+            if (entity.surface->key == "Swordfish" && world.visible(id))
+                formation = id;
             if (entity.surface->key == "Upper hangar")
                 hangar = id;
             if (entity.surface->key == "Aircraft lift") {
@@ -33,6 +37,8 @@ struct Portals {
         }
         if (!hangar)
             return;
+        if (formation)
+            handling.bind(world, formation);
         for (int i = 0; i < 2; ++i) {
             doors[i] = world.create(i ? "Starboard bow door" : "Port bow door");
             world.reparent(doors[i], hangar);
@@ -98,17 +104,30 @@ struct Portals {
     {
         if (tick.time == 0)
             bind(world);
-        if (!world.contains(doors[0]) || !world.contains(doors[1]))
-            return;
+        bool bound = world.contains(doors[0]) && world.contains(doors[1]);
         Engine::Id camera = walker(world);
         Point* eye = camera ? &world.at(camera).transform.position : nullptr;
-        for (int i = 0; i < 3; ++i) {
-            if (i && !world.contains(lifts[i - 1]))
+        for (int i = 0; bound && i < 3; ++i) {
+            if (i && (!world.contains(lifts[i - 1]) || handling.destination == i - 1))
                 continue;
             if (tick.controls.actions & (1u << i))
                 opening[i] = !opening[i];
             advance(i, world, eye);
         }
+        unsigned actions = tick.controls.actions;
+        for (int i : { 0, 1 })
+            if (!world.contains(lifts[i]) || travel[i + 1] != (opening[i + 1] ? duration[i + 1] : 0))
+                actions &= ~(16u << i);
+        handling.update(world, eye, actions);
+        // Resolve walking against the same poses that this tick will render.
+        size_t fixed = path.solids.size();
+        for (const Aircraft& plane : handling.planes)
+            plane.block(path, world.at(plane.body).transform.position);
+        Engine::Step movement = tick;
+        movement.apertures = world.apertures;
+        if (camera)
+            path(world.at(camera), { }, movement);
+        path.solids.resize(fixed);
     }
 };
 }

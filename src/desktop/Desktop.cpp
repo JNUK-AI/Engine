@@ -93,7 +93,7 @@ void Desktop::handleEvent(const SDL_Event& event)
             setMouseLook(false);
             m_motion = { };
         }
-    } else if (event.type == SDL_KEYDOWN && m_focused && !event.key.repeat && event.key.keysym.scancode >= SDL_SCANCODE_1 && event.key.keysym.scancode <= SDL_SCANCODE_3)
+    } else if (event.type == SDL_KEYDOWN && m_focused && !event.key.repeat && event.key.keysym.scancode >= SDL_SCANCODE_1 && event.key.keysym.scancode <= SDL_SCANCODE_6)
         m_actions |= 1u << (event.key.keysym.scancode - SDL_SCANCODE_1);
     else if (event.type == SDL_MOUSEMOTION && m_focused && (m_mouseLook || (event.motion.state & SDL_BUTTON_RMASK)))
         m_motion += glm::vec2(event.motion.xrel, -float(event.motion.yrel));

@@ -26,6 +26,17 @@ protected:
         session.pause(true);
     }
 
+    /// @brief Trigger one action and wait in simulation time.
+    /// @details Apply the mask only on the first tick, keeping the walker stationary.
+    /// @param mask Number key bits or zero for no action.
+    /// @param ticks Positive number of fixed steps including the press.
+    void press(unsigned mask, int ticks)
+    {
+        session.step({ }, Controls { .actions = mask });
+        for (int i = 1; i < ticks; ++i)
+            session.step({ });
+    }
+
     /// @brief Walk for a fixed number of ticks.
     /// @details Samples the active camera after applying the same movement vector at every step.
     /// @param input Movement axes in the camera frame.
@@ -863,7 +874,9 @@ TEST_F(DeckWalk, UptakesAndHangarStores)
         EXPECT_TRUE(crosses(key, { 8, eye, -16 }, { 9.7f, eye, -16 }));
         EXPECT_FALSE(crosses(key, { -8, eye, -16 }, { -9.7f, eye, -16 }));
         EXPECT_FALSE(crosses(key, { 10, eye, -28 }, { 10, eye, 10 }));
-        EXPECT_TRUE(crosses(key, { 2, eye + 2, 51 }, { 2, eye + 2, 53 }));
+        EXPECT_TRUE(crosses(key, { 2, eye + 2.4f, 51 }, { 2, eye + 2.4f, 53 }));
+        // The folded upper wing must pass under the raised curtain.
+        EXPECT_FALSE(crosses(key, { 2, eye + 2.1f, 51 }, { 2, eye + 2.1f, 53 }));
         EXPECT_FALSE(crosses(key, { 2, eye, 51 }, { 2, eye, 53 }));
     }
     for (float station : { -24.f, -20.f, -16.f, -12.f, -6.f, 6.f }) {
@@ -1154,4 +1167,125 @@ TEST_F(DeckWalk, SwordfishAirfoil)
     }
     EXPECT_GT(sloping, 10);
     EXPECT_GT(reflective, 10);
+}
+
+/// @brief Fold the deck aircraft and transfer it to a clear hangar stand.
+/// @details Reject premature towing, lift motion during towing and spreading in the well.
+/// Check hinge motion, reversal, aligned travel and isolation from the draft.
+TEST_F(DeckWalk, SwordfishTransfer)
+{
+    press(16, 5);
+    const World& live = session.world();
+    Id body = 0, wing = 0;
+    for (const auto& [id, entity] : live.entities()) {
+        if (entity.surface && entity.surface->key == "Swordfish body" && entity.transform.position.y == 0)
+            body = id;
+    }
+    ASSERT_NE(body, 0u);
+    for (const auto& [id, entity] : live.entities())
+        if (live.parent(id) == body && entity.surface && entity.surface->key == "Swordfish starboard")
+            wing = id;
+    ASSERT_NE(wing, 0u);
+    auto position = [&] { return live.at(body).transform.position; };
+    auto angle = [&] { return live.at(wing).transform.rotation.y; };
+    EXPECT_FLOAT_EQ(position().z, 20);
+    press(8, 90);
+    EXPECT_NEAR(angle(), -45, .01f);
+    press(8, 90);
+    EXPECT_FLOAT_EQ(angle(), 0);
+    press(8, 180);
+    EXPECT_FLOAT_EQ(angle(), -90);
+    press(16, 60);
+    EXPECT_LT(position().z, 20);
+    press(2, 1500);
+    EXPECT_FLOAT_EQ(live.apertures.y, 0);
+    EXPECT_NEAR(position().z, -20.5f, .01f);
+    press(8, 180);
+    EXPECT_FLOAT_EQ(angle(), -90);
+    press(2, 150);
+    EXPECT_FLOAT_EQ(position().y, live.at(4).transform.position.y);
+    press(16, 150);
+    EXPECT_NEAR(position().y, -5.156f, .001f);
+    EXPECT_NEAR(position().z, -20.5f, .01f);
+    press(16, 700);
+    EXPECT_NEAR(position().z, -38, .01f);
+    EXPECT_NEAR(position().y, -5.18f, .001f);
+    session.stop();
+    EXPECT_EQ(draft.at(15).surface->key, "Swordfish");
+    EXPECT_FALSE(draft.contains(body));
+}
+
+/// @brief Bring the aft hangar aircraft up with the walker and unfold it.
+/// @details Check the stepped lift clearance for every vertex and verify that
+/// the walker can ride beside the cargo without blocking unloading.
+TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
+{
+    session.stop();
+    draft.at(1).transform.position = { 5, 1.65f, 84.8f };
+    session.play(draft, registry);
+    session.pause(true);
+    press(4, 300);
+    const World& live = session.world();
+    Id body = 0;
+    for (const auto& [id, entity] : live.entities())
+        if (entity.surface && entity.surface->key == "Swordfish body" && entity.transform.position.z == 56.5f)
+            body = id;
+    ASSERT_NE(body, 0u);
+    press(8, 180);
+    press(32, 840);
+    EXPECT_NEAR(live.at(body).transform.position.z, 82.3f, .001f);
+    std::vector<Id> assembly { body };
+    for (const auto& [id, entity] : live.entities())
+        if (live.parent(id) == body)
+            assembly.push_back(id);
+    ASSERT_EQ(assembly.size(), 3u);
+    for (Id id : assembly) {
+        glm::mat4 matrix = live.matrix(id);
+        for (const Vertex& v : *live.at(id).surface->mesh) {
+            glm::vec3 p(matrix * glm::vec4(v.position, 1));
+            float z = p.z - 84.8f;
+            ASSERT_LT(std::abs(z), 7.3152f);
+            ASSERT_LT(std::abs(p.x), z < -5.3f ? 2.6f : z > 3.8f ? 4.1f
+                                                                 : 6.7f);
+        }
+    }
+    press(4, 150);
+    EXPECT_NEAR(live.at(1).transform.position.y, live.at(body).transform.position.y + 1.65f, .001f);
+    press(0, 150);
+    press(32, 840);
+    EXPECT_NEAR(live.at(body).transform.position.z, 65, .001f);
+    EXPECT_FLOAT_EQ(live.at(body).transform.position.y, 0);
+    press(8, 180);
+    for (Id id : assembly)
+        EXPECT_FLOAT_EQ(live.at(id).transform.rotation.y, 0);
+}
+
+/// @brief Deliver the original flight deck aircraft to the aft hangar stand.
+/// @details The tow pauses for the walker, then resumes without another key press.
+/// Releasing the lift after unloading must leave the aircraft behind.
+TEST_F(DeckWalk, TowWaitsForWalker)
+{
+    session.stop();
+    draft.at(1).transform.position = { 2, 1.65f, 48 };
+    session.play(draft, registry);
+    session.pause(true);
+    press(8, 180);
+    const World& live = session.world();
+    Id body = 0;
+    for (const auto& [id, entity] : live.entities())
+        if (entity.surface && entity.surface->key == "Swordfish body" && entity.transform.position.y == 0)
+            body = id;
+    ASSERT_NE(body, 0u);
+    auto position = [&] { return live.at(body).transform.position; };
+    press(32, 1200);
+    EXPECT_NEAR(position().z, 39.5f, .05f);
+    walk(port, 320);
+    press(0, 1400);
+    EXPECT_NEAR(position().z, 82.3f, .001f);
+    press(4, 300);
+    press(32, 600);
+    press(4, 300);
+    EXPECT_NEAR(position().z, 68.25f, .001f);
+    EXPECT_NEAR(position().y, -5.18f, .001f);
+    EXPECT_FLOAT_EQ(live.at(5).transform.position.y, 0);
 }

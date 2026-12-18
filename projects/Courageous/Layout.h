@@ -66,11 +66,15 @@ constexpr float radius = .3f;
 constexpr float stairHalf = 1.15f;
 constexpr float run = 6;
 
+constexpr float wingRoot = 1.08f;
+constexpr Point hinges[] = { { -wingRoot, 0, 1 }, { wingRoot, 0, 1 } };
+constexpr float hangarStands[] = { -38, 68.25f };
+
 // Keep stations in bow-to-stern order on each level so gallery runs can
 // stop short of the unfolded wings of each parked aircraft.
 constexpr Point aircraftPositions[] = {
-    { 5, flight, 20 }, { .32f, upper, 6 }, { .32f, upper, 43 }, { .32f, upper, 66 },
-    { .32f, lower, -46 }, { .32f, lower, -14 }, { .32f, lower, 41 }
+    { 5, flight, 20 }, { 0, upper, 6 }, { 0, upper, 43 }, { 0, upper, 56.5f },
+    { 0, lower, -46 }, { 0, lower, -14 }, { 0, lower, 41 }
 };
 
 /// @brief Connect two deck landings with a straight stair.

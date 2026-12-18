@@ -35,8 +35,7 @@ void extendProject(Registry& registry)
     mesh.publishExterior(registry, "Island");
     companionways(mesh);
     mesh.publish(registry, "Companionways");
-    aircraft(mesh, path);
-    mesh.publishExterior(registry, "Swordfish");
+    aircraft(registry);
     atlantic(mesh);
     mesh.publish(registry, "North Atlantic");
     mesh.box(enamel, { 0, 0, 0 }, { 4, 3.96f, .14f });
@@ -46,7 +45,10 @@ void extendProject(Registry& registry)
     Surface leaf = registry.surface("Bow shutter");
     leaf.color = Point(1);
     leaf.roughness = .83f;
-    registry.addSystem("Hangar machinery", Portals { leaf });
-    registry.addBehaviour("Deck walk", { }, std::move(path), MouseMode::Relative);
+    Handling handling { { registry.surface("Swordfish body"), registry.surface("Swordfish port"), registry.surface("Swordfish starboard") } };
+    registry.addSystem("Hangar machinery", Portals { leaf, std::move(handling), std::move(path) });
+    // The attachment selects the walker and requests mouse capture. The world
+    // system integrates movement with the moving lift and aircraft footprints.
+    registry.addBehaviour("Deck walk", { }, [](Entity&, const Parameters&, const Step&) { }, MouseMode::Relative);
 }
 }

@@ -361,15 +361,15 @@ TEST(ModelPreview, LookAndFastApplyOnlyToSteppedInput)
     for (Json bad : { Json::array({ 1 }), Json::array({ 0, 181 }), Json::array({ "x", 0 }) })
         EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "look", bad } })["isError"]);
     EXPECT_FALSE(client.simulation.active());
-    EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "actions", 8 } })["isError"]);
+    EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "actions", 64 } })["isError"]);
     EXPECT_TRUE(client.call("engine_preview", { { "action", "play" }, { "actions", 1 } })["isError"]);
     glm::vec2 look { 0 };
     client.registry.addSystem("Observe", [&](World&, const Step& step) {
         EXPECT_TRUE(step.controls.fast);
-        EXPECT_EQ(step.controls.actions, step.time == 0 ? 5u : 0u);
+        EXPECT_EQ(step.controls.actions, step.time == 0 ? 63u : 0u);
         look += step.controls.look;
     });
-    client.success("engine_preview", { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "actions", 5 }, { "fast", true } });
+    client.success("engine_preview", { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "actions", 63 }, { "fast", true } });
     EXPECT_EQ(look, glm::vec2(6, -8));
     EXPECT_TRUE(client.simulation.paused());
 }

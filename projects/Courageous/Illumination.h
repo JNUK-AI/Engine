@@ -63,12 +63,7 @@ inline Engine::Interior lighting(float level, Bounds bounds, bool workshop = fal
             pool += .7f * std::exp(-5.f * (dx * dx + dz * dz));
         if (face < 2)
             pool += .16f / (.66f + dz * dz + (y - 2.2f) * (y - 2.2f));
-        if (face == 2 && !workshop) {
-            for (Point plane : aircraftPositions) {
-                if (plane.y == level && (std::abs(z - plane.z) < 1.25f || (std::abs(x - plane.x) < .94f && z > plane.z - 3 && z < plane.z + 7)))
-                    pool *= .16f;
-            }
-        }
+        // Aircraft move in Play. Only live shadows should follow their footprints.
         float sky = !open || workshop ? 0.f : 3.8f / (1 + distance * distance * .12f + x * x * .045f);
         return tungsten * pool + daylight * sky;
     };
