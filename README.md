@@ -29,13 +29,28 @@ The editor and player default to **4× MSAA**. Choose **View → MSAA** in the e
 
 ## Walk aboard HMS Courageous
 
-The optional [1939 carrier demonstration](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Press 1 for the bow doors, 2 for the forward lift or 3 for the aft lift. Press again to reverse. Pause with Space in the player or F6 in the editor to release the pointer.
+The optional [1939 carrier demonstration](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Pause with Space in the player or F6 in the editor to release the pointer.
 
 ```sh
 cmake --preset courageous
 cmake --build --preset courageous --target player editor
 ./build/courageous/player projects/Courageous/Courageous.world
 ```
+
+Use the top-row number keys in the player or in the editor’s Play mode.
+
+| Key | Action |
+|---|---|
+| **1** | Open or close the bow doors |
+| **2** | Raise or lower the forward lift |
+| **3** | Raise or lower the aft lift |
+| **4** | Fold or unfold the wings of the nearest Swordfish on your deck |
+| **5** | Load or unload the forward lift |
+| **6** | Load or unload the aft lift |
+
+Press **1–4** again to reverse the movement. With the lift stopped at your deck, press **5** or **6** to tow the nearest Swordfish aboard with its wings fully folded. Press the same key at the destination to tow it off.
+
+To [transfer a Swordfish](projects/Courageous/README.md#transfer-a-swordfish) from the flight deck to the upper hangar, press **4 → 5 → 2 → 5 → 4**. Wait for each movement to finish. Ride beside the aircraft and stay clear of the wings and tow path. For the aft lift, use **4 → 6 → 3 → 6 → 4**.
 
 ## Control the editor with an LLM
 
