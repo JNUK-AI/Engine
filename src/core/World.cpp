@@ -1,9 +1,47 @@
+#include <algorithm>
+#include <cmath>
 #include <engine/Document.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
 #include <stdexcept>
 
 namespace Engine {
+void RainField::advance(float rain, float evaporation)
+{
+    if (!std::isfinite(rain) || !std::isfinite(evaporation) || rain < 0 || evaporation < 0)
+        throw std::invalid_argument("Invalid rain or evaporation rate");
+    for (RainCell& cell : cells)
+        cell.water = std::max(0.f, cell.water + .25f * (rain - evaporation - cell.loss));
+
+    // Each shared face is processed once. A cell can give at most a quarter
+    // of its water to each neighbour. Apply transfers simultaneously.
+    std::array<float, side * side> change { };
+    auto flow = [&](int i, int j) {
+        const RainCell& a = cells[i];
+        const RainCell& b = cells[j];
+        float head = (a.elevation - b.elevation) * 1000 + a.water - b.water;
+        float transfer = std::clamp(.125f * head, -.25f * b.water, .25f * a.water);
+        change[i] -= transfer;
+        change[j] += transfer;
+    };
+    for (int i = 0; i < side * side; ++i) {
+        if (i % side)
+            flow(i, i - 1);
+        if (i >= side)
+            flow(i, i - side);
+    }
+    for (int i = 0; i < side * side; ++i)
+        cells[i].water += change[i];
+}
+
+bool RainField::sheltered(glm::vec3 point) const
+{
+    glm::vec2 offset = (glm::vec2(point.x, point.z) - origin) / spacing;
+    if (!(offset.x >= 0 && offset.y >= 0 && offset.x < side && offset.y < side))
+        return false;
+    return point.y + .05f < cells[int(offset.y) * side + int(offset.x)].cover;
+}
+
 glm::mat4 Transform::matrix() const
 {
     glm::mat4 result = glm::translate(glm::mat4(1), position);

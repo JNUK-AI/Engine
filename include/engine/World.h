@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <glm/glm.hpp>
@@ -112,6 +113,38 @@ struct DetailMaps {
     void validate() const;
 };
 
+/// @brief Describe one horizontal runoff cell.
+/// @details The uppermost surface receives rainfall. Heights use world metres.
+struct RainCell {
+    float elevation { 0 }; ///< Height of the receiving surface.
+    float cover { -10000 }; ///< Height of an overhead barrier or a sentinel below the world.
+    float water { 0 }; ///< Retained depth in millimetres.
+    float loss { 0 }; ///< Local infiltration or drain capacity in millimetres per second.
+};
+
+/// @brief Simulate a local rain catchment.
+/// @details Each cell represents a half-metre square in row-major XZ order.
+/// Publish an immutable snapshot on the sky for visualisation.
+struct RainField {
+    static constexpr int side = 128; ///< Cells per edge.
+    static constexpr float spacing = .5f; ///< Cell width in metres.
+    glm::vec2 origin { 0 }; ///< Minimum XZ corner in world metres.
+    std::array<RainCell, side * side> cells { }; ///< Equal-area columns.
+
+    /// @brief Advance runoff by a quarter second with closed outer edges.
+    /// @details Transfer at most the available water to lower neighbours.
+    /// Reject invalid rates before changing the field.
+    /// @param rain Nonnegative input in millimetres per second.
+    /// @param evaporation Nonnegative drying rate in millimetres per second.
+    void advance(float rain, float evaporation);
+
+    /// @brief Query vertical shelter at a world position.
+    /// @details Points outside the field and on the upper surface are exposed.
+    /// @param point World position in metres.
+    /// @return True if the point is below an overhead barrier.
+    bool sheltered(glm::vec3 point) const;
+};
+
 /// @brief Override the authored sky during simulation.
 /// @details All values are unit fractions. Rain phase wraps once per second.
 struct Weather {
@@ -153,6 +186,7 @@ struct Surface {
     glm::vec2 amplitudes { 0 };
     /// Runtime offset in repeating texture coordinates for translucent vertices and procedural sky clouds.
     glm::vec2 drift { 0 };
+    std::shared_ptr<const RainField> rainField { }; ///< Optional local weather snapshot on the sky.
     std::optional<Weather> weather { }; ///< Runtime override for a registered sky only.
 
     /// @brief Compare surface snapshots.

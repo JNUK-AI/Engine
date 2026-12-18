@@ -1407,6 +1407,42 @@ TEST(Raster, DirectionalSky)
     EXPECT_EQ(renderer.pick(100, 100), 42u);
 }
 
+/// @brief Check local drainage and overhead cover.
+/// @details Use equal-area columns with one lower neighbour and a raised kerb.
+TEST(Raster, Runoff)
+{
+    RainField field;
+    for (RainCell& cell : field.cells)
+        cell.elevation = 10.12f;
+    RainCell& road = field.cells[0];
+    RainCell& gutter = field.cells[1];
+    road = { 10, 12, 3, 0 };
+    gutter.elevation = 9.99f;
+    EXPECT_TRUE(field.sheltered({ .25f, 11, .25f }));
+    EXPECT_FALSE(field.sheltered({ .25f, 12, .25f }));
+    EXPECT_FALSE(field.sheltered({ -.01f, 11, .25f }));
+    EXPECT_THROW(field.advance(-1, 0), std::invalid_argument);
+    EXPECT_EQ(road.water, 3);
+    field.advance(0, 0);
+    EXPECT_GT(gutter.water, 0);
+    EXPECT_NEAR(road.water + gutter.water, 3, .0001f);
+    EXPECT_EQ(field.cells[RainField::side].water, 0);
+    for (int i = 0; i < 60; ++i)
+        field.advance(0, 0);
+    EXPECT_NEAR(gutter.water, 3, .001f);
+    gutter.loss = 20;
+    field.advance(0, 0);
+    EXPECT_NEAR(gutter.water, 0, .00001f);
+    EXPECT_GE(road.water, 0);
+    field.cells.fill({ });
+    field.advance(2, .5f);
+    EXPECT_FLOAT_EQ(road.water, .375f);
+    EXPECT_THROW(field.advance(0, std::numeric_limits<float>::quiet_NaN()), std::invalid_argument);
+    EXPECT_FLOAT_EQ(road.water, .375f);
+    field.advance(0, 2);
+    EXPECT_EQ(road.water, 0);
+}
+
 /// @brief Check opt-in wet shading and animated precipitation.
 /// @details Compare the same material in dry and wet weather, then sample falling rain on an unlit sky.
 TEST(Raster, RainAndWetness)
@@ -1480,6 +1516,15 @@ TEST(Raster, RainAndWetness)
     EXPECT_NE(film, ground(0, 1, 0));
     EXPECT_EQ(ground(0, 1, 0), ground(0, 1, .23f));
     EXPECT_NE(ground(1, 1, 0), ground(1, 1, .23f));
+    auto field = std::make_shared<RainField>();
+    field->origin = { -32, -32 };
+    for (RainCell& cell : field->cells) {
+        cell.cover = 15; // Cover the full rain sampling distance even on upward rays.
+        cell.water = 2;
+    }
+    item.rainField = field;
+    EXPECT_EQ(bare, ground(0, 1, .23f));
+    EXPECT_EQ(ground(1, 1, 0), ground(1, 1, .23f));
     frame.draws.front().model = glm::mat4(1);
     item.details = excluded;
 
@@ -1502,6 +1547,8 @@ TEST(Raster, RainAndWetness)
                 pixels.push_back(renderer.pixel(x, y).r);
         return pixels;
     };
+    EXPECT_EQ(sample(0), sample(.17f));
+    item.rainField.reset();
     std::vector<int> first = sample(0);
     EXPECT_NE(first, sample(.17f));
     EXPECT_EQ(first, sample(0));

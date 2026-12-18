@@ -886,6 +886,8 @@ struct Renderer::Impl {
     GLuint visibilityTargets[2];
     /// Normal with depth, followed by visibility with depth and reflected tint.
     GLuint visibilityTextures[3];
+    GLuint rainTexture; ///< Local rain grid in XZ order.
+    std::weak_ptr<const RainField> uploadedRain; ///< Skip uploads of unchanged immutable snapshots.
     /// Allocated width in device pixels.
     int width { 0 };
     /// Allocated height in device pixels.
@@ -901,6 +903,7 @@ struct Renderer::Impl {
         glGenRenderbuffers(1, &depth);
         glGenFramebuffers(2, visibilityTargets);
         glGenTextures(3, visibilityTextures);
+        glGenTextures(1, &rainTexture);
     }
 
     /// @brief Release context-local targets.
@@ -913,6 +916,7 @@ struct Renderer::Impl {
         glDeleteRenderbuffers(1, &depth);
         glDeleteFramebuffers(2, visibilityTargets);
         glDeleteTextures(3, visibilityTextures);
+        glDeleteTextures(1, &rainTexture);
     }
 
     /// @brief Prepare the viewport and ambient visibility buffers.
@@ -1183,13 +1187,32 @@ struct Renderer::Impl {
         material.use();
         shadows.bind(material, !casters.empty());
         Weather weather;
+        std::shared_ptr<const RainField> field;
         for (const Draw& item : frame.draws) {
             const Surface& surface = item.surface;
             if (!surface.mesh || !surface.details || !surface.details->skyLayer)
                 continue;
             Weather sky = surface.weather.value_or(Weather { surface.details->cloudCover });
-            if (sky.cloudCover >= weather.cloudCover)
+            if (sky.cloudCover >= weather.cloudCover) {
                 weather = sky;
+                field = surface.rainField;
+            }
+        }
+        glUniform1i(material.location("rainGrid"), detailUnit + 4);
+        glUniform1i(material.location("hasRainGrid"), field != nullptr);
+        if (field) {
+            glActiveTexture(GL_TEXTURE0 + detailUnit + 4);
+            glBindTexture(GL_TEXTURE_2D, rainTexture);
+            if (uploadedRain.lock() != field) {
+                static_assert(sizeof(RainCell) == 4 * sizeof(float));
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, RainField::side, RainField::side, 0, GL_RGBA, GL_FLOAT, field->cells.data());
+                uploadedRain = field;
+            }
+            material.set("rainOrigin", glm::vec3(field->origin, 1.f / RainField::spacing));
         }
         glUniform1f(material.location("cloudCover"), std::min(weather.cloudCover, 1.f));
         material.set("precipitation", glm::clamp(glm::vec3(weather.rain, weather.wetness, weather.phase), 0.f, 1.f));
@@ -1218,6 +1241,8 @@ struct Renderer::Impl {
         glUniform1i(material.location("detailMaps"), detailUnit);
         drawSurfaces(frame, view);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glActiveTexture(GL_TEXTURE0 + detailUnit + 4);
+        glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0 + detailUnit + 3);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0 + detailUnit + 2);

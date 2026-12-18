@@ -308,6 +308,10 @@ package EngineDesign {
                on shallow slopes as water accumulates. Animate local splash
                highlights and expanding ripples only in rain. Preserve picking
                and dry defaults.
+               A local half-metre rain grid shall conserve water between
+               neighbours, move it down hydraulic gradients and subtract
+               configured losses without negative depths. Overhead cover
+               shall reject rain below it while leaving its top exposed.
                Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
                Selected finishes shall reflect a registered panoramic environment
@@ -618,6 +622,8 @@ package EngineDesign {
                overcast lighting, animated rain, wet and dry pixels and picking.
                Compare pooled and unpooled surfaces and change rain phase
                below the nearest airborne streak. Verify still pools after rain.
+               Check runoff mass, kerb barriers, sink losses, shelter
+               heights and dry fragments below a cover plane.
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour and invalid layer indices.
                Verify reflected panorama colour and layer isolation with fixed geometry.

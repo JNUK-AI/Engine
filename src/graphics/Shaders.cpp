@@ -264,6 +264,9 @@ uniform bool translucent;
 uniform vec3 sun;
 uniform float cloudCover;
 uniform uint wetLayers, puddleLayers;
+uniform sampler2D rainGrid;
+uniform bool hasRainGrid;
+uniform vec3 rainOrigin;
 uniform vec3 precipitation; // Rain, retained water and repeating phase.
 uniform vec2 drift;
 const vec3 horizon = vec3(.78,.81,.84);
@@ -558,14 +561,32 @@ vec3 clouds(vec3 ray, vec3 clearSky)
     vec3 sky = mix(clearSky,deck,opacity);
     return mix(sky * (1.0 - .22*precipitation.x),horizon,smoothstep(0.0,.5,cloudCover) * exp(-6.0 * elevation));
 }
+/// @brief Look up vertical cover and smoothed water depth.
+/// @details Fetch the barrier without interpolation so roof edges stay sharp.
+/// Blend back to the global wetness near the edge of the local simulation.
+/// @param p World position in metres.
+/// @return Exposure, water depth in millimetres and local simulation weight.
+vec3 rainAt(vec3 p)
+{
+    vec3 openAir = vec3(1,0,0);
+    if (!hasRainGrid) return openAir;
+    vec2 cell = (p.xz-rainOrigin.xy)*rainOrigin.z;
+    vec2 size = vec2(textureSize(rainGrid,0));
+    float edge = min(min(cell.x,cell.y),min(size.x-cell.x,size.y-cell.y));
+    if (edge <= 0.0) return openAir;
+    float cover = texelFetch(rainGrid,ivec2(cell),0).y;
+    float depth = textureLod(rainGrid,cell/size,0.0).z;
+    return vec3(step(cover,p.y+.05),depth,smoothstep(0.0,12.0,edge));
+}
 /// @brief Sample wind-slanted streaks on parallel vertical planes.
 /// @details Intersect the eye ray with the next four world-space planes. Fade
 /// nearby streaks and stop at the visible surface so distant rain stays behind it.
 /// @param origin Eye position in the local plane basis, in metres.
 /// @param ray Unit direction in the same basis.
 /// @param distanceLimit Distance to the visible surface in metres.
+/// @param swapped Whether the plane basis exchanges world X and Z.
 /// @return Accumulated streak coverage.
-float rainPlanes(vec3 origin, vec3 ray, float distanceLimit)
+float rainPlanes(vec3 origin, vec3 ray, float distanceLimit, bool swapped)
 {
     if (abs(ray.z) < .08) return 0.0;
     float side = sign(ray.z);
@@ -582,6 +603,10 @@ float rainPlanes(vec3 origin, vec3 ray, float distanceLimit)
         float y = abs(fract(fall + cloudHash(cell+3.1)) - .5);
         float x = abs(fract(column) - (.12 + .76 * seed));
         float streak = (1.0-smoothstep(.0,.045,y)) * (1.0-smoothstep(.0,.012+.006*t,x));
+        if (streak > 0.0) {
+            vec3 point = origin + t*ray;
+            streak *= rainAt(swapped ? point.zyx : point).x;
+        }
         total += streak * smoothstep(.4,1.8,t) * (1.0-smoothstep(6.0,16.0,t));
     }
     return total;
@@ -595,7 +620,7 @@ vec3 rainfall(vec3 background)
     if (precipitation.x <= 0.0) return background;
     vec3 ray = normalize(world-eye);
     float limit = length(world-eye);
-    float amount = rainPlanes(eye,ray,limit) + rainPlanes(eye.zyx,ray.zyx,limit);
+    float amount = rainPlanes(eye,ray,limit,false) + rainPlanes(eye.zyx,ray.zyx,limit,true);
     return mix(background,vec3(.79,.86,.93),min(.65,amount*.54*precipitation.x));
 }
 /// @brief Shade a visible fragment and write its picking identity.
@@ -681,22 +706,29 @@ void main()
         }
         float film = 0.0, puddle = 0.0;
         vec2 ripple = vec2(0);
-        if (precipitation.y > 0.0 && layerIndex <= 32u && (wetLayers & (1u << (layerIndex-1u))) != 0u) {
+        bool receivesRain = layerIndex <= 32u && (wetLayers & (1u << (layerIndex-1u))) != 0u;
+        vec3 localRain = receivesRain ? rainAt(world) : vec3(0);
+        // Drained asphalt retains a thin damp film while standing water moves on.
+        float retained = max(.78*precipitation.y,smoothstep(0.0,.25,localRain.y));
+        float wetness = localRain.x * mix(precipitation.y,retained,localRain.z);
+        if (wetness > 0.0) {
             // Vary film thickness in world metres across boundaries between streamed tiles.
             vec2 patchUV = world.xz * vec2(.82,1.27);
             float pool = .55*weatherNoise(patchUV) + .3*weatherNoise(patchUV*3.7) + .15*weatherNoise(patchUV*11.3);
             pool = mix(pool,.5,smoothstep(15.0,45.0,depth));
-            film = precipitation.y * (.48 + .52*smoothstep(.34,.64,pool));
-            base *= 1.0 - .76*precipitation.y;
+            film = wetness * (.48 + .52*smoothstep(.34,.64,pool));
+            base *= 1.0 - .76*wetness;
             matte = mix(matte,.065,film);
             slopes *= 1.0 - .85*film;
             if ((puddleLayers & (1u << (layerIndex-1u))) != 0u && geometric.y > .9) {
                 float flatness = smoothstep(.975,.999,geometric.y);
-                float threshold = .99 - .40 * precipitation.y;
+                float threshold = .99 - .40 * wetness;
                 float basin = pool + .065*(weatherNoise(patchUV*22.0)-.5);
-                puddle = flatness * smoothstep(.3,.9,precipitation.y)
+                puddle = flatness * smoothstep(.3,.9,wetness)
                        * smoothstep(threshold-.024,threshold+.024,basin)
                        * (1.0-smoothstep(15.0,35.0,depth));
+                float standing = smoothstep(.45,1.4,localRain.y + (basin-.5)*.75);
+                puddle = mix(puddle,flatness*standing,localRain.z);
                 matte = mix(matte,.045,puddle);
                 base *= 1.0 - .48*puddle;
                 slopes *= 1.0 - .97*puddle;
