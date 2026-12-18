@@ -53,6 +53,11 @@ void main()
 constexpr auto meshVertex = R"glsl(#version 330 core
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
+layout(location=2) in vec3 tint;
+layout(location=3) in float unlit;
+layout(location=4) in float opacity;
+out vec4 paint;
+out float coverage;
 uniform mat4 model;
 uniform mat4 vp;
 out vec3 world;
@@ -60,6 +65,8 @@ out vec3 direction;
 void main()
 {
     vec4 p = model * vec4(position, 1);
+    paint = vec4(tint, unlit);
+    coverage = opacity;
     world = p.xyz;
     direction = transpose(inverse(mat3(model))) * normal;
     gl_Position = vp * p;
@@ -68,6 +75,8 @@ void main()
 
 /// Studio key, sky fill and up to eight point lights in linear space.
 constexpr auto meshFragment = R"glsl(#version 330 core
+in vec4 paint;
+in float coverage;
 in vec3 world;
 in vec3 direction;
 layout(location=0) out vec4 color;
@@ -90,10 +99,12 @@ vec3 shade(vec3 n, vec3 v, vec3 l, vec3 base)
 }
 void main()
 {
+    if (coverage <= 0.0) discard;
     vec3 n = normalize(direction);
     vec3 v = normalize(eye - world);
     if (dot(n,v) < 0.0) n = -n;
-    vec3 base = pow(albedo, vec3(2.2));
+    vec3 pigment = albedo * paint.rgb;
+    vec3 base = pow(pigment, vec3(2.2));
     vec3 lit = base * (.32 + .13 * n.y);
     lit += shade(n, v, normalize(vec3(.5, .9, .4)), base) * 1.35;
     for (int i = 0; i < lightCount; ++i) {
@@ -102,9 +113,18 @@ void main()
         lit += energies[i] * shade(n,v,r * inversesqrt(d),base) / d;
     }
     vec3 mapped = pow(lit / (lit + vec3(.75)), vec3(1.0 / 2.2));
+    if (coverage < 1.0) {
+        // Analytic studio reflection. Grazing angles favour reflected light
+        // while the authored opacity still controls background visibility.
+        vec3 ray = reflect(-v, n);
+        vec3 sky = mix(vec3(.12,.19,.25), vec3(.8,.91,1), smoothstep(-.18,.13,ray.y));
+        float grazing = pow(1.0 - clamp(dot(n,v), 0.0, 1.0), 5.0);
+        mapped = mix(mapped, sky, (1.0 - coverage) * mix(.42, 1.0, grazing));
+    }
+    mapped = mix(mapped, pigment, paint.a);
     if (id == selected)
         mapped = mix(mapped, vec3(.26,.96,.79), .10 + .55 * pow(1.0 - max(dot(n,v), 0.0), 3.0));
-    color = vec4(mapped,1);
+    color = vec4(mapped, coverage);
     identity = id;
 }
 )glsl";

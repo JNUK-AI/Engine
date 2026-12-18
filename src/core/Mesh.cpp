@@ -158,6 +158,11 @@ void Registry::addMesh(std::string key, Mesh mesh)
     if (key.empty() || !mesh || mesh->empty() || mesh->size() % 3)
         throw std::invalid_argument("Expected a named triangle list");
     for (const auto& vertex : *mesh) {
+        glm::vec4 paint(vertex.tint, vertex.unlit);
+        if (!glm::all(glm::greaterThanEqual(paint, glm::vec4(0))) || !glm::all(glm::lessThanEqual(paint, glm::vec4(1))))
+            throw std::invalid_argument("Invalid vertex colour");
+        if (!(vertex.opacity >= 0 && vertex.opacity <= 1))
+            throw std::invalid_argument("Invalid vertex opacity");
         float length = glm::length(vertex.normal);
         if (!std::isfinite(glm::length(vertex.position)) || !std::isfinite(length) || length < .0001f)
             throw std::invalid_argument("Invalid vertex");

@@ -14,11 +14,17 @@ Select an object, choose **Add component → Pulse**, then play. A project that 
 
 | Extension point | Contract |
 |---|---|
-| `addMesh(key, mesh)` | Supply a shared immutable triangle list with finite object-space positions and nonzero normals. The key appears in the creation palette and geometry selector |
-| `addBehaviour(key, defaults, callback)` | Each attachment gets its own copy of the callback. Named floats become inspector fields and are persisted in the project |
+| `addMesh(key, mesh)` | Supply a shared immutable triangle list with finite object-space positions and nonzero normals. Optional vertex RGB tint, unlit weight and opacity must be in [0, 1]. The defaults give an opaque, lit surface with white tint. The key appears in the creation palette and geometry selector |
+| `addBehaviour(key, defaults, callback, mouseMode)` | Each attachment gets its own copy of the callback. Named floats become inspector fields and are persisted in the project |
 | `addSystem(key, callback)` | Each session gets one copy of the callback. Registration order defines execution order. A system receives the whole runtime world before entity dispatch |
 
 Choose unique, stable keys and avoid the editor creation labels Empty, Camera and Point light. Persisted parameter names are part of the file contract. The loader supplies defaults for newly added settings and rejects unknown keys. A module should capture owned state by value. A shared pointer or reference captured in a callback shares its target across copies.
+
+## Translucent meshes
+
+Set `Vertex::opacity` in the registered triangle list. A mesh can mix opaque frames with translucent panes. The renderer interpolates opacity and blends colour over the scene. Lit translucent surfaces have a view-dependent studio sky reflection. Use `unlit = 1` for the tinted colour alone. Zero opacity leaves the scene and picking unchanged. Otherwise the nearest visible surface receives the pick.
+
+Use one sheet for thin glass. Triangles render from both sides. Overlapping transparent triangles are sorted by centre depth, so split large or intersecting faces where their depth order changes. See the [bridge panes](../projects/Courageous/Geometry.h) for an example.
 
 ## Tick order and lifetime
 
@@ -28,7 +34,9 @@ Choose unique, stable keys and avoid the editor creation labels Empty, Camera an
 4. Visible entities dispatch in ID order, then attachment order. A behaviour receives its own entity, a parameter snapshot and the step. Use systems for changes that span entities.
 5. Host code extracts a frame. Stop releases the runtime world, systems and callbacks. The editor's document and undo history survive.
 
-`Step::input` is dimensionless and uses world axes. To move at a speed in metres per second, multiply input by speed and `Step::seconds`, then apply `step.worldToParent` to the resulting displacement before adding it to the local position. The matrix is the identity for root entities and world systems. [Move](../extensions/Project.cpp) shows this conversion.
+`Step::controls.look` gives angular displacement in degrees right and up. The desktop samples arrow keys and mouse movement. The optional fourth argument to `addBehaviour` defaults to `MouseMode::Free` for right-button drag. Pass `MouseMode::Relative` to capture the mouse automatically when the behaviour is attached to the first visible camera. Both hosts release the pointer on pause, stop or loss of focus. Custom desktop loops should forward SDL events to `Desktop::handleEvent` before calling `Desktop::controls` once per frame. `advance` accumulates rotation across frames shorter than a tick and splits it across the ticks it executes. Pause clears any pending rotation. `step` takes the rotation for one tick. Shift sets `Step::controls.fast`. The [carrier project](../projects/Courageous/README.md) uses those controls and treats X and Z as relative to the walker's heading.
+
+`Step::input` is dimensionless. Move uses world axes. To move at a speed in metres per second, multiply input by speed and `Step::seconds`, then apply `step.worldToParent` to the resulting displacement before adding it to the local position. The matrix is the identity for root entities and world systems. [Move](../extensions/Project.cpp) shows this conversion.
 
 `Simulation::play` resumes a paused session. Calling it while already running throws `std::logic_error`. Call `stop()` before starting again from a fresh copy. Do not retain references into a world across edits, session restarts or history operations. Throwing from a normal preview tick stops preview and surfaces the error in the editor. Native extensions run in the same process as the host.
 

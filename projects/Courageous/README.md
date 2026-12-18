@@ -1,0 +1,68 @@
+# HMS Courageous, September 1939
+
+Explore the converted aircraft carrier on foot. Each Engine unit represents one metre. You start facing the bow from the flight deck with the starboard island ahead to your right. This is a static reconstruction with a first-person walking simulation. The ship, aircraft, guns and lifts stay in place.
+
+## Start the walkthrough
+
+Run these commands from the Engine root. The dedicated preset builds the usual hosts with the [ship extension](Courageous.cpp). The standard editor stays empty and its default registry has no ship components.
+
+```sh
+cmake --preset courageous
+cmake --build --preset courageous --target player editor
+./build/courageous/player projects/Courageous/Courageous.world
+```
+
+For an exterior view and editing, use the matching editor. Select **Courageous hull**, press **F** and scroll in. Hold Alt and drag with the left button to orbit. Press **F5** to walk and **F5** again to return to editing.
+
+```sh
+./build/courageous/editor projects/Courageous/Courageous.world
+```
+
+The focused window captures the mouse automatically during Play. Pause, stop or switch windows to release the pointer. Resuming Play in the focused window captures it again.
+
+| Control | Effect |
+|---|---|
+| W / S | Walk forwards or backwards at 1.5 m/s |
+| A / D | Sidestep left or right |
+| Mouse movement or arrow keys | Look around without holding a button. Looking up or down leaves your feet on the deck |
+| Hold Shift | Travel at 4 m/s |
+| Space in the player, F6 in the editor | Pause or resume |
+| Esc | Exit the player or stop the editor preview |
+
+## Find your way
+
+* **Below decks** — From the starting position, sidestep left six metres (hold A for about four seconds). Line up between the brass rails marked **HANGARS** and walk forward. Each flight descends automatically. Stop on the first landing for the upper hangar or continue straight down **LOWER** and **MESS**. To go back, turn round or walk backwards up the steps.
+* **Portholes** — At the foot of the first flight, turn left and approach the brass-rimmed porthole. Both hangar galleries and the outer passages on the crew deck have glazed openings on both sides of the ship. The smaller crew-deck portholes run through the lining and the hull, so stand close and look straight out. Some views include the boats or gun platforms.
+* **Aircraft and bow** — Turn right at the first landing and pass through the opening marked **UPPER**. A parked Swordfish spans most of the hangar. The side galleries let you bypass it. Head forward and go through the large opening at the end of the upper hangar to reach the former flying-off deck.
+* **Crew spaces** — From the bottom landing keep going forward about 11 metres, then turn right into the first cross-passage. Follow it to the centre aisle. The port doors lead to the berths, the starboard doors to the mess tables.
+* **Island** — From the start, walk forward past the parked aircraft on its left. Turn right towards the island. Stand close to a brass-rimmed porthole between the two closed doors and look straight across to see daylight through the opposite pane. There are 18 glazed portholes on each side of the island.
+* **Bridge** — Follow the inboard face of the island forward to the steps by the **BRIDGE** sign. Climb towards the bow to reach the helm, telegraphs and chart table. The wheelhouse has eight glazed windows across the front and eight on each side. The tint, seals and brass catches are illustrative.
+
+A second port stair run starts 60 m forward of the first. Both lead down three levels. For repeatable tests with the [model tools](../../docs/ModelControl.md), step 240 ticks with `movement: [-1,0,0]`, then 800 ticks with `movement: [0,0,-1]` in batches of at most 300. The camera reaches the first landing at approximately (−10, −3.53, 20) metres.
+
+## Dimensions and historical limits
+
+The [layout](Layout.h) uses the converted hull dimensions. Tests measure the generated meshes independently. The precision below records the model inputs and unit conversions. It does not establish the precision of the historical drawings.
+
+| Feature | Model | Basis |
+|---|---|---|
+| Length overall and beam at the waterline | 239.8014 m × 27.5844 m | 786 ft 9 in × 90 ft 6 in in the [converted class particulars](https://en.wikipedia.org/wiki/Courageous-class_aircraft_carrier#Description) |
+| Main flight deck | 175.5648 m × 28.0416 m | Working estimate of 576 × 92 ft, using [the comparison with Furious](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS) and [her stated dimensions](https://en.wikipedia.org/wiki/Courageous-class_aircraft_carrier#Conversions). [Navypedia](https://www.navypedia.org/ships/uk/brit_cv1_courageous.htm) lists 161.5 × 27.9 m instead |
+| Two hangar floors | 167.64 m × 15.24 m each | [550 ft length](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS) and [approximately 15.2 m width](https://www.navypedia.org/ships/uk/brit_cv1_courageous.htm). Modelled with 4.88 m under the slab, less beneath beams and fittings, based on the [16 ft account](https://en.wikipedia.org/wiki/Courageous-class_aircraft_carrier#Conversions) |
+| Two aircraft lifts | 14.0208 m × 14.6304 m | [46 × 48 ft](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS), shown flush with the flight deck. The [Australian War Memorial photograph record](https://www.awm.gov.au/collection/302342) locates the forward lift alongside the island |
+| Swordfish | 13.87 m upper wingspan | [Swordfish dimensions](https://www.aviatorsdatabase.com/wp-content/uploads/2013/07/Fairey-Swordfish-Biplane.pdf#page=3). Seven static aircraft provide scale. The [September air group](https://en.wikipedia.org/wiki/HMS_Courageous_(50)#Second_World_War_and_sinking) carried 24 |
+
+The carrier has a starboard island, transverse arresting wires, two catapult tracks and an inactive forward flying-off deck, consistent with [the class refit history](https://uboat.net/allies/warships/class.html?ID=98&navy=HMS). The outline, freeboard, flat flight deck, fittings, colours, lighting, well locations, gallery doors and rooms are interpretations. The deck hump and rounded ends are omitted. The bridge and crew spaces are representative. No complete 1939 as-fitted interior plan was available for this build. The [Greenwich plan catalogue](https://www.rmg.co.uk/collections/objects/rmgc-object-47732) is a lead for future measurement. Machinery spaces, magazines and other spaces below the crew deck are outside the walking route.
+
+## Development
+
+The [sign lettering](Lettering.h) uses original, proportionally spaced capitals and arrows. The outlines, including the curved strokes, share a single plane with the background of each board. The type is illustrative and needs no installed fonts.
+
+The [world file](Courageous.world) assembles the camera, registered meshes and eight lights. The [geometry helpers](Geometry.h) group triangles by assembly. [Decks](Decks.h), [exterior](Exterior.h) and [aircraft](Aircraft.h) supply the shapes and collision footprints. The [porthole rows](Portholes.h) align the glazing with openings in the walls and hull. The ship uses +X to starboard, −Z forward, Y = 0 at flight deck level. The walker has a 1.65 m eye height and a nominal 0.30 m radius. The stairs use a continuous walking slope over individual visible treads. Large obstacles have simplified footprints. Small fittings are decorative.
+
+Navigation uses the fixed ship layout in the extension. Moving or hiding a mesh in the editor does not move its collision boundary. Keep the root camera and ship assemblies aligned and change the layout in source when moving structures. Rebuild the courageous preset after changes. The [DeckWalk tests](../../tests/CourageousTests.cpp) also run in the default dev build.
+
+```sh
+cmake --build --preset dev --target core_tests
+./build/dev/core_tests --gtest_filter='DeckWalk.*'
+```

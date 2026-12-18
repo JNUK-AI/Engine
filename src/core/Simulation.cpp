@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 namespace Engine {
-void Registry::addBehaviour(std::string key, Parameters defaults, Tick tick)
+void Registry::addBehaviour(std::string key, Parameters defaults, Tick tick, MouseMode mode)
 {
     for (auto& [name, value] : defaults) {
         if (name.empty() || !std::isfinite(value))
@@ -12,6 +12,20 @@ void Registry::addBehaviour(std::string key, Parameters defaults, Tick tick)
     }
     if (key.empty() || !tick || !m_behaviours.try_emplace(key, std::move(defaults), std::move(tick)).second)
         throw std::invalid_argument("Invalid or duplicate behaviour: " + key);
+    if (mode == MouseMode::Relative)
+        m_mouseLookBehaviours.insert(std::move(key));
+}
+
+bool Registry::wantsMouseLook(const World& world) const
+{
+    if (m_mouseLookBehaviours.empty())
+        return false;
+    // Match extract() even if a system switches cameras while running.
+    for (const auto& [id, entity] : world.entities()) {
+        if (entity.camera && world.visible(id))
+            return std::ranges::any_of(entity.scripts, [&](const Script& script) { return m_mouseLookBehaviours.contains(script.key); });
+    }
+    return false;
 }
 
 void Registry::addSystem(std::string key, System system)
@@ -69,7 +83,7 @@ void Simulation::stop()
     *this = Simulation();
 }
 
-void Simulation::advance(double seconds, glm::vec3 input)
+void Simulation::advance(double seconds, glm::vec3 input, Controls controls)
 {
     if (!active() || paused() || !std::isfinite(seconds) || seconds <= 0)
         return;
@@ -80,19 +94,24 @@ void Simulation::advance(double seconds, glm::vec3 input)
     m_fractionalTicks += std::min(seconds / Step::seconds, double(maxSteps));
     int ticks = std::min(maxSteps, int(std::floor(m_fractionalTicks + tolerance)));
     m_fractionalTicks = std::max(0., m_fractionalTicks - ticks);
+    m_pendingLook += controls.look;
+    if (!ticks)
+        return;
+    controls.look = m_pendingLook / float(ticks);
+    m_pendingLook = { };
     for (int i = 0; i < ticks; ++i)
-        update(input);
+        update(input, controls);
 }
 
-void Simulation::step(glm::vec3 input)
+void Simulation::step(glm::vec3 input, Controls controls)
 {
     if (paused())
-        update(input);
+        update(input, controls);
 }
 
-void Simulation::update(glm::vec3 input)
+void Simulation::update(glm::vec3 input, Controls controls)
 {
-    Step tick { input, m_ticks * Step::seconds };
+    Step tick { input, m_ticks * Step::seconds, glm::mat3(1), controls };
     for (auto& system : m_systems)
         system(*m_world, tick);
     bind();

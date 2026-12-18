@@ -296,3 +296,22 @@ TEST(ModelProtocol, RejectsDeepOrOversizedRequestsAndRecovers)
     EXPECT_EQ(Json::parse(client.server.request(std::string(ModelControl::maxRequest + 1, ' ')))["error"]["code"], -32600);
     EXPECT_EQ(client.request("ping")["result"], Json::object());
 }
+
+TEST(ModelPreview, LookAndFastApplyOnlyToSteppedInput)
+{
+    Client client;
+    client.connect();
+    for (auto action : { "play", "pause", "stop" })
+        EXPECT_TRUE(client.call("engine_preview", { { "action", action }, { "fast", true } })["isError"]);
+    for (auto bad : { Json::array({ 1 }), Json::array({ 0, 181 }), Json::array({ "x", 0 }) })
+        EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "look", bad } })["isError"]);
+    EXPECT_FALSE(client.simulation.active());
+    glm::vec2 look { 0 };
+    client.registry.addSystem("Observe", [&](World&, const Step& step) {
+        EXPECT_TRUE(step.controls.fast);
+        look += step.controls.look;
+    });
+    client.success("engine_preview", { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "fast", true } });
+    EXPECT_EQ(look, glm::vec2(6, -8));
+    EXPECT_TRUE(client.simulation.paused());
+}

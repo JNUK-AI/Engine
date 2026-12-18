@@ -62,6 +62,98 @@ TEST(Raster, GridHasNoIdentityAndPickingUsesTopLeft)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+TEST(Raster, TranslucentLayersBlendAndPickInDepthOrder)
+{
+    Desktop desktop("Transparency test", true);
+    Renderer renderer;
+    Registry registry;
+    World world;
+    auto layer = [&](const char* name, std::vector<Vertex> vertices) {
+        registry.addMesh(name, std::make_shared<const std::vector<Vertex>>(std::move(vertices)));
+        auto id = world.create(name);
+        world.at(id).surface = registry.surface(name);
+        world.at(id).surface->color = glm::vec3(1);
+        return id;
+    };
+    auto triangle = [](float z, glm::vec3 tint, float opacity) {
+        std::vector<Vertex> vertices;
+        for (auto point : { glm::vec3(-1, -1, z), glm::vec3(1, -1, z), glm::vec3(0, 1, z) })
+            vertices.push_back({ point, { 0, 0, 1 }, tint, 1, opacity });
+        return vertices;
+    };
+    // The front and back of one mesh straddle a second entity. At the
+    // centre, interpolated half red over half green over blue is 2:1:1.
+    auto red = triangle(0, { 1, 0, 0 }, .5f);
+    red[0].opacity = 0;
+    red[1].opacity = 1;
+    auto blue = triangle(-2, { 0, 0, 1 }, 1);
+    red.insert(red.end(), blue.begin(), blue.end());
+    auto pane = layer("Pane and backing", red);
+    auto middle = layer("Middle", triangle(0, { 0, 1, 0 }, .5f));
+    world.at(middle).transform.position.z = -1;
+    auto invisible = layer("Invisible", triangle(1, { 1, 1, 1 }, 0));
+
+    View view;
+    view.eye = { 0, 0, 4 };
+    auto frame = extract(world, view);
+    for (int size : { 101, 151 }) {
+        int c = size / 2;
+        renderer.render(frame, size, size);
+        auto pixel = renderer.pixel(c, c);
+        EXPECT_NEAR(pixel.r, 128, 1);
+        EXPECT_NEAR(pixel.g, 64, 1);
+        EXPECT_NEAR(pixel.b, 64, 1);
+        EXPECT_EQ(pixel.a, 255);
+        EXPECT_LT(renderer.pixel(c - 6, c).r, renderer.pixel(c + 6, c).r);
+        EXPECT_EQ(renderer.pick(c, c), pane);
+        std::swap(frame.draws[0], frame.draws[1]);
+    }
+    frame.view.eye.z = -4;
+    renderer.render(frame, 101, 101);
+    EXPECT_EQ(renderer.pixel(50, 50), glm::u8vec4(0, 0, 255, 255));
+    EXPECT_EQ(renderer.pick(50, 50), pane);
+    world.erase(pane);
+    world.erase(middle);
+    renderer.render(extract(world, view), 101, 101);
+    EXPECT_EQ(renderer.pick(50, 50), 0u);
+    auto background = renderer.pixel(50, 50);
+    world.erase(invisible);
+    renderer.render(extract(world, view), 101, 101);
+    EXPECT_EQ(renderer.pixel(50, 50), background);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST(Raster, LitPaneReflectsTheSkyFromBothSides)
+{
+    Desktop desktop("Glass test", true);
+    Renderer renderer;
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    for (auto& v : *mesh)
+        v.opacity = .4f;
+    registry.addMesh("Glass", mesh);
+    World world;
+    auto pane = world.create("Glass");
+    world.at(pane).surface = registry.surface("Glass");
+    world.at(pane).surface->color = glm::vec3(.1f);
+    world.at(pane).transform.rotation.x = 90;
+    for (float side : { -1.f, 1.f }) {
+        auto sample = [&](float height) {
+            View view;
+            view.eye = { 0, height, side * 2 };
+            // Subtract the background contribution at this camera angle.
+            renderer.render(extract(World(), view), 101, 101);
+            auto background = renderer.pixel(50, 50);
+            renderer.render(extract(world, view), 101, 101);
+            EXPECT_EQ(renderer.pick(50, 50), pane);
+            return renderer.pixel(50, 50).b - .6f * background.b;
+        };
+        auto sky = sample(-1);
+        auto ground = sample(1);
+        EXPECT_GT(sky, ground + 5);
+    }
+}
+
 TEST(Modules, LinkedProjectModuleCanMoveAndSpin)
 {
     Registry registry;
@@ -135,4 +227,117 @@ TEST(Raster, AdditionalPointLightChangesTheVisibleMaterial)
     EXPECT_EQ(after.b, before.b);
     EXPECT_EQ(renderer.pick(50, 50), id);
     EXPECT_THROW(renderer.render({ }, 0, 10), std::invalid_argument);
+}
+
+TEST(Raster, RegisteredTintsInterpolateAndUnlitIgnoresLight)
+{
+    Desktop desktop("Tint test", true);
+    Renderer renderer;
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Cube"));
+    for (auto& v : *mesh) {
+        v.tint = v.position.x < 0 ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+        v.unlit = 1;
+    }
+    registry.addMesh("Two tone", mesh);
+    World world;
+    auto id = world.create("tinted");
+    auto& box = world.at(id);
+    box.surface = registry.surface("Two tone");
+    box.surface->color = { 1, 1, .5f };
+    View view;
+    view.eye = { 0, 0, 2 };
+    renderer.render(extract(world, view), 101, 101);
+    auto middle = renderer.pixel(50, 50);
+    EXPECT_NEAR(middle.r, 128, 1);
+    EXPECT_EQ(middle.g, 0);
+    EXPECT_NEAR(middle.b, 64, 1);
+    EXPECT_GT(renderer.pixel(30, 50).r, renderer.pixel(70, 50).r);
+    auto lamp = world.create("lamp");
+    world.at(lamp).light = Light { };
+    world.at(lamp).transform.position.z = 1;
+    renderer.render(extract(world, view), 101, 101);
+    EXPECT_EQ(renderer.pixel(50, 50), middle);
+}
+
+TEST(MouseLook, CapturesMotionWithoutButtonsAndReleasesOnPauseStopAndFocusLoss)
+{
+    Desktop desktop("Mouse look", true);
+    Registry registry;
+    registry.addBehaviour("Look", { }, [](Entity& e, const Parameters&, const Step& tick) {
+        e.transform.rotation.y -= tick.controls.look.x;
+        e.transform.rotation.x += tick.controls.look.y; }, MouseMode::Relative);
+    World world;
+    auto id = world.create("walker");
+    world.at(id).camera = Lens { };
+    world.at(id).scripts.push_back(registry.script("Look"));
+    Simulation session;
+    auto sample = [&] { return desktop.controls(Step::seconds, registry, session); };
+    auto focus = [&](bool focused) {
+        SDL_Event event { };
+        event.type = SDL_WINDOWEVENT;
+        event.window.event = focused ? SDL_WINDOWEVENT_FOCUS_GAINED : SDL_WINDOWEVENT_FOCUS_LOST;
+        desktop.handleEvent(event);
+    };
+    auto move = [&] {
+        SDL_Event event { };
+        event.type = SDL_MOUSEMOTION;
+        event.motion.xrel = 25;
+        event.motion.yrel = -50;
+        desktop.handleEvent(event);
+    };
+
+    focus(true);
+    move();
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_FALSE(desktop.mouseLook());
+    session.play(world, registry);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_TRUE(desktop.mouseLook());
+    EXPECT_TRUE(SDL_GetRelativeMouseMode());
+    move();
+    move();
+    session.advance(Step::seconds, { }, sample());
+    EXPECT_EQ(session.world().at(id).transform.rotation, glm::vec3(16, -8, 0));
+    EXPECT_EQ(sample().look, glm::vec2(0));
+
+    move();
+    session.pause(true);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_FALSE(desktop.mouseLook());
+    EXPECT_FALSE(SDL_GetRelativeMouseMode());
+    move();
+    session.pause(false);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_TRUE(desktop.mouseLook());
+    move();
+    focus(false);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_FALSE(desktop.mouseLook());
+    move();
+    focus(true);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_TRUE(desktop.mouseLook());
+    session.stop();
+    sample();
+    EXPECT_FALSE(desktop.mouseLook());
+    EXPECT_FALSE(SDL_GetRelativeMouseMode());
+}
+
+TEST(MouseLook, OnlyTheFirstVisibleCameraMayRequestCapture)
+{
+    Registry registry;
+    registry.addBehaviour("Look", { }, [](Entity&, const Parameters&, const Step&) { }, MouseMode::Relative);
+    World world;
+    auto free = world.create("free camera");
+    world.at(free).camera = Lens { };
+    auto walker = world.create("walker");
+    world.at(walker).scripts.push_back(registry.script("Look"));
+    EXPECT_FALSE(registry.wantsMouseLook(world));
+    world.at(walker).camera = Lens { };
+    EXPECT_FALSE(registry.wantsMouseLook(world));
+    world.at(free).enabled = false;
+    EXPECT_TRUE(registry.wantsMouseLook(world));
+    ASSERT_TRUE(world.reparent(walker, free));
+    EXPECT_FALSE(registry.wantsMouseLook(world));
 }

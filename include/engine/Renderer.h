@@ -7,9 +7,11 @@ class Renderer {
 public:
     Renderer();
     ~Renderer();
-    /// Render opaque geometry, optionally with a non-pickable editor grid.
+    /// Draw opaque geometry and blend translucent triangles by descending
+    /// camera-space centre depth. Intersecting layers may require subdivision.
     void render(const Frame&, int width, int height, bool grid = false, Id selected = 0);
-    /// Query the most recent frame in top-left pixel coordinates. Zero means background.
+    /// Query the nearest nonzero-opacity surface in top-left pixel coordinates.
+    /// Background and the optional editor grid return zero.
     Id pick(int x, int y) const;
     /// Read one display-encoded colour for diagnostics and tests.
     glm::u8vec4 pixel(int x, int y) const;

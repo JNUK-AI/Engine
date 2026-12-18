@@ -74,10 +74,15 @@ package EngineDesign {
         item entities : Entity[0..*];
     }
     item def InputSample {
-        doc /* Dimensionless input along the world X, Y and Z axes. The desktop
-               and MCP supply a vector of length at most one. All fixed ticks
-               in one call to advance receive the same sample. */
+        doc /* Movement axes of length at most one. Move uses world axes.
+               A first-person controller may interpret X and Z relative to heading.
+               Look is angular displacement to the right and up, in that order.
+               Fast requests accelerated travel from supporting controllers. */
         attribute movement : Unitless[3] ordered nonunique;
+        attribute look : ISQ::AngularMeasureValue[2] ordered nonunique {
+            attribute :>> mRef = SI::degree;
+        }
+        attribute fast : ScalarValues::Boolean;
     }
     item def Frame {
         doc /* Snapshot of the view, visible surfaces, model matrices, picking IDs
@@ -152,14 +157,16 @@ package EngineDesign {
     }
     part def Renderer {
         doc /* Resolves visible components into a frame and draws colour and entity
-               IDs with a shared depth buffer. Picking returns zero for a miss. */
+               IDs with a shared depth buffer. Blend translucent triangles after
+               opaque surfaces. Picking returns zero for a miss. */
         action extractFrame { in item data : World; out item renderData : Frame; }
         action draw { in item renderData : Frame; }
         action pick { out attribute identifier : ScalarValues::Integer; }
     }
     part def Host {
         doc /* Owns the desktop window and graphics context, samples movement
-               input and presents completed frames by swapping buffers. */
+               input and presents completed frames by swapping buffers. A camera
+               behaviour may request relative mouse input during Play. */
         action poll { out item sampled : InputSample; }
         action present;
     }
@@ -225,12 +232,15 @@ package EngineDesign {
     requirement <R03> modules {
         subject system : Engine;
         doc /* External C++ modules shall register named meshes and parameterised
-               behaviours without editing engine code. Reject duplicate keys. */
+               behaviours without editing engine code. Reject duplicate keys.
+               Reject vertex tint, unlit weights or opacity outside the unit interval. */
     }
     requirement <R04> simulation {
         subject system : Engine;
         doc /* Play shall isolate authoring data, evaluate inputs at 60 Hz with at most
-               eight ticks per frame, support pause and single step and discard on stop. */
+               eight ticks per frame, support pause and single step and discard on stop.
+               Share accumulated look displacement across the next frame with ticks.
+               Pausing shall clear pending displacement. */
     }
     requirement <R05> assets {
         subject system : Engine;
@@ -251,7 +261,12 @@ package EngineDesign {
     requirement <R08> raster {
         subject system : Engine;
         doc /* The desktop OpenGL backend shall resize its target, shade triangles,
-               depth test and return the nearest visible entity ID or zero at a pixel. */
+               depth test and return the nearest visible entity ID or zero at a pixel.
+               Interpolate registered vertex RGB multipliers, unlit weights and
+               opacity. Blend translucent layers back to front over opaque geometry.
+               Lit translucent surfaces shall reflect the studio sky with viewing angle.
+               Zero opacity shall leave colour, depth and picking unchanged.
+               Defaults shall preserve the opaque lit material. */
     }
     requirement <R09> interaction {
         subject system : Engine;
@@ -285,8 +300,8 @@ package EngineDesign {
     requirement <R14> modelPreview {
         subject system : Engine;
         doc /* The model may select and frame a view, drive the same preview with bounded
-               fixed steps and input, inspect runtime state and stop without altering
-               the draft. Edits during preview shall fail. */
+               fixed steps, movement, look and fast input, inspect runtime state and
+               stop without altering the draft. Edits during preview shall fail. */
     }
     requirement <R15> modelHost {
         subject system : Engine;
@@ -300,6 +315,35 @@ package EngineDesign {
                stdio configuration for its sibling editor and at most one .world path.
                It shall not install a global server configuration. */
     }
+    requirement <R17> deckWalk {
+        subject system : Engine;
+        doc /* An optional project shall support first-person walking at human eye
+               height on a metre-scale ship, with heading-relative movement,
+               solid boundaries and continuous stair access between decks.
+               Its active camera shall request automatic mouse capture.
+               Diagonal braces below the flight deck and inside both hangar
+               levels shall meet supporting structure at both ends and
+               stay clear of stair openings, parked aircraft and pipework.
+               Ship signs shall use proportionally spaced lettering with
+               curved outlines and continuous diagonals on a single face.
+               The island nameplate shall be unobstructed from the flight deck aft.
+               Berth and mess signs shall be visible at walking eye height
+               from the central passage on the crew deck.
+               The bridge shall have see-through front and side windows.
+               At flight-deck eye height, opposing glazed portholes shall
+               give a view through the island below the bridge.
+               Glazed portholes on both sides of the hangar galleries and crew
+               deck shall give a view out through the plating at eye height. */
+    }
+    requirement <R18> mouseLook {
+        subject system : Engine;
+        doc /* Both desktop hosts shall capture the mouse for a requesting active
+               camera during focused Play. Motion shall turn the view without a
+               button. Release on pause, stop or loss of focus and discard stale
+               motion. Leave other projects and authoring navigation unchanged. */
+    }
+    assert satisfy mouseLook by editor;
+    assert satisfy deckWalk by player;
     assert satisfy clientLaunch by editor;
     assert satisfy modelProtocol by editor;
     assert satisfy modelEditing by editor;
@@ -317,6 +361,33 @@ package EngineDesign {
     assert satisfy interaction by editor;
     assert satisfy standalone by player;
 
+    verification def MouseLook {
+        subject sut : Engine;
+        doc /* Check button-free motion and its consumption once per frame.
+               Exercise pause, resume, stop and focus transitions. Check that
+               only a requesting visible runtime camera takes the pointer. */
+        objective { verify mouseLook; }
+    }
+    verification def DeckWalk {
+        subject sut : Engine;
+        doc /* Load the Courageous carrier project. Measure hull, flight deck,
+               hangars and lifts in metres. Walk between levels in both directions.
+               Check both ends of the deck and hangar braces for attachment,
+               including the bow and stern overhangs. Check clearance at the
+               stairs and above the wings of the hangared aircraft.
+               Attempt to cross bulkheads, obstacles and deck edges. Check heading,
+               pitch limits, automatic mouse capture, accelerated travel and isolation
+               of the draft. Sample curved and diagonal letter edges on the
+               ship signs and check for overlapping faces. View the island
+               nameplate from aft. Check each berth and mess sign from the
+               passage and both approaches. Probe the bridge glazing and
+               the open stair entrance.
+               Check each pair of island portholes for one pane per wall and
+               a clear view across the space between them.
+               Trace sightlines through the portholes, check the surrounding
+               plating and attempt to walk through the glazed walls. */
+        objective { verify deckWalk; }
+    }
     verification def ModelLaunch {
         subject sut : Engine;
         doc /* Check that the launcher selects its sibling editor, quotes paths
@@ -342,7 +413,8 @@ package EngineDesign {
         subject sut : Engine;
         doc /* Select an entity and set the view. Check movement in world metres
                under a rotated and scaled parent. Resume the paused copy with
-               Play and check that Stop leaves the authored transform intact. */
+               Play and check that Stop leaves the authored transform intact.
+               Reject invalid look input before starting and check stepped controls. */
         objective { verify modelPreview; }
     }
     verification def ModelHost {
@@ -376,7 +448,8 @@ package EngineDesign {
     }
     verification def Modules {
         subject sut : Engine;
-        doc /* Resolve a registered mesh and reject duplicate and missing keys.
+        doc /* Resolve a registered mesh. Reject invalid vertex colours and opacity, duplicate
+               keys and missing keys.
                Measure Move in world metres per second, Spin in degrees per
                second and Bob in local metres at its specified frequency. */
         objective { verify modules; }
@@ -386,7 +459,8 @@ package EngineDesign {
         doc /* Compare tick counts across display rates and after a stall.
                Check independent attachment state, disabled subtrees, paused
                stepping and resumption without resetting the runtime world
-               or elapsed time. Check isolation across sessions. */
+               or elapsed time. Check isolation across sessions. Accumulate look
+               across sub-tick frames and check catch-up and pause behaviour. */
         objective { verify simulation; }
     }
     verification def Assets {
@@ -414,7 +488,9 @@ package EngineDesign {
         subject sut : Engine;
         doc /* Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty
-               grid pixels and the colour change from a point light. */
+               grid pixels, vertex colour interpolation, unlit weights and the
+               colour change from a point light. Verify translucent layers,
+               sky reflection, occlusion, picking and zero opacity in different draw orders. */
         objective { verify raster; }
     }
     verification def Interaction {

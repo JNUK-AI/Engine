@@ -21,7 +21,7 @@ public:
     /// Drive preview and tool requests with no visible window or continuous redraw.
     void serveHidden();
     /// Render a complete interactive frame on the current context.
-    void draw(double seconds, glm::vec3 movement);
+    void draw(double seconds, Desktop&);
     /// Queue native drop and close events through the same guarded paths as menu actions.
     void drop(const fs::path&);
     /// Prompt for pending authoring changes before exit.

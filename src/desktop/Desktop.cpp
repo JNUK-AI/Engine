@@ -1,4 +1,5 @@
 #include <SDL_opengl.h>
+#include <algorithm>
 #include <engine/Desktop.h>
 #include <iostream>
 #include <stdexcept>
@@ -25,6 +26,7 @@ Desktop::Desktop(const char* title, bool hidden)
         SDL_Quit();
         throw std::runtime_error("Cannot open OpenGL 3.3: " + error);
     }
+    m_focused = SDL_GetKeyboardFocus() == m_window;
     SDL_SetWindowMinimumSize(m_window, 880, 560);
     SDL_GL_SetSwapInterval(hidden ? 0 : 1);
     std::clog << "Renderer: " << glGetString(GL_RENDERER) << " | " << glGetString(GL_VERSION) << '\n';
@@ -32,6 +34,7 @@ Desktop::Desktop(const char* title, bool hidden)
 
 Desktop::~Desktop()
 {
+    setMouseLook(false);
     SDL_GL_DeleteContext(m_context);
     SDL_DestroyWindow(m_window);
     SDL_Quit();
@@ -49,6 +52,42 @@ glm::vec3 Desktop::movement() const
     auto keys = SDL_GetKeyboardState(nullptr);
     glm::vec3 direction(keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A], keys[SDL_SCANCODE_E] - keys[SDL_SCANCODE_Q], keys[SDL_SCANCODE_S] - keys[SDL_SCANCODE_W]);
     return direction / std::max(glm::length(direction), 1.f);
+}
+
+void Desktop::setMouseLook(bool enabled)
+{
+    if (enabled == m_mouseLook)
+        return;
+    // Motion collected before the transition belongs to the previous view.
+    m_motion = { };
+    m_mouseLook = enabled;
+    if (SDL_SetRelativeMouseMode(enabled ? SDL_TRUE : SDL_FALSE) != 0)
+        std::clog << "Could not change relative mouse mode: " << SDL_GetError() << '\n';
+}
+
+void Desktop::handleEvent(const SDL_Event& event)
+{
+    if (event.type == SDL_WINDOWEVENT) {
+        if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+            m_focused = true;
+        else if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            m_focused = false;
+            setMouseLook(false);
+            m_motion = { };
+        }
+    } else if (event.type == SDL_MOUSEMOTION && m_focused && (m_mouseLook || (event.motion.state & SDL_BUTTON_RMASK)))
+        m_motion += glm::vec2(event.motion.xrel, -float(event.motion.yrel));
+}
+
+Controls Desktop::controls(double seconds, const Registry& registry, const Simulation& session)
+{
+    setMouseLook(m_focused && session.active() && !session.paused() && registry.wantsMouseLook(session.world()));
+    auto keys = SDL_GetKeyboardState(nullptr);
+    glm::vec2 arrows(keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT], keys[SDL_SCANCODE_UP] - keys[SDL_SCANCODE_DOWN]);
+    auto look = arrows * (90.f * float(std::clamp(seconds, 0., 8 * Step::seconds)));
+    look += m_motion * .16f;
+    m_motion = { };
+    return { look, bool(keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) };
 }
 
 void Desktop::swap() const

@@ -1,5 +1,80 @@
 # Verification record
 
+## Deck braces
+
+The [R17 regressions](../tests/CourageousTests.cpp) initially found unsupported brace ends, intrusions into stair openings and hangar posts 2 cm above the deck. After fitting the [braces](../projects/Courageous/Decks.h), the checks found structure around both ends of all 88 flight-deck braces and 252 internal braces. The full 2.30 m opening is now checked on all three levels. The walking camera reached the [forward overhang](../build/courageous/views/brace-final-play.png).
+
+Separate [contact checks](../build/braces-mounts.log) found the deck or bulkhead behind all 176 exterior mounting plates. All 1,344 [rays along the hangar braces](../build/braces-clearance.log) cleared the parked wings and pipes. The 852 porthole probes cleared the plating. Two upper-gallery views still include the existing lifeboat supports. These tests cover geometric fit only.
+
+All 20 cases passed with `./build/dev/core_tests --gtest_filter='DeckWalk.*'`. All 80 checks passed with [`ctest --preset headless`](../build/courageous-braces-headless.xml), [`ctest --test-dir build/courageous`](../build/courageous-braces-release.xml) and [`ctest --preset sanitize`](../build/courageous-braces-san.xml). Graphics used Mesa llvmpipe. ASan, LSan and UBSan ran with the Gallium preload outside the sandbox tracer. The Courageous player smoke test and `cmake --build --preset dev --target check-format api` passed. No physical GPU run was made.
+
+## Ship lettering
+
+The [R17 test](../tests/CourageousTests.cpp) initially measured no horizontal change between successive samples on the C in COURAGEOUS and the A in AFT. The new [letter outlines](../projects/Courageous/Lettering.h) passed the curve and slope checks. Two depth probes initially hit pipes 13.3 cm ahead of the nameplate and now hit the lettering surface first. A separate [geometry check](../build/lettering-audit.log) found no gaps or overlaps in 9,350 horizontal slices through all 115 boards. Captures show the [nameplate](../build/courageous/views/type-final-name.png), [direction arrows](../build/courageous/views/type-final-bow.png) and [walking view of a berth](../build/courageous/views/berth-letters-play.png).
+
+All 19 cases passed with `./build/dev/core_tests --gtest_filter='DeckWalk.*'`. All 79 checks passed with [`ctest --preset headless`](../build/courageous-lettering-headless.xml), [`ctest --test-dir build/courageous`](../build/courageous-lettering-release.xml) and [`ctest --preset sanitize`](../build/courageous-lettering-san.xml). Graphics used Mesa llvmpipe. The ASan, LSan and UBSan run used the Gallium preload outside the sandbox tracer. The Courageous player smoke test and `cmake --build --preset dev --target check-format api` passed. No physical GPU run was made.
+
+## Crew-deck signs
+
+The [R17 regression](../tests/CourageousTests.cpp) found 112 of 144 rays blocked by overhead fittings. Moving the [beams and lamps](../projects/Courageous/Decks.h) between doorways cleared all 144 rays across eight berth and eight mess signs, viewed head-on and from three metres fore and aft. The walking camera confirmed the [berth](../build/courageous/views/berth-final-play.png) and [mess](../build/courageous/views/berth-final-play-mess.png) views. A wider stair check found a 15 cm beam overhang, now trimmed at both crew-deck openings. The full-width check applies to the crew deck. An exploratory check also found an existing upper-gallery brace at the edge of the stairwell. The gallery tests retain their 1.6 m central clearance check.
+
+All 18 cases passed with `./build/dev/core_tests --gtest_filter='DeckWalk.*'`. All 78 checks passed with [`ctest --preset headless`](../build/courageous-berth-signs-headless.xml), [`ctest --test-dir build/courageous`](../build/courageous-berth-signs-release.xml) and [`ctest --preset sanitize`](../build/courageous-berth-signs-san.xml). Graphics used Mesa llvmpipe. ASan, LSan and UBSan ran with the Gallium preload outside the sandbox tracer. The Courageous player smoke test and `cmake --build --preset dev --target check-format api` passed. No physical GPU run was made.
+
+## Island portholes
+
+The [R17 regression](../tests/CourageousTests.cpp) initially hit both the painted discs and the solid island walls. After rebuilding the [island](../projects/Courageous/Exterior.h), level and oblique rays each crossed one translucent pane per opening at all 36 portholes. A separate [assembled ship check](../build/island-ports-sightlines.log) confirmed 90 clear sightlines through the 18 pairs and 54 blocked paths through the rims or surrounding plating. The [walking view](../build/courageous/views/island-final-play.png) shows daylight through the opposite pane.
+
+All 17 cases passed with `./build/dev/core_tests --gtest_filter='DeckWalk.*'`. All 77 checks passed with [`ctest --preset headless`](../build/courageous-island-ports-headless.xml), [`ctest --test-dir build/courageous`](../build/courageous-island-ports-release.xml) and [`ctest --preset sanitize`](../build/courageous-island-ports-san.xml). Graphics ran on Mesa llvmpipe. ASan, LSan and UBSan ran with the Gallium preload outside the sandbox tracer. The Courageous player smoke test and `cmake --build --preset dev --target check-format api` passed. No physical GPU run was made.
+
+## Below-deck portholes
+
+The new [R17 sightline test](../tests/CourageousTests.cpp) initially found opaque plating where the glazing should be. After fitting the [portholes](../projects/Courageous/Portholes.h), it found one pane and no opaque obstruction at the sampled openings. A second test checked that the walker still stops at each wall. A separate check traced three rays through each of 284 portholes. All 852 cleared the plating. A lifeboat support partly crosses the view from two upper-gallery openings. The editor preview reached all three deck levels and captured the sea from the walking camera.
+
+All 76 checks passed with [`ctest --preset headless`](../build/courageous-ports-headless.xml), [`ctest --test-dir build/courageous`](../build/courageous-ports-release.xml) and [`ctest --preset sanitize`](../build/courageous-ports-san.xml). The runs used Mesa llvmpipe. The sanitizer run used ASan, LSan and UBSan with the Gallium preload outside the sandbox tracer. The extended player smoke test and the dev `check-format` and `api` targets passed. No physical GPU run was made for this change.
+
+## Bridge glazing
+
+All 74 checks passed in each of the [dev headless](../build/courageous-glass-headless.xml), [Courageous release](../build/courageous-glass-release.xml) and [Clang sanitizer](../build/courageous-glass-san.xml) runs. The graphics runs used SDL offscreen and Mesa llvmpipe. The ASan, LSan and UBSan run used the Gallium preload below outside the process tracer. The extended player smoke test, format check and Doxygen build passed. No physical GPU run was made for this change.
+
+The new checks cover mesh opacity validation (R03), colour blending, sky reflection, depth and picking (R08), and a single translucent surface in each of 24 bridge openings with a clear stair entrance (R17). Reversing just the pane triangles in 69 views produced no visible differences at the RGB threshold described below. The renderer approximates sky reflections and sorts translucent triangles by centre depth. This check does not cover intersecting translucent layers.
+
+## Courageous surface depth
+
+The [DeckWalk regression](../tests/CourageousTests.cpp) checks the nearest two surfaces at 18 locations across the assembled ship and surrounding water. Each probe failed before its corresponding geometry fix. All [70 headless checks](../build/courageous-depth-headless.xml) passed with Mesa llvmpipe, including R17 and R08. The rebuilt Courageous player passed its smoke test. All [13 DeckWalk cases](../build/courageous-depth-san.xml) passed with ASan, LSan and UBSan after repeating the run outside the sandbox tracer.
+
+A separate diagnostic rendered 142 views at 640 × 360 with normal and reversed triangle and assembly order. The count of pixels whose summed absolute RGB difference reached 12 out of 765 fell from 42,965 to 1,307. This comparison includes isolated edge and intersection differences. It does not measure flicker in motion or establish physical GPU behaviour.
+
+## Automatic mouse look
+
+After adding camera capture to the player and editor, [67 dev checks passed](../build/mouse-headless.xml) with `ctest --preset headless` on Mesa llvmpipe. This includes three new checks for R17 and R18. The SDL test supplied focus and motion events to a hidden window and checked relative mode and camera rotation. The Courageous hosts rebuilt, the player smoke run passed and the dev format and API checks passed. This run did not exercise a physical pointer or desktop compositor. The sanitizer results below predate automatic capture.
+
+## HMS Courageous and Engine controls
+
+The [carrier project](../projects/Courageous/README.md) added nine [DeckWalk](../tests/CourageousTests.cpp) cases and four Engine regressions. All three runs below passed 61 executable cases and three design checks without skips. They used SDL offscreen and Mesa llvmpipe. No physical GPU or interactive desktop input run was made for these changes.
+
+| Build | Local JUnit record |
+|---|---|
+| GCC Debug, standard hosts | [64 passed](../build/courageous-headless.xml) |
+| GCC Release, Courageous hosts | [64 passed](../build/courageous-release.xml) |
+| Clang Debug, ASan, LSan and UBSan, standard hosts | [64 passed](../build/courageous-san.xml) |
+
+The first sanitizer attempt stopped during test discovery under the sandbox tracer. The recorded rerun used the Gallium preload described below outside that tracer. Format and Doxygen checks passed. The extended player also presented three frames of the carrier project. A separate hidden editor session stepped the camera down the port stairs and returned PNG captures. Tests measure the mesh dimensions against the chosen model inputs. Historical accuracy depends on the sources listed in the project guide.
+
+To repeat the extended release check, build the full preset from the Engine root.
+
+```sh
+cmake --preset courageous
+cmake --build --preset courageous
+SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DISABLE=true \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  ctest --test-dir build/courageous --output-on-failure --output-junit "$PWD/build/courageous-release.xml"
+SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DISABLE=true \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  ./build/courageous/player --smoke projects/Courageous/Courageous.world
+```
+
+## Earlier baseline
+
 Run on Fedora 44 x86-64 with GCC 16.2.1, Clang 22.1.8 and CMake 4.3.0. Each run includes 48 executable cases and three design checks. All four runs used SDL offscreen and completed with zero skips. The editor test feeds ImGui input events and uses the actual GL viewport, editor commands, file writer and player process. It does not automate the desktop compositor.
 
 | Configuration | Observed renderer | Result and local JUnit record |
@@ -17,20 +92,22 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 |---|---|---|
 | R01 | Hierarchy | Nonzero unique IDs, cycle rejection, local scale and XYZ Euler order, inherited visibility, branch copy and deletion |
 | R02 | Edits | Gesture grouping, saved state, redo invalidation and 64 steps in both directions |
-| R03 | Modules | Duplicate and missing keys, Move under nested scales, Spin in degrees per second and Bob amplitude and frequency |
-| R04 | SimulationChecks | Pause, step, resume with retained time and callback state, stop, eight-tick cap and 600 ticks over ten seconds at nine frame rates |
+| R03 | Modules | Invalid vertex paint and opacity, duplicate and missing keys, Move under nested scales, Spin in degrees per second and Bob amplitude and frequency |
+| R04 | SimulationChecks | Look accumulation, pause, step, resume with retained time and callback state, stop, eight-tick cap and 600 ticks over ten seconds at nine frame rates |
 | R05 | Assets | Both windings, relative indices, extreme coordinate scales, unit normals and rejection of malformed, concave, nonplanar and self-crossing faces |
 | R06 | Persistence | Project round trips, invalid input, shared assets, relative paths and file replacement verified using a hard link |
 | R07 | Extraction | Camera choice, fallback, vertical projection angle, local −Z, mesh lifetime, visibility and point lights |
-| R08 | Raster | Actual colour and ID readbacks, depth, grid, resize, light contribution and top-left coordinates |
+| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, colour and ID readbacks, depth, grid, resize, light contribution and top-left coordinates |
 | R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus and run the result |
 | R10 | Standalone | Three frames in an independent player and nonzero exit for a missing project |
 | R11 | WorldSystems | Registration order, spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |
 | R12 | ModelProtocol | Lifecycle, schema discovery, notification handling, malformed, oversized and deep input recovery |
 | R13 | ModelEditing | 64-edit limit, pagination, dry runs, full candidate validation, material and lens limits, undo and rejection of stale or busy requests |
-| R14 | ModelPreview | Camera and input validation, movement in world metres under a transformed parent, resumption and draft isolation |
+| R14 | ModelPreview | Camera, look and fast input validation, movement in world metres under a transformed parent, resumption and draft isolation |
 | R15 | ModelHost | Bound save path and a real editor over stdio returning different PNG captures before and after a mesh edit |
 | R16 | ModelLaunch | Session-only settings, sibling resolution, quoted paths, extension checks and rejection of multiple project arguments |
+| R17 | DeckWalk | Metre-scale mesh bounds, first-person controls, stairs, bridge glazing, porthole sightlines, hangars, crew spaces, surface separation, clearance and collision limits |
+| R18 | MouseLook | Camera opt-in, relative motion without buttons, focus, pause, resume and stop using synthetic SDL events |
 
 [Core tests](../tests/CoreTests.cpp), [data tests](../tests/DataTests.cpp), [graphics tests](../tests/GraphicsTests.cpp), [process tests](../tests/HostTests.cpp), [model tests](../tests/ControlTests.cpp) and [stdio integration](../tests/Mcp.cmake) are the executable specifications.
 

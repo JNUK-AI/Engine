@@ -33,6 +33,12 @@ struct Vertex {
     glm::vec3 position;
     /// Surface direction before inverse-transpose transformation.
     glm::vec3 normal;
+    /// Display RGB multipliers in [0,1]. White preserves the surface colour.
+    glm::vec3 tint { 1 };
+    /// Blend from shaded (0) to the unlit tinted surface (1).
+    float unlit { 0 };
+    /// Interpolated coverage in [0,1]. Zero is invisible and unpickable.
+    float opacity { 1 };
 };
 
 /// Shared triangle list. Snapshots never duplicate vertex storage.

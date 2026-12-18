@@ -63,8 +63,8 @@ namespace {
                 object({ { "action", choice({ "undo", "redo" }) }, { "expectedRevision", revision } }, { "action" })),
             tool("engine_view", "Set the editor camera eye and/or target in world metres, or select an ID (0 clears). Use focus with a selection to aim at its world origin.",
                 object({ { "eye", vec }, { "target", vec }, { "select", reference }, { "focus", boolean } })),
-            tool("engine_preview", "Play starts a new preview or resumes a paused one. Stop discards it. Step starts or pauses preview and advances exactly 1..300 ticks at 60 Hz. Only step accepts ticks and movement (world XYZ input of length at most one). Inspect to read the result.",
-                object({ { "action", choice({ "play", "pause", "resume", "step", "stop" }) }, { "ticks", range(1, 300, "integer") }, { "movement", array(range(-1, 1), 3, 3) } }, { "action" })),
+            tool("engine_preview", "Play starts a new preview or resumes a paused one. Stop discards it. Step starts or pauses preview and advances exactly 1..300 ticks at 60 Hz. Only step accepts ticks, movement (XYZ length at most one), look (degrees right and up per tick) and fast (accelerated travel). Behaviours interpret input. Inspect to read the result.",
+                object({ { "action", choice({ "play", "pause", "resume", "step", "stop" }) }, { "ticks", range(1, 300, "integer") }, { "movement", array(range(-1, 1), 3, 3) }, { "look", array(range(-180, 180), 2, 2) }, { "fast", boolean } }, { "action" })),
             tool("engine_capture", "Render the active view as a PNG without editor UI. Uses the runtime camera during Play.", object(Json::object()), true),
             tool("engine_save", "Save the authored document to the project explicitly bound at launch. Only use when the user wants to persist the changes.",
                 object({ { "expectedRevision", revision } })) });

@@ -72,10 +72,11 @@ struct Interface {
     }
 };
 
-void events(Editor& editor)
+void events(Editor& editor, Desktop& desktop)
 {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        desktop.handleEvent(event);
         ImGui_ImplSDL2_ProcessEvent(&event);
         if (event.type == SDL_QUIT || (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE))
             editor.requestClose();
@@ -191,7 +192,13 @@ try {
     using Clock = std::chrono::steady_clock;
     auto last = Clock::now();
     for (int frame = 0; !editor.closed() && (!smoke || frame < 33); ++frame) {
-        events(editor);
+        events(editor, desktop);
+        // The captured pointer must not activate the toolbar or editor panels.
+        constexpr auto mouseFlags = ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange;
+        if (desktop.mouseLook())
+            UI::GetIO().ConfigFlags |= mouseFlags;
+        else
+            UI::GetIO().ConfigFlags &= ~mouseFlags;
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         if (smoke)
@@ -199,7 +206,8 @@ try {
         UI::NewFrame();
         ImGuizmo::BeginFrame();
         auto now = Clock::now();
-        editor.draw(std::chrono::duration<double>(now - last).count(), desktop.movement());
+        double seconds = std::chrono::duration<double>(now - last).count();
+        editor.draw(seconds, desktop);
         last = now;
         UI::Render();
         auto size = desktop.size();

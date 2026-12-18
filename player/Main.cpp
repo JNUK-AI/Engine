@@ -24,6 +24,7 @@ try {
     for (unsigned frame = 0; !smoke || frame < 3; ++frame) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            desktop.handleEvent(event);
             if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE))
                 return 0;
             if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_SPACE && !event.key.repeat)
@@ -32,7 +33,8 @@ try {
                 SDL_free(event.drop.file);
         }
         auto now = Clock::now();
-        simulation.advance(smoke ? Step::seconds : std::chrono::duration<double>(now - last).count(), desktop.movement());
+        double seconds = smoke ? Step::seconds : std::chrono::duration<double>(now - last).count();
+        simulation.advance(seconds, desktop.movement(), desktop.controls(seconds, registry, simulation));
         last = now;
         auto size = desktop.size();
         int width = size.x;

@@ -388,7 +388,7 @@ void Editor::layout()
     UI::DockSpaceOverViewport(id);
 }
 
-void Editor::draw(double seconds, glm::vec3 movement)
+void Editor::draw(double seconds, Desktop& desktop)
 {
     if (m_channel) {
         bool busy = UI::IsAnyItemActive() || ImGuizmo::IsUsing() || m_action != Action::None || !m_error.empty() || UI::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
@@ -401,12 +401,14 @@ void Editor::draw(double seconds, glm::vec3 movement)
     shortcuts();
     menu();
     layout();
+    auto movement = desktop.movement();
+    auto controls = desktop.controls(seconds, m_registry, m_simulation);
     if (m_simulation.active()) {
         try {
             if (std::exchange(m_singleStep, false))
-                m_simulation.step(movement);
+                m_simulation.step(movement, controls);
             else
-                m_simulation.advance(seconds, movement);
+                m_simulation.advance(seconds, movement, controls);
         } catch (const std::exception& error) {
             m_simulation.stop();
             m_error = error.what();

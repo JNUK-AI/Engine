@@ -269,3 +269,53 @@ TEST(SimulationChecks, EqualElapsedTimeAtDifferentDisplayRates)
         EXPECT_EQ(simulation.world().at(id).transform.rotation.x, 600) << "Display rate " << rate;
     }
 }
+
+TEST(Modules, RejectsInvalidVertexPaint)
+{
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Cube"));
+    mesh->front().tint.g = -1;
+    EXPECT_THROW(registry.addMesh("Bad colour", mesh), std::invalid_argument);
+    mesh->front().tint.g = 1;
+    mesh->front().unlit = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_THROW(registry.addMesh("Bad light", mesh), std::invalid_argument);
+}
+
+TEST(Modules, ValidatesVertexOpacityWithoutReservingTheKey)
+{
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    EXPECT_EQ(mesh->front().opacity, 1.f);
+    for (float invalid : { -.01f, 1.01f, std::numeric_limits<float>::quiet_NaN() }) {
+        mesh->front().opacity = invalid;
+        EXPECT_THROW(registry.addMesh("Pane", mesh), std::invalid_argument);
+    }
+    mesh->front().opacity = 0;
+    mesh->back().opacity = .25f;
+    EXPECT_NO_THROW(registry.addMesh("Pane", mesh));
+}
+
+TEST(SimulationChecks, LookAccumulatesAcrossFramesAndIsConsumedOnce)
+{
+    Registry registry;
+    std::vector<Controls> received;
+    registry.addSystem("Record", [&](World&, const Step& tick) { received.push_back(tick.controls); });
+    Simulation session;
+    session.play({ }, registry);
+    session.advance(Step::seconds / 2, { }, { { 4, -2 } });
+    EXPECT_TRUE(received.empty());
+    session.advance(Step::seconds * 1.5, { }, { { 2, 4 }, true });
+    ASSERT_EQ(received.size(), 2u);
+    for (auto sample : received) {
+        EXPECT_EQ(sample.look, glm::vec2(3, 1));
+        EXPECT_TRUE(sample.fast);
+    }
+    session.advance(Step::seconds / 2, { }, { { 10, 1 } });
+    session.pause(true);
+    session.advance(1, { }, { { 100, 2 } });
+    session.step({ }, { { -1, 4 } });
+    EXPECT_EQ(received.back().look, glm::vec2(-1, 4));
+    session.pause(false);
+    session.advance(Step::seconds, { });
+    EXPECT_EQ(received.back().look, glm::vec2(0));
+}

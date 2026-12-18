@@ -61,7 +61,7 @@ An inspector drag may update the draft over many frames. Committing a changed ge
 
 1. Run world systems in registration order. Systems may create, remove or reparent entities.
 2. Reconcile behaviour instances by entity ID, attachment index and behaviour key. Changing parameters preserves callback state. New attachments can run in this tick.
-3. Dispatch visible entities in ID order and their behaviours in attachment order. Each callback receives the entity, parameter snapshot, world-axis movement input and simulation time. The Step also supplies the inverse linear transform of the parent so Move can apply a world displacement to a local position.
+3. Dispatch visible entities in ID order and their behaviours in attachment order. Each callback receives the entity, parameter snapshot, movement axes, look displacement, fast-travel request and simulation time. The Step also supplies the inverse linear transform of the parent so Move can apply a world displacement to a local position.
 
 The registry is the extension point for reusable meshes, behaviours and systems. The inspector and model tools discover registered names and defaults. Projects persist keys and values. A matching compiled module supplies the implementation. See the [extension guide](docs/Extensions.md) and [Pulse example](examples/Pulse.cpp).
 
@@ -69,9 +69,11 @@ The registry is the extension point for reusable meshes, behaviours and systems.
 
 Coordinates are right-handed, with metres, +Y up and cameras looking down local −Z. Local transforms compose as `T × Rz × Ry × Rx × S` with angles in degrees. A child's world matrix is its parent's world matrix multiplied by its local matrix.
 
-[Frame extraction](src/core/Frame.cpp) resolves visibility and transforms without touching OpenGL. Editing uses a separate navigation view. Preview and player choose the first visible camera by ID, falling back to the default view. The renderer uses a studio light and up to eight point lights.
+[Frame extraction](src/core/Frame.cpp) resolves visibility and transforms without touching OpenGL. Editing uses a separate navigation view. Preview and player choose the first visible camera by ID, falling back to the default view. The renderer uses a studio light and up to eight point lights. Vertex tints multiply the display colour before shading. An interpolated unlit weight blends the shaded result towards this tinted colour.
 
-The OpenGL 3.3 backend writes colour and integer entity IDs against the same depth buffer. Picking reads the visible ID and converts top-left UI coordinates to the GL origin. The editor displays the colour texture and adds manipulation handles. The player blits colour to the window. The geometry cache uses weak mesh ownership so expired entries can be evicted on the next draw.
+The OpenGL 3.3 backend writes colour and integer entity IDs against the same depth buffer. On upload it separates opaque runs from translucent triangles. Each frame it draws the opaque runs first, then sorts translucent triangles across instances by camera-space centre depth and blends their colours from far to near. Lit translucent surfaces include an approximate sky reflection. Fully transparent fragments leave both attachments and depth unchanged.
+
+Picking reads the nearest visible ID and converts top-left UI coordinates to the GL origin. The editor displays the colour texture and adds manipulation handles. The player blits colour to the window. The geometry cache uses weak mesh ownership so expired entries can be evicted on the next draw.
 
 ## LLM control
 
@@ -93,5 +95,7 @@ The revision tracks observed document changes within a session. It provides no e
 | R08 and linked module coverage for R03 | [Real OpenGL readback and project behaviours](tests/GraphicsTests.cpp) |
 | R09–R10 and R16 | [Editor interaction, independent player processes and launcher arguments](tests/HostTests.cpp) |
 | R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
+| R17 | [Optional carrier project](projects/Courageous/README.md) and [walking and dimension tests](tests/CourageousTests.cpp) |
+| R18 | [Desktop mouse capture](src/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
 
 [Trace.cmake](cmake/Trace.cmake) checks the links between requirements, allocations, verification objectives and active test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.

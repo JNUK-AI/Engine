@@ -4,12 +4,15 @@
     {"name": "dev", "generator": "Ninja", "binaryDir": "${sourceDir}/build/${presetName}",
      "cacheVariables": {"CMAKE_BUILD_TYPE":"Debug","CMAKE_CXX_COMPILER":"/usr/bin/g++"}},
     {"name": "release", "inherits":"dev", "cacheVariables":{"CMAKE_BUILD_TYPE":"Release"}},
+    {"name":"courageous", "inherits":"release",
+     "cacheVariables":{"ENGINE_EXTENSION":"${sourceDir}/projects/Courageous/Courageous.cpp"}},
     {"name": "sanitize", "inherits":"dev",
      "cacheVariables":{"CMAKE_CXX_COMPILER":"/usr/bin/clang++","CMAKE_CXX_FLAGS":"-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"}}
   ],
   "buildPresets":[
     {"name":"dev","configurePreset":"dev","jobs":4},
     {"name":"release","configurePreset":"release","jobs":4},
+    {"name":"courageous","configurePreset":"courageous","jobs":4},
     {"name":"sanitize","configurePreset":"sanitize","jobs":4}
   ],
   "testPresets":[

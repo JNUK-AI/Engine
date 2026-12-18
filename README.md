@@ -25,6 +25,16 @@ From the Engine directory, run the release build.
 
 The player uses the first enabled camera in ID order. Without a camera, it uses the initial view of the origin. Create a **Camera** to capture the current editor viewpoint. The editor's free camera does not change a saved camera.
 
+## Walk aboard HMS Courageous
+
+The optional [1939 carrier project](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Pause with Space in the player or F6 in the editor to release the pointer.
+
+```sh
+cmake --preset courageous
+cmake --build --preset courageous --target player editor
+./build/courageous/player projects/Courageous/Courageous.world
+```
+
 ## Control the editor with an LLM
 
 Start a Codex terminal session with an editor attached.
@@ -82,7 +92,7 @@ The presets target Fedora's `/usr/bin/g++` and `/usr/bin/clang++`. On a fresh ma
 
 ## Scope of this first release
 
-The renderer supports opaque triangles, material colour, metallic and roughness controls, a studio key and up to eight point lights. It has one OpenGL backend. The OBJ reader uses positions and convex polygon faces, generates flat normals and ignores UVs, external materials and supplied normals. Linked assets stay on disk and resolve relative to the project. Move them with the project.
+The OpenGL renderer supports opaque and translucent triangles, material colour, registered vertex tints and unlit weights, metallic and roughness controls, a studio key and up to eight point lights. [Registered meshes](docs/Extensions.md) can vary opacity across a surface. The OBJ reader uses positions and convex polygon faces, generates flat normals and ignores UVs, external materials and supplied normals. Linked assets stay on disk and resolve relative to the project. Move them with the project.
 
 The initial engine has no texture pipeline, skeletal animation, physics, networking, live code reload or large-world streaming. Its source-level module contract requires a rebuild. Performance and memory budgets for large projects have yet to be established.
 

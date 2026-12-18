@@ -130,8 +130,12 @@ void Editor::viewport(double seconds, glm::vec3 movement)
         UI::Checkbox("Snap", &m_snap);
         UI::SameLine();
         UI::Checkbox("Grid", &m_grid);
-    } else
-        UI::TextDisabled("%s    /    WASD + Q/E to move    /    Esc to stop", m_simulation.paused() ? "Paused" : "Playing");
+    } else if (m_simulation.paused())
+        UI::TextDisabled("Paused    /    F6 to resume    /    Esc to stop");
+    else if (m_registry.wantsMouseLook(m_simulation.world()))
+        UI::TextDisabled("WASD to move    /    Mouse to look    /    F6 to release mouse    /    Esc to stop");
+    else
+        UI::TextDisabled("Playing    /    WASD + Q/E    /    Esc to stop");
 
     auto size = UI::GetContentRegionAvail();
     size.y -= UI::GetTextLineHeightWithSpacing();

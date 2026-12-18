@@ -1,0 +1,318 @@
+#pragma once
+#include "Portholes.h"
+
+namespace Courageous {
+// Split plating at the wells so there is no hidden ceiling across a staircase.
+inline void plating(Geometry& g, Colour colour, float level, Bounds area)
+{
+    std::vector<Bounds> openings;
+    for (auto s : stairs) {
+        if (level == s.aftLevel && level > s.foreLevel)
+            openings.push_back({ s.x - stairHalf, s.x + stairHalf, s.aft - run, s.aft });
+    }
+    if (level == flight) {
+        for (float z : liftStations)
+            openings.push_back({ -liftWidth / 2, liftWidth / 2, z - liftLength / 2, z + liftLength / 2 });
+    }
+    std::ranges::sort(openings, { }, &Bounds::fore);
+    auto slab = [&](float l, float r, float f, float a) {
+        if (r <= l || a <= f)
+            return;
+        // Only expose vertical faces at an opening or the outer edge. Internal
+        // board faces otherwise bleed through the deck in a distant overview.
+        Point down(0, -.30f, 0);
+        Point lf(l, level, f), rf(r, level, f), la(l, level, a), ra(r, level, a);
+        g.quad(colour, lf, la, ra, rf);
+        g.quad(steel, lf + down, la + down, ra + down, rf + down);
+        g.quad(steel, lf, rf, rf + down, lf + down);
+        g.quad(steel, la, ra, ra + down, la + down);
+        if (l == area.left || std::ranges::any_of(openings, [l](auto hole) { return l == hole.right; }))
+            g.quad(steel, lf, la, la + down, lf + down);
+        if (r == area.right || std::ranges::any_of(openings, [r](auto hole) { return r == hole.left; }))
+            g.quad(steel, rf, ra, ra + down, rf + down);
+    };
+    // Deck boards run fore and aft. Vary their tone without a coplanar overlay.
+    int index = 0;
+    for (float l = area.left; l < area.right;) {
+        float r = std::min(l + (level == flight ? .24f : 2.f), area.right);
+        auto tone = colour;
+        colour *= .94f + .05f * std::sin(++index * 7.63f);
+        float f = area.fore;
+        for (auto hole : openings) {
+            if (hole.right <= l || hole.left >= r)
+                continue;
+            slab(l, r, f, hole.fore);
+            slab(l, std::min(r, hole.left), hole.fore, hole.aft);
+            slab(std::max(l, hole.right), r, hole.fore, hole.aft);
+            f = hole.aft;
+        }
+        slab(l, r, f, area.aft);
+        colour = tone;
+        l = r;
+    }
+}
+
+inline void companionways(Geometry& g)
+{
+    for (auto stair : stairs) {
+        auto [x, z, aft, fore, name] = stair;
+        auto high = std::max(aft, fore);
+        auto low = std::min(aft, fore);
+        auto back = high == aft ? z - run : z;
+        float landing = high == aft ? z : z - run;
+        float underside = high - (high == bridge ? .32f : .30f);
+        int count = int(std::ceil((high - low) / .2f));
+        for (int i = 0; i < count; ++i) {
+            float h = std::lerp(aft, fore, (i + .5f) / count);
+            float depth = run / count;
+            float station = z - (i + .5f) * depth;
+            g.box(steel, { x, h - .11f, station }, { 2 * stairHalf, .22f, depth });
+            g.raised(brass, { x, h, station + std::copysign(depth / 2 - .02f, fore - aft) }, { 2 * stairHalf, .008f, .04f });
+            // Fit each side panel below its tread. A single sloping triangle
+            // cuts across the exposed steel ends of the steps.
+            float top = h - .22f;
+            if (top > low) {
+                float a = z - i * depth, b = z - (i + 1) * depth;
+                for (float edge : { x - stairHalf, x + stairHalf })
+                    g.quad(grey, { edge, low, a }, { edge, low, b }, { edge, top, b }, { edge, top, a });
+            }
+        }
+        for (float edge : { x - stairHalf, x + stairHalf }) {
+            if (high != bridge)
+                g.rail({ edge, high, z - run }, { edge, high, z }, brass);
+            g.rail({ edge, aft, z }, { edge, fore, z - run }, brass);
+        }
+        if (high != bridge) {
+            g.rail({ x - stairHalf, high, back }, { x + stairHalf, high, back }, brass);
+            g.sign(name, { x, high + .73f, back + .06f }, .07f);
+            g.sign(high == flight ? "FLIGHT" : high == upper ? "UPPER"
+                                                             : "LOWER",
+                { x - stairHalf - .18f, low + .75f, back - .06f }, .034f, { -1, 0, 0 });
+        } else
+            g.sign(name, { x, high - .4f, z - run + .07f }, .07f);
+        // The landing slab already closes the top of this end wall.
+        g.box(grey, { x, (underside + low) / 2, landing + std::copysign(.04f, aft - fore) }, { 2 * stairHalf, underside - low, .08f });
+    }
+}
+
+inline void deckBrace(Geometry& g, float side, float z)
+{
+    Point head(side * (flightWidth / 2 - .24f), -.41f, z);
+    g.box(steel, head, { .42f, .24f, .4f }, 0, Caps::Bottom);
+
+    // Beyond the side plating, turn the foot onto the end bulkhead.
+    // Seat both tube caps inside their plates, clear of the gallery windows.
+    Point base(side * 12.17f, -2.2f, z);
+    Point plate(.18f, .50f, .42f);
+    if (z < hangarFore || z > hangarAft) {
+        base.x = side * 11.6f;
+        base.z = z < hangarFore ? hangarFore - .18f : hangarAft + .18f;
+        std::swap(plate.x, plate.z);
+    }
+    g.box(steel, base, plate);
+    g.tube(grey, base, head, .075f, 12);
+}
+
+inline void landingArea(Geometry& g)
+{
+    plating(g, rgb(0x736f60), flight, decks[0].area);
+    for (float side : { -1.f, 1.f }) {
+        float x = side * flightWidth * .5f;
+        g.box(steel, { x - side * .075f, -.23f, (flightAft + flightFore) / 2 }, { .15f, .5f, flightAft - flightFore });
+        g.raised(white, { x * .93f, 0, 19.78f }, { .17f, .017f, 173 });
+        for (float z = flightFore + 1; z < flightAft; z += 4) {
+            g.box(dark, { x * .98f, .025f, z }, { .25f, .06f, .65f });
+            g.box(brass, { x * .98f, .061f, z }, { .18f, .018f, .38f }, .7f);
+            deckBrace(g, side, z);
+        }
+        // Paired catapult tracks forward and transverse arrestor wires aft.
+        float track = side * 4.4f;
+        g.raised(black, { track, 0, -51 }, { .44f, .028f, 33 });
+        for (float offset : { -.15f, .15f })
+            g.raised(grey, { track + offset, .028f, -51 }, { .07f, .018f, 33 });
+        for (float z = 46; z < 97; z += 5) {
+            if (std::abs(z - 68) < 8)
+                continue;
+            g.box(steel, { side * 12.1f, .11f, z }, { .65f, .24f, .5f });
+            g.tube(black, { 0, .05f, z }, { side * 12.1f, .14f, z }, .035f);
+        }
+    }
+    for (float z = -65; z < 106; z += 6) {
+        if (std::abs(z + 26) > 9 && std::abs(z - 68) > 9)
+            g.raised(white, { 0, 0, z }, { .22f, .022f, 3.4f });
+    }
+}
+
+inline void lift(Geometry& g)
+{
+    g.box(rgb(0x525d60), { 0, -.16f, 0 }, { liftWidth, .32f, liftLength });
+    for (float side : { -1.f, 1.f }) {
+        g.raised(brass, { side * (liftWidth / 2 - .14f), 0, 0 }, { .14f, .016f, liftLength - .14f });
+        g.raised(brass, { 0, 0, side * (liftLength / 2 - .14f) }, { liftWidth - .14f, .016f, .14f });
+        for (int i = -6; i <= 6; ++i)
+            g.raised(dark, { side * 6.55f, 0, i * 1.f }, { .16f, .036f, .16f });
+    }
+    g.raised(white, { 0, 0, 0 }, { .22f, .02f, 12 });
+}
+
+inline void bulkhead(Geometry& g, Passage& path, float y, float x, float z, float width, float depth, float height, const Portholes* ports = nullptr)
+{
+    path.block(y, x, z, width, depth);
+    // Each band owns its part of the wall, including the door reveals.
+    auto band = [&](Colour paint, float bottom, float top, Caps caps) {
+        g.box(paint, { x, y + (bottom + top) / 2, z }, { width, top - bottom, depth }, 0, caps);
+    };
+    // Only perimeter walls can project beyond the floor or ceiling.
+    auto area = y == mess ? decks[3].area : decks[1].area;
+    bool outside = !area.contains(x - width / 2, z - depth / 2, 0) || !area.contains(x + width / 2, z + depth / 2, 0);
+    band(dark, 0, .16f, outside ? Caps::Bottom : Caps::None);
+    band(teal, .16f, 1.1f, Caps::None);
+    if (ports) {
+        // Retain the full collision footprint and cut both skins of the wall.
+        Point fore(x - width / 2, y + 1.1f, z - depth / 2);
+        Point aft(x - width / 2, y + 1.1f, z + depth / 2);
+        Point across(width, 0, 0), up(0, height - 1.1f, 0);
+        ports->plate(g, pale, fore, aft, y + height);
+        ports->plate(g, pale, fore + across, aft + across, y + height);
+        for (auto end : { fore, aft })
+            g.quad(pale, end, end + across, end + across + up, end + up);
+        g.quad(pale, fore + up, aft + up, aft + across + up, fore + across + up);
+        return;
+    }
+    band(pale, 1.1f, height, outside ? Caps::Top : Caps::None);
+}
+
+inline bool belowOpening(float x, float z, float level)
+{
+    return std::ranges::any_of(stairs, [&](auto stair) {
+        return stair.foreLevel == level && std::abs(stair.x - x) < stairHalf && z >= stair.aft - run - .5f && z <= stair.aft + .5f;
+    });
+}
+
+inline void hangar(Geometry& g, Passage& path, float level)
+{
+    float mid = (hangarFore + hangarAft) / 2;
+    float span = hangarAft - hangarFore;
+    constexpr float height = 4.88f;
+    Portholes ports { level + 1.66f, .22f, { } };
+    for (float z = hangarFore + 3; z < hangarAft; z += 4)
+        ports.stations.push_back(z);
+    for (float side : { -1.f, 1.f }) {
+        float x = side * hangarHalf;
+        plating(g, steel, level, { side < 0 ? -12 : x, side < 0 ? x : 12, hangarFore, hangarAft });
+        bulkhead(g, path, level, side * 12, mid, .18f, span, height, &ports);
+        // Breaks in the longitudinal bulkheads connect the hangars to both galleries.
+        float start = hangarFore;
+        for (float door : { -60.f, -40.f, -30.f, 0.f, 10.f, 20.f, 30.f, 54.f, 82.f, 98.f }) {
+            bulkhead(g, path, level, x, (start + door - 1.25f) / 2, .18f, door - 1.25f - start, height);
+            constexpr float opening = 2.52f;
+            g.box(steel, { x, level + (height + opening) / 2, door }, { .28f, height - opening, 2.5f });
+            for (float z : { door - 1.23f, door + 1.23f })
+                g.box(brass, { x, level + opening / 2, z }, { .28f, opening, .09f });
+            g.sign(level == upper ? "UPPER" : "LOWER", { x + side * .16f, level + 2.95f, door }, .07f, { 0, 0, -side });
+            start = door + 1.25f;
+        }
+        bulkhead(g, path, level, x, (start + hangarAft) / 2, .18f, hangarAft - start, height);
+        // Run the pipes above the aircraft and below the diagonal braces.
+        for (float offset : { 0.f, .32f, .57f }) {
+            auto pipe = side * (6.42f + offset);
+            g.tube(offset == 0 ? signal : steel, { pipe, level + 3.92f, hangarFore }, { pipe, level + 3.92f, hangarAft }, .086f);
+        }
+        g.raised(brass, { side * 5.85f, level, mid }, { .085f, .018f, span });
+        for (float z : ports.stations) {
+            g.box(steel, { side * 7.4f, level + 2.35f, z }, { .19f, 4.7f, .22f }, 0, Caps::None);
+            g.tube(steel, { side * 7.4f, level + 3.99f, z }, { side * 5.65f, level + 4.7f, z }, .1f);
+            g.box(steel, { side * 3.45f, level + 4.57f, z }, { .68f, .22f, .42f });
+            g.box(white, { side * 3.45f, level + 4.42f, z }, { .57f, .11f, .33f }, 1);
+            if (!belowOpening(side * 10, z, level))
+                g.box(white, { side * 10, level + 4.66f, z }, { .42f, .13f, .26f }, 1);
+            ports.fit(g, side, z, 11.83f, 12.18f);
+        }
+        for (float z = -62.4f; z < hangarAft; z += 8) {
+            float xOut = side * 11.81f;
+            // At a stairwell the beam ends at the outer edge of the opening.
+            bool atStairs = belowOpening(side * 10, z, level);
+            float inner = atStairs ? 10 + stairHalf : hangarHalf;
+            constexpr float outer = 11.93f;
+            g.box(steel, { side * (inner + outer) / 2, level + height - .12f, z }, { outer - inner, .24f, .22f }, 0, Caps::Bottom);
+            g.box(steel, { xOut, level + 2.41f, z }, { .24f, 4.82f, .20f }, 0, Caps::None);
+            float head = atStairs ? inner + .2f : 11.f;
+            g.tube(grey, { xOut, level + 3.32f, z }, { side * head, level + height - .12f, z }, .075f);
+            g.box(grey, { xOut, level + 2.44f, z }, { .38f, .25f, .18f });
+            g.tube(steel, { xOut, level + .45f, z + .22f }, { xOut, level + 1.44f, z + .22f }, .086f);
+            g.tube(signal, { xOut, level + 1.44f, z + .22f }, { side * 11.64f, level + 1.44f, z + .22f }, .14f, 12);
+        }
+        for (float z : { -49.f, -21.f, 15.f, 43.f, 75.f }) {
+            g.sign(side < 0 ? "BOW >" : "< BOW", { side * 11.87f, level + 1.64f, z - .78f }, .059f, { 0, 0, side });
+            g.sign(side < 0 ? "< AFT" : "AFT >", { side * 11.87f, level + 1.64f, z + .78f }, .059f, { 0, 0, side });
+        }
+        g.tube(signal, { side * 11.7f, level + 2.42f, hangarFore }, { side * 11.7f, level + 2.42f, hangarAft }, .065f);
+    }
+    for (float z = hangarFore + 3; z < hangarAft; z += 4)
+        g.box(grey, { 0, level + height - .19f, z }, { 15.24f, .38f, .24f }, 0, Caps::Bottom);
+    bulkhead(g, path, level, 0, hangarAft, 24, .2f, height);
+    if (level == upper) {
+        for (float side : { -1.f, 1.f })
+            bulkhead(g, path, level, side * 8, hangarFore, 8, .2f, height);
+        g.box(grey, { 0, level + 4.42f, hangarFore }, { 8, .92f, .3f });
+    } else
+        bulkhead(g, path, level, 0, hangarFore, 24, .2f, height);
+    g.sign(level == upper ? "UPPER HANGAR" : "LOWER HANGAR", { 0, level + 4.35f, hangarFore + .2f }, .12f);
+    g.sign("AFT", { 0, level + 2, hangarAft - .14f }, .17f, { -1, 0, 0 });
+}
+
+inline void accommodation(Geometry& g, Passage& path, const Portholes& ports)
+{
+    plating(g, rgb(0x655445), mess, decks[3].area);
+    for (float z : { -65.f, 78.f })
+        bulkhead(g, path, mess, 0, z, 23.6f, .18f, 2.5f);
+    for (float side : { -1.f, 1.f }) {
+        bulkhead(g, path, mess, side * 11.8f, 6.5f, .16f, 143, 2.5f, &ports);
+        // Centre each doorway between beams so the lamps and supports
+        // stay clear of the berth and mess signs.
+        for (float z = -63; z < 78; z += 6) {
+            bool atStairs = belowOpening(side * 10, z, mess);
+            float span = atStairs ? 10 - stairHalf : 9;
+            g.box(steel, { side * span / 2, mess + 2.39f, z }, { span, .2f, .14f });
+            g.box(white, { side * 1.2f, mess + 2.22f, z }, { .3f, .15f, .9f }, 1);
+            if (!atStairs)
+                g.box(white, { side * 10, mess + 2.32f, z }, { .25f, .13f, .62f }, 1);
+        }
+        for (float z = -54; z < 75; z += 18) {
+            // Paired rooms with an open entrance from the central passage.
+            float x = side * 5.1f;
+            bool bunks = side < 0;
+            for (float end : { z - 7, z + 7 })
+                bulkhead(g, path, mess, x, end, 6.6f, .15f, 2.5f);
+            bulkhead(g, path, mess, side * 8.4f, z, .14f, 14, 2.5f);
+            for (float offset : { -4.f, 4.f })
+                bulkhead(g, path, mess, side * 1.8f, z + offset, .14f, 6, 2.5f);
+            g.box(teal, { side * 1.8f, mess + 2.28f, z }, { .18f, .44f, 2 });
+            g.sign(bunks ? "BERTH" : "MESS", { side * 1.68f, mess + 2.28f, z }, .049f, { 0, 0, side });
+            for (float row : { z - 4.5f, z - 1.5f, z + 1.5f, z + 4.5f }) {
+                g.box(white, { x, mess + 2.29f, row }, { 1, .12f, .24f }, 1);
+                if (bunks) {
+                    for (float bed : { -6.95f, -3.1f }) {
+                        path.block(mess, bed, row, 2.22f, .88f);
+                        for (float h : { .38f, 1.39f }) {
+                            g.box(timber, { bed, mess + h, row }, { 2.2f, .1f, .85f });
+                            g.box(grey, { bed, mess + h + .12f, row }, { 2.12f, .15f, .8f });
+                            g.box(white, { bed - .76f, mess + h + .24f, row }, { .43f, .13f, .68f });
+                        }
+                        for (float post : { bed - 1, bed + 1 })
+                            g.box(steel, { post, mess + .74f, row }, { .07f, 1.48f, .84f });
+                    }
+                } else {
+                    path.block(mess, x, row, 3.6f, 1.95f);
+                    for (float offset : { -.8f, 0.f, .8f }) {
+                        float h = offset == 0 ? .82f : .43f;
+                        g.box(timber, { x, mess + h, row + offset }, { 3.6f, .08f, offset == 0 ? .88f : .36f });
+                        for (float post : { x - 1.5f, x + 1.5f })
+                            g.box(steel, { post, mess + h / 2, row + offset }, { .1f, h, .3f });
+                    }
+                }
+            }
+        }
+    }
+}
+}

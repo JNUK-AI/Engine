@@ -49,7 +49,7 @@ Each server process owns one project session. Avoid concurrent writers to the sa
 | `engine_edit` | Stages 1–64 edits. Set `dryRun` to validate without publishing. Returns the affected IDs in order and the candidate count |
 | `engine_history` | Use `action` of `undo` or `redo`. This includes changes made by the user |
 | `engine_view` | Set `eye`, `target`, `select` and/or `focus` in edit mode. Selection 0 clears it. Focus aims at the selected origin |
-| `engine_preview` | Play starts a preview or resumes a paused one. A second Play while running fails. Step accepts 1–300 ticks at 60 Hz and optional world-axis movement with length at most one. It leaves the preview paused |
+| `engine_preview` | Play starts a preview or resumes a paused one. A second Play while running fails. Step accepts 1–300 ticks at 60 Hz and optional XYZ movement with length at most one. Only step accepts `look` (degrees right and up per tick, each −180 to 180) and `fast` (boolean). It leaves the preview paused |
 | `engine_capture` | Returns an actual 640 × 360 PNG of the current 3D view without the grid or editor panels. Vision-capable clients can inspect it. Play uses the runtime camera or player fallback |
 | `engine_save` | Atomically writes the authored document only to the launch file. Opening or saving as a different path disables model saves until the bound file is current again |
 
@@ -83,7 +83,7 @@ For `engine_edit` after an initial inspection returns revision 0, the following 
 
 Repeat with `dryRun` false to apply. Create requires a name. Update, duplicate and delete require an ID. Parent 0 moves to the root. Duplicate and delete affect the entire branch. Updates preserve omitted fields. Explicit null removes a mesh, light or camera. A supplied behaviour list replaces all attachments. Mesh names and behaviours must already be registered. Use the editor to link external OBJ assets.
 
-To check one second of movement reproducibly, call `engine_preview` with `{"action":"step","ticks":60,"movement":[1,0,0]}`. This passes input to registered behaviours such as Move. Inspect and capture, then stop before editing. Play and resume run continuously, so use step from edit mode for repeatable timing.
+To check one second of movement reproducibly, call `engine_preview` with `{"action":"step","ticks":60,"movement":[1,0,0]}`. Move interprets input in world axes. A first-person behaviour can use heading-relative motion. For example, in the [carrier project](../projects/Courageous/README.md), `{"action":"step","look":[90,0]}` turns right a quarter turn. Then `{"action":"step","ticks":60,"movement":[0,0,-1],"fast":true}` requests four metres forward. Inspect and capture, then stop before editing. Play and resume run continuously, so use step from edit mode for repeatable timing.
 
 ## Boundaries and failure handling
 

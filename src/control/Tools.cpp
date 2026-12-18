@@ -237,19 +237,23 @@ namespace {
         auto& session = target.simulation;
         auto action = args.at("action").get<std::string>();
         if (action != "step")
-            require(!args.contains("ticks") && !args.contains("movement"), "Input and ticks apply only to step");
+            require(!args.contains("ticks") && !args.contains("movement") && !args.contains("look") && !args.contains("fast"), "Input and ticks apply only to step");
         if (action == "play")
             session.play(target.document.draft(), target.registry);
         else if (action == "step") {
             auto movement = args.contains("movement") ? coordinates(args["movement"]) : glm::vec3(0);
             require(glm::length(movement) <= 1.f, "Movement length must be at most one");
+            Controls controls;
+            if (args.contains("look"))
+                controls.look = { args["look"][0].get<float>(), args["look"][1].get<float>() };
+            controls.fast = args.value("fast", false);
             if (!session.active())
                 session.play(target.document.draft(), target.registry);
             session.pause(true);
             try {
                 int ticks = args.value("ticks", 1);
                 for (int i = 0; i < ticks; ++i)
-                    session.step(movement);
+                    session.step(movement, controls);
             } catch (...) {
                 session.stop();
                 throw;
