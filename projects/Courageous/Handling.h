@@ -9,6 +9,9 @@ struct Aircraft {
     Engine::Id body; ///< Runtime fuselage ID.
     Engine::Id panels[2]; ///< Port and starboard hinge IDs.
     Engine::Id crew; ///< Seated crew attached to the fuselage, visible on the flight deck.
+    Engine::Id propeller; ///< Rotor child centred on the shaft.
+    double running = 0; ///< Seconds since starting the deck run-up.
+    float rate = 0; ///< Shaft speed relative to the 900 rpm audio loops.
     int fold = 0; ///< Elapsed hinge ticks from fully spread.
     bool closing = false; ///< Requested folded state.
     int aboard = -1; ///< Lift index, or -1 while off the lift.
@@ -24,7 +27,7 @@ struct Aircraft {
 /// @brief Coordinate wing hinges, towing and lift cargo.
 /// @details One tow runs at a time. Only folded aircraft may cross a docked lift sill.
 struct Handling {
-    std::array<Engine::Surface, 4> parts; ///< Shared body, port panel, starboard panel and crew meshes.
+    std::array<Engine::Surface, 7> parts; ///< Body, port and starboard panels, crew and three rotor exposures.
     std::vector<Aircraft> planes { }; ///< Live aircraft in authored stand order.
     int towing = -1; ///< Aircraft index in transit or -1 when idle.
     int destination = -1; ///< Locked lift index during loading or unloading, otherwise -1.
@@ -49,6 +52,13 @@ struct Handling {
     /// @param selected Nearest aircraft index or -1.
     /// @param lift Forward or aft platform index.
     void request(const Engine::World& world, int selected, int lift);
+
+    /// @brief Advance the aircraft shaft and mix its two sound sources.
+    /// @details Run automatically on deck, coasting to rest as the wings fold.
+    /// @param world Live ship receiving the shaft angle and audio.
+    /// @param plane Runtime aircraft retaining the throttle cycle.
+    /// @param eye Walker in ship metres, or null when absent.
+    void runEngine(Engine::World& world, Aircraft& plane, const Point* eye) const;
 
     /// @brief Advance one fixed step of the deck crew's work.
     /// @details Keep the paired wings and bracing rigid and stop the tow if the walker enters its path.

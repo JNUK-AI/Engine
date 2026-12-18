@@ -30,6 +30,12 @@ Rougher seas make the wash louder and bring out the hiss of spray. Walk towards 
 
 Listen for a low rumble under the surf on the flight deck. It grows stronger as you descend. On the machinery floor, walk aft from the pumps through the boiler rooms. The gear whine and steam become clearer as you approach the four turbines in the two engine rooms. The synthesized engines run at a steady cruising speed regardless of sea state. Switching camera modes keeps the listener with the sailor.
 
+### Swordfish run-up
+
+In Play, a Swordfish on the flight deck with its wings spread starts automatically. It stays parked as the propeller accelerates to idle, runs up and eases back every 18 seconds. Walk towards the nose to hear the radial exhaust and the three blades beating the air. Both sounds follow shaft speed and fade with distance.
+
+Press **4** to fold the wings and let the propeller coast to a stop. Spreading the wings fully on the flight deck restarts it. Aircraft on the lift or in the hangar stay silent.
+
 ### Aircraft lifts and bow doors
 
 Press **1** near the upper hangar’s forward opening to hear the paired shutters roll and latch. **2** and **3** operate the forward and aft lifts. Each hoist winds up and slows with its platform, then settles with a low clunk. Reversing travel changes the motor pitch. A blocked mechanism goes quiet until it can move again. The sound fades with distance from each moving part and follows the sailor in both views.

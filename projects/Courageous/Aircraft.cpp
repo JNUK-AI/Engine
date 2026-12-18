@@ -216,12 +216,12 @@ static void revolved(Geometry& g, Paint paint, Point origin, Point axis, std::in
     }
 }
 
-/// @brief Assemble the exposed radial engine and stopped propeller.
+/// @brief Assemble the fixed radial engine and shaft.
 /// @details Leave the collector ring open around nine cylinders and paired pushrods.
 /// @param g Airframe receiving the nose assembly.
 static void radialEngine(Geometry& g)
 {
-    Point hub(0, 2.05f, -2.8f), axis(0, 0, 1);
+    Point hub = propellerHub, axis(0, 0, 1);
     revolved(g, alloy, hub, axis, { { .23f, .76f }, { .32f, .785f }, { .73f, .77f }, { .85f, .72f } });
     revolved(g, { rgb(0x79584b), Finish::Alloy }, hub, axis, { { .36f, .642f }, { .18f, .645f }, { .14f, .68f }, { .15f, .73f }, { .23f, .76f } });
     g.tube(black, hub + axis * .59f, hub + axis * .88f, .74f, 32);
@@ -238,8 +238,37 @@ static void radialEngine(Geometry& g)
         for (float side : { -1.f, 1.f })
             g.tube(alloy, hub + axis * .16f + ray * .17f + tangent * side * .039f, hub + axis * .27f + ray * .61f + tangent * side * .09f, .013f, 5);
     }
+}
+
+/// @brief Build a rotating three-blade assembly about its local Z axis.
+/// @details At speed, feather the edges of three swept sectors to approximate
+/// shutter exposure without drawing repeated opaque blades at aliased angles.
+/// @param g Propeller geometry including its spinner.
+/// @param sweep Angular exposure in radians, zero for the solid parked blades.
+static void propeller(Geometry& g, float sweep)
+{
+    Point hub(0), axis(0, 0, 1);
+    revolved(g, { rgb(0x243e67), Finish::Alloy }, hub, axis, { { -.236f, .007f }, { -.21f, .087f }, { -.13f, .152f }, { -.045f, .178f }, { .035f, .178f } });
     for (int i = 0; i < 3; ++i) {
         float a = i * glm::two_pi<float>() / 3 + .17f;
+        if (sweep > 0) {
+            auto sample = [&](int step, float r, Colour tint) {
+                float t = step / 12.f;
+                float angle = a + sweep * (t - .5f) - .04f;
+                float coverage = glm::smoothstep(0.f, .24f, std::min(t, 1 - t));
+                float opacity = coverage * std::min(.97f, .28f / (sweep * r));
+                return Engine::Vertex { { r * std::sin(angle), r * std::cos(angle), 0 }, -axis, tint, 0, opacity };
+            };
+            for (int j = 0; j < 12; ++j) {
+                float inner = .15f;
+                for (float outer : { .36f, .88f, 1.52f, 1.66f }) {
+                    Colour tint = inner >= 1.52f ? rgb(0xf4bd36) : black;
+                    g.patch({ sample(j, inner, tint), sample(j, outer, tint), sample(j + 1, outer, tint), sample(j + 1, inner, tint) });
+                    inner = outer;
+                }
+            }
+            continue;
+        }
         Point ray(std::sin(a), std::cos(a), 0), tangent = glm::cross(axis, ray);
         // Twist the section from a thick root to a fine, nearly feathered tip.
         auto blade = [&](float r, float width, int j) {
@@ -267,7 +296,6 @@ static void radialEngine(Geometry& g)
             w = step.y;
         }
     }
-    revolved(g, { rgb(0x243e67), Finish::Alloy }, hub, axis, { { -.236f, .007f }, { -.21f, .087f }, { -.13f, .152f }, { -.045f, .178f }, { .035f, .178f } });
 }
 
 /// @brief Model the rear cockpit's Vickers K silhouette.
@@ -478,12 +506,14 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
 
 void aircraft(Engine::Registry& registry)
 {
-    Geometry body, formation, crew;
+    Geometry body, formation, crew, rotor;
+    propeller(rotor, 0);
     std::array<Geometry, 2> wings;
     swordfish(body, wings);
     cockpits(body, crew);
     for (Point p : aircraftPositions) {
         formation.append(body, p);
+        formation.append(rotor, p + propellerHub);
         if (p.y == flight)
             formation.append(crew, p);
         for (const Geometry& wing : wings)
@@ -492,6 +522,11 @@ void aircraft(Engine::Registry& registry)
     formation.publishExterior(registry, "Swordfish");
     body.publishExterior(registry, "Swordfish body");
     crew.publishExterior(registry, "Swordfish crew");
+    rotor.publishExterior(registry, "Swordfish propeller");
+    propeller(rotor, .78f);
+    rotor.publishExterior(registry, "Swordfish idle");
+    propeller(rotor, 1.91f);
+    rotor.publishExterior(registry, "Swordfish run-up");
     for (int side : { 0, 1 }) {
         Geometry panel;
         panel.append(wings[side], -hinges[side]);

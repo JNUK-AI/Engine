@@ -1478,6 +1478,80 @@ TEST_F(DeckWalk, ExteriorFinishes)
     }
 }
 
+/// @brief Check the parked aircraft run-up and wind-down.
+/// @details Compare both sound layers with the shaft motion, distance and
+/// folding state. Hangar propellers stay still throughout.
+TEST_F(DeckWalk, SwordfishRunUp)
+{
+    press(0, 180);
+    const World& live = session.world();
+    Id prop = 0;
+    int parked = 0;
+    for (const auto& [id, entity] : live.entities()) {
+        if (entity.name != "Swordfish propeller")
+            continue;
+        const Entity& body = live.at(live.parent(id));
+        EXPECT_EQ(entity.transform.position, glm::vec3(0, 2.05f, -2.8f));
+        if (body.transform.position.y == 0)
+            prop = id;
+        else {
+            EXPECT_FLOAT_EQ(entity.transform.rotation.z, 0);
+            EXPECT_FALSE(entity.ambience);
+            EXPECT_FALSE(body.ambience);
+            ++parked;
+        }
+    }
+    ASSERT_NE(prop, 0u);
+    EXPECT_EQ(parked, 6);
+    const Entity& rotor = live.at(prop);
+    const Entity& engine = live.at(live.parent(prop));
+    ASSERT_TRUE(engine.ambience);
+    ASSERT_TRUE(rotor.ambience);
+    AmbientLayer idle = *engine.ambience;
+    EXPECT_NE(idle.loop, rotor.ambience->loop);
+    for (const AmbientLayer& layer : { idle, *rotor.ambience }) {
+        ASSERT_TRUE(layer.loop);
+        double energy = 0;
+        for (float sample : *layer.loop) {
+            ASSERT_LE(std::abs(sample), 1);
+            energy += sample * sample;
+        }
+        EXPECT_GT(energy, .001 * layer.loop->size());
+    }
+    press(0, 300);
+    ASSERT_TRUE(engine.ambience);
+    ASSERT_TRUE(rotor.ambience);
+    EXPECT_GT(engine.ambience->mix.rate, idle.mix.rate * 1.5f);
+    EXPECT_GT(engine.ambience->mix.gain, idle.mix.gain);
+    EXPECT_EQ(engine.ambience->mix.rate, rotor.ambience->mix.rate);
+    EXPECT_EQ(idle.loop, engine.ambience->loop);
+    float angle = rotor.transform.rotation.z;
+    press(0, 1);
+    EXPECT_NEAR(std::abs(std::remainder(rotor.transform.rotation.z - angle, 360.f)), 90 * rotor.ambience->mix.rate, .01f);
+    // Compare at the same throttle setting one 18-second cycle later.
+    float distant = engine.ambience->mix.gain;
+    walk(forward, 720);
+    press(0, 360);
+    ASSERT_TRUE(engine.ambience);
+    EXPECT_GT(engine.ambience->mix.gain, 2 * distant);
+    EXPECT_EQ(rotor.surface->key, "Swordfish run-up");
+    press(8, 60);
+    ASSERT_TRUE(engine.ambience);
+    EXPECT_LT(engine.ambience->mix.rate, 1.f);
+    press(0, 120);
+    EXPECT_EQ(rotor.surface->key, "Swordfish propeller");
+    EXPECT_FALSE(engine.ambience);
+    EXPECT_FALSE(rotor.ambience);
+    angle = rotor.transform.rotation.z;
+    press(0, 20);
+    EXPECT_EQ(angle, rotor.transform.rotation.z);
+    press(8, 300);
+    EXPECT_TRUE(engine.ambience);
+    EXPECT_TRUE(rotor.ambience);
+    EXPECT_NE(angle, rotor.transform.rotation.z);
+    EXPECT_FALSE(draft.contains(prop));
+}
+
 /// @brief Check all three Swordfish flying helmets and empty hangar seats.
 /// @details Probe the authored mesh at head height and check Play binds one
 /// crew assembly per fuselage with visibility determined by deck height.
@@ -1698,7 +1772,7 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     for (const auto& [id, entity] : live.entities())
         if (live.parent(id) == body)
             assembly.push_back(id);
-    ASSERT_EQ(assembly.size(), 4u);
+    ASSERT_EQ(assembly.size(), 5u);
     Id crew = 0;
     for (Id id : assembly)
         if (live.at(id).surface->key == "Swordfish crew")
@@ -1719,6 +1793,7 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     EXPECT_NEAR(live.at(1).transform.position.y, live.at(body).transform.position.y + 1.65f, .001f);
     press(0, 150);
     EXPECT_TRUE(live.visible(crew));
+    EXPECT_FALSE(live.at(body).ambience);
     press(32, 840);
     EXPECT_NEAR(live.at(body).transform.position.z, 65, .001f);
     EXPECT_FLOAT_EQ(live.at(body).transform.position.y, 0);

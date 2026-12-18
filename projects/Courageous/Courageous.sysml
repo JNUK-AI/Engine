@@ -82,9 +82,22 @@ package CourageousDesign {
     }
     assert satisfy swordfishProfile by editor;
     assert satisfy swordfishProfile by player;
+    requirement <R07> swordfishRunUp {
+        subject system : Walkthrough;
+        doc /* In Play a flight-deck Swordfish with spread wings shall start,
+               idle and run up its propeller while parked. Radial engine and
+               blade sounds shall track shaft speed and fade with distance.
+               Folding shall wind down the propeller. Aircraft below deck
+               and on the lift shall remain stopped and silent. */
+    }
+    assert satisfy swordfishRunUp by editor;
+    assert satisfy swordfishRunUp by player;
     verification def DeckWalk {
         subject sut : Walkthrough;
-        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; }
+        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; }
+        doc /* Check hub placement, rotation and both sound layers through
+               startup, acceleration, folding, restart and lift transfer.
+               Compare near and distant gains and verify bounded samples. */
         doc /* Probe both wing outlines, tip rise, cockpit cutout, magazine,
                mount and barrel. Check the folded envelope on the lift and below hangar fittings. */
         doc /* Probe all three seats in the authored formation and Play.

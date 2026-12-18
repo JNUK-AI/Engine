@@ -1,4 +1,5 @@
 #include "Handling.h"
+#include "Aircraft.h"
 #include <algorithm>
 #include <cmath>
 
@@ -38,7 +39,7 @@ void Handling::bind(Engine::World& world, Engine::Id group)
     };
     for (Point p : aircraftPositions) {
         Engine::Id body = attach(0, group, p);
-        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)) });
+        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)), attach(4, body, propellerHub) });
     }
 }
 
@@ -104,6 +105,7 @@ void Handling::update(Engine::World& world, const Point* eye, unsigned actions)
         if (plane.aboard >= 0 && destination != plane.aboard)
             p.y = aircraftLifts[plane.aboard].height(world.apertures[plane.aboard + 1]);
         world.at(plane.crew).enabled = p.y == flight;
+        runEngine(world, plane, eye);
         int next = std::clamp(plane.fold + (plane.closing ? 1 : -1), 0, Aircraft::duration);
         if (next == plane.fold)
             continue;
