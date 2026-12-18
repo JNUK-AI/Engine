@@ -10,7 +10,7 @@ void plating(Geometry& g, Colour colour, float level, Bounds area)
     std::vector<Bounds> openings;
     for (Stairs s : stairs) {
         if (level == s.route.start.y && level > s.route.end.y)
-            openings.push_back({ s.route.start.x - stairHalf, s.route.start.x + stairHalf, s.route.end.z, s.route.start.z });
+            openings.push_back({ s.route.start.x - s.route.halfWidth, s.route.start.x + s.route.halfWidth, s.route.end.z, s.route.start.z });
     }
     if (level == gallery)
         openings.push_back(machineryWell);
@@ -104,37 +104,37 @@ void companionways(Geometry& g, Passage& path)
             float h = route.height((i + .5f) / count);
             float depth = run / count;
             float station = z - (i + .5f) * depth;
-            g.box(steel, { x, h - .11f, station }, { 2 * stairHalf, .22f, depth });
-            g.raised(brass, { x, h, station + std::copysign(depth / 2 - .02f, fore - aft) }, { 2 * stairHalf, .008f, .04f });
+            g.box(steel, { x, h - .11f, station }, { 2 * route.halfWidth, .22f, depth });
+            g.raised(brass, { x, h, station + std::copysign(depth / 2 - .02f, fore - aft) }, { 2 * route.halfWidth, .008f, .04f });
             // Fit each side panel below its tread. A single sloping triangle
             // cuts across the exposed steel ends of the steps.
             float top = h - .22f;
             if (top > low) {
                 float a = z - i * depth, b = z - (i + 1) * depth;
-                for (float edge : { x - stairHalf, x + stairHalf })
+                for (float edge : { x - route.halfWidth, x + route.halfWidth })
                     g.quad(grey, { edge, low, a }, { edge, low, b }, { edge, top, b }, { edge, top, a });
             }
         }
         // The ship closes the far end with a cross rail or the bridge landing wall.
         if (high == flight)
-            path.block(flight, x, back, 2 * stairHalf, 2 * handrailRadius);
+            path.block(flight, x, back, 2 * route.halfWidth, 2 * handrailRadius);
         if (low == flight)
-            path.block(flight, x, landing - .04f, 2 * stairHalf, .08f);
-        for (float edge : { x - stairHalf, x + stairHalf }) {
+            path.block(flight, x, landing - .04f, 2 * route.halfWidth, .08f);
+        for (float edge : { x - route.halfWidth, x + route.halfWidth }) {
             if (high != bridge)
                 g.rail({ edge, high, z - run }, { edge, high, z }, brass);
             g.rail({ edge, aft, z }, { edge, fore, z - run }, brass);
         }
         if (high != bridge) {
-            g.rail({ x - stairHalf, high, back }, { x + stairHalf, high, back }, brass);
-            g.sign(name, { x, high + .73f, back + .06f }, .07f);
+            g.rail({ x - route.halfWidth, high, back }, { x + route.halfWidth, high, back }, brass);
+            g.sign(name, { x, high + .73f, back + .06f }, high == flight ? .048f : .07f);
             // Below the crew deck the port rail is close against the tank lining.
-            float edge = x + (high <= mess ? stairHalf : -stairHalf);
+            float edge = x + (high <= mess ? route.halfWidth : -route.halfWidth);
             g.sign(origin, { edge, low + .75f, back - .06f }, .034f, { -1, 0, 0 });
         } else
-            g.sign(name, { x, high - .4f, z - run + .07f }, .07f);
+            g.sign(name, { x, high + 2.18f, z - run + .09f }, .05f);
         // The landing slab already closes the top of this end wall.
-        g.box(grey, { x, (underside + low) / 2, landing + std::copysign(.04f, aft - fore) }, { 2 * stairHalf, underside - low, .08f });
+        g.box(grey, { x, (underside + low) / 2, landing + std::copysign(.04f, aft - fore) }, { 2 * route.halfWidth, underside - low, .08f });
     }
 }
 
@@ -245,9 +245,11 @@ void landingArea(Geometry& g, Passage& path)
         g.raised(white, { side * 7.25f, 0, 37.5f }, { .58f, .04f, 135 });
         g.tube(grey, { side * 9, upper, -72 }, { side * 9, -.28f, -72 }, .19f);
         for (float z = flightFore + 1; z < flightAft; z += 4) {
+            deckBrace(g, side, z);
+            if (side > 0 && z >= -31 && z <= 0)
+                continue; // The island encloses this stretch of the deck edge.
             g.box(dark, { x * .98f, .025f, z }, { .25f, .06f, .65f });
             g.box(brass, { x * .98f, .061f, z }, { .18f, .018f, .38f }, .7f);
-            deckBrace(g, side, z);
         }
         // Paired catapult tracks forward and transverse arrestor wires aft.
         float track = side * 6.15f;
@@ -330,7 +332,7 @@ void bulkhead(Geometry& g, Passage& path, float y, float x, float z, float width
 bool belowOpening(float x, float z, float level)
 {
     return std::ranges::any_of(stairs, [&](Stairs stair) {
-        return stair.route.end.y == level && std::abs(stair.route.start.x - x) < stairHalf && z >= stair.route.end.z - .5f && z <= stair.route.start.z + .5f;
+        return stair.route.end.y == level && std::abs(stair.route.start.x - x) < stair.route.halfWidth && z >= stair.route.end.z - .5f && z <= stair.route.start.z + .5f;
     });
 }
 
@@ -527,15 +529,18 @@ void hangar(Geometry& g, Passage& path, float level)
                 g.ceilingLamp({ side * 3.45f, level + height - .38f, z }, .6f, .22f);
             if (!overWell(z - 2))
                 pendant(g, { side * 3.45f, level + 4.4f, z - 2 });
-            if (!belowOpening(side * 10, z, level))
+            if (!belowOpening(level == upper && side > 0 ? islandStair.route.start.x : side * 10, z, level))
                 g.ceilingLamp({ side * 10, level + height, z }, .42f, .26f);
             ports.fit(g, side, z, 11.83f, 12.18f);
             if (arrangement() != Arrangement::Original)
                 g.tube(steel, { side * 11.8f, level + 1.66f, z }, { side * 11.825f, level + 1.66f, z }, .245f, 16);
         }
-        for (float z = -62.4f; z < hangarAft; z += 8) {
+        for (float station = -62.4f; station < hangarAft; station += 8) {
             float xOut = side * 11.81f;
-            // At a stairwell the beam ends at the outer edge of the opening.
+            // Shift the complete frame aft of the narrow island stairwell.
+            float z = level == upper && side > 0 && belowOpening(islandStair.route.start.x, station, level)
+                ? islandStair.route.start.z + 1
+                : station;
             bool atStairs = belowOpening(side * 10, z, level);
             float inner = atStairs ? 10 + stairHalf : hangarHalf;
             constexpr float outer = 11.93f;

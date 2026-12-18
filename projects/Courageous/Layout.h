@@ -74,33 +74,36 @@ struct Stairs {
 };
 
 /// @brief Lay out a companionway toward the bow.
-/// @details The ship uses a common width and horizontal run.
+/// @details The ship uses a common horizontal run.
 /// @param x Centre X in metres.
 /// @param aft Aft landing Z in metres.
 /// @param aftLevel Aft elevation in metres.
 /// @param foreLevel Forward elevation in metres.
 /// @param name Static destination sign.
 /// @param back Static return sign.
+/// @param halfWidth Centreline to rail in metres.
 /// @return Signed stair flight with both landing labels.
-constexpr Stairs companionway(float x, float aft, float aftLevel, float foreLevel, const char* name, const char* back)
+constexpr Stairs companionway(float x, float aft, float aftLevel, float foreLevel, const char* name, const char* back, float halfWidth = stairHalf)
 {
-    Engine::StairFlight route { { x, aftLevel, aft }, { x, foreLevel, aft - run }, stairHalf };
+    Engine::StairFlight route { { x, aftLevel, aft }, { x, foreLevel, aft - run }, halfWidth };
     if (aftLevel == flight || foreLevel == flight)
         route.railRadius = handrailRadius;
     return { route, name, back };
 }
 
+// Fit between the island wall above and the upper gallery frames below.
+constexpr Stairs islandStair = companionway(10.85f, -7, flight, upper, "HANGARS", "FLIGHT", .75f);
+constexpr Stairs bridgeStair = companionway(12.5f, -16, flight, bridge, "BRIDGE", "", .75f);
 constexpr Stairs stairs[] = {
-    companionway(-10, 28, flight, upper, "HANGARS", "FLIGHT"),
+    islandStair,
     companionway(-10, 18, upper, lower, "LOWER", "UPPER"),
     companionway(-10, 8, lower, mess, "MESS", "LOWER"),
-    companionway(-10, -32, flight, upper, "HANGARS", "FLIGHT"),
     companionway(-10, -42, upper, lower, "LOWER", "UPPER"),
     companionway(-10, -52, lower, mess, "MESS", "LOWER"),
     companionway(-9.7f, -12, mess, mainDeck, "MAIN", "MESS"),
     companionway(-9.7f, -22, mainDeck, gallery, "DYNAMOS", "MAIN"),
     companionway(-9.7f, -32, gallery, machineryFloor, "PLANT", "DYNAMOS"),
-    companionway(8, -14, flight, bridge, "BRIDGE", "")
+    bridgeStair
 };
 
 /// @brief Describe ship rectangles using Engine footprints.
@@ -142,7 +145,7 @@ constexpr Platform decks[] = {
     { mainDeck, machineryArea },
     { gallery, machineryArea },
     { machineryFloor, machineryArea },
-    { bridge, { 6.85f, 15, -32, -20 } },
+    { bridge, { 9.5f, 14.5f, -31, bridgeStair.route.end.z } },
 };
 
 /// @brief Locate both lower panels in the ship's walking frame.
@@ -158,9 +161,28 @@ struct WingPair {
     bool blocks(Point eye) const;
 };
 
+constexpr float entranceZ = -25;
+constexpr float leafWidth = 1.3f;
+
+/// @brief Track the hinged island door in ship coordinates.
+/// @details The same finite segment constrains the walker and the camera during travel.
+struct IslandDoor {
+    Point hinge { }; ///< Authored pivot in metres.
+    float yaw = 0; ///< Inward swing in degrees.
+    bool active = false; ///< True for a visible leaf in this session.
+
+    /// @brief Test the moving leaf and its fittings.
+    /// @details Project the walker centre onto the segment at the proposed angle.
+    /// @param eye Ship-relative eye position in metres.
+    /// @param degrees Inward swing from closed.
+    /// @return True if the sailor would touch the leaf.
+    bool blocks(Point eye, float degrees) const;
+};
+
 /// @brief Constrain a walking camera to the ship.
 /// @details The project records solid footprints alongside visible fittings as it builds the ship.
 struct Passage : Engine::CollisionMap {
+    IslandDoor door; ///< Current island entrance pose.
     std::vector<WingPair> wings; ///< Current aircraft poses shared by walking and camera probes.
 
     /// @brief Attempt a short step with deck and stair clearance.

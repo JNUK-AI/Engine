@@ -129,3 +129,11 @@ entities:
     rotation: [0, 0, 0]
     scale: [1, 1, 1]
     surface: {mesh: Machinery spaces, color: [1, 1, 1], metallic: 0, roughness: 0.83}
+  - id: 25
+    parent: 12
+    name: Island watertight door
+    enabled: true
+    position: [9.7, 0, -25.65]
+    rotation: [0, 0, 0]
+    scale: [1, 1, 1]
+    surface: {mesh: Island door, color: [1, 1, 1], metallic: 0, roughness: 0.83}

@@ -27,6 +27,11 @@ void forecastle(Geometry& g, Passage& path);
 /// @param path Walking constraints for the island and bridge.
 void island(Geometry& g, Passage& path);
 
+/// @brief Construct the island door in hinge-local coordinates.
+/// @details The closed leaf extends aft along positive Z and swings into the island.
+/// @param g Mesh receiving the steel plate, wheel and hinges.
+void islandDoor(Geometry& g);
+
 /// @brief Surround the ship with sea and sky.
 /// @details A deterministic wave grid meets the distant water below a graded horizon.
 /// @param g Mesh receiving the environment.

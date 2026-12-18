@@ -12,6 +12,9 @@ struct Portals {
     Handling handling; ///< Session-local aircraft and tow state.
     Passage path; ///< Static and moving obstacles for this walker.
     Sailor sailor; ///< Session camera and optional rating.
+    Engine::Id entrance { 0 }; ///< Authored hinged door in this Play copy.
+    Engine::TravelDrive swing { 40 }; ///< Two thirds of a second per full swing.
+    bool opening = false; ///< Requested end of the door stroke.
     Engine::Id plant { 0 }; ///< Machinery sound source in the Play copy.
     std::array<Engine::Id, 2> doors { }; ///< Port and starboard leaf IDs in the runtime world.
     std::array<Engine::Id, 2> lifts { }; ///< Forward and aft lift instances.

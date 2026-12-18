@@ -147,6 +147,8 @@ void extendProject(Registry& registry)
     mesh.publishExterior(registry, "Flying-off deck");
     island(mesh, path);
     mesh.publishExterior(registry, "Island");
+    islandDoor(mesh);
+    mesh.publishExterior(registry, "Island door");
     companionways(mesh, path);
     mesh.publish(registry, "Companionways");
     aircraft(registry);

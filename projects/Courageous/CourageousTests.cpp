@@ -50,6 +50,36 @@ protected:
         return extract(session.world(), { }).view.eye;
     }
 
+    /// @brief Enter the island and reach the shared landing.
+    /// @details Pass the parked aircraft before crossing to starboard.
+    void enterIsland()
+    {
+        walk(forward, 2600);
+        EXPECT_NEAR(walk(-port, 594).x, 10.85f, .03f);
+        EXPECT_NEAR(walk(-forward, 420).z, -14.5f, .03f);
+        walk(-port, 66);
+    }
+
+    /// @brief Reach the head of the hangar stairs.
+    /// @details Bypass the well on the outboard side and turn back towards the bow.
+    void approachIsland()
+    {
+        enterIsland();
+        walk(-forward, 460);
+        EXPECT_NEAR(walk(port, 66).x, 10.85f, .03f);
+    }
+
+    /// @brief Start a below-decks check in the upper port gallery.
+    /// @details Restart on level plating just aft of the selected stairs.
+    /// @param z Longitudinal position in metres.
+    void portGallery(float z = 20)
+    {
+        session.stop();
+        draft.at(1).transform.position = { -10, -3.53f, z };
+        session.play(draft, registry);
+        session.pause(true);
+    }
+
     /// @brief Measure the first matching assembly.
     /// @details Transforms all corners to world coordinates and records a test failure if the mesh is absent.
     /// @param name Registry mesh name.
@@ -251,7 +281,7 @@ TEST_F(DeckWalk, SwellResponse)
 }
 
 /// @brief Listen to the same sea from exposed and enclosed locations.
-/// @details Compare sea states, descend the aft stairs, then probe hangar
+/// @details Compare sea states, descend the island stairs, then probe hangar
 /// openings and confirm that switching to follow mode preserves the listener.
 TEST_F(DeckWalk, SurfExposure)
 {
@@ -273,13 +303,13 @@ TEST_F(DeckWalk, SurfExposure)
     EXPECT_LT(normal.gain, rough.gain);
     EXPECT_LT(calm.brightness, rough.brightness);
     EXPECT_LE(rough.gain, 1);
-    EXPECT_LT(listen({ 8, 4.85f, -26 }).gain, normal.gain);
+    EXPECT_LT(listen({ 11, 4.85f, -26 }).gain, normal.gain);
     EXPECT_GT(listen({ 0, -3.53f, -95 }).gain, .8f * normal.gain);
     EXPECT_GT(listen({ 0, -8.71f, 99 }).gain, .4f * normal.gain);
     AmbientMix bow = listen({ 0, -3.53f, -62 });
     press(1, 181);
     EXPECT_LT(session.world().ambientMix.gain, bow.gain * .4f);
-    AmbientMix rail = listen({ -10, 1.65f, 28 });
+    AmbientMix rail = listen({ 10.85f, 1.65f, -7 });
     EXPECT_GT(rail.gain, normal.gain);
     const World& live = session.world();
     std::shared_ptr<const std::vector<float>> loop = live.ambience;
@@ -506,24 +536,149 @@ TEST_F(DeckWalk, CarrierProfile)
     EXPECT_NEAR(mast.z, -28, .2f);
 }
 
+/// @brief Keep both former port stairwells flush with the flight deck.
+/// @details Check the planking and walk over the former rails and openings.
+TEST_F(DeckWalk, ClearPortDeck)
+{
+    walk(port, 240);
+    for (float z : { 25.f, -35.f }) {
+        EXPECT_TRUE(crosses("Flight deck", { -10, .1f, z }, { -10, -.1f, z }));
+        glm::vec3 eye = walk(forward, z > 0 ? 800 : 2400);
+        EXPECT_NEAR(eye.y, 1.65f, .01f);
+        EXPECT_NEAR(eye.z, z - 5, .05f);
+    }
+}
+
+/// @brief Verify the forward island door and compact bridge.
+/// @details Check the old cut-out, rounded jamb and bridge footprint at eye height.
+TEST_F(DeckWalk, ForwardIslandEntrance)
+{
+    EXPECT_TRUE(crosses("Island", { 9, 1, -3 }, { 10, 1, -3 }));
+    EXPECT_FALSE(crosses("Island", { 9, 1, -25 }, { 10, 1, -25 }));
+    EXPECT_TRUE(crosses("Island", { 9, 2.11f, -24.44f }, { 10, 2.11f, -24.44f }));
+    EXPECT_FALSE(crosses("Island", { 8, 0, -25 }, { 8, 7, -25 }));
+    EXPECT_TRUE(crosses("Island", { 12, 3.4f, -30 }, { 12, 3, -30 }));
+}
+
+/// @brief Check the automatic hinged leaf from both sides.
+/// @details Sample partial travel, closure, passage and reset in the authored world.
+TEST_F(DeckWalk, IslandDoorSwing)
+{
+    session.stop();
+    ASSERT_TRUE(draft.contains(25));
+    draft.at(1).transform.position = { 8, 1.65f, -25 };
+    session.play(draft, registry);
+    session.pause(true);
+    const Transform& door = session.world().at(25).transform;
+    EXPECT_FLOAT_EQ(door.rotation.y, 0);
+    walk({ }, 20);
+    EXPECT_GT(door.rotation.y, 0);
+    EXPECT_LT(door.rotation.y, 90);
+    walk({ }, 40);
+    EXPECT_FLOAT_EQ(door.rotation.y, 90);
+    EXPECT_NEAR(walk(-port, 200).x, 13, .04f);
+    walk({ }, 60);
+    EXPECT_FLOAT_EQ(door.rotation.y, 0);
+    EXPECT_NEAR(walk(port, 200).x, 8, .04f);
+    EXPECT_FLOAT_EQ(door.rotation.y, 90);
+    session.stop();
+    EXPECT_FLOAT_EQ(draft.at(25).transform.rotation.y, 0);
+}
+
+/// @brief Reverse the door when a sailor turns away.
+/// @details Retreat across the closing threshold before full travel and confirm a smooth return.
+TEST_F(DeckWalk, IslandDoorReversal)
+{
+    session.stop();
+    draft.at(1).transform.position = { 7.1f, 1.65f, -25 };
+    session.play(draft, registry);
+    session.pause(true);
+    walk({ }, 10);
+    const Transform& door = session.world().at(25).transform;
+    walk(port, 18);
+    float partial = door.rotation.y;
+    EXPECT_GT(partial, 0);
+    EXPECT_LT(partial, 90);
+    walk({ }, 1);
+    EXPECT_LT(door.rotation.y, partial);
+    EXPECT_GT(door.rotation.y, partial - 4);
+    walk({ }, 40);
+    EXPECT_EQ(door.rotation.y, 0);
+}
+
+/// @brief Stop a swinging leaf against a walker standing inside the island.
+/// @details Resume when the walker retreats, then close on leaving the approach zone.
+TEST_F(DeckWalk, IslandDoorObstruction)
+{
+    session.stop();
+    draft.at(1).transform.position = { 10.6f, 1.65f, -25 };
+    session.play(draft, registry);
+    session.pause(true);
+    walk({ }, 60);
+    const Transform& door = session.world().at(25).transform;
+    float stopped = door.rotation.y;
+    EXPECT_GT(stopped, 0);
+    EXPECT_LT(stopped, 90);
+    walk({ }, 30);
+    EXPECT_EQ(door.rotation.y, stopped);
+    walk(-port, 60);
+    EXPECT_EQ(door.rotation.y, 90);
+    walk(-port, 60);
+    walk({ }, 40);
+    EXPECT_EQ(door.rotation.y, 0);
+}
+
+/// @brief Walk through the inboard island entrance.
+/// @details Check the doorway, stair slope and return to the open deck.
+TEST_F(DeckWalk, IslandDescent)
+{
+    EXPECT_FALSE(crosses("Island", { 9, 1.65f, -25 }, { 11, 1.65f, -25 }));
+    // The island projects beyond the edge of the planking.
+    EXPECT_TRUE(crosses("Island", { 14.2f, .2f, -5 }, { 14.2f, -.4f, -5 }));
+    EXPECT_FALSE(crosses("Flight deck", { 13.74f, .12f, -7 }, { 13.74f, .01f, -7 }));
+    approachIsland();
+    EXPECT_NEAR(walk(forward, 280).y, -.94f, .02f);
+    EXPECT_NEAR(walk(forward, 144).y, -3.53f, .01f);
+    EXPECT_NEAR(walk(-forward, 400).z, -3.6f, .03f);
+}
+
 /// @brief Exercise the full vertical walking route.
 /// @details Descends from the flight deck to the mess and returns through the same deck levels.
 TEST_F(DeckWalk, WalkAllTheWayDownAndBack)
 {
     glm::vec3 spawn = walk({ }, 0);
     EXPECT_NEAR(spawn.y, 1.65, .001);
-    walk(port, 240); // Six metres to the port companionway.
-    glm::vec3 midway = walk(forward, 600);
+    approachIsland();
+    glm::vec3 midway = walk(forward, 280);
     EXPECT_NEAR(midway.y, 1.65 - 2.59, .02);
     glm::vec3 blocked = walk(port, 120);
     EXPECT_NEAR(blocked.x, midway.x, 1);
     EXPECT_NEAR(blocked.y, midway.y, .01);
-    EXPECT_NEAR(walk(forward, 200).y, 1.65 - 5.18, .01);
+    EXPECT_NEAR(walk(forward, 144).y, 1.65 - 5.18, .01);
+    walk(-port, 16); // Centre on the stair again.
+    EXPECT_NEAR(walk(forward, 656).z, -30, .04);
+    EXPECT_NEAR(walk(port, 834).x, -10, .05);
+    EXPECT_NEAR(walk(forward, 400).z, -40, .04);
     EXPECT_NEAR(walk(forward, 400).y, 1.65 - 10.36, .01);
     EXPECT_NEAR(walk(forward, 400).y, 1.65 - 13.16, .01);
-    EXPECT_NEAR(walk(-forward, 1600).y, spawn.y, .01);
+    EXPECT_NEAR(walk(-forward, 800).y, -3.53f, .01);
+    walk(-forward, 400);
+    walk(-port, 834);
+    EXPECT_NEAR(walk(-forward, 1080).y, spawn.y, .01);
     session.stop();
     EXPECT_EQ(extract(draft, { }).view.eye, spawn);
+}
+
+/// @brief Connect the island to the aft port stairs and machinery route.
+/// @details Pass the workshop on the outboard side of the well before turning forward.
+TEST_F(DeckWalk, IslandToAftStairs)
+{
+    approachIsland();
+    EXPECT_NEAR(walk(forward, 1080).z, -30, .04);
+    EXPECT_NEAR(walk(port, 894).x, -11.5f, .04);
+    EXPECT_NEAR(walk(-forward, 2000).z, 20, .04);
+    walk(-port, 60);
+    EXPECT_NEAR(walk(forward, 800).y, -11.51f, .01);
 }
 
 /// @brief Check walking boundaries.
@@ -559,32 +714,37 @@ TEST_F(DeckWalk, HeadingFastTravelAndLookLimits)
     EXPECT_NEAR(view.target.y - view.eye.y, -std::sin(glm::radians(85.f)), .001);
 }
 
-/// @brief Check access to the island.
-/// @details Tests collision with the island and the route up to the bridge.
-TEST_F(DeckWalk, IslandIsSolidAndBridgeIsAccessible)
+/// @brief Enter the island and climb inside the casing.
+/// @details Walk around the hangar well, climb to the bridge and return through the same door.
+TEST_F(DeckWalk, InternalBridge)
 {
-    walk(forward, 2080); // Alongside the island, two metres aft of the bridge stairs.
-    EXPECT_NEAR(walk(-port, 600).x, 9.091f, .026f);
-    walk(port, 48);
-    EXPECT_NEAR(walk(forward, 400).y, 4.85, .001);
-    EXPECT_NEAR(walk(-forward, 400).y, 1.65, .001);
+    EXPECT_FALSE(crosses("Island", { 12.5f, 1.65f, -16 }, { 12.5f, 4.85f, -22 }));
+    EXPECT_TRUE(crosses("Island", { 10, 4.85f, -23 }, { 10, 4.85f, -21 }));
+    enterIsland();
+    EXPECT_NEAR(walk(forward, 340).y, 4.85f, .01f);
+    EXPECT_NEAR(walk(-forward, 340).z, -14.5f, .03f);
+    walk(port, 66);
+    walk(forward, 420);
+    EXPECT_NEAR(walk(port, 134).x, 7.5f, .03f);
 }
 
-/// @brief Keep the sailor clear of both closed island doors.
-/// @details Approach the projecting hardware, step away and pass alongside the frame.
-TEST_F(DeckWalk, IslandDoorClearance)
+/// @brief Check the rounded island outline and sole entrance.
+/// @details Probe the inboard wall, rounded shoulders and former aft extension.
+TEST_F(DeckWalk, IslandOutline)
 {
-    for (float z : { -9.f, 1.f }) {
-        session.stop();
-        draft.at(1).transform.position = { 8, 1.65f, z };
-        session.play(draft, registry);
-        session.pause(true);
-        EXPECT_NEAR(walk(-port, 80).x, 9.16f - .3f, .026f);
-        walk(port, 12);
-        EXPECT_NEAR(walk(forward, 60).z, z - 1.5f, .01f);
-        EXPECT_NEAR(walk(-port, 60).x, 9.091f, .026f);
-        EXPECT_NEAR(walk(-forward, 80).z, z - 1.19f / 2 - .3f, .026f);
+    for (const Vertex& v : *registry.mesh("Island"))
+        ASSERT_LT(v.position.z, .5f);
+    for (float z : { -.5f, -30.5f }) {
+        EXPECT_FALSE(crosses("Island", { 9, 1.4f, z }, { 9.9f, 1.4f, z }));
+        EXPECT_TRUE(crosses("Island", { 9, 1.4f, z }, { 12, 1.4f, z }));
     }
+    for (int z = -28; z <= -2; ++z)
+        EXPECT_EQ(crosses("Island", { 9, 1.2f, z }, { 10, 1.2f, z }), z != -25) << z;
+    walk(forward, 2120);
+    walk(-port, 480);
+    glm::vec3 deck = walk(forward, 400);
+    EXPECT_NEAR(deck.y, 1.65f, .01f);
+    EXPECT_NEAR(deck.z, -23, .04f);
 }
 
 /// @brief Check the flight deck fittings against the sailor's 30 cm clearance.
@@ -606,15 +766,12 @@ TEST_F(DeckWalk, FlightDeckFittingClearance)
     }
     EXPECT_NEAR(approach(0, 37, forward).z, 35, .01f);
     EXPECT_NEAR(approach(5, -50, -port).x, 7, .01f);
-    EXPECT_NEAR(approach(8, -5, -port).x, 9.15f, .026f);
-    EXPECT_NEAR(approach(9.63f, 6, forward).z, 5.458f, .026f);
-    EXPECT_NEAR(approach(12, 6, forward).z, 5.3f, .026f);
-    for (float aft : { 28.f, -32.f }) {
-        EXPECT_NEAR(approach(-10, aft - 7, -forward).z, aft - 6.337f, .026f);
-        EXPECT_NEAR(approach(-8.85f, aft + 1, forward).z, aft + .337f, .026f);
-    }
-    EXPECT_NEAR(approach(8, -21, -forward).z, -20.38f, .026f);
-    EXPECT_NEAR(approach(6.85f, -13, forward).z, -13.663f, .026f);
+    EXPECT_NEAR(approach(8, -5, -port).x, 9.2f, .026f);
+    EXPECT_NEAR(approach(12, 1, forward).z, .325f, .026f);
+    EXPECT_NEAR(approach(10.85f, -14, -forward).z, -13.337f, .026f);
+    EXPECT_NEAR(approach(10.1f, -6, forward).z, -6.663f, .026f);
+    EXPECT_NEAR(approach(12.5f, -23, -forward).z, -22.38f, .026f);
+    EXPECT_NEAR(approach(13.25f, -15, forward).z, -15.663f, .026f);
 }
 
 /// @brief Keep the bridge rail clearance consistent at the bottom landing.
@@ -622,11 +779,11 @@ TEST_F(DeckWalk, FlightDeckFittingClearance)
 TEST_F(DeckWalk, BridgeRailExit)
 {
     session.stop();
-    draft.at(1).transform.position = { 8, 1.65f, -13 };
+    draft.at(1).transform.position = { 12.5f, 1.65f, -13 };
     session.play(draft, registry);
     session.pause(true);
     walk(forward, 160);
-    EXPECT_NEAR(walk(-port, 50).x, 8.813f, .026f);
+    EXPECT_NEAR(walk(-port, 50).x, 12.913f, .026f);
     EXPECT_NEAR(walk(-forward, 160).z, -13, .026f);
 }
 
@@ -696,18 +853,26 @@ TEST_F(DeckWalk, BridgeWindowsHaveSingleSeeThroughPanesAndAnOpenEntrance)
         expectIslandPanes(point - direction * .12f, point + direction * .12f, expected);
     };
     for (int i = 0; i < 8; ++i) {
-        probe({ 7.57f + i, 4.85f, -32 }, forward, 1);
-        probe({ 6.85f, 4.85f, -31.17f + i * 1.5f }, port, 1);
-        probe({ 15, 4.85f, -31.17f + i * 1.5f }, -port, 1);
+        float z = -29 + (i + .5f) * .875f;
+        probe({ 9.5f, 4.85f, z }, port, 1);
+        probe({ 14.5f, 4.85f, z }, -port, 1);
     }
-    probe({ 8, 4.85f, -20 }, -forward, 0);
+    probe({ 12, 4.85f, -31 }, forward, 1);
+    for (float side : { -1.f, 1.f }) {
+        for (int i = 0; i < 4; ++i) {
+            float angle = (i + .5f) * glm::radians(22.5f);
+            glm::vec3 direction(side * std::cos(angle), 0, -std::sin(angle));
+            probe(glm::vec3(12 + side * .5f, 4.85f, -29) + 2.f * direction, direction, 1);
+        }
+    }
+    probe({ 12.5f, 4.85f, -22 }, -forward, 0);
 }
 
 /// @brief Verify island porthole alignment.
 /// @details Traces through both side walls to detect opaque obstructions and extra glazing.
 TEST_F(DeckWalk, IslandPortholesGiveAClearViewThroughEachSide)
 {
-    for (float z = -30; z <= 4; z += 2) {
+    for (float z = -28; z <= -6; z += 2) {
         for (float x : { 9.3f, 14.7f }) {
             // The two halves of a level sightline must each cross one pane.
             expectIslandPanes({ 12, 1.65f, z + .037f }, { x, 1.65f, z + .037f }, 1);
@@ -776,14 +941,11 @@ TEST_F(DeckWalk, PortholesLookThroughBothWallsAndHull)
 /// @details Attempts to walk through a bulkhead where the mesh has a porthole.
 TEST_F(DeckWalk, PortholeWallsStillStopTheWalker)
 {
-    for (int ticks : { 760, 1240, 1600 }) {
-        session.stop();
-        session.play(draft, registry);
-        session.pause(true);
-        walk(port, 240);
+    for (int ticks : { 0, 480, 840 }) {
+        portGallery(21);
         walk(forward, ticks);
         glm::vec3 wall = walk(port, 200);
-        EXPECT_NEAR(wall.x, ticks == 1600 ? -11.42f : -11.61f, .03f);
+        EXPECT_NEAR(wall.x, ticks == 840 ? -11.42f : -11.61f, .03f);
         EXPECT_EQ(walk(port, 60), wall);
     }
 }
@@ -792,14 +954,13 @@ TEST_F(DeckWalk, PortholeWallsStillStopTheWalker)
 /// @details Walks through door openings into the hangar and onto the forward deck.
 TEST_F(DeckWalk, GalleryDoorsLeadToHangarAndForecastle)
 {
-    walk(port, 240);
-    walk(forward, 760); // z=21, jamb
+    portGallery(21); // z=21, jamb
     EXPECT_LT(walk(-port, 120).x, -7.9);
     walk(forward, 40);
     EXPECT_NEAR(walk(-port, 320).x, 0, .05);
-    walk(-port, 400);
+    walk(-port, 350); // Keep inboard of the island stairs.
     walk(forward, 800);
-    EXPECT_NEAR(walk(port, 400).x, 0, .06);
+    EXPECT_NEAR(walk(port, 350).x, 0, .06);
     glm::vec3 bow = walk(forward, 5600);
     EXPECT_NEAR(bow.z, -119.54, .04);
     EXPECT_NEAR(bow.y, 1.65 - 5.18, .001);
@@ -809,9 +970,8 @@ TEST_F(DeckWalk, GalleryDoorsLeadToHangarAndForecastle)
 /// @details Checks the walking route from the forward stairs into the berth spaces.
 TEST_F(DeckWalk, ForwardStairsAndBerthAccess)
 {
-    walk(forward, 2800);
-    walk(port, 240);
-    walk(forward, 1320); // Forward stair run to the cross-passage at z=-63.
+    portGallery(-40);
+    walk(forward, 920); // Forward stair run to the cross-passage at z=-63.
     EXPECT_NEAR(walk({ }, 0).y, 1.65 - 13.16, .001);
     walk(-port, 400);
     EXPECT_NEAR(walk(-forward, 360).x, 0, .1);
@@ -857,23 +1017,24 @@ TEST_F(DeckWalk, SignsHaveCurvedAndDiagonalLetterEdges)
 {
     // Measure the leftmost painted stroke at successive heights on the C
     // of COURAGEOUS and the A of the hangar's AFT sign.
-    auto leftEdge = [&](const char* name, float z, float y, float right) {
+    auto leftEdge = [&](const char* name, float plane, float y, float right) {
+        int axis = right > 0 ? 2 : 0;
         const std::vector<Vertex>& mesh = *registry.mesh(name);
         float left = 100;
         for (size_t i = 0; i < mesh.size(); i += 3) {
             const Vertex& first = mesh[i];
-            if (std::abs(first.position.z - z) > .001f || first.tint.r < .99f || first.unlit < .7f)
+            if (std::abs(first.position[2 - axis] - plane) > .001f || first.tint.r < .99f || first.unlit < .7f)
                 continue;
             for (int j = 0; j < 3; ++j) {
                 glm::vec3 a = mesh[i + j].position, b = mesh[i + (j + 1) % 3].position;
                 if ((a.y < y) != (b.y < y))
-                    left = std::min(left, right * std::lerp(a.x, b.x, (y - a.y) / (b.y - a.y)));
+                    left = std::min(left, right * std::lerp(a[axis], b[axis], (y - a.y) / (b.y - a.y)));
             }
         }
         EXPECT_LT(left, 100) << name;
         return left;
     };
-    auto curve = [&](float h) { return leftEdge("Island", 5.025f, 2.24f + h * .107f, 1); };
+    auto curve = [&](float h) { return leftEdge("Island", 9.47f, 2.55f + h * .107f, 1); };
     auto diagonal = [&](float h) { return leftEdge("Upper gallery", 101.5f, -3.18f + h * .17f, -1); };
     float low = curve(.55f), middle = curve(1.3f), high = curve(2.05f);
     EXPECT_GT(middle - low, .002f);
@@ -927,8 +1088,8 @@ TEST_F(DeckWalk, OpenSternAndCantilever)
 /// @details Bypass the aircraft via the starboard gallery and stop at the sill above the quarterdeck.
 TEST_F(DeckWalk, SternRailStopsWalker)
 {
-    walk(port, 240);
-    walk(forward, 1200);
+    portGallery();
+    walk(forward, 400);
     walk(-port, 800);
     walk(-forward, 3520);
     walk(port, 400);
@@ -1000,18 +1161,22 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
 /// @details Looks for overhead fixtures intruding into the deck openings.
 TEST_F(DeckWalk, NoOverheadFixturesInTheStairOpenings)
 {
-    // Keep lamps, beams and braces out of the full 2.30 m stair opening.
+    // Keep lamps, beams and braces out of the full stair opening.
     for (const Draw& draw : extract(draft, { }).draws) {
         std::string key = draw.surface.key;
         if (key != "Upper gallery" && key != "Lower gallery" && key != "Ship accommodation")
             continue;
-        float aft = key == "Upper gallery" ? 28.f : key == "Lower gallery" ? 18.f
-                                                                           : 8.f;
-        constexpr float clearance = 1.15f - .001f;
+        bool island = key == "Upper gallery";
+        float aft = island ? -7.f : key == "Lower gallery" ? 18.f
+                                                           : 8.f;
+        float clearance = island ? .749f : 1.149f;
+        float x = island ? 10.85f : -10.f;
         for (const Vertex& vertex : *draw.surface.mesh) {
             glm::vec3 p = vertex.position;
             for (float entry : { aft, aft - 60 }) {
-                if (std::abs(p.x + 10) < clearance && p.z > entry - 6 && p.z < entry)
+                if (island && entry != aft)
+                    continue;
+                if (std::abs(p.x - x) < clearance && p.z > entry - 6 && p.z < entry)
                     FAIL() << key << " intrudes into the stair well at X=" << p.x << ", Z=" << p.z;
             }
         }
@@ -1030,13 +1195,9 @@ TEST_F(DeckWalk, WalkingCameraRequestsMouseLook)
 TEST_F(DeckWalk, BothMessStairsHaveAnUnobstructedEyePath)
 {
     // A face can span the well even when every vertex lies outside it.
-    for (int approach : { 0, 2400 }) {
-        session.stop();
-        session.play(draft, registry);
-        session.pause(true);
-        walk(forward, approach);
-        walk(port, 240);
-        glm::vec3 top = walk(forward, 1280);
+    for (float start : { 20.f, -40.f }) {
+        portGallery(start);
+        glm::vec3 top = walk(forward, 480);
         glm::vec3 bottom = walk(forward, 240);
         ASSERT_NEAR(top.y, -8.71, .01);
         ASSERT_NEAR(bottom.y, -11.51, .01);
@@ -1061,14 +1222,14 @@ TEST_F(DeckWalk, BothMessStairsHaveAnUnobstructedEyePath)
 /// @details Samples the end faces at different heights for duplicate surfaces.
 TEST_F(DeckWalk, IslandPaintHasOneSurfaceAtEachEnd)
 {
-    // Probe between the uprights, off the face diagonal. Two hits at the same
+    // Probe the flat between the curved shoulders, off the face diagonal. Two hits at the same
     // depth make the colour depend on rounding as the camera moves.
     const std::vector<Vertex>& mesh = *registry.mesh("Island");
     for (float direction : { -1.f, 1.f }) {
-        float face = direction < 0 ? 5.f : -31.f;
+        float face = direction < 0 ? 0.f : -31.f;
         auto brightnessAt = [&](float height) {
             float brightness = 0;
-            glm::vec3 origin(11.3f, height, face - direction);
+            glm::vec3 origin(12.3f, height, face - direction);
             int hits = 0;
             for (size_t i = 0; i < mesh.size(); i += 3) {
                 glm::vec2 barycentric;
@@ -1121,9 +1282,9 @@ TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
     };
     constexpr glm::vec3 up { 0, 1, 0 }, starboard { 1, 0, 0 }, aft { 0, 0, 1 };
     check("Wheelhouse floor", { 12.1f, 3.2f, -25 }, up);
-    check("Bridge stair landing", { 8.2f, 3.2f, -20.02f }, up);
-    check("Flight deck stair landing", { -10.14f, 0, 28.02f }, up);
-    check("Stair side panel", { -8.85f, -2.566f, 25.08f }, starboard);
+    check("Bridge stair landing", { 12.6f, 3.2f, -22.02f }, up);
+    check("Flight deck stair landing", { 10.71f, 0, -6.98f }, up);
+    check("Stair side panel", { 10.1f, -2.566f, -9.92f }, -starboard);
     check("Catapult track end", { 6.31f, .095f, -35.5f }, aft);
     check("Centreline under wing shadow", { .04f, .036f, 20.15f }, up);
     check("Swordfish fuselage roundel", { 5.495f, 1.429f, 23.945f }, starboard, .03f);
@@ -1141,12 +1302,10 @@ TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
     for (float level : { -5.18f, -10.36f }) {
         check("Hangar door jamb", { 7.76f, level + 2.55f, 21.21f }, starboard);
         check("Gallery paint", { 7.72f, level + .75f, 3 }, starboard, .015f);
-        check("Gallery scuttle", { 11.83f, level + 1.73f, 1.05f }, -starboard, .03f);
+        check("Gallery scuttle", { 11.83f, level + 1.73f, 9.05f }, -starboard, .03f);
     }
     check("Island scuttle", { 9.4f, 1.87f, -5.96f }, -starboard, .03f);
-    check("Island lettering", { 9.82f, 2.26f, 5.035f }, aft, .015f);
-    for (float x : { 10.2f, 13.8f })
-        check("Nameplate clear of pipes", { x, 2.26f, 5.025f }, aft, .015f);
+    check("Island lettering", { 9.47f, 2.57f, -9.18f }, -starboard, .015f);
     check("Sea at the edge of the waves", { 229, -17, 190.54f }, up, .16f);
 }
 
@@ -1192,10 +1351,10 @@ TEST_F(DeckWalk, CrewFittingsFollowStation)
 /// @details Walk along the casing, try to enter it and step through the next doorway.
 TEST_F(DeckWalk, UptakeStopsWalkerButLeavesLobbyOpen)
 {
-    walk(port, 240);
-    walk(forward, 800);
-    walk(-port, 800);
-    EXPECT_NEAR(walk(forward, 1440).z, -16, .05);
+    approachIsland();
+    walk(forward, 424);
+    walk(port, 34);
+    EXPECT_NEAR(walk(forward, 96).z, -16, .05);
     EXPECT_NEAR(walk(port, 60).x, 9.84, .04);
     walk(forward, 560);
     EXPECT_NEAR(walk(port, 160).x, 5.84, .05);
@@ -1259,8 +1418,8 @@ TEST_F(DeckWalk, EngineRumble)
 /// collision boundaries and return to the crew deck by the same stairs.
 TEST_F(DeckWalk, MachineryRoundTrip)
 {
-    walk(port, 240);
-    EXPECT_NEAR(walk(forward, 2400).y, -14.35, .02); // Main deck at -20 m.
+    portGallery();
+    EXPECT_NEAR(walk(forward, 1600).y, -14.35, .02); // Main deck at -20 m.
     EXPECT_NEAR(walk(forward, 400).y, -17.35, .02); // Lower gallery at -30 m.
     glm::vec3 bottom = walk(forward, 400);
     EXPECT_NEAR(bottom.y, -20.45, .02);
@@ -1313,8 +1472,8 @@ TEST_F(DeckWalk, DryMachinerySpaces)
 /// intermediate boiler divisions and the forward fuel risers separately.
 TEST_F(DeckWalk, MachineryGalleryAndBoilerDivisions)
 {
-    walk(port, 240);
-    walk(forward, 2800);
+    portGallery();
+    walk(forward, 2000);
     walk(-port, 80);
     EXPECT_NEAR(walk(-forward, 1200).z, 0, .05);
     EXPECT_NEAR(walk(-port, 100).x, -7.3f, .04f);
@@ -1596,7 +1755,7 @@ TEST_F(DeckWalk, SwordfishSortieReturns)
     Transform loaded = live.at(store).transform;
     const Transform& pose = live.at(body).transform;
     press(62, 8 * 60 - 1);
-    // Keep the starboard upper tip clear of the overhanging bridge.
+    // Keep the starboard upper tip within the launch lane.
     EXPECT_LT(pose.position.x + 6.935f, 6.75f);
     press(0, 9 * 60);
     EXPECT_EQ(live.apertures.y, 0);
@@ -2136,7 +2295,7 @@ TEST_F(DeckWalk, FastStairTravel)
     for (bool descending : { true, false }) {
         session.stop();
         Transform& start = draft.at(1).transform;
-        start.position = descending ? glm::vec3(-10, 1.65f, 31.4f) : glm::vec3(-10, -3.53f, 18.6f);
+        start.position = descending ? glm::vec3(10.85f, 1.65f, -3.6f) : glm::vec3(10.85f, -3.53f, -16.4f);
         start.rotation.y = descending ? 0 : 180;
         session.play(draft, registry);
         session.pause(true);
@@ -2159,17 +2318,17 @@ TEST_F(DeckWalk, FastStairTravel)
             for (Id thigh : thighs) {
                 glm::vec3 hip(live.matrix(thigh)[3]);
                 z = hip.z;
-                float floor = -5.18f * std::clamp((28 - z) / 6, 0.f, 1.f);
+                float floor = -5.18f * std::clamp((-7 - z) / 6, 0.f, 1.f);
                 ASSERT_GT(hip.y - floor, .65f) << descending << " tick " << tick;
             }
-            if (previous < 28 && previous > 22) {
+            if (previous < -7 && previous > -13) {
                 ASSERT_NEAR(std::abs(z - previous), .04f, .001f);
                 impacts += int(live.sounds.size());
                 for (Id shoe : shoes) {
                     glm::mat4 model = live.matrix(shoe);
                     for (const Vertex& vertex : *live.at(shoe).surface->mesh) {
                         glm::vec4 point = model * glm::vec4(vertex.position, 1);
-                        float step = std::floor((28 - point.z) * 26 / 6);
+                        float step = std::floor((-7 - point.z) * 26 / 6);
                         float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
                         ASSERT_GE(point.y, top - .001f) << descending << " tick " << tick;
                     }
@@ -2177,7 +2336,7 @@ TEST_F(DeckWalk, FastStairTravel)
             }
         }
         EXPECT_NEAR(impacts, 13, 1);
-        EXPECT_TRUE(descending ? z < 22 : z > 28);
+        EXPECT_TRUE(descending ? z < -13 : z > -7);
     }
 }
 
@@ -2211,7 +2370,7 @@ TEST_F(DeckWalk, Footsteps)
     EXPECT_LT(fast, normal);
     ASSERT_GT(first({ -10, -3.53f, 21 }), 0);
     std::shared_ptr<const std::vector<float>> steel = session.world().sounds.front().samples;
-    ASSERT_GT(first({ -10, 1.65f, 28 }), 0);
+    ASSERT_GT(first({ 10.85f, 1.65f, -7 }), 0);
     std::shared_ptr<const std::vector<float>> stair = session.world().sounds.front().samples;
     EXPECT_NE(*wood, *steel);
     EXPECT_NE(*wood, *stair);
@@ -2288,12 +2447,12 @@ TEST_F(DeckWalk, PlantedSidestep)
     EXPECT_EQ(raised, 1);
 }
 
-/// @brief Check both directions on the aft flight-deck companionway.
+/// @brief Check both directions on the island companionway.
 /// @details Compare the actual shoe soles with the 26 steel tread tops and both landings.
 TEST_F(DeckWalk, CompanionwayFootfalls)
 {
-    walk(port, 240);
-    walk(forward, 460);
+    approachIsland();
+    walk(forward, 140);
     walk({ 0, -1, 0 }, 1);
     const World& live = session.world();
     std::vector<Id> shoes;
@@ -2317,11 +2476,11 @@ TEST_F(DeckWalk, CompanionwayFootfalls)
                 glm::mat4 model = live.matrix(id);
                 for (const Vertex& vertex : *live.at(id).surface->mesh) {
                     glm::vec4 point = model * glm::vec4(vertex.position, 1);
-                    float step = std::floor((28 - point.z) * 26 / 6);
+                    float step = std::floor((-7 - point.z) * 26 / 6);
                     float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
                     ASSERT_GE(point.y, top - .001f) << pass << " " << tick << " " << point.z;
                 }
-                int index = int(std::floor((28 - model[3].z) * 26 / 6));
+                int index = int(std::floor((-7 - model[3].z) * 26 / 6));
                 float tread = -5.18f * std::clamp((index + .5f) / 26, 0.f, 1.f);
                 float sole = model[3].y - .09f;
                 ASSERT_GE(sole, tread - .001f) << tick;
@@ -2338,11 +2497,11 @@ TEST_F(DeckWalk, CompanionwayFootfalls)
 }
 
 /// @brief Preserve free look on both sides of the flight deck landing.
-/// @details Cross both ends of the aft stairs in each direction with a downward view.
+/// @details Cross both ends of the island stairs in each direction with a downward view.
 TEST_F(DeckWalk, ContinuousStairCamera)
 {
-    walk(port, 240);
-    walk(forward, 400);
+    approachIsland();
+    walk(forward, 80);
     session.step({ 0, -1, 0 }, { { 0, -16 } });
     for (int pass = 0; pass < 2; ++pass) {
         if (pass) {
@@ -2370,7 +2529,7 @@ TEST_F(DeckWalk, DescentSightline)
 {
     for (float look : { 0.f, 20.f, 40.f }) {
         session.stop();
-        draft.at(1).transform.position = { -10, 1.65f, 30 };
+        draft.at(1).transform.position = { 10.85f, 1.65f, -5 };
         session.play(draft, registry);
         session.pause(true);
         session.step({ 0, -1, 0 }, { { 0, look } });
@@ -2378,13 +2537,13 @@ TEST_F(DeckWalk, DescentSightline)
         for (int tick = 1; tick <= 420; ++tick) {
             session.step(forward);
             Transform view = session.world().at(1).transform;
-            float z = 30 - tick * .025f;
-            float floor = -5.18f * std::clamp((28 - z) / 6, 0.f, 1.f);
-            glm::vec3 target(-10, floor + 1.12f, z);
+            float z = -5 - tick * .025f;
+            float floor = -5.18f * std::clamp((-7 - z) / 6, 0.f, 1.f);
+            glm::vec3 target(10.85f, floor + 1.12f, z);
             ASSERT_GT(view.position.z, z + .5f);
             for (int i = 1; i <= 20; ++i) {
                 glm::vec3 point = glm::mix(target, view.position, i / 20.f);
-                float step = std::floor((28 - point.z) * 26 / 6);
+                float step = std::floor((-7 - point.z) * 26 / 6);
                 float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
                 ASSERT_GT(point.y, top + .12f) << look << " " << tick;
             }

@@ -233,102 +233,239 @@ static void bridgeWindows(Geometry& g, Point start, Point end)
     }
 }
 
-/// @brief Enclose the island below the bridge.
-/// @details Cuts both skins of each side wall and fits a glazed sleeve through each aligned opening.
-/// @param g Mesh receiving the island walls.
-/// @param path Walking map receiving the projecting porthole rims.
-/// @param bottom Lower elevation in metres.
-/// @param top Upper elevation in metres.
-static void islandWalls(Geometry& g, Passage& path, float bottom, float top)
+/// @brief Trace a rounded end from port to starboard.
+/// @details Two quarter circles meet a one-metre flat across the centreline.
+/// @param i Sample index from zero to 25 inclusive.
+/// @param station Station where the straight sides end in metres.
+/// @param bend Signed corner radius in metres, positive aft.
+/// @return Point on the perimeter at flight deck height.
+static Point shoulder(int i, float station, float bend)
 {
+    float side = i <= 12 ? -1.f : 1.f;
+    float angle = glm::half_pi<float>() * std::min(i, 25 - i) / 12;
+    return { 12 + side * (.5f + std::abs(bend) * std::cos(angle)), 0, station + bend * std::sin(angle) };
+}
+
+/// @brief Round the island walls and close the ends of the overhead gallery.
+/// @details Follow the same arc with the collision wall, paint band and roof.
+/// @param g Island assembly.
+/// @param path Walking constraints at flight deck height.
+/// @param aft True for the end below the funnel.
+static void islandEnd(Geometry& g, Passage& path, bool aft)
+{
+    float station = aft ? -2 : -29;
+    Point centre(12, 0, station);
+    Point band(0, .5f, 0), ceiling(0, bridge - .32f, 0), roof(0, bridge, 0);
+    for (int i = 0; i < 25; ++i) {
+        Point a = shoulder(i, station, aft ? 2 : -2);
+        Point b = shoulder(i + 1, station, aft ? 2 : -2);
+        g.quad(steel, a, b, b + band, a + band);
+        g.quad({ grey, Finish::Plate }, a + band, b + band, b + ceiling, a + ceiling);
+        path.block(flight, (a.x + b.x) / 2, (a.z + b.z) / 2, std::abs(b.x - a.x) + .05f, std::abs(b.z - a.z) + .05f);
+        if (a.x > flightWidth / 2 || b.x > flightWidth / 2) {
+            // Extend the planking only where the wall overhangs the deck edge.
+            Point edge(flightWidth / 2, 0, station);
+            Point cut = a;
+            if (a.x < edge.x)
+                cut = glm::mix(a, b, (edge.x - a.x) / (b.x - a.x));
+            g.triangle(steel, edge, cut, b);
+            Point down(0, -.3f, 0);
+            g.quad(steel, cut, b, b + down, cut + down);
+            g.triangle(steel, edge + down, cut + down, b + down);
+        }
+        if (!aft) {
+            // Match the full wall arc below the faceted bridge glazing.
+            g.triangle(pale, centre + ceiling, a + ceiling, b + ceiling);
+            g.triangle(grey, centre + roof, a + roof, b + roof);
+            g.quad(grey, a + ceiling, b + ceiling, b + roof, a + roof);
+            continue;
+        }
+        g.triangle(pale, centre + ceiling, a + ceiling, b + ceiling);
+        g.quad(grey, a + ceiling, b + ceiling, b + roof, a + roof);
+        Point head(0, 6.8f, 0);
+        g.quad({ grey, Finish::Plate }, a + roof, b + roof, b + head, a + head);
+        Point c = shoulder(i, -2.8f, 2.8f), d = shoulder(i + 1, -2.8f, 2.8f);
+        Point lip(0, 7.1f, 0), hub(12, 0, -2.8f);
+        g.quad(steel, c + head, d + head, d + lip, c + lip);
+        g.triangle(steel, hub + lip, c + lip, d + lip);
+        g.triangle(steel, hub + head, c + head, d + head);
+        g.tube(pale, c + Point(0, 8, 0), d + Point(0, 8, 0), .04f);
+        if (i % 3 == 0)
+            g.tube(steel, c + lip, c + Point(0, 8, 0), .035f);
+    }
+}
+
+/// @brief Trace the rounded steel opening in the YZ plane.
+/// @details Four ten-segment quadrants join straight sides. The low sill clears a walking step.
+/// @param index Perimeter sample, wrapping at 44.
+/// @param inset Offset towards the centre in metres.
+/// @return Point relative to the centre station at deck height.
+static Point doorRim(int index, float inset = 0)
+{
+    int quadrant = index % 44 / 11;
+    float angle = glm::half_pi<float>() * (quadrant + (index % 11) / 10.f);
+    float bend = .48f - inset;
+    return { 0, 1.12f + (quadrant < 2 ? .60f : -.60f) + bend * std::sin(angle),
+        (quadrant == 0 || quadrant == 3 ? .17f : -.17f) + bend * std::cos(angle) };
+}
+
+/// @brief Line the rounded aperture through both skins of the island.
+/// @details Fill the wall above and below each arc without covering the entrance.
+/// @param g Island mesh receiving the coaming and gasket.
+static void doorFrame(Geometry& g)
+{
+    Point origin(9.5f, 0, entranceZ), depth(.14f, 0, 0);
+    for (int i = 0; i < 44; ++i) {
+        Point a = origin + doorRim(i), b = origin + doorRim(i + 1);
+        g.quad(steel, a, b, b + depth, a + depth);
+        for (Point p : { Point(-.025f, 0, 0), depth }) {
+            g.tube(steel, a + p, b + p, .04f, 10);
+            if (i % 22 == 21)
+                continue;
+            float y = i < 22 ? bridge - .32f : 0;
+            Point offset(p.x > 0 ? .14f : 0, 0, 0);
+            g.quad({ p.x > 0 ? pale : grey, Finish::Plate }, a + offset, b + offset,
+                { b.x + offset.x, y, b.z }, { a.x + offset.x, y, a.z });
+        }
+    }
+}
+
+void islandDoor(Geometry& g)
+{
+    Point origin(0, 0, leafWidth / 2);
+    Point centre = origin + Point(0, 1.12f, 0);
+    Point depth(.035f, 0, 0);
+    for (int i = 0; i < 44; ++i) {
+        Point a = origin + doorRim(i), b = origin + doorRim(i + 1);
+        g.quad(dark, a - depth, b - depth, b + depth, a + depth);
+        for (float side : { -1.f, 1.f }) {
+            Point offset = side * depth;
+            g.triangle(grey, centre + offset, a + offset, b + offset);
+            g.tube(steel, origin + offset + doorRim(i, .085f), origin + offset + doorRim(i + 1, .085f), .022f, 8);
+        }
+    }
+    for (float h : { .61f, 1.62f }) {
+        g.tube(steel, { 0, h - .12f, 0 }, { 0, h + .12f, 0 }, .057f);
+        g.box(steel, { -.045f, h, .16f }, { .04f, .08f, .32f });
+        g.box(steel, { -.045f, h, 1.18f }, { .046f, .09f, .19f });
+    }
+    g.tube(brass, centre - 4.f * depth, centre + 4.f * depth, .058f);
+    for (float side : { -1.f, 1.f }) {
+        Point hub = centre + side * 3.5f * depth;
+        auto rim = [&](int i) {
+            float angle = glm::two_pi<float>() * i / 24;
+            return hub + .23f * Point(0, std::sin(angle), std::cos(angle));
+        };
+        for (int i = 0; i < 24; ++i) {
+            g.tube(signal, rim(i), rim(i + 1), .021f, 8);
+            if (i % 4 == 0)
+                g.tube(steel, hub, rim(i), .014f, 8);
+        }
+    }
+}
+
+/// @brief Fit the straight island sides and the single inboard entrance.
+/// @details Split both wall skins and the collision band at the same jambs.
+/// @param g Island mesh.
+/// @param path Walking constraints for walls, ports and doorway.
+static void islandWalls(Geometry& g, Passage& path)
+{
+    constexpr float ceiling = bridge - .32f;
     Portholes ports { 1.82f, .215f, { } };
-    for (float z = -30; z <= 4; z += 2)
+    for (float z = -28; z <= -6; z += 2)
         ports.stations.push_back(z);
-    for (float z : { -31.f, 5.f })
-        g.quad({ grey, Finish::Plate }, { 9.5f, bottom, z }, { 14.5f, bottom, z }, { 14.5f, top, z }, { 9.5f, top, z });
-    for (float x : { 9.5f, 14.5f })
-        ports.plate(g, grey, { x, bottom, -31 }, { x, bottom, 5 }, top);
-    for (float x : { 9.64f, 14.36f })
-        ports.plate(g, pale, { x, bottom, -31 }, { x, bottom, 5 }, top);
-    // Both walls are to starboard. Each sleeve spans only its own wall.
+    for (float side : { -1.f, 1.f }) {
+        float x = 12 + side * 2.5f;
+        auto wall = [&](float fore, float aft) {
+            float mid = (fore + aft) / 2;
+            g.box(steel, { x - side * .07f, .25f, mid }, { .14f, .5f, aft - fore });
+            path.block(flight, x - side * .12f, mid, .24f, aft - fore);
+            ports.plate(g, grey, { x, .5f, fore }, { x, .5f, aft }, ceiling);
+            float inner = x - side * .14f;
+            ports.plate(g, pale, { inner, .5f, fore }, { inner, .5f, aft }, ceiling);
+        };
+        if (side > 0)
+            wall(-29, -2);
+        else {
+            wall(-29, entranceZ - leafWidth / 2);
+            wall(entranceZ + leafWidth / 2, -2);
+            doorFrame(g);
+        }
+    }
     for (float z : ports.stations) {
-        // Include the bolt heads on the inboard rim.
         path.block(flight, 9.4f, z, .018f, 3 * ports.aperture);
         ports.fit(g, 1, z, 9.4f, 9.71f);
         ports.fit(g, 1, z, 14.29f, 14.59f);
     }
-
-    // Frame the visible interior between openings, clear of the sightlines.
-    for (float z = -29; z < 5; z += 2) {
-        for (float x : { 9.7f, 14.3f })
-            g.box(steel, { x, (bottom + top) / 2, z }, { .14f, top - bottom, .11f }, 0, Caps::None);
-        g.box(steel, { 12, top - .09f, z }, { 4.72f, .18f, .14f }, 0, Caps::Bottom);
+    for (float z = -27; z <= -3; z += 2) {
+        for (float x : { 9.7f, 14.3f }) {
+            if (z != entranceZ || x > 12)
+                g.box(steel, { x, (ceiling + .5f) / 2, z }, { .14f, ceiling - .5f, .11f }, 0, Caps::None);
+        }
+        if (z > bridgeStair.route.end.z && z < bridgeStair.route.start.z)
+            continue;
+        g.box(steel, { 12, ceiling - .09f, z }, { 4.72f, .18f, .14f }, 0, Caps::Bottom);
+        g.box(white, { 12, ceiling - .22f, z }, { .8f, .08f, .22f }, 1, Caps::Bottom);
     }
-    for (float z = -30; z < 5; z += 4) {
-        g.box(steel, { 12, top - .05f, z }, { .92f, .1f, .32f }, 0, Caps::Bottom);
-        g.box(white, { 12, top - .14f, z }, { .8f, .08f, .22f }, 1, Caps::Bottom);
-    }
-    g.tube(signal, { 14.18f, 2.4f, -30.98f }, { 14.18f, 2.4f, 4.98f }, .055f);
+    g.tube(signal, { 14.18f, 2.4f, -29 }, { 14.18f, 2.4f, -2 }, .055f);
+    g.sign("COURAGEOUS", { 9.47f, 2.55f, -7 }, .107f, { 0, 0, 1 });
+    islandEnd(g, path, true);
+    islandEnd(g, path, false);
 }
 
 void island(Geometry& g, Passage& path)
 {
-    constexpr float bandWidth = 5.1f;
-    path.block(flight, 12, -13, bandWidth, 36);
-    // Stack the two colours so the fore and aft faces never share depth.
-    constexpr float bandHeight = .5f;
-    g.box(steel, { 12, bandHeight / 2, -13 }, { bandWidth, bandHeight, 36 });
-    // The wheelhouse floor covers the forward part of the island. Stop
-    // the structure at its underside and keep the aft roof at bridge level.
+    islandWalls(g, path);
+    constexpr float edge = flightWidth / 2;
+    g.box(steel, { (edge + 14.5f) / 2, -.15f, -15.5f }, { 14.5f - edge, .3f, 27 });
     constexpr float floorThickness = .32f;
-    constexpr float underside = bridge - floorThickness;
-    islandWalls(g, path, bandHeight, underside);
-    g.box(grey, { 12, bridge - floorThickness / 2, -7.5f }, { 5, floorThickness, 25 });
-    for (float z : { -9.f, 1.f }) {
-        constexpr float frameWidth = 1.19f;
-        constexpr float hardwareFace = 9.16f;
-        constexpr float wallFace = 9.5f;
-        // Cover the full frame out to the furthest projecting fitting.
-        path.block(flight, (hardwareFace + wallFace) / 2, z, wallFace - hardwareFace, frameWidth);
-        g.box(steel, { 9.41f, 1.13f, z }, { .16f, 2.26f, frameWidth });
-        g.box(grey, { 9.33f, 1.12f, z }, { .11f, 2.1f, 1.02f });
-        g.tube(dark, { 9.27f, 1.23f, z }, { hardwareFace, 1.23f, z }, .19f);
-        for (float h : { .41f, 1.87f })
-            g.box(pale, { 9.26f, h, z + .47f }, { .06f, .22f, .19f });
-    }
-    // Keep the two uprights outside the nameplate's brass border.
-    for (float x : { 9.63f, 14.37f }) {
-        constexpr float postRadius = .088f;
-        path.block(flight, x, 5.07f, 2 * postRadius, 2 * postRadius);
-        g.tube(steel, { x, .12f, 5.07f }, { x, 3.22f, 5.07f }, postRadius);
-    }
-    g.sign("COURAGEOUS", { 12, 2.24f, 5.025f }, .107f);
-    g.sign("BRIDGE", { 9.47f, 2.55f, -12 }, .09f, { 0, 0, 1 });
-    // The entrance at the head of the port stairs stays open.
-    g.box({ steel, Finish::Plate }, { 10.925f, bridge - floorThickness / 2, -26 }, { 8.15f, floorThickness, 12 });
-    for (float x : { 6.85f, 15.f })
-        g.box(grey, { x, bridge + .48f, -26 }, { .16f, .96f, 12 });
-    g.box(grey, { 10.925f, bridge + .48f, -32 }, { 8.15f, .96f, .15f });
+    constexpr float left = bridgeStair.route.start.x - bridgeStair.route.halfWidth;
+    constexpr float right = bridgeStair.route.start.x + bridgeStair.route.halfWidth;
+    // Leave a full-height opening over the entire bridge flight.
+    constexpr float aft = bridgeStair.route.end.z;
     constexpr float sill = bridge + .96f;
-    bridgeWindows(g, { 6.85f, sill, -20 }, { 6.85f, sill, -32 });
-    bridgeWindows(g, { 6.85f, sill, -32 }, { 15, sill, -32 });
-    bridgeWindows(g, { 15, sill, -32 }, { 15, sill, -20 });
-    g.box(grey, { 12.075f, bridge + 1.3f, -20 }, { 5.85f, 2.6f, .15f });
-    g.box({ pale, Finish::Plate }, { 10.925f, bridge + 2.65f, -26 }, { 8.6f, .3f, 12.7f });
-    g.box(steel, { 10.925f, bridge + 2.85f, -26 }, { 8.7f, .14f, 12.8f });
-    g.rail({ 6.75f, bridge + 2.94f, -32 }, { 15.1f, bridge + 2.94f, -32 });
+    g.box(grey, { 12, bridge - floorThickness / 2, -9 }, { 5, floorThickness, 14 });
+    for (auto [a, b] : { std::pair(9.5f, left), std::pair(right, 14.5f) }) {
+        g.box(grey, { (a + b) / 2, bridge - floorThickness / 2, aft + run / 2 }, { b - a, floorThickness, run });
+        g.box(grey, { (a + b) / 2, bridge + 1.3f, aft }, { b - a, 2.6f, .15f });
+    }
+    g.box(grey, { 12.5f, bridge + 2.35f, aft }, { right - left, .5f, .15f });
+    // Carry the island's rounded stem through the floor, glazing and roof.
+    g.box({ grey, Finish::Plate }, { 12, bridge - floorThickness / 2, -25.5f }, { 5, floorThickness, 7 });
+    for (float x : { 9.5f, 14.5f })
+        g.box(grey, { x, bridge + .48f, -25.5f }, { .12f, .96f, 7 });
+    bridgeWindows(g, { 9.5f, sill, aft }, { 9.5f, sill, -29 });
+    bridgeWindows(g, { 14.5f, sill, -29 }, { 14.5f, sill, aft });
+    g.box(steel, { 12, bridge + 2.7f, -25.5f }, { 5, .4f, 7 });
+    for (int i = 0; i < 25;) {
+        int next = i == 12 ? 13 : i + 3;
+        Point a = shoulder(i, -29, -2), b = shoulder(next, -29, -2);
+        Point floor(0, bridge, 0), belt(0, sill, 0);
+        Point ceiling(0, bridge + 2.5f, 0), roof(0, bridge + 2.9f, 0);
+        Point centre(12, 0, -29);
+        g.quad(grey, a + floor, b + floor, b + belt, a + belt);
+        g.tube(pale, a + belt, a + ceiling, .055f);
+        g.pane(a + belt, b - a, 1.54f, .2f);
+        g.triangle(pale, centre + ceiling, a + ceiling, b + ceiling);
+        g.triangle(steel, centre + roof, a + roof, b + roof);
+        g.quad(steel, a + ceiling, b + ceiling, b + roof, a + roof);
+        g.tube(steel, a + roof, a + roof + Point(0, .9f, 0), .035f);
+        g.tube(pale, a + roof + Point(0, .9f, 0), b + roof + Point(0, .9f, 0), .04f);
+        i = next;
+    }
+    g.tube(steel, { 14.5f, bridge + 2.9f, -29 }, { 14.5f, bridge + 3.8f, -29 }, .035f);
     // Telegraph faces and central helm.
-    for (float x : { 9.f, 13.f }) {
+    for (float x : { 10.55f, 13.45f }) {
         path.block(bridge, x, -29, .9f, .9f);
         g.tube(steel, { x, bridge, -29 }, { x, bridge + 1.1f, -29 }, .22f, 12, .13f);
         g.tube(brass, { x, bridge + 1.1f, -29.16f }, { x, bridge + 1.1f, -28.84f }, .36f, 24);
         g.tube(white, { x, bridge + 1.1f, -28.83f }, { x, bridge + 1.1f, -28.81f }, .29f, 24);
         g.tube(black, { x, bridge + 1.1f, -28.79f }, { x + .16f, bridge + 1.28f, -28.79f }, .026f);
     }
-    path.block(bridge, 11, -29, 1.2f, .85f);
-    g.box(timber, { 11, bridge + .59f, -29 }, { .56f, 1.18f, .55f });
-    g.tube(brass, { 11, bridge + 1.16f, -29 }, { 11, bridge + 1.16f, -28.55f }, .13f, 16);
-    Point hub(11, bridge + 1.16f, -28.67f);
+    path.block(bridge, 12, -29, 1.2f, .85f);
+    g.box(timber, { 12, bridge + .59f, -29 }, { .56f, 1.18f, .55f });
+    g.tube(brass, { 12, bridge + 1.16f, -29 }, { 12, bridge + 1.16f, -28.55f }, .13f, 16);
+    Point hub(12, bridge + 1.16f, -28.67f);
     auto spoke = [](int i) {
         float phase = glm::two_pi<float>() * i / 24;
         return Point(std::cos(phase), std::sin(phase), 0);
@@ -339,49 +476,36 @@ void island(Geometry& g, Passage& path)
             g.tube(brass, hub, hub + .61f * spoke(i), .033f);
     }
     g.ceilingLamp({ 12, bridge + 2.5f, -24 }, 1.3f, .4f);
-    path.block(bridge, 13, -23, 2.4f, 1.3f);
-    g.box(timber, { 13, bridge + .52f, -23 }, { 2.4f, 1.04f, 1.3f });
-    g.box(white, { 13, bridge + 1.05f, -23 }, { 1.9f, .03f, 1 });
+    path.block(bridge, 13, -25, 2.4f, 1.3f);
+    g.box(timber, { 13, bridge + .52f, -25 }, { 2.4f, 1.04f, 1.3f }, 0, Caps::Top);
+    g.box(white, { 13, bridge + 1.05f, -25 }, { 1.9f, .03f, 1 });
     for (float x = 12.2f; x < 14; x += .22f)
-        g.box(grey, { x, bridge + 1.071f, -23 }, { .009f, .004f, .97f });
-    for (float z = -23.4f; z < -22.5f; z += .2f)
+        g.box(grey, { x, bridge + 1.071f, -25 }, { .009f, .004f, .97f });
+    for (float z = -25.4f; z < -24.5f; z += .2f)
         g.box(grey, { 13, bridge + 1.071f, z }, { 1.85f, .004f, .009f });
-    g.tube(brass, { 12.3f, bridge + 1.08f, -23.33f }, { 13.36f, bridge + 1.08f, -22.64f }, .023f);
+    g.tube(brass, { 12.3f, bridge + 1.08f, -25.33f }, { 13.36f, bridge + 1.08f, -24.64f }, .023f);
     // The long casing and gallery carry a single broad uptake abaft the mast.
-    g.box({ grey, Finish::Plate }, { 12, 5, -9.9f }, { 5, 3.6f, 19.8f });
-    g.box(steel, { 12, 6.95f, -9.9f }, { 6.6f, .3f, 20.2f });
+    g.box(steel, { 12, 6.95f, -12.4f }, { 6.6f, .3f, 19.2f });
     g.box(grey, { 12, 7.55f, -13.8f }, { 5.8f, .9f, 15 });
     for (float side : { -1.f, 1.f }) {
-        float x = 12 + side * 3.22f;
-        g.rail({ x, 7.1f, -20 }, { x, 7.1f, 0 });
-        for (float z = -19; z < 0; z += 1.5f)
+        float x = 12 + side * 3.3f;
+        g.box({ grey, Finish::Plate }, { 12 + side * 2.43f, 5, -12 }, { .14f, 3.6f, 20 });
+        g.rail({ x, 7.1f, aft }, { x, 7.1f, -2.8f });
+        for (float z = -19; z < -2; z += 1.5f)
             for (float y : { 4.1f, 5.95f })
                 g.tube(dark, { 12 + side * 2.48f, y, z }, { 12 + side * 2.54f, y, z }, .21f, 12);
     }
-    g.rail({ 8.78f, 7.1f, 0 }, { 15.22f, 7.1f, 0 });
-    // Projecting lookout and compact upper control house.
-    for (int i = 0; i < 16; ++i) {
-        auto rim = [](int j, float y) {
-            float angle = glm::pi<float>() * j / 16;
-            return Point(12 + 2.3f * std::cos(angle), y, -32 - 2.3f * std::sin(angle));
-        };
-        Point a = rim(i, 6.24f), b = rim(i + 1, 6.24f);
-        g.triangle(steel, { 12, 6.24f, -32 }, a, b);
-        g.quad(grey, a, b, rim(i + 1, 5.88f), rim(i, 5.88f));
-        g.triangle(steel, { 12, 5.88f, -32 }, rim(i + 1, 5.88f), rim(i, 5.88f));
-        g.tube(pale, rim(i, 7.2f), rim(i + 1, 7.2f), .05f);
-        g.tube(steel, rim(i, 6.22f), rim(i, 7.2f), .04f);
-    }
-    g.box(grey, { 12, 7, -26 }, { 5.6f, 1.8f, 10 });
-    g.box(steel, { 12, 8, -26 }, { 6, .22f, 10.4f });
-    g.box(grey, { 12, 9.7f, -28 }, { 4.2f, 3.2f, 4.6f });
+    g.box(grey, { 12, 6.3f, aft }, { 5, 1, .13f });
+    g.box(grey, { 12, 7, -25.5f }, { 4.6f, 1.8f, 7 });
+    g.box(steel, { 12, 8, -25.5f }, { 5, .22f, 7.4f });
+    g.box(grey, { 12, 9.7f, -27.2f }, { 4.2f, 3.2f, 3.6f });
     for (float x : { 11.35f, 12.65f })
-        g.box(dark, { x, 10, -30.31f }, { .68f, 1, .06f });
-    g.box(pale, { 12, 11.4f, -28 }, { 4.55f, .2f, 4.9f });
+        g.box(dark, { x, 10, -29.01f }, { .68f, 1, .06f });
+    g.box(pale, { 12, 11.4f, -27.2f }, { 4.55f, .2f, 3.9f });
     g.tube(steel, { 12, 11.5f, -28 }, { 12, 31.5f, -28 }, .27f, 12, .065f);
     for (float side : { -1.f, 1.f }) {
         g.tube(grey, { 12 + side * 2.45f, 8, -22 }, { 12, 19, -28 }, .18f);
-        g.tube(dark, { 12 + side * 2.4f, 8, -31 }, { 12, 25, -28 }, .025f, 4);
+        g.tube(dark, { 12 + side * 2.4f, 8, -29 }, { 12, 25, -28 }, .025f, 4);
         for (float y : { 15.f, 19.f, 25.f, 29.f }) {
             float x = 12 + side * (33 - y) * .3f;
             g.tube(steel, { 12, y, -28 }, { x, y, -28 }, .07f);

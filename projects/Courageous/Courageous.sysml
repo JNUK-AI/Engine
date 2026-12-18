@@ -12,6 +12,16 @@ package CourageousDesign {
                shoes on the deck and step sideways when strafing. Run on deck
                and climb or descend companionways at 2.4 m/s with Shift held,
                taking two treads per step between landings.
+               Route the only descending flight-deck companionway through
+               the starboard island, leaving the exposed deck clear of stairwells.
+               Give the island rounded ends with no aft extension. Use one
+               inboard door from the flight deck for both the internal bridge
+               stairs and the descent to the hangars.
+               Place the glazed bridge at the rounded forward end about three
+               metres above deck without a projecting inboard wing. Fit a
+               rounded steel door near the bow end of the inboard wall.
+               Swing it open on approach from either side and close it once
+               clear. Keep the moving leaf solid and stop before hitting the walker.
                Match planted soles to individual treads in both directions. Maintain
                user-controlled follow pitch and continuous camera travel
                across stair landings. Keep the camera above the treads on descent. Limit third-person
@@ -106,6 +116,10 @@ package CourageousDesign {
     verification def DeckWalk {
         subject sut : Walkthrough;
         objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; verify swordfishSortie; }
+        doc /* Cross both former port wells on level planking and walk through
+               the single side door to the upper hangar and bridge and back.
+               Check the bridge outline and glazing, the closed aft wall,
+               forward aperture, hinge travel, obstructions and restart. */
         doc /* Check flight poses, sound, independent release, water entry, reattachment, recovery,
                repeat launch, folded wings and lift interlocks. */
         doc /* Check hub placement, rotation and both sound layers through

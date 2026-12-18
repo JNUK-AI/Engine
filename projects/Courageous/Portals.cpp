@@ -13,6 +13,8 @@ void Portals::bind(Engine::World& world)
             continue;
         if (entity.surface->key == "Swordfish" && world.visible(id))
             formation = id;
+        if (entity.surface->key == "Island door")
+            entrance = id;
         if (entity.surface->key == "North Atlantic")
             handling.ocean = id;
         if (entity.surface->key == "Machinery spaces")
@@ -218,6 +220,22 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     if (camera)
         sailor.begin(world, camera, tick.input.y < 0);
     Point* eye = camera ? &world.at(camera).transform.position : nullptr;
+    IslandDoor& door = path.door;
+    door.active = world.contains(entrance) && world.visible(entrance);
+    if (door.active) {
+        Engine::Transform& pose = world.at(entrance).transform;
+        door.hinge = pose.position;
+        // Hysteresis prevents repeated reversals while walking along the wall.
+        bool near = eye && std::abs(eye->y - eyes) < walkerShape.step
+            && std::hypot(eye->x - door.hinge.x, eye->z - entranceZ) < (opening ? 3.f : 2.7f);
+        if (near != opening) {
+            swing.reverse();
+            opening = near;
+        }
+        if (!eye || !door.blocks(*eye, 90 * swing.next()))
+            swing.advance();
+        pose.rotation.y = door.yaw = 90 * swing.fraction();
+    }
     Point previous = world.apertures;
     for (int i = 0; bound && i < 3; ++i) {
         if (i && (!world.contains(lifts[i - 1]) || handling.destination == i - 1))
