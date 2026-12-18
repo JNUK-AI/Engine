@@ -266,10 +266,9 @@ inline void hangar(Geometry& g, Passage& path, float level)
         for (float z : ports.stations) {
             g.box(steel, { side * 7.4f, level + 2.35f, z }, { .19f, 4.7f, .22f }, 0, Caps::None);
             g.tube(steel, { side * 7.4f, level + 3.99f, z }, { side * 5.65f, level + 4.7f, z }, .1f);
-            g.box(steel, { side * 3.45f, level + 4.57f, z }, { .68f, .22f, .42f });
-            g.box(white, { side * 3.45f, level + 4.42f, z }, { .57f, .11f, .33f }, 1);
+            g.ceilingLamp({ side * 3.45f, level + height - .38f, z }, .6f, .22f);
             if (!belowOpening(side * 10, z, level))
-                g.box(white, { side * 10, level + 4.66f, z }, { .42f, .13f, .26f }, 1);
+                g.ceilingLamp({ side * 10, level + height, z }, .42f, .26f);
             ports.fit(g, side, z, 11.83f, 12.18f);
         }
         for (float z = -62.4f; z < hangarAft; z += 8) {
@@ -314,6 +313,7 @@ inline void hangar(Geometry& g, Passage& path, float level)
 inline void accommodation(Geometry& g, Passage& path, const Portholes& ports)
 {
     plating(g, rgb(0x655445), mess, decks[3].area);
+    g.ceilingLamp({ 0, mess + 2.5f, 0 }, .8f, .28f);
     for (float z : { -65.f, 78.f })
         bulkhead(g, path, mess, 0, z, 23.6f, .18f, 2.5f);
     for (float side : { -1.f, 1.f }) {
@@ -340,7 +340,7 @@ inline void accommodation(Geometry& g, Passage& path, const Portholes& ports)
             g.box(teal, { side * 1.8f, mess + 2.28f, z }, { .18f, .44f, 2 });
             g.sign(bunks ? "BERTH" : "MESS", { side * 1.68f, mess + 2.28f, z }, .049f, { 0, 0, side });
             for (float row : { z - 4.5f, z - 1.5f, z + 1.5f, z + 4.5f }) {
-                g.box(white, { x, mess + 2.29f, row }, { 1, .12f, .24f }, 1);
+                g.ceilingLamp({ x, mess + 2.5f, row }, 1, .24f);
                 if (bunks) {
                     for (float bed : { -6.95f, -3.1f }) {
                         path.block(mess, bed, row, 2.22f, .88f);

@@ -1,5 +1,6 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include <algorithm>
+#include <array>
 #include <engine/Frame.h>
 #include <engine/Project.h>
 #include <glm/gtx/intersect.hpp>
@@ -124,6 +125,70 @@ TEST_F(DeckWalk, ShipShadowsReachTheWater)
             ++patches;
     }
     EXPECT_EQ(patches, 0);
+}
+
+/// @brief Locate each working lamp inside a visible ceiling fitting.
+/// @details Trace from below to the luminous diffuser and from the source towards the ceiling.
+/// Shallow rays check the sides of the shade as well as the backing directly overhead.
+TEST_F(DeckWalk, InteriorLightsHaveVisibleDiffusersAndSolidShades)
+{
+    const Frame frame = extract(draft, { });
+    ASSERT_EQ(frame.lights.size(), 8u);
+    for (const PointLight& lamp : frame.lights) {
+        glm::vec3 p = lamp.position;
+        SCOPED_TRACE(testing::Message() << "Lamp at " << p.x << ", " << p.y << ", " << p.z);
+        // Aim just off the shared diagonal of the two triangles forming each horizontal face.
+        constexpr std::array rays {
+            glm::vec3(.01f, .3f, 0), glm::vec3(.01f, .09f, 0), glm::vec3(-.01f, .09f, 0),
+            glm::vec3(.8f, .04f, 0), glm::vec3(-.8f, .04f, 0),
+            glm::vec3(0, .04f, .8f), glm::vec3(0, .04f, -.8f)
+        };
+        std::array<float, rays.size()> nearest;
+        nearest.fill(2);
+        std::array<bool, rays.size()> luminous { };
+        for (const Draw& draw : frame.draws) {
+            const std::vector<Vertex>& mesh = *draw.surface.mesh;
+            glm::mat4 inverse = glm::inverse(draw.model);
+            glm::vec3 source(inverse * glm::vec4(p, 1));
+            // Skip triangles outside the height range of the short probes.
+            std::array<glm::vec3, rays.size()> local;
+            float low = source.y, high = source.y;
+            for (size_t j = 0; j < rays.size(); ++j) {
+                local[j] = glm::mat3(inverse) * rays[j];
+                float y = source.y + (j == 0 ? -local[j].y : local[j].y);
+                low = std::min(low, y);
+                high = std::max(high, y);
+            }
+            for (size_t i = 0; i < mesh.size(); i += 3) {
+                const Vertex& a = mesh[i];
+                const Vertex& b = mesh[i + 1];
+                const Vertex& c = mesh[i + 2];
+                if (std::min({ a.position.y, b.position.y, c.position.y }) > high
+                    || std::max({ a.position.y, b.position.y, c.position.y }) < low)
+                    continue;
+                if (a.opacity < 1 || b.opacity < 1 || c.opacity < 1)
+                    continue;
+                for (size_t j = 0; j < rays.size(); ++j) {
+                    glm::vec3 ray = local[j];
+                    glm::vec3 from = j == 0 ? source - ray : source;
+                    glm::vec2 uv;
+                    float t;
+                    if (glm::intersectRayTriangle(from, ray, a.position, b.position, c.position, uv, t) && t > 0 && t < nearest[j]) {
+                        nearest[j] = t;
+                        luminous[j] = a.unlit == 1 && b.unlit == 1 && c.unlit == 1;
+                    }
+                }
+            }
+        }
+        EXPECT_TRUE(luminous[0]);
+        EXPECT_GT(nearest[0], .6f);
+        EXPECT_LT(nearest[0], 1.f);
+        for (size_t j = 1; j < rays.size(); ++j) {
+            EXPECT_LT(nearest[j], 1.f) << "Unshielded ray " << j;
+            EXPECT_GT(nearest[j] * glm::length(rays[j]), .02f) << "Housing inside the shadow near plane on ray " << j;
+            EXPECT_FALSE(luminous[j]) << "No solid housing on ray " << j;
+        }
+    }
 }
 
 /// @brief Verify ship scale.

@@ -172,6 +172,22 @@ public:
         }
     }
 
+    /// @brief Mount a downward-facing lamp on a beam or ceiling.
+    /// @details A steel case encloses the top and sides above the diffuser. A working light
+    /// sits at the mouth of the case, 10 cm below the mounting surface. The recessed backing
+    /// blocks upward rays without putting the emitter on a shadow-casting face.
+    /// @param mount Centre of the contact with the overhead structure in metres.
+    /// @param width Transverse width of the fitting in metres.
+    /// @param depth Fore-and-aft length of the fitting in metres.
+    void ceilingLamp(Point mount, float width, float depth)
+    {
+        Point centre = mount - Point(0, .05f, 0);
+        Point across(width / 2, 0, 0), along(0, 0, depth / 2);
+        box(steel, centre, { width, .1f, depth }, 0, Caps::None);
+        quad(steel, centre - across - along, centre + across - along, centre + across + along, centre - across + along);
+        box(white, mount - Point(0, .13f, 0), { width, .06f, depth }, 1, Caps::Bottom);
+    }
+
     /// @brief Place a raised marking or fitting.
     /// @details The supporting surface closes the underside of the box.
     /// @param colour Face tint.

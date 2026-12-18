@@ -113,11 +113,11 @@ entities:
     rotation: [0, 0, 0]
     scale: [1, 1, 1]
     surface: {mesh: Swordfish, color: [1, 1, 1], metallic: 0, roughness: 0.8}
-  - {id: 16, parent: 6, enabled: true, name: Hangar lamp, position: [-3, -1.3, 12], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.78, 0.5], intensity: 11}}
-  - {id: 17, parent: 6, enabled: true, name: Gallery lamp, position: [-10, -1.45, 19], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.73, 0.41], intensity: 5}}
-  - {id: 18, parent: 8, enabled: true, name: Hangar lamp, position: [3, -6.4, -9], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.75, 0.44], intensity: 10}}
-  - {id: 19, parent: 8, enabled: true, name: Gallery lamp, position: [-10, -6.75, 9], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.73, 0.41], intensity: 5}}
-  - {id: 20, parent: 10, enabled: true, name: Berth lamp, position: [-5, -11.13, 1.5], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.72, 0.39], intensity: 3}}
-  - {id: 21, parent: 10, enabled: true, name: Mess lamp, position: [5, -11.13, 1.5], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.72, 0.39], intensity: 3}}
-  - {id: 22, parent: 10, enabled: true, name: Passage lamp, position: [0, -11.25, 0], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.78, 0.49], intensity: 2.5}}
-  - {id: 23, parent: 12, enabled: true, name: Chart lamp, position: [12, 5.25, -24], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.78, 0.48], intensity: 4}}
+  - {id: 16, parent: 6, enabled: true, name: Hangar lamp, position: [-3.45, -0.78, 13], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.78, 0.5], intensity: 11}}
+  - {id: 17, parent: 6, enabled: true, name: Gallery lamp, position: [-10, -0.4, 21], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.73, 0.41], intensity: 5}}
+  - {id: 18, parent: 8, enabled: true, name: Hangar lamp, position: [3.45, -5.96, -11], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.75, 0.44], intensity: 10}}
+  - {id: 19, parent: 8, enabled: true, name: Gallery lamp, position: [-10, -5.58, 9], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.73, 0.41], intensity: 5}}
+  - {id: 20, parent: 10, enabled: true, name: Berth lamp, position: [-5.1, -10.76, 1.5], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.72, 0.39], intensity: 3}}
+  - {id: 21, parent: 10, enabled: true, name: Mess lamp, position: [5.1, -10.76, 1.5], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.72, 0.39], intensity: 3}}
+  - {id: 22, parent: 10, enabled: true, name: Passage lamp, position: [0, -10.76, 0], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.78, 0.49], intensity: 2.5}}
+  - {id: 23, parent: 12, enabled: true, name: Chart lamp, position: [12, 5.6, -24], rotation: [0, 0, 0], scale: [1, 1, 1], light: {color: [1, 0.78, 0.48], intensity: 4}}

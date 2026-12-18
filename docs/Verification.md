@@ -1,5 +1,13 @@
 # Verification record
 
+## Courageous ceiling lamps
+
+The [DeckWalk fixture test](../tests/CourageousTests.cpp) initially failed for all eight sources. It now finds a luminous diffuser below each source, opaque backing on both sides of the face diagonal and a solid shade in all four horizontal directions. The stair-clearance and crew-sign sightline tests passed.
+
+Each lamp changed its 1440 × 810 room view when switched off and reproduced the original image when restored. In [eight separate upward views](../build/fixtures/check.log) from 35 cm below the lights, the centre pixel matched the warm white diffuser and switching the light caused no change in the 321 × 321 image. Compare the [lower hangar before](../build/fixtures/before/lower.png) and [after](../build/fixtures/hd/lower-lamp.png), the [crew passage before](../build/fixtures/before/passage.png) and [after](../build/fixtures/hd/passage-lamp.png), and the [bridge](../build/fixtures/hd/bridge-lamp.png).
+
+All 89 checks passed with [`ctest --preset headless`](../build/fixtures/headless.xml) and [`ctest --test-dir build/courageous`](../build/fixtures/release.xml). The first sanitizer run was interrupted after 84 passes. All 89 passed on rerun with [`ctest --preset sanitize --parallel 3`](../build/fixtures/sanitize.xml), using ASan, LSan and UBSan outside the process tracer with the Gallium preload. The Courageous player smoke test, format check and Doxygen build passed. Rendering used Mesa llvmpipe. No physical GPU was available.
+
 ## Interior point shadows
 
 Both new [R08 raster tests](../tests/GraphicsTests.cpp) initially failed. A lamp behind an opaque blocker still increased red by 55 to 130 levels on an 8-bit scale across eight directions. The corrected renderer matches the lamp-off reference within one level. The second test checks independent lamp colours, moving lights, slot reuse, glass, unlit faces and picking.

@@ -261,7 +261,7 @@ inline void island(Geometry& g, Passage& path)
         if (i % 3 == 0)
             g.tube(brass, hub, hub + .61f * spoke(i), .033f);
     }
-    g.box(white, { 11, bridge + 2.45f, -26 }, { 1.3f, .14f, .4f }, 1);
+    g.ceilingLamp({ 12, bridge + 2.5f, -24 }, 1.3f, .4f);
     path.block(bridge, 13, -23, 2.4f, 1.3f);
     g.box(timber, { 13, bridge + .52f, -23 }, { 2.4f, 1.04f, 1.3f });
     g.box(white, { 13, bridge + 1.05f, -23 }, { 1.9f, .03f, 1 });
