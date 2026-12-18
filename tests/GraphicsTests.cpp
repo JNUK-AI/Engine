@@ -1666,3 +1666,88 @@ TEST(Raster, DistantDepth)
     }
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
+
+/// @brief Exercise cutout leaves and wind in the shared renderer.
+/// @details A hole must expose the background and bending must change the picked silhouette.
+TEST(Raster, Foliage)
+{
+    Desktop desktop("Leaves", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view.eye = { 0, 0, 3 };
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->layers.push_back({ { glm::u8vec4(128, 128, 128, 0) }, { glm::u8vec4(128) } });
+    maps->foliageLayers = 2;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->foliageLayers = 1;
+    EXPECT_NO_THROW(maps->validate());
+    Surface surface;
+    auto vertices = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-.5f, -1, 0), glm::vec3(.5f, -1, 0), glm::vec3(0, 1, 0) })
+        vertices->push_back({ p, { 0, 0, 1 }, glm::vec3(1), 0, 1, { .5f, (p.y + 1) * .5f }, 1 });
+    surface.mesh = vertices;
+    surface.details = maps;
+    frame.draws.push_back({ 7, glm::mat4(1), surface });
+    auto pick = [&] {
+        renderer.render(frame, 65, 65);
+        return renderer.pick(32, 32);
+    };
+    EXPECT_EQ(pick(), 0u);
+    maps = std::make_shared<DetailMaps>(*maps);
+    maps->layers.front().colour.front().a = 255;
+    Surface& leaf = frame.draws.front().surface;
+    leaf.details = maps;
+    EXPECT_EQ(pick(), 7u);
+    leaf.wind = { 1, 0, 1.57f };
+    EXPECT_EQ(pick(), 0u);
+    leaf.wind = { };
+    EXPECT_EQ(pick(), 7u);
+    maps = std::make_shared<DetailMaps>(*maps);
+    maps->foliageLayers = 0;
+    maps->layers.front().colour.front().a = 0;
+    leaf.details = maps;
+    leaf.wind = { 1, 0, 1.57f };
+    EXPECT_EQ(pick(), 7u);
+}
+
+/// @brief Test cutout shadow depth and wind invalidation independently of picking.
+/// @details A stationary red lamp shines through a single leaf onto a horizontal receiver.
+TEST(Raster, LeafShadow)
+{
+    Desktop desktop("Leaf shadow", true);
+    Renderer renderer;
+    Registry registry;
+    Frame frame;
+    frame.view.eye = { 0, .8f, 1.3f };
+    frame.draws.push_back({ 1, glm::mat4(1), registry.surface("Plane") });
+    frame.draws.front().surface.color = glm::vec3(.48f);
+    frame.lights.push_back({ { -2, 3, 0 }, { { 1, 0, 0 }, 45 } });
+    auto sample = [&] {
+        renderer.render(frame, 101, 101);
+        EXPECT_EQ(renderer.pick(50, 50), 1u);
+        return renderer.pixel(50, 50).r;
+    };
+    int clear = sample();
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->foliageLayers = 1;
+    maps->layers.push_back({ { glm::u8vec4(128, 128, 128, 0) }, { glm::u8vec4(128) } });
+    auto vertices = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-.5f, 0, -.5f), glm::vec3(.5f, 0, -.5f), glm::vec3(0, 0, .5f) })
+        vertices->push_back({ p, { 0, 1, 0 }, glm::vec3(1), 0, 1, { .5f, 1 }, 1 });
+    frame.draws.push_back({ 2, glm::mat4(1), { } });
+    frame.draws.back().model[3] = { -1, 1.5f, 0, 1 };
+    Surface& leaf = frame.draws.back().surface;
+    leaf.mesh = vertices;
+    leaf.details = maps;
+    EXPECT_EQ(sample(), clear);
+    maps = std::make_shared<DetailMaps>(*maps);
+    maps->layers[0].colour[0].a = 255;
+    leaf.details = maps;
+    EXPECT_LT(sample(), clear - 35);
+    leaf.wind = { -1, 0, 1.57f };
+    EXPECT_EQ(sample(), clear);
+    leaf.wind = { };
+    EXPECT_LT(sample(), clear - 35);
+}

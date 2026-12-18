@@ -315,6 +315,9 @@ package EngineDesign {
                A porous canopy shall initially transmit 40 percent of rain,
                store at most 0.6 mm and release it gradually. Solid cover
                takes precedence for listeners and rain rendering.
+               Opted-in foliage shall discard colour alpha below 0.5
+               for visibility, shadows and picking. Wind shall bend leaf
+               tips with fixed roots and leave other layers unchanged.
                Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
                Selected finishes shall reflect a registered panoramic environment

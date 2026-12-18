@@ -106,6 +106,7 @@ struct DetailMaps {
     std::uint32_t wetLayers { 0 }; ///< Bit zero opts the first detail layer into wet shading.
     std::uint32_t puddleLayers { 0 }; ///< Subset of wet layers supporting shallow pools and rain impacts.
     float cloudCover { 0 }; ///< Sky cover from zero (clear) to one (overcast). Requires a sky layer when nonzero.
+    std::uint32_t foliageLayers { 0 }; ///< Layer bits selecting masked leaves with flexible tips.
 
     /// @brief Check the dimensions of all images before registration or upload.
     /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects
@@ -195,6 +196,7 @@ struct Surface {
     glm::vec2 drift { 0 };
     std::shared_ptr<const RainField> rainField { }; ///< Optional local weather snapshot on the sky.
     std::optional<Weather> weather { }; ///< Runtime override for a registered sky only.
+    glm::vec3 wind { 0 }; ///< Local XZ foliage displacement amplitudes in metres and phase in radians.
 
     /// @brief Compare surface snapshots.
     /// @details Mesh identity avoids a scan of the shared vertex data.

@@ -98,6 +98,9 @@ uniform uint waterLayer;
 uniform vec3 eye;
 centroid out vec2 coordinates;
 flat out uint layerIndex;
+flat out int leaf;
+uniform uint foliageLayers;
+uniform vec3 wind;
 // A covered edge can miss the pixel centre. Interpolate inside the primitive
 // to avoid extrapolating vertex colours or discarding a visible opacity ramp.
 centroid out vec4 paint;
@@ -113,6 +116,12 @@ void main()
     vec3 local = position;
     vec3 facing = normal;
     coordinates = uv;
+    leaf = detail > 0u && detail <= 32u && (foliageLayers & (1u << (detail-1u))) != 0u ? 1 : 0;
+    if (leaf != 0) {
+        float phase = wind.z + dot(position,vec3(.17,.31,.09));
+        float gust = .78*sin(phase) + .22*sin(3.0*phase + position.y);
+        local.xz += wind.xy * gust * clamp(uv.y,0.0,1.0);
+    }
     if (opacity < 1.0) {
         coordinates += drift;
         vec3 plane = vec3(position.xz, 1.0);
@@ -139,21 +148,17 @@ void main()
 }
 )glsl";
 
-const char shadowVertex[] = R"glsl(#version 330 core
-layout(location=0) in vec3 position;
-uniform mat4 lightModel;
-/// @brief Project a caster into the light's clip space.
-/// @details The host combines the model transform with the current light projection and view.
+const char shadowFragment[] = R"glsl(#version 330 core
+centroid in vec2 coordinates;
+flat in uint layerIndex;
+flat in int leaf;
+uniform sampler2DArray detailMaps;
+/// @brief Keep depth only where the leaf blocks light.
+/// @details The depth-only framebuffer has no colour attachments.
 void main()
 {
-    gl_Position = lightModel * vec4(position, 1);
+    if (leaf != 0 && texture(detailMaps,vec3(coordinates,2.0*(float(layerIndex)-1.0))).a < .5) discard;
 }
-)glsl";
-
-const char shadowFragment[] = R"glsl(#version 330 core
-/// @brief Keep the rasterized depth.
-/// @details The depth-only framebuffer has no colour attachments.
-void main() {}
 )glsl";
 
 const char surfaceFragment[] = R"glsl(#version 330 core
@@ -163,6 +168,10 @@ uniform mat4 view;
 uniform vec3 eye;
 layout(location=0) out vec4 surface;
 centroid in vec4 paint;
+centroid in vec2 coordinates;
+flat in uint layerIndex;
+flat in int leaf;
+uniform sampler2DArray detailMaps;
 uniform vec3 tintScale;
 layout(location=1) out vec4 reflectedTint;
 /// @brief Describe the nearest solid surface seen by the camera.
@@ -172,6 +181,7 @@ void main()
 #ifdef CAMERA_NEAR
     gl_FragDepth = CAMERA_NEAR * gl_FragCoord.w;
 #endif
+    if (leaf != 0 && texture(detailMaps,vec3(coordinates,2.0*(float(layerIndex)-1.0))).a < .5) discard;
     vec3 n = normalize(direction);
     if (dot(n, eye - world) < 0.0) n = -n;
     reflectedTint = vec4(tintScale * paint.rgb, paint.a);
@@ -237,6 +247,7 @@ centroid in vec4 paint;
 centroid in float coverage;
 centroid in vec2 coordinates;
 flat in uint layerIndex;
+flat in int leaf;
 uniform sampler2DArray detailMaps;
 uniform uint reflectiveLayers;
 uniform uint skyLayer;
@@ -654,7 +665,8 @@ void main()
         // The haze at the horizon is authored in the vertex tint alone.
         if (water) stain = mix(stain, vec4(128.0/255.0), paint.a);
         pigment = min(vec3(1), pigment * stain.rgb * (255.0 / 128.0));
-        matte *= stain.a;
+        if (leaf != 0 && stain.a < .5) discard;
+        if (leaf == 0) matte *= stain.a;
         if (layerIndex == skyLayer && paint.a >= .9999) {
             // Chord length approximates radians near the half-degree solar disc.
             // Use the eye ray so walking across a finite sky dome introduces no parallax.

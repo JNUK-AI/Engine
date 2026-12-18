@@ -91,7 +91,11 @@ The baker samples texel centres, computes slopes from neighbouring heights in te
 | `colour` | Multiply the tinted display colour by RGB / 128 before lighting and clamp to 1 | Multiply the surface roughness by A / 255 |
 | `response` | R and G encode tangent and bitangent slopes as (channel − 128) / 128. B / 255 blends the surface metallic setting towards 1 | Multiply ambient visibility by A / 255 |
 
-Set `Vertex::uv` in repeats and give all three corners of a triangle the same `Vertex::detail`. Zero uses the original material. One selects the first layer. Degenerate UVs leave the lighting normal unchanged. Unlit surfaces use only the mapped colour. Opacity still comes from the vertices.
+Set `Vertex::uv` in repeats and give all three corners of a triangle the same `Vertex::detail`. Zero uses the original material. One selects the first layer. Degenerate UVs leave the lighting normal unchanged. Unlit surfaces use only the mapped colour. Vertex opacity controls blending.
+
+Set bit N−1 in `DetailMaps::foliageLayers` for a two-sided leaf on layer N (1–32). On that layer the colour alpha is a cutout mask. Values below 0.5 after filtering leave a hole in the colour, picking, ambient and shadow passes. Use vertex opacity 1, a lit material and the surface roughness setting. Keep enough opaque pixels in coarse mip levels to retain distant silhouettes.
+
+Set `Surface::wind` on the runtime surface. The first two components are maximum local displacements in X and Z in metres. The third is a phase in radians. Advance it on the simulation clock and wrap at 2π. Texture V, clamped to [0,1], controls flexibility from a fixed base at zero to full bending at one. Keep the default zero amplitudes for a static preview. The mesh remains immutable.
 
 Set `DetailMaps::skyLayer` to a one-based, fully unlit sky layer to show a solar disc and halo in the shadow caster’s light direction. Zero disables the disc. `diffuseFill` scales exterior diffuse ambient light across the library from zero to one (default). Direct light and reflections keep their strength.
 

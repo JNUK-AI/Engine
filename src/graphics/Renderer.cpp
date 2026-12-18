@@ -382,10 +382,11 @@ namespace {
         /// @details Pull the six clip planes into mesh space so rotations, shear and nonuniform
         /// scale need no special cases. Reject only if the most positive corner is outside.
         /// @param lightModel Object-to-clip matrix also used by the depth shader.
+        /// @param reach Maximum wind displacement per axis in local metres.
         /// @return True if the solid mesh could contribute depth to this view.
-        bool intersects(const glm::mat4& lightModel) const
+        bool intersects(const glm::mat4& lightModel, glm::vec3 reach) const
         {
-            return visible(lightModel, m_low, m_high);
+            return visible(lightModel, m_low - reach, m_high + reach);
         }
 
         /// @brief Cull one axis-aligned batch against a light projection.
@@ -415,10 +416,11 @@ namespace {
         /// @brief Submit solid triangles for visibility testing.
         /// @details Requires this geometry's array and the light or camera transform to be bound.
         /// @param projection Optional light projection for per-batch rejection, borrowed for this draw.
-        void drawSolid(const glm::mat4* projection = nullptr) const
+        /// @param reach Maximum foliage excursion along local axes in metres.
+        void drawSolid(const glm::mat4* projection = nullptr, glm::vec3 reach = { }) const
         {
             for (const Batch& batch : m_solid)
-                if (!projection || visible(*projection, batch.low, batch.high))
+                if (!projection || visible(*projection, batch.low - reach, batch.high + reach))
                     glDrawArrays(GL_TRIANGLES, batch.first, batch.count);
         }
 
@@ -604,6 +606,27 @@ namespace {
         const Geometry* geometry; ///< Borrowed upload, shared by instances.
         glm::mat4 model; ///< Object-to-world transform for this snapshot.
         glm::vec3 colour; ///< Tint for screen-space reflections.
+        GLuint leaves; ///< Masked layer bits.
+        GLuint texture; ///< Borrowed array for the current draw.
+        glm::vec3 wind; ///< Local leaf displacement amplitudes and phase.
+
+        /// @brief Bound moving tips for shadow culling.
+        /// @details The vertex wave is bounded by one in either direction.
+        /// @return Absolute excursion in local metres.
+        glm::vec3 reach() const { return glm::abs(glm::vec3(wind.x, 0, wind.y)); }
+
+        /// @brief Match the material pass for depth and visibility.
+        /// @details Both auxiliary shaders sample the array on unit zero.
+        /// @param shader Active program receiving instance uniforms.
+        void bind(Program& shader) const
+        {
+            shader.set("model", model);
+            shader.set("wind", wind);
+            glUniform1ui(shader.location("foliageLayers"), leaves);
+            if (leaves)
+                glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+            geometry->bind();
+        }
     };
 
     /// @brief Collect solid instances in entity order.
@@ -625,7 +648,7 @@ namespace {
                 changes.push_back(*old++);
             if (old != previous.end() && old->id == caster.id) {
                 const Caster& prior = *old++;
-                if (prior.geometry == caster.geometry && prior.model == caster.model)
+                if (prior.geometry == caster.geometry && prior.model == caster.model && prior.wind == caster.wind && prior.leaves == caster.leaves && prior.texture == caster.texture)
                     continue;
                 changes.push_back(prior);
             }
@@ -643,7 +666,7 @@ namespace {
     bool needsRedraw(const glm::mat4& matrix, const Casters& changes)
     {
         return std::ranges::any_of(changes, [&](const Caster& caster) {
-            return caster.geometry->intersects(matrix * caster.model);
+            return caster.geometry->intersects(matrix * caster.model, caster.reach());
         });
     }
 
@@ -662,7 +685,7 @@ namespace {
         int cachedLights { 0 }; ///< Valid leading slots from the last frame with solid geometry.
         const glm::vec3 sun = glm::normalize(glm::vec3(.5f, .9f, .4f)); ///< Direction towards the sun.
         const glm::mat4 basis = glm::lookAt(glm::vec3(0), -sun, glm::vec3(0, 1, 0)); ///< World to light axes.
-        Program program { Shader::shadowVertex, Shader::shadowFragment }; ///< Depth-only shader.
+        Program program { Shader::meshVertex, Shader::shadowFragment }; ///< Depth-only shader.
         GLuint target { 0 }; ///< Lazily allocated depth-only framebuffer.
         GLuint maps { 0 }; ///< Depth texture array with hardware comparison filtering.
         std::array<glm::mat4, 4> matrices { }; ///< Last world-to-clip transforms for the layers.
@@ -726,14 +749,14 @@ namespace {
         void drawDepth(const glm::mat4& matrix, const Casters& casters)
         {
             checkTarget("shadow");
+            program.set("vp", matrix);
             glClear(GL_DEPTH_BUFFER_BIT);
             for (const Caster& caster : casters) {
                 glm::mat4 lightModel = matrix * caster.model;
-                if (!caster.geometry->intersects(lightModel))
+                if (!caster.geometry->intersects(lightModel, caster.reach()))
                     continue;
-                program.set("lightModel", lightModel);
-                caster.geometry->bind();
-                caster.geometry->drawSolid(&lightModel);
+                caster.bind(program);
+                caster.geometry->drawSolid(&lightModel, caster.reach());
             }
         }
 
@@ -983,8 +1006,12 @@ struct Renderer::Impl {
             if (!mesh)
                 continue;
             const Geometry& geometry = cache.try_emplace(mesh, mesh).first->second;
-            if (geometry.casts())
-                current.push_back({ item.id, &geometry, item.model, item.surface.color });
+            if (geometry.casts()) {
+                const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
+                GLuint leaves = maps ? maps->foliageLayers : 0;
+                GLuint texture = leaves ? tiles.try_emplace(maps, *maps).first->second.name : 0;
+                current.push_back({ item.id, &geometry, item.model, item.surface.color, leaves, texture, leaves ? item.surface.wind : glm::vec3(0) });
+            }
         }
         if (!std::ranges::is_sorted(current, { }, &Caster::id))
             std::ranges::stable_sort(current, { }, &Caster::id);
@@ -1010,9 +1037,8 @@ struct Renderer::Impl {
         surfaces.set("vp", projection * view);
         surfaces.set("eye", camera.eye);
         for (const Caster& caster : casters) {
-            surfaces.set("model", caster.model);
+            caster.bind(surfaces);
             surfaces.set("tintScale", caster.colour);
-            caster.geometry->bind();
             caster.geometry->drawSolid();
         }
 
@@ -1048,6 +1074,8 @@ struct Renderer::Impl {
         const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
         glUniform1i(material.location("hasDetails"), maps != nullptr);
         glUniform1ui(material.location("reflectiveLayers"), maps ? maps->reflectiveLayers : 0);
+        material.set("wind", item.surface.wind);
+        glUniform1ui(material.location("foliageLayers"), maps ? maps->foliageLayers : 0);
         glUniform1ui(material.location("wetLayers"), maps ? maps->wetLayers : 0);
         glUniform1ui(material.location("puddleLayers"), maps ? maps->puddleLayers : 0);
         glUniform1ui(material.location("waterLayer"), maps ? maps->waterLayer : 0);

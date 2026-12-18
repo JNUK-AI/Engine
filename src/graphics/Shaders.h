@@ -14,9 +14,6 @@ extern const char resolveFragment[];
 /// Normals use the inverse transpose to handle nonuniform parent scale.
 extern const char meshVertex[];
 
-/// Depth-only projection of solid geometry into a cascade or point-light face.
-extern const char shadowVertex[];
-
 /// Fixed-function depth testing records the nearest blocker without writing colour.
 extern const char shadowFragment[];
 
