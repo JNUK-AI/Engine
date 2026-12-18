@@ -293,6 +293,9 @@ package EngineDesign {
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
                An optional water detail layer shall combine filtered wave slopes
                at multiple scales and fade into the authored horizon colour.
+               A positive shore depth on translucent water shall fade its
+               coverage against nearby opaque geometry in metres, preserving
+               full coverage in deep water. Zero disables the fade.
                Zero opacity shall leave colour, depth and picking unchanged.
                Defaults shall preserve the opaque lit material.
                Filter mapped colour, relief, roughness and metal response across
@@ -633,7 +636,8 @@ package EngineDesign {
                Verify partial exposure, overflow, delayed drainage, mass
                balance and visible rain under porous cover.
                Check layer isolation, picking and reduced fill on shaded faces.
-               Check water detail isolation, distant haze colour and invalid layer indices.
+               Check water detail isolation, distant haze colour, invalid layer indices,
+               shore depth rejection and shallow versus deep coverage.
                Verify reflected panorama colour and layer isolation with fixed geometry.
                Compare colour and picking for millimetre-separated surfaces at
                large world offsets across multisample settings.

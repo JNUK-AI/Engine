@@ -1078,6 +1078,7 @@ struct Renderer::Impl {
         glUniform1ui(material.location("foliageLayers"), maps ? maps->foliageLayers : 0);
         glUniform1ui(material.location("wetLayers"), maps ? maps->wetLayers : 0);
         glUniform1ui(material.location("puddleLayers"), maps ? maps->puddleLayers : 0);
+        glUniform1f(material.location("shoreDepth"), maps ? maps->shoreDepth : 0.f);
         glUniform1ui(material.location("waterLayer"), maps ? maps->waterLayer : 0);
         glUniform1ui(material.location("skyLayer"), maps ? maps->skyLayer : 0);
         glUniform1f(material.location("diffuseFill"), maps ? maps->diffuseFill : 1.f);
@@ -1214,6 +1215,7 @@ struct Renderer::Impl {
         glEnable(GL_DEPTH_TEST);
         material.use();
         shadows.bind(material, !casters.empty());
+        glUniform1i(material.location("hasSolids"), !casters.empty());
         Weather weather;
         std::shared_ptr<const RainField> field;
         for (const Draw& item : frame.draws) {

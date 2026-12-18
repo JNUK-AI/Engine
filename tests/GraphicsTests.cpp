@@ -1751,3 +1751,47 @@ TEST(Raster, LeafShadow)
     leaf.wind = { };
     EXPECT_LT(sample(), clear - 35);
 }
+
+/// @brief Test shallow contact against a solid bed in camera depth.
+/// @details Red water fades into a blue bed. Deep and disabled cases retain the original coverage.
+TEST(Raster, ShoreDepth)
+{
+    Desktop desktop("Shore", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view.eye = { 0, 0, 4 };
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->layers.push_back({ { glm::u8vec4(128, 128, 128, 255) }, { glm::u8vec4(128, 128, 0, 255) } });
+    maps->shoreDepth = 1;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->waterLayer = 1;
+    maps->shoreDepth = -1;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->shoreDepth = 1;
+    EXPECT_NO_THROW(maps->validate());
+    for (int i = 0; i < 2; ++i) {
+        Surface surface;
+        surface.color = i ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+        auto mesh = std::make_shared<std::vector<Vertex>>();
+        for (glm::vec3 p : { glm::vec3(-4, -4, 0), glm::vec3(4, -4, 0), glm::vec3(0, 4, 0) })
+            mesh->push_back({ p, { 0, 0, 1 }, glm::vec3(1), i ? 1.f : .95f, i ? .98f : 1.f, { }, unsigned(i) });
+        surface.mesh = mesh;
+        if (i)
+            surface.details = maps;
+        frame.draws.push_back({ Id(1 + i), glm::mat4(1), surface });
+    }
+    auto sample = [&](float gap) {
+        frame.draws[0].model[3].z = -gap;
+        renderer.render(frame, 65, 65);
+        return renderer.pixel(32, 32).r;
+    };
+    int deep = sample(2);
+    EXPECT_GT(deep, 230);
+    EXPECT_LT(sample(.04f), 25);
+    EXPECT_NEAR(sample(.5f), deep * .5f, 8);
+    maps = std::make_shared<DetailMaps>(*maps);
+    maps->shoreDepth = 0;
+    frame.draws[1].surface.details = maps;
+    EXPECT_EQ(sample(.04f), deep);
+}

@@ -254,6 +254,8 @@ uniform uint skyLayer;
 uniform uint waterLayer;
 uniform vec3 swell, chop;
 uniform float diffuseFill;
+uniform float shoreDepth;
+uniform bool hasSolids;
 uniform float panoramaSlice;
 uniform bool hasDetails;
 centroid in vec3 world;
@@ -322,7 +324,12 @@ uniform float fogDensity[8];
 /// @return Linear reflected radiance.
 vec3 screenRay(vec3 ray, vec3 fallback, vec3 fill, vec3 rejectNormal)
 {
-    float stepLength = .065;
+    // Translucent water has no solid entry of its own. Trace farther
+    // across the channel and accept hits parallel to the bed behind it.
+    bool acrossWater = translucent && layerIndex == waterLayer && shoreDepth > 0.0;
+    if (acrossWater && !hasSolids) return fallback;
+    if (acrossWater) rejectNormal = vec3(0);
+    float stepLength = acrossWater ? .18 : .065;
     for (int j = 0; j < 22; ++j) {
         vec4 clip = vp * vec4(world + ray * stepLength, 1);
         vec2 uv = .5 + .5 * clip.xy / clip.w;
@@ -334,7 +341,7 @@ vec3 screenRay(vec3 ray, vec3 fallback, vec3 fill, vec3 rejectNormal)
             vec4 hit = textureLod(hitColour, uv, 0.0);
             return pow(hit.rgb, vec3(2.2)) * mix(fill, vec3(4,2.8,1.6), hit.a);
         }
-        stepLength *= 1.28;
+        stepLength *= acrossWater ? 1.34 : 1.28;
     }
     return fallback;
 }
@@ -681,8 +688,19 @@ void main()
                 pigment = clouds(normalize(ray), pigment);
         }
     }
+    float alpha = coverage;
+    if (translucent && water && shoreDepth > 0.0 && hasSolids) {
+        // Convert view-space Z separation to metres along the surface normal.
+        float bed = texelFetch(hitDepth,ivec2(gl_FragCoord.xy),0).w;
+        if (bed > 0.0) {
+            float depth = 1.0 / gl_FragCoord.w;
+            float gap = max(0.0,bed-depth)*abs(dot(eye-world,normalize(direction)))/depth;
+            alpha *= smoothstep(0.0,shoreDepth,gap);
+            if (alpha <= 0.0) discard;
+        }
+    }
     if (paint.a >= 1.0 && id != selected) {
-        color = vec4(rainfall(pigment), coverage);
+        color = vec4(rainfall(pigment), alpha);
         return;
     }
     vec3 n = normalize(direction);
@@ -907,7 +925,7 @@ void main()
     mapped = mix(mapped, pigment, paint.a);
     if (id == selected)
         mapped = mix(mapped, vec3(.26,.96,.79), .10 + .55 * pow(1.0 - clamp(dot(geometric,v), 0.0, 1.0), 3.0));
-    color = vec4(rainfall(mapped), coverage);
+    color = vec4(rainfall(mapped), alpha);
 }
 )glsl";
 }

@@ -107,6 +107,7 @@ struct DetailMaps {
     std::uint32_t puddleLayers { 0 }; ///< Subset of wet layers supporting shallow pools and rain impacts.
     float cloudCover { 0 }; ///< Sky cover from zero (clear) to one (overcast). Requires a sky layer when nonzero.
     std::uint32_t foliageLayers { 0 }; ///< Layer bits selecting masked leaves with flexible tips.
+    float shoreDepth { 0 }; ///< Solid contact fade distance for translucent water in metres, zero to disable.
 
     /// @brief Check the dimensions of all images before registration or upload.
     /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects
