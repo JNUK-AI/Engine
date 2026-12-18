@@ -148,10 +148,20 @@ namespace {
                 glGenTextures(1, &probes);
                 glBindTexture(GL_TEXTURE_2D_ARRAY, probes);
                 size_t litRooms = std::ranges::count_if(maps.interiors, [](const Interior& room) { return !room.daylight.empty(); });
-                glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGB16F, edge, edge, 6 * (maps.interiors.size() + litRooms), 0, GL_RGB, GL_FLOAT, nullptr);
+                bool blend = std::ranges::any_of(maps.interiors, [](const Interior& room) { return !room.ceilingBlend.empty(); });
+                glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, blend ? GL_RGBA16F : GL_RGB16F, edge, edge, 6 * (maps.interiors.size() + litRooms), 0, GL_RGB, GL_FLOAT, nullptr);
                 int face = 0;
                 for (const Interior& room : maps.interiors) {
                     glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, face, edge, edge, 6, GL_RGB, GL_FLOAT, room.faces.data());
+                    if (!room.ceilingBlend.empty()) {
+                        // Alpha stores the normalized start height. Ordinary RGB uploads
+                        // supply one, preserving a hard boundary for unmarked rooms.
+                        std::vector<glm::vec4> ceiling;
+                        ceiling.reserve(room.ceilingBlend.size());
+                        for (size_t i = 0; i < room.ceilingBlend.size(); ++i)
+                            ceiling.emplace_back(room.faces[3 * edge * edge + i], 1.f - room.ceilingBlend[i]);
+                        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, face + 3, edge, edge, 1, GL_RGBA, GL_FLOAT, ceiling.data());
+                    }
                     face += 6;
                 }
                 // Append transfer maps after the static cubemaps. Animation only changes a uniform.

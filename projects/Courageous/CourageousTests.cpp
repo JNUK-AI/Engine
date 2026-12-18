@@ -1289,3 +1289,24 @@ TEST_F(DeckWalk, TowWaitsForWalker)
     EXPECT_NEAR(position().y, -5.18f, .001f);
     EXPECT_FLOAT_EQ(live.at(5).transform.position.y, 0);
 }
+
+/// @brief Keep lift daylight within the exterior lighting range.
+/// @details Probe both stepped wells under fully open skies and verify that
+/// the adjacent covered hangar retains a solid ceiling.
+TEST_F(DeckWalk, AircraftLiftDaylight)
+{
+    const std::vector<Interior>& bays = registry.surface("Upper hangar").details->interiors;
+    for (int i : { 0, 1 }) {
+        const Interior& bay = bays[i];
+        int n = bay.resolution;
+        ASSERT_EQ(bay.ceilingBlend.size(), size_t(n * n));
+        float z = i ? 84.8f : -18.f;
+        int row = int(n * (z - bay.low.z) / (bay.high.z - bay.low.z));
+        int centre = row * n + n / 2;
+        EXPECT_GT(bay.ceilingBlend[centre], .5f);
+        EXPECT_FLOAT_EQ(bay.ceilingBlend[row * n], 0);
+        float sky = bay.daylight[3 * n * n + centre][i + 1];
+        EXPECT_GT(sky, .3f);
+        EXPECT_LT(sky, 1.5f);
+    }
+}

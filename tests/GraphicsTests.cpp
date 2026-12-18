@@ -3,6 +3,7 @@
 #include <engine/Renderer.h>
 #include <engine/Simulation.h>
 #include <gtest/gtest.h>
+#include <limits>
 
 /// @file
 /// @brief Checks real OpenGL buffers. Run hidden with the desktop or SDL offscreen.
@@ -1045,4 +1046,59 @@ TEST(Raster, WalkPastDaylightOpening)
     }
     EXPECT_LT(previous, 3);
     EXPECT_LE(largest, 6);
+}
+
+/// @brief Track a painted surface crossing the top of an interior.
+/// @details Compare an opening to the adjacent solid ceiling. Reject missing
+/// texels and nonfinite or out-of-range depths before GPU upload.
+TEST(Raster, CeilingTransition)
+{
+    Desktop desktop("Ceiling transition", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view = View { { 0, 4, 0 }, { 0, 0, 0 }, { 0, 0, -1 } };
+    auto vertices = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-5, 0, -5), glm::vec3(0, 0, 5), glm::vec3(5, 0, -5) })
+        vertices->push_back({ p, { 0, 1, 0 } });
+    Surface surface;
+    surface.mesh = vertices;
+    surface.color = glm::vec3(.6f);
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->layers.push_back({ { glm::u8vec4(128) }, { glm::u8vec4(128) } });
+    Interior& room = maps->interiors.emplace_back();
+    room.low = { -2, -2, -2 };
+    room.high = { 2, 0, 2 };
+    room.resolution = 32;
+    room.faces.assign(6 * 32 * 32, glm::vec3(.02f));
+    room.ceilingBlend.assign(31, .5f);
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    room.ceilingBlend.assign(32 * 32, .5f);
+    for (float bad : { -.1f, 1.1f, std::numeric_limits<float>::quiet_NaN() }) {
+        room.ceilingBlend.front() = bad;
+        EXPECT_THROW(maps->validate(), std::invalid_argument);
+    }
+    for (int i = 0; i < 32 * 32; ++i)
+        room.ceilingBlend[i] = i % 32 < 16 ? .5f : 0.f;
+    maps->validate();
+    surface.details = maps;
+    frame.draws.push_back({ 9, glm::mat4(1), surface });
+    auto read = [&](float y, float x) {
+        frame.view.eye.x = frame.view.target.x = x;
+        frame.draws.front().model[3].y = y;
+        renderer.render(frame, 33, 33);
+        EXPECT_EQ(renderer.pick(16, 16), 9u);
+        return int(renderer.pixel(16, 16).g);
+    };
+    int outside = read(.01f, -1);
+    int inside = read(-1, -1);
+    EXPECT_GT(outside, inside + 40);
+    EXPECT_NEAR(read(-.01f, 1), inside, 2);
+    int previous = outside, jump = 0;
+    for (int tick = 0; tick <= 60; ++tick) {
+        int current = read(-tick / 60.f, -1);
+        jump = std::max(jump, std::abs(current - previous));
+        previous = current;
+    }
+    EXPECT_LE(jump, 8);
 }

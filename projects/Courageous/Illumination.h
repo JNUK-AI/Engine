@@ -42,10 +42,12 @@ inline Engine::Interior lighting(float level, Bounds bounds, bool workshop = fal
             for (int index = 0; index < 2; ++index) {
                 float along = z - liftStations[index];
                 float edge = std::max(0.f, std::abs(along) - 4);
-                gain[index + 1] = 2.8f / (1 + .24f * edge * edge + .04f * x * x);
+                // This is diffuse skylight. Direct sunlight is shadowed and
+                // blended separately as geometry crosses the open shaft.
+                gain[index + 1] = .36f / (1 + .24f * edge * edge + .04f * x * x);
                 for (Bounds section : liftSections)
                     if (face == 3 && section.contains(x, along, 0))
-                        gain[index + 1] = 7;
+                        gain[index + 1] = .85f;
             }
             return gain;
         }
@@ -114,6 +116,18 @@ inline Engine::Interior lighting(float level, Bounds bounds, bool workshop = fal
     if (bow && !workshop) {
         transfer = true;
         bake(room.daylight);
+        // Use the same XZ texel centres as the +Y lightmap. Reach full interior
+        // shading four metres below the opening, clear of the bottom landing.
+        room.ceilingBlend.resize(n * n);
+        for (int j = 0; j < n; ++j) {
+            float z = std::lerp(bounds.fore, bounds.aft, (j + .5f) / n);
+            for (int i = 0; i < n; ++i) {
+                float x = std::lerp(bounds.left, bounds.right, (i + .5f) / n);
+                for (float station : liftStations)
+                    if (inWell(x, z - station, 0))
+                        room.ceilingBlend[j * n + i] = 4 / height;
+            }
+        }
     }
     return room;
 }

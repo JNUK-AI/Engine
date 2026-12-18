@@ -540,17 +540,17 @@ void main()
     }
     vec3 mist = vec3(0);
     float transmission = 1.0;
-    bool enclosed = false;
+    float exterior = 1.0;
     for (int i=0; i<roomCount; ++i) {
         vec3 p = (world-roomLow[i])/(roomHigh[i]-roomLow[i]);
         if (any(lessThan(p,vec3(0))) || any(greaterThan(p,vec3(1)))) continue;
-        enclosed = true;
         // Interpolate opposite lightmaps through the volume for suspended geometry.
         float first = float(i*6);
         vec3 across = mix(roomLight(i,vec3(p.zy,first),1.0).rgb,
                           roomLight(i,vec3(p.zy,first+1.0),1.0).rgb,p.x);
-        vec3 vertical = mix(roomLight(i,vec3(p.xz,first+2.0),1.0).rgb,
-                            roomLight(i,vec3(p.xz,first+3.0),2.0).rgb,p.y);
+        vec4 ceiling = roomLight(i,vec3(p.xz,first+3.0),2.0);
+        exterior = ceiling.a < 1.0 ? smoothstep(ceiling.a,1.0,p.y) : 0.0;
+        vec3 vertical = mix(roomLight(i,vec3(p.xz,first+2.0),1.0).rgb,ceiling.rgb,p.y);
         vec3 fill = mix(across,vertical,.25+.65*n.y*n.y);
         vec3 ray = reflect(-v,n);
         // Elongate the reflection filter along the brushed surface tangent.
@@ -562,7 +562,8 @@ void main()
         if (matte < .6) reflected = mix(reflected,screenRay(ray,reflected,fill,vec3(0)),1.0-smoothstep(.18,.6,matte));
         float grazing = pow(1.0-max(0.0,dot(n,v)),5.0);
         vec3 fresnel = mix(mix(vec3(.04),base,metal),vec3(1),grazing);
-        lit = (diffuse*fill + fresnel*reflected*(1.0-.65*matte))*ambient*localAO;
+        vec3 interior = (diffuse*fill + fresnel*reflected*(1.0-.65*matte))*ambient*localAO;
+        lit = mix(interior,lit,exterior);
         // Integrate scattering only on the segment inside this room.
         vec3 span = roomHigh[i]-roomLow[i];
         vec3 travel = (eye-world)/span;
@@ -585,8 +586,8 @@ void main()
         }
         break;
     }
-    if (!enclosed && dot(geometric, sun) > 0.0)
-        lit += shade(n, v, sun, diffuse, highlight) * (1.35 * sunlight(geometric, depth));
+    if (exterior > 0.0 && dot(geometric, sun) > 0.0)
+        lit += shade(n, v, sun, diffuse, highlight) * (exterior * 1.35 * sunlight(geometric, depth));
     for (int i = 0; i < lightCount; ++i) {
         vec3 r = positions[i] - world;
         float d = max(dot(r,r), .001);

@@ -80,6 +80,9 @@ struct Interior {
     /// Optional per-texel linear daylight gain for three independent apertures.
     std::vector<glm::vec3> daylight { };
     std::vector<glm::vec3> faces; ///< Row-major outgoing radiance.
+    /// Optional +Y face map of transition depths as fractions of room height in [0,1].
+    /// Zero or an empty map keeps the hard ceiling boundary.
+    std::vector<float> ceilingBlend { };
 };
 
 /// @brief Share material tiles across registered meshes.

@@ -306,6 +306,9 @@ package EngineDesign {
                into fill, reflected radiance and haze as openings move.
                Filter haze over the sampled path so camera motion past a bright
                opening changes scattered light continuously.
+               A per-texel ceiling transition shall blend exterior light, including
+               shadowed sunlight, into interior shading as a surface descends
+               through an opening. Solid ceilings shall retain their original response.
                Lighting shall preserve picking identity. */
     }
     requirement <R09> interaction {
@@ -517,6 +520,8 @@ package EngineDesign {
         doc /* Check that interior illumination changes colour within its bounds while preserving IDs. Vary daylight weights across frames.
                Track a dark receiver while moving past a narrow daylight band
                and bound the change in consecutive pixel values.
+               Lower a surface through a ceiling opening and compare consecutive
+               samples, endpoints, picking and a solid ceiling. Reject invalid blend maps.
                Verify reflected panorama colour and layer isolation with fixed geometry.
                Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty

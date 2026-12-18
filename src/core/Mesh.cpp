@@ -205,6 +205,8 @@ void DetailMaps::validate() const
     for (const Interior& room : interiors) {
         if (room.resolution < 1 || room.resolution > 4096 || room.resolution != interiors.front().resolution
             || (!room.daylight.empty() && room.daylight.size() != room.faces.size())
+            || (!room.ceilingBlend.empty() && room.ceilingBlend.size() != size_t(room.resolution * room.resolution))
+            || std::ranges::any_of(room.ceilingBlend, [](float depth) { return !(depth >= 0 && depth <= 1); })
             || room.faces.size() != 6u * room.resolution * room.resolution
             || !glm::all(glm::lessThan(room.low, room.high)) || !std::isfinite(glm::length(room.high - room.low))
             || !std::isfinite(room.extinction) || room.extinction < 0)
