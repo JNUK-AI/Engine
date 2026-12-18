@@ -163,6 +163,137 @@ TEST(Raster, LitPaneReflectsTheSkyFromBothSides)
     }
 }
 
+/// @brief Check sunlight visibility across the cascade range.
+/// @details Move an opaque caster along and away from the light ray at several view depths.
+/// The nearest view places the caster outside the camera frustum.
+TEST(Raster, CascadesTrackMovingCastersAcrossSplits)
+{
+    Desktop desktop("Shadow test", true);
+    Renderer renderer;
+    Registry registry;
+    World world;
+    Id floor = world.create("Receiver");
+    world.at(floor).surface = registry.surface("Plane");
+    world.at(floor).transform.scale = { 240, 1, 40 };
+    Id box = world.create("Caster");
+    world.at(box).surface = registry.surface("Cube");
+    world.at(box).transform.scale = { 2.6f, 2.6f, 2.6f };
+    int nearShade = 0;
+    for (float distance : { 3.f, 9.9f, 10.1f, 34.9f, 35.1f, 104.9f, 105.1f, 220.f }) {
+        SCOPED_TRACE(distance);
+        View view;
+        view.eye = glm::vec3(0, .6f, .8f) * distance;
+        auto sample = [&](float x) {
+            world.at(box).transform.position = { x, 3.6f, 1.6f };
+            renderer.render(extract(world, view), 201, 151);
+            EXPECT_EQ(renderer.pick(100, 75), floor);
+            return renderer.pixel(100, 75).g;
+        };
+        int sunlight = sample(-9);
+        int shade = sample(2);
+        EXPECT_GT(sunlight, shade + 22);
+        if (distance == 3)
+            nearShade = shade;
+        else
+            EXPECT_NEAR(shade, nearShade, 3);
+        EXPECT_NEAR(sample(-9), sunlight, 1);
+    }
+
+    // Keep the world fixed. Only camera motion can bring this caster into the near map.
+    world.at(box).transform.position.x = 82;
+    View view;
+    view.eye = { 0, 1.8f, 2.4f };
+    renderer.render(extract(world, view), 201, 151);
+    EXPECT_GT(renderer.pixel(100, 75).g, nearShade + 22);
+    view.eye.x = view.target.x = 80;
+    renderer.render(extract(world, view), 201, 151);
+    EXPECT_NEAR(renderer.pixel(100, 75).g, nearShade, 1);
+    renderer.render(extract(world, view), 1, 1);
+    EXPECT_NEAR(renderer.pixel(0, 0).g, nearShade, 1);
+    EXPECT_EQ(renderer.pick(0, 0), floor);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+/// @brief Keep glazing and unlit sky geometry out of the directional shadow maps.
+/// @details Swap geometry at a fixed transform to check both the shadow cache and material exclusions.
+TEST(Raster, GlassAndUnlitSkyAdmitDaylight)
+{
+    Desktop desktop("Skylight test", true);
+    Renderer renderer;
+    Registry registry;
+    World world;
+    Id floor = world.create("Receiver");
+    world.at(floor).surface = registry.surface("Plane");
+    Id roof = world.create("Roof");
+    world.at(roof).transform.position.y = 4;
+    world.at(roof).transform.scale = { 16, 1, 16 };
+    View view;
+    view.eye = { 0, 1.65f, 3 };
+    auto sample = [&] {
+        renderer.render(extract(world, view), 101, 101);
+        EXPECT_EQ(renderer.pick(50, 50), floor);
+        return renderer.pixel(50, 50).g;
+    };
+    int clearSky = sample();
+    world.at(roof).surface = registry.surface("Plane");
+    EXPECT_LT(sample(), clearSky - 22);
+    for (bool sky : { false, true }) {
+        auto vertices = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+        for (Vertex& v : *vertices) {
+            v.unlit = sky ? 1.f : 0.f;
+            v.opacity = sky ? 1.f : .4f;
+        }
+        world.at(roof).surface->mesh = vertices;
+        EXPECT_NEAR(sample(), clearSky, 1);
+    }
+}
+
+/// @brief Isolate ambient contact shading from directional shadowing.
+/// @details A wall on the side opposite the sun can block sky fill but cannot cast onto the probe.
+/// Check the flat floor, a red point light, unlit paint and picking across target sizes.
+TEST(Raster, AmbientOcclusionIsLocalAndOnlyAttenuatesFill)
+{
+    Desktop desktop("Ambient test", true);
+    Renderer renderer;
+    Registry registry;
+    World world;
+    Id floor = world.create("Floor");
+    world.at(floor).surface = registry.surface("Plane");
+    world.at(floor).surface->color = glm::vec3(.65f);
+    world.at(floor).transform.scale = { 12, 1, 12 };
+    Id wall = world.create("Bulkhead");
+    world.at(wall).surface = registry.surface("Cube");
+    world.at(wall).transform.position = { -.29f, .4f, 0 };
+    world.at(wall).transform.scale = { .46f, .8f, 4 };
+    Id lamp = world.create("Lamp");
+    world.at(lamp).light = Light { { 1, 0, 0 }, 25 };
+    world.at(lamp).transform.position = { 0, 1, 0 };
+    View view;
+    view.eye = { 0, 3, 0 };
+    view.up = { 0, 0, -1 };
+    for (int size : { 151, 256 }) {
+        int c = size / 2;
+        world.at(wall).enabled = false;
+        renderer.render(extract(world, view), size, size);
+        glm::u8vec4 open = renderer.pixel(c, c);
+        glm::u8vec4 distant = renderer.pixel(size - 4, c);
+        world.at(wall).enabled = true;
+        renderer.render(extract(world, view), size, size);
+        glm::u8vec4 contact = renderer.pixel(c, c);
+        EXPECT_GT(open.g, contact.g + 4);
+        EXPECT_NEAR(open.r, contact.r, 1);
+        EXPECT_EQ(renderer.pixel(size - 4, c), distant);
+        EXPECT_EQ(renderer.pick(c, c), floor);
+    }
+    auto vertices = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    for (Vertex& v : *vertices)
+        v.unlit = 1;
+    world.at(floor).surface->mesh = vertices;
+    renderer.render(extract(world, view), 151, 151);
+    EXPECT_NEAR(renderer.pixel(75, 75).g, .65f * 255, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 /// @brief Exercise linked Move and Spin callbacks.
 /// @details Advances one second and checks displacement in metres and rotation in degrees.
 TEST(Modules, LinkedProjectModuleCanMoveAndSpin)
@@ -219,6 +350,95 @@ TEST(Modules, MoveKeepsItsWorldSpeedAcrossNestedScales)
     simulation.play(world, registry);
     simulation.advance(1. / 60, { 1, 0, 0 });
     EXPECT_NEAR(simulation.world().matrix(child)[3].x, .05f, .00001);
+}
+
+/// @brief Check omnidirectional shadows using a blocker behind the camera.
+/// @details Probe asymmetric directions on all six faces and along cube seams. Compare the
+/// shadow to switching off the lamp, then remove the blocker to check for self-shadowing.
+TEST(Raster, PointShadowsCoverAllDirections)
+{
+    Desktop desktop("Lamp directions", true);
+    Renderer renderer;
+    Registry registry;
+    Frame frame;
+    frame.draws.push_back({ 1, glm::mat4(1), registry.surface("Plane") });
+    frame.draws[0].surface.color = glm::vec3(.45f);
+    frame.draws.push_back({ 2, glm::mat4(1), registry.surface("Cube") });
+    for (glm::vec3 direction : { glm::vec3(1, .3f, -.45f), glm::vec3(-1, -.4f, .24f),
+             glm::vec3(.4f, 1, .2f), glm::vec3(.35f, -1, -.2f), glm::vec3(-.5f, .23f, 1),
+             glm::vec3(.22f, .42f, -1), glm::vec3(1, 1, .2f), glm::vec3(-1, 1, -1) }) {
+        SCOPED_TRACE(testing::Message() << direction.x << ", " << direction.y << ", " << direction.z);
+        glm::vec3 n = glm::normalize(direction);
+        glm::vec3 side = glm::normalize(glm::cross(n, glm::vec3(0, 0, 1)));
+        glm::vec3 up = glm::cross(side, n);
+        frame.view = { n, glm::vec3(0), up };
+        frame.draws[0].model = glm::mat4(glm::vec4(side, 0), glm::vec4(n, 0), glm::vec4(up, 0), glm::vec4(0, 0, 0, 1));
+        frame.draws[1].model[3] = glm::vec4(n * 2.5f, 1);
+        auto sample = [&] {
+            renderer.render(frame, 65, 65);
+            EXPECT_EQ(renderer.pick(32, 32), 1u);
+            return renderer.pixel(32, 32).r;
+        };
+        frame.lights.clear();
+        int off = sample();
+        frame.lights.push_back({ n * 5.f, { { 1, 0, 0 }, 80 } });
+        EXPECT_NEAR(sample(), off, 1);
+        frame.draws[1].model[3] += glm::vec4(side * 3.f, 0);
+        EXPECT_GT(sample(), off + 30);
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+/// @brief Verify independent visibility for eight point lights.
+/// @details Move a lamp and an occluder separately, restore an inactive slot after the geometry
+/// changes, and replace solid geometry with glass and unlit faces.
+TEST(Raster, PointShadowsTrackLightsAndSolidGeometry)
+{
+    Desktop desktop("Interior lighting", true);
+    Renderer renderer;
+    Registry registry;
+    Frame frame;
+    frame.view.eye = { 0, .8f, 1.3f };
+    frame.draws.push_back({ 1, glm::mat4(1), registry.surface("Plane") });
+    frame.draws[0].surface.color = glm::vec3(.48f);
+    frame.lights.push_back({ { -2, 3, 0 }, { { 1, 0, 0 }, 45 } });
+    for (int i = 0; i < 6; ++i)
+        frame.lights.push_back({ { 0, 2, -2 }, { { 0, 1, 0 }, 2 } });
+    PointLight blue { { 2, 3, 0 }, { { 0, 0, 1 }, 45 } };
+    frame.lights.push_back(blue);
+    auto sample = [&] {
+        renderer.render(frame, 101, 101);
+        EXPECT_EQ(renderer.pick(50, 50), 1u);
+        return renderer.pixel(50, 50);
+    };
+    glm::u8vec4 clear = sample();
+    // Keep the blocker clear of the independent sunlight ray.
+    frame.draws.push_back({ 2, glm::mat4(.5f), registry.surface("Cube") });
+    frame.draws.back().model[3] = { -1, 1.5f, 0, 1 };
+    glm::u8vec4 left = sample();
+    EXPECT_GT(clear.r, left.r + 35);
+    EXPECT_EQ(left.g, clear.g);
+    EXPECT_EQ(left.b, clear.b);
+    frame.lights.front().position.x = 2;
+    EXPECT_EQ(sample(), clear);
+    frame.lights.front().position.x = -2;
+    EXPECT_EQ(sample(), left);
+    frame.lights.pop_back();
+    frame.draws.back().model[3].x = 1;
+    glm::u8vec4 blueOff = sample();
+    frame.lights.push_back(blue);
+    EXPECT_EQ(sample(), blueOff);
+    EXPECT_GT(clear.b, blueOff.b + 35);
+    for (bool unlit : { false, true }) {
+        auto vertices = std::make_shared<std::vector<Vertex>>(*registry.mesh("Cube"));
+        for (Vertex& v : *vertices) {
+            v.opacity = unlit ? 1.f : .35f;
+            v.unlit = unlit ? 1.f : 0.f;
+        }
+        frame.draws.back().surface.mesh = vertices;
+        EXPECT_EQ(sample(), clear);
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
 /// @brief Check point-light contribution.

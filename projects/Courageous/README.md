@@ -56,6 +56,8 @@ The carrier has a starboard island, transverse arresting wires, two catapult tra
 
 ## Development
 
+The shared renderer casts sunlight shadows from the Swordfish, island and hull onto the deck and nearby waves. The [Atlantic mesh](Exterior.h) fades the water back to its authored colour offshore and keeps the sky unlit. Glass in the bridge and portholes admits sunlight. Below decks, screen-space ambient occlusion shades visible corners around the beams, bunks and stairs. Each of the eight local lamps casts its own shadows, so bulkheads block light between rooms and furniture shades the deck. The shadow maps stay cached while you walk.
+
 The [sign lettering](Lettering.h) uses original, proportionally spaced capitals and arrows. The outlines, including the curved strokes, share a single plane with the background of each board. The type is illustrative and needs no installed fonts.
 
 The [world file](Courageous.world) assembles the camera, registered meshes and eight lights. The [geometry helpers](Geometry.h) group triangles by assembly. [Decks](Decks.h), [exterior](Exterior.h) and [aircraft](Aircraft.h) supply the shapes and collision footprints. The [porthole rows](Portholes.h) align the glazing with openings in the walls and hull. The ship uses +X to starboard, −Z forward, Y = 0 at flight deck level. The walker has a 1.65 m eye height and a nominal 0.30 m radius. The stairs use a continuous walking slope over individual visible treads. Large obstacles have simplified footprints. Small fittings are decorative.

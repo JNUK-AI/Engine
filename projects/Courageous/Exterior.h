@@ -337,8 +337,10 @@ inline void atlantic(Geometry& g)
     };
     for (float x = -extent; x < extent; x += 6) {
         for (float z = -extent; z < extent; z += 2) {
+            // Let the ship shade the waves. Blend back to the fixed horizon colour offshore.
+            float unlit = glm::mix(.3f, 1.f, glm::smoothstep(155.f, 245.f, std::hypot(x + 3, z + 1)));
             g.patch({ ripple(x, z), ripple(x + 6, z), ripple(x + 6, z + 2), ripple(x, z + 2) },
-                { sea(x, z), sea(x + 6, z), sea(x + 6, z + 2), sea(x, z + 2) });
+                { sea(x, z), sea(x + 6, z), sea(x + 6, z + 2), sea(x, z + 2) }, unlit);
         }
     }
 }

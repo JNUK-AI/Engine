@@ -1,5 +1,23 @@
 # Verification record
 
+## Interior point shadows
+
+Both new [R08 raster tests](../tests/GraphicsTests.cpp) initially failed. A lamp behind an opaque blocker still increased red by 55 to 130 levels on an 8-bit scale across eight directions. The corrected renderer matches the lamp-off reference within one level. The second test checks independent lamp colours, moving lights, slot reuse, glass, unlit faces and picking.
+
+In a disposable Courageous frame, each of the eight lamps changed its corresponding 1440 × 810 view when switched off. Restoring its intensity reproduced the original PNG byte for byte. Compare the berths [before](../build/points/before/beds.png) and [after](../build/points/filtered/beds.png). Other captures show the [stair rails](../build/points/final/gallery.png), [mess tables](../build/points/final/tables.png) and [chart table](../build/points/final/chart.png).
+
+An [OpenGL primitive query](../build/points/cache.log) counted 419,673 triangles per depth view. A change in lamp intensity required no depth draws. Moving a single lamp refreshed six cube faces, translating the camera by eight metres refreshed three directional layers, and moving solid geometry refreshed all 52 views.
+
+All 88 checks passed with [`ctest --preset headless`](../build/points/headless.xml), [`ctest --test-dir build/courageous`](../build/points/release.xml) and [`ctest --preset sanitize`](../build/points/sanitize.xml). The Courageous player smoke test and `cmake --build --preset dev --target check-format api` passed. Graphics ran on Mesa llvmpipe, including a separate [11-case raster run](../build/points/gl33.xml) with OpenGL 3.3 and GLSL 330. The Clang ASan, LSan and UBSan run used the Gallium preload outside the process tracer. No physical GPU was available.
+
+## Cascaded shadows and ambient occlusion
+
+The [R08 pixel tests](../tests/GraphicsTests.cpp) initially measured the same brightness with and without a sunlight blocker or an adjacent wall. They now check moving casters across the cascade splits, camera motion, glass, unlit surfaces, ambient contact shading, direct light and picking. The [DeckWalk mesh test](../tests/CourageousTests.cpp) initially found no lit waves and 96 broad artificial shadow triangles under the flight-deck Swordfish. The water now receives light and those triangles have been removed from all seven aircraft.
+
+Compare the flight deck [before](../build/lighting/before/plane.png) and [after](../build/lighting/after/plane.png), or the crew passage [before](../build/lighting/before/mess.png) and [after](../build/lighting/after/mess.png). The [1440 × 810 flight-deck view](../build/lighting/hd/swordfish.png) reproduced byte for byte on a repeated render and again after seven other camera positions.
+
+All 86 checks passed in [dev headless](../build/lighting/headless.xml), [Courageous release](../build/lighting/release.xml) and [Clang sanitizer](../build/lighting/sanitize.xml) runs. The Courageous player smoke test, format check and Doxygen build passed. Graphics used Mesa llvmpipe. All [nine raster cases](../build/lighting/gl33.xml) also passed with Mesa restricted to OpenGL 3.3 and GLSL 330. ASan, LSan and UBSan ran outside the process tracer with the Gallium preload below. No physical GPU was available.
+
 ## Build-time source checks
 
 Both R19 tests first reproduced a successful build with invalid sources. The [fixtures](../tests/SourceChecks.cmake) now check rejection by the default build, file and line diagnostics, permitted deductions and successful rebuilds after repairs. An unchanged dev build skipped the scan. A separate CMake consumer built and ran with Python discovery disabled.
@@ -103,7 +121,7 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R05 | Assets | Both windings, relative indices, extreme coordinate scales, unit normals and rejection of malformed, concave, nonplanar and self-crossing faces |
 | R06 | Persistence | Project round trips, invalid input, shared assets, relative paths and file replacement verified using a hard link |
 | R07 | Extraction | Camera choice, fallback, vertical projection angle, local −Z, mesh lifetime, visibility and point lights |
-| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, colour and ID readbacks, depth, grid, resize, light contribution and top-left coordinates |
+| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, colour and ID readbacks, depth, grid, resize, light contribution, directional and point-light shadows, ambient occlusion and top-left coordinates |
 | R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus and run the result |
 | R10 | Standalone | Three frames in an independent player and nonzero exit for a missing project |
 | R11 | WorldSystems | Registration order, spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |

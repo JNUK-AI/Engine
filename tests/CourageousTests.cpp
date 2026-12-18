@@ -92,6 +92,40 @@ protected:
 };
 }
 
+/// @brief Check that sunlight reaches Courageous and its shadow reaches the Atlantic.
+/// @details Sample the mesh materials for the enclosing sky, nearby waves and solid ship assemblies.
+TEST_F(DeckWalk, ShipShadowsReachTheWater)
+{
+    int waves = 0;
+    int sky = 0;
+    int litSky = 0;
+    for (const Vertex& v : *registry.mesh("North Atlantic")) {
+        if (v.position.y > 0) {
+            ++sky;
+            if (v.unlit < 1)
+                ++litSky;
+        }
+        if (std::abs(v.position.x) < 60 && std::abs(v.position.z) < 120 && v.position.y < -16 && v.unlit < 1)
+            ++waves;
+    }
+    EXPECT_GT(waves, 0);
+    EXPECT_GT(sky, 0);
+    EXPECT_EQ(litSky, 0);
+    for (const char* key : { "Courageous hull", "Flight deck", "Swordfish" }) {
+        EXPECT_TRUE(std::ranges::any_of(*registry.mesh(key), [](const Vertex& v) { return v.unlit < 1 && v.opacity == 1; }));
+    }
+    // Allow the narrow tyre treads, but no broad horizontal faces at deck level.
+    const std::vector<Vertex>& aircraft = *registry.mesh("Swordfish");
+    int patches = 0;
+    for (size_t i = 0; i < aircraft.size(); i += 3) {
+        glm::vec3 a = aircraft[i].position, b = aircraft[i + 1].position, c = aircraft[i + 2].position;
+        if (std::abs(a.y) < .03f && b.y == a.y && c.y == a.y
+            && std::max({ glm::distance(a, b), glm::distance(b, c), glm::distance(c, a) }) > .4f)
+            ++patches;
+    }
+    EXPECT_EQ(patches, 0);
+}
+
 /// @brief Verify ship scale.
 /// @details Measures the world-space bounds of registered assemblies against their dimensions in metres.
 TEST_F(DeckWalk, DimensionsInMetres)

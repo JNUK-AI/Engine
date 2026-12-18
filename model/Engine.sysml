@@ -266,7 +266,18 @@ package EngineDesign {
                opacity. Blend translucent layers back to front over opaque geometry.
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
                Zero opacity shall leave colour, depth and picking unchanged.
-               Defaults shall preserve the opaque lit material. */
+               Defaults shall preserve the opaque lit material.
+               The shared renderer shall filter and blend cascaded shadow maps
+               for the directional light. Opaque lit geometry shall cast shadows
+               even outside the camera view. Screen-space ambient occlusion
+               shall attenuate ambient fill near solid contacts without
+               dimming direct lighting, unlit colours or the background.
+               Each of the first eight visible point lights shall cast shadows
+               in all directions, including from off-camera opaque lit geometry.
+               Moving a light or a blocker shall update visibility. A blocker
+               shall attenuate only the lights it occludes. Translucent and
+               fully unlit triangles shall transmit directional and point light.
+               Lighting shall preserve picking identity. */
     }
     requirement <R09> interaction {
         subject system : Engine;
@@ -509,7 +520,14 @@ package EngineDesign {
                and after resizing. Check top-left picking coordinates, empty
                grid pixels, vertex colour interpolation, unlit weights and the
                colour change from a point light. Verify translucent layers,
-               sky reflection, occlusion, picking and zero opacity in different draw orders. */
+               sky reflection, occlusion, picking and zero opacity in different draw orders.
+               Move a caster over a receiver at near, split and far distances.
+               Test off-screen casters, transparent and unlit exceptions, and
+               ambient contact shading in isolation from directional shadows.
+               Sample point shadows in all six directions and across cube
+               edges. Move lights and blockers independently. With eight point
+               lights, check independent shadows, transmission through
+               translucent and unlit faces, and picking. */
         objective { verify raster; }
     }
     verification def Interaction {

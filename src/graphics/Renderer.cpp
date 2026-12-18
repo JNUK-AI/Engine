@@ -3,6 +3,8 @@
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
 #include <algorithm>
+#include <array>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <stdexcept>
 
@@ -134,8 +136,16 @@ namespace {
                 const Vertex& a = (*mesh)[i];
                 const Vertex& b = (*mesh)[i + 1];
                 const Vertex& c = (*mesh)[i + 2];
-                if (a.opacity == 1 && b.opacity == 1 && c.opacity == 1)
+                if (a.opacity == 1 && b.opacity == 1 && c.opacity == 1) {
+                    // Fully unlit triangles can form a sky enclosure around the whole scene.
+                    if (a.unlit < 1 || b.unlit < 1 || c.unlit < 1) {
+                        if (!m_solid.empty() && m_solid.back().first + m_solid.back().second == i)
+                            m_solid.back().second += 3;
+                        else
+                            m_solid.emplace_back(i, 3);
+                    }
                     continue;
+                }
                 if (i > begin)
                     m_opaque.emplace_back(begin, i - begin);
                 begin = i + 3;
@@ -194,6 +204,19 @@ namespace {
                 glDrawArrays(GL_TRIANGLES, first, count);
         }
 
+        /// @brief Check for lighting geometry.
+        /// @details Glass and entirely unlit triangles are excluded from the visibility passes.
+        /// @return True if any opaque triangle interacts with lighting.
+        bool casts() const { return !m_solid.empty(); }
+
+        /// @brief Submit solid triangles for visibility testing.
+        /// @details Requires this geometry's array and the light or camera transform to be bound.
+        void drawSolid() const
+        {
+            for (auto [first, count] : m_solid)
+                glDrawArrays(GL_TRIANGLES, first, count);
+        }
+
         /// @brief Expose triangles requiring blending.
         /// @details Centres stay in object space until an instance supplies its transform.
         /// @return Read-only list owned by this geometry.
@@ -201,9 +224,215 @@ namespace {
 
     private:
         std::vector<std::pair<GLint, GLsizei>> m_opaque; ///< Opaque runs as first vertex and count.
+        std::vector<std::pair<GLint, GLsizei>> m_solid; ///< Opaque runs excluding fully unlit faces.
         std::vector<Triangle> m_translucent; ///< Visible triangles requiring blending.
         GLuint m_array; ///< Vertex array name.
         GLuint m_buffer; ///< Interleaved vertex buffer name.
+    };
+
+    /// @brief Validate the framebuffer under construction.
+    /// @details Throws std::runtime_error on an incomplete set of attachments.
+    /// @param name Diagnostic name of the current framebuffer.
+    void checkTarget(const char* name)
+    {
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            throw std::runtime_error(std::string("Cannot allocate ") + name + " framebuffer");
+    }
+
+    /// @brief Collect the solid instances for visibility testing.
+    /// @details Each entry borrows uploaded geometry and stores its object-to-world transform.
+    using Casters = std::vector<std::pair<const Geometry*, glm::mat4>>;
+
+    /// @brief Manage directional and point-light shadows for a single rendering context.
+    /// @details Both kinds of light share a depth shader, framebuffer and solid geometry.
+    /// The camera affects only the directional projections.
+    struct ShadowMaps {
+        static constexpr int resolution = 1536; ///< Square depth layer width in texels.
+        static constexpr glm::vec4 splits { 10, 35, 105, 350 }; ///< Far view depths in metres.
+        static constexpr int lampResolution = 512; ///< Texels per side of each point-light face.
+        static constexpr int maxLights = 8; ///< Point lights evaluated by the material shader.
+        static constexpr int firstUnit = 2; ///< Texture units zero and one hold sunlight and ambient visibility.
+        const glm::mat4 lampProjection = glm::perspective(glm::radians(90.f), 1.f, .02f, 2000.f); ///< Cube face frustum in metres.
+        std::array<GLuint, maxLights> cubes { }; ///< Depth cubes allocated on demand.
+        std::array<glm::vec3, maxLights> origins { }; ///< World-space lamp positions used for the cached cubes.
+        int cachedLights { 0 }; ///< Valid leading slots from the last frame with solid geometry.
+        const glm::vec3 sun = glm::normalize(glm::vec3(.5f, .9f, .4f)); ///< Direction towards the sun.
+        const glm::mat4 basis = glm::lookAt(glm::vec3(0), -sun, glm::vec3(0, 1, 0)); ///< World to light axes.
+        Program program { Shader::shadowVertex, Shader::shadowFragment }; ///< Depth-only shader.
+        GLuint target { 0 }; ///< Lazily allocated depth-only framebuffer.
+        GLuint maps { 0 }; ///< Depth texture array with hardware comparison filtering.
+        std::array<glm::mat4, 4> matrices { }; ///< Last world-to-clip transforms for the layers.
+        glm::vec4 texels { 0 }; ///< World-space width of a texel per layer in metres.
+
+        /// @brief Release the shadow resources.
+        /// @details The OpenGL context that allocated the array must remain current.
+        ~ShadowMaps()
+        {
+            glDeleteFramebuffers(1, &target);
+            glDeleteTextures(1, &maps);
+            glDeleteTextures(maxLights, cubes.data());
+        }
+
+        /// @brief Configure comparison filtering on a depth texture.
+        /// @details Linear filtering interpolates the results of four depth comparisons.
+        /// @param type Texture binding target of the currently bound depth map.
+        static void configureDepth(GLenum type)
+        {
+            glTexParameteri(type, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+            glTexParameteri(type, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+            glTexParameteri(type, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(type, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(type, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(type, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+
+        /// @brief Allocate the directional depth array.
+        /// @details Set up a depth-only target on the first frame with solid geometry.
+        void allocate()
+        {
+            glGenFramebuffers(1, &target);
+            glBindFramebuffer(GL_FRAMEBUFFER, target);
+            glDrawBuffer(GL_NONE);
+            glReadBuffer(GL_NONE);
+            glGenTextures(1, &maps);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, maps);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, resolution, resolution, 4, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+            configureDepth(GL_TEXTURE_2D_ARRAY);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        }
+
+        /// @brief Allocate the depth faces for one lamp.
+        /// @details The texture is retained for reuse until the renderer is destroyed.
+        /// @param index Unallocated slot in the point-light array.
+        void allocateCube(int index)
+        {
+            glGenTextures(1, &cubes[index]);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, cubes[index]);
+            for (int face = 0; face < 6; ++face)
+                glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_DEPTH_COMPONENT24, lampResolution, lampResolution, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+            configureDepth(GL_TEXTURE_CUBE_MAP);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        }
+
+        /// @brief Draw two-sided solids into the attached shadow layer or cube face.
+        /// @details A single sheet of plating blocks light from either side, even outside the camera view.
+        /// @param matrix World-to-light clip transform.
+        /// @param casters Solid instances in the current frame.
+        void drawDepth(const glm::mat4& matrix, const Casters& casters)
+        {
+            checkTarget("shadow");
+            glClear(GL_DEPTH_BUFFER_BIT);
+            for (const auto& [geometry, model] : casters) {
+                program.set("lightModel", matrix * model);
+                geometry->bind();
+                geometry->drawSolid();
+            }
+        }
+
+        /// @brief Refresh depth cubes for moved lamps or a changed scene.
+        /// @details Orient the six 90-degree views in OpenGL cube lookup order. Colour, intensity
+        /// and camera motion leave the stored depths valid. Dropped slots are invalidated.
+        /// @param lights Visible lamps in the material shader's order.
+        /// @param count Number of active slots, bounded by maxLights.
+        /// @param casters Opaque lighting geometry for all faces.
+        void updateLamps(const std::vector<PointLight>& lights, int count, const Casters& casters)
+        {
+            constexpr glm::vec3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
+            constexpr glm::vec3 directions[] { x, -x, y, -y, z, -z };
+            constexpr glm::vec3 up[] { -y, -y, z, -z, -y, -y };
+            glViewport(0, 0, lampResolution, lampResolution);
+            for (int i = 0; i < count; ++i) {
+                glm::vec3 origin = lights[i].position;
+                if (i < cachedLights && origins[i] == origin)
+                    continue;
+                if (!cubes[i])
+                    allocateCube(i);
+                for (int face = 0; face < 6; ++face) {
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, cubes[i], 0);
+                    drawDepth(lampProjection * glm::lookAt(origin, origin + directions[face], up[face]), casters);
+                }
+                origins[i] = origin;
+            }
+            cachedLights = count;
+        }
+
+        /// @brief Fit a stable orthographic projection to part of the perspective view.
+        /// @details Bound the view from the eye through the far corners of this split with a sphere.
+        /// Snap in blocks of 64 texels with a guard band so small camera steps reuse the same grid.
+        /// Keep extra depth on the sunward side for casters outside the camera frustum.
+        /// @param view Frame camera in world space.
+        /// @param projection Camera perspective projection for the current viewport.
+        /// @param layer Index of the split whose texel width will be updated.
+        /// @return World-to-light clip transform.
+        glm::mat4 fit(const View& view, const glm::mat4& projection, int layer)
+        {
+            float farDepth = splits[layer];
+            float extent = 1.06f * farDepth * glm::length(glm::vec3(1 / projection[0][0], 1 / projection[1][1], .5f));
+            texels[layer] = 2 * extent / resolution;
+            glm::vec3 middle = view.eye + glm::normalize(view.target - view.eye) * (.5f * farDepth);
+            glm::vec3 centre(basis * glm::vec4(middle, 1));
+            glm::vec3 stride(64 * texels[layer], 64 * texels[layer], 128);
+            centre = glm::round(centre / stride) * stride;
+            return glm::ortho(centre.x - extent, centre.x + extent, centre.y - extent, centre.y + extent,
+                       -centre.z - 2048, -centre.z + 2048)
+                * basis;
+        }
+
+        /// @brief Refresh changed directional layers and lamp cubes.
+        /// @details Reuse depth maps while their transforms and the solid geometry are unchanged.
+        /// @param frame Camera and visible lamps.
+        /// @param count Number of lamps shaded by the material pass.
+        /// @param projection Perspective transform of the viewport.
+        /// @param casters Nonempty sequence of uploaded geometry and object-to-world transforms.
+        /// @param changed True if any instance or mesh changed since the previous draw.
+        void update(const Frame& frame, int count, const glm::mat4& projection, const Casters& casters, bool changed)
+        {
+            if (!target)
+                allocate();
+            glBindFramebuffer(GL_FRAMEBUFFER, target);
+            glViewport(0, 0, resolution, resolution);
+            program.use();
+            for (int layer = 0; layer < 4; ++layer) {
+                glm::mat4 matrix = fit(frame.view, projection, layer);
+                if (!changed && matrix == matrices[layer])
+                    continue;
+                glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, maps, 0, layer);
+                drawDepth(matrix, casters);
+                matrices[layer] = matrix;
+            }
+            if (changed)
+                cachedLights = 0;
+            updateLamps(frame.lights, count, casters);
+        }
+
+        /// @brief Bind shadow sampling inputs to the material program.
+        /// @details A zero shadow range disables sampling for frames without any casters.
+        /// @param material Active lighting program.
+        /// @param enabled True when the layers contain current geometry.
+        void bind(Program& material, bool enabled) const
+        {
+            material.set("sun", sun);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, maps);
+            glUniform1i(material.location("shadows"), 0);
+            glUniform4fv(material.location("splitDepths"), 1, glm::value_ptr(enabled ? splits : glm::vec4(0)));
+            if (enabled) {
+                glUniformMatrix4fv(material.location("lightVP[0]"), 4, GL_FALSE, glm::value_ptr(matrices.front()));
+                glUniform4fv(material.location("texels"), 1, glm::value_ptr(texels));
+            }
+            // Window depth at face distance d is A + B/d. Use the same projection as the six draws.
+            material.set("lampDepth", glm::vec3(.5f - .5f * lampProjection[2][2], .5f * lampProjection[3][2], enabled ? 2.f / lampResolution : 0.f));
+            std::array<GLint, maxLights> units;
+            for (int i = 0; i < maxLights; ++i) {
+                units[i] = firstUnit + i;
+                if (enabled && i < cachedLights) {
+                    glActiveTexture(GL_TEXTURE0 + units[i]);
+                    glBindTexture(GL_TEXTURE_CUBE_MAP, cubes[i]);
+                }
+            }
+            // Even unused cube samplers must not alias a sampler of a different type.
+            glUniform1iv(material.location("lampMaps[0]"), maxLights, units.data());
+        }
     };
 }
 
@@ -214,8 +443,16 @@ struct Renderer::Impl {
     Program background { Shader::backgroundVertex, Shader::backgroundFragment };
     /// Shared lighting and object identity for both geometry passes.
     Program material { Shader::meshVertex, Shader::meshFragment };
+    /// Camera-space normals and depth for visible solids.
+    Program surfaces { Shader::meshVertex, Shader::surfaceFragment };
+    /// Estimate ambient visibility from the camera-space surface texture.
+    Program ambient { Shader::backgroundVertex, Shader::occlusionFragment };
+    /// Stabilized sunlight and omnidirectional lamp depth maps.
+    ShadowMaps shadows;
     /// Weak ownership permits collection after the last snapshot expires.
     std::map<std::weak_ptr<const std::vector<Vertex>>, Geometry, std::owner_less<>> cache;
+    /// Previous solid instances. Pointers are valid until the next cache eviction.
+    Casters casters;
     /// Core profile requires a bound VAO even for generated fullscreen vertices.
     GLuint emptyArray;
     /// Offscreen framebuffer shared by colour and picking.
@@ -224,6 +461,10 @@ struct Renderer::Impl {
     GLuint colors[2];
     /// Shared 24-bit depth attachment.
     GLuint depth;
+    /// Full-resolution surface and half-resolution ambient visibility framebuffers.
+    GLuint visibilityTargets[2];
+    /// Normal with depth, followed by visibility with depth.
+    GLuint visibilityTextures[2];
     /// Allocated width in device pixels.
     int width { 0 };
     /// Allocated height in device pixels.
@@ -237,6 +478,8 @@ struct Renderer::Impl {
         glGenFramebuffers(1, &target);
         glGenTextures(2, colors);
         glGenRenderbuffers(1, &depth);
+        glGenFramebuffers(2, visibilityTargets);
+        glGenTextures(2, visibilityTextures);
     }
 
     /// @brief Release context-local targets.
@@ -247,20 +490,23 @@ struct Renderer::Impl {
         glDeleteFramebuffers(1, &target);
         glDeleteTextures(2, colors);
         glDeleteRenderbuffers(1, &depth);
+        glDeleteFramebuffers(2, visibilityTargets);
+        glDeleteTextures(2, visibilityTextures);
     }
 
-    /// @brief Bind and resize the offscreen framebuffer.
-    /// @details Colour and identity share depth testing. Rejects empty dimensions and throws on incomplete
-    /// framebuffer allocation.
+    /// @brief Prepare the viewport and ambient visibility buffers.
+    /// @details Selects texture unit zero and reallocates attachments only on resize. Rejects empty
+    /// dimensions and throws on incomplete framebuffer allocation. Each pass binds its own target.
     /// @param w Requested width in device pixels.
     /// @param h Requested height in device pixels.
     void bind(int w, int h)
     {
         if (w <= 0 || h <= 0)
             throw std::invalid_argument("Empty viewport");
-        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        glActiveTexture(GL_TEXTURE0);
         if (w == width && h == height)
             return;
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
         GLenum buffers[] { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
         for (int i = 0; i < 2; ++i) {
             glBindTexture(GL_TEXTURE_2D, colors[i]);
@@ -274,10 +520,78 @@ struct Renderer::Impl {
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
         glDrawBuffers(2, buffers);
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-            throw std::runtime_error("Cannot allocate viewport framebuffer");
+        checkTarget("viewport");
+        for (int i = 0; i < 2; ++i) {
+            glBindFramebuffer(GL_FRAMEBUFFER, visibilityTargets[i]);
+            glBindTexture(GL_TEXTURE_2D, visibilityTextures[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, i ? GL_RG16F : GL_RGBA16F, i ? (w + 1) / 2 : w, i ? (h + 1) / 2 : h, 0, i ? GL_RG : GL_RGBA, GL_FLOAT, nullptr);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, visibilityTextures[i], 0);
+            if (!i)
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+            checkTarget("ambient");
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
         width = w;
         height = h;
+    }
+
+    /// @brief Upload new meshes and collect the solid instances for the visibility passes.
+    /// @details Invalidate cached comparisons before a replacement mesh can reuse an evicted address.
+    /// @param frame Current geometry and transforms.
+    /// @return True when all light depth maps must be regenerated.
+    bool prepareGeometry(const Frame& frame)
+    {
+        if (std::erase_if(cache, [](const decltype(cache)::value_type& entry) { return entry.first.expired(); }))
+            casters.clear();
+        Casters current;
+        for (const Draw& item : frame.draws) {
+            const Mesh& mesh = item.surface.mesh;
+            if (!mesh)
+                continue;
+            const Geometry& geometry = cache.try_emplace(mesh, mesh).first->second;
+            if (geometry.casts())
+                current.emplace_back(&geometry, item.model);
+        }
+        bool changed = current != casters;
+        casters = std::move(current);
+        return changed;
+    }
+
+    /// @brief Estimate screen-space ambient occlusion from visible solids.
+    /// @details Store full-resolution normals and view depths, then integrate at half resolution.
+    /// Only the geometry pass needs depth testing. Neither pass writes to the picking attachment.
+    /// @param camera World-space eye and orientation.
+    /// @param view World-to-eye transform.
+    /// @param projection Perspective projection for the current aspect ratio.
+    void drawAmbient(const View& camera, const glm::mat4& view, const glm::mat4& projection)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, visibilityTargets[0]);
+        glViewport(0, 0, width, height);
+        constexpr GLfloat empty[4] { };
+        glClearBufferfv(GL_COLOR, 0, empty);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        surfaces.use();
+        surfaces.set("view", view);
+        surfaces.set("vp", projection * view);
+        surfaces.set("eye", camera.eye);
+        for (const auto& [geometry, model] : casters) {
+            surfaces.set("model", model);
+            geometry->bind();
+            geometry->drawSolid();
+        }
+
+        glBindFramebuffer(GL_FRAMEBUFFER, visibilityTargets[1]);
+        glViewport(0, 0, (width + 1) / 2, (height + 1) / 2);
+        glDisable(GL_DEPTH_TEST);
+        ambient.use();
+        glUniform2f(ambient.location("projectionScale"), projection[0][0], projection[1][1]);
+        glBindTexture(GL_TEXTURE_2D, visibilityTextures[0]);
+        glUniform1i(ambient.location("surfaces"), 0);
+        glBindVertexArray(emptyArray);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindTexture(GL_TEXTURE_2D, 0);
     }
 
     /// @brief Prepare one surface for drawing.
@@ -311,11 +625,12 @@ struct Renderer::Impl {
             GLint first;
         };
         std::vector<Layer> layers;
+        glUniform1i(material.location("translucent"), GL_FALSE);
         for (const Draw& item : frame.draws) {
             const Mesh& mesh = item.surface.mesh;
             if (!mesh)
                 continue;
-            const Geometry& geometry = cache.try_emplace(mesh, mesh).first->second;
+            const Geometry& geometry = cache.at(mesh);
             bindSurface(item, geometry);
             geometry.drawOpaque();
             if (geometry.translucent().empty())
@@ -332,6 +647,7 @@ struct Renderer::Impl {
         // The camera looks along -Z. Blend only the colour attachment. Keep
         // depth writes on so the nearest visible fragment owns the integer ID.
         std::ranges::stable_sort(layers, { }, &Layer::z);
+        glUniform1i(material.location("translucent"), GL_TRUE);
         glEnablei(GL_BLEND, 0);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -346,23 +662,33 @@ struct Renderer::Impl {
         glDisablei(GL_BLEND, 0);
     }
 
-    /// @brief Render into the bound target.
-    /// @details Evicts expired meshes and draws the background before lighting the scene and writing picking
-    /// IDs.
+    /// @brief Render the scene into the offscreen viewport.
+    /// @details Updates shadow maps and ambient visibility before drawing the background and lighting
+    /// the scene. Only the final pass writes picking IDs.
     /// @param frame Snapshot supplying camera, lights and surfaces.
     /// @param grid Draw the editor grid behind geometry.
     /// @param selected Entity to highlight, or zero for none.
     void draw(const Frame& frame, bool grid, Id selected)
     {
-        std::erase_if(cache, [](const decltype(cache)::value_type& entry) { return entry.first.expired(); });
+        bool changed = prepareGeometry(frame);
+        int count = static_cast<int>(std::min<size_t>(ShadowMaps::maxLights, frame.lights.size()));
         glm::mat4 view = frame.view.view();
-        glm::mat4 vp = frame.view.projection(float(width) / height) * view;
-        glViewport(0, 0, width, height);
+        glm::mat4 projection = frame.view.projection(float(width) / height);
+        glm::mat4 vp = projection * view;
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
-        glDisable(GL_DEPTH_TEST);
         glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+        if (!casters.empty()) {
+            glEnable(GL_DEPTH_TEST);
+            shadows.update(frame, count, projection, casters, changed);
+            drawAmbient(frame.view, view, projection);
+        }
+
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        glViewport(0, 0, width, height);
+        glDisable(GL_DEPTH_TEST);
         glClear(GL_DEPTH_BUFFER_BIT);
         background.use();
         background.set("inverseVP", glm::inverse(vp));
@@ -371,19 +697,30 @@ struct Renderer::Impl {
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
         glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_LESS);
         material.use();
+        shadows.bind(material, !casters.empty());
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, visibilityTextures[1]);
+        glUniform1i(material.location("occlusion"), 1);
         material.set("vp", vp);
         material.set("eye", frame.view.eye);
         glUniform1ui(material.location("selected"), selected);
-        int count = static_cast<int>(std::min<size_t>(8, frame.lights.size()));
         glUniform1i(material.location("lightCount"), count);
         for (int i = 0; i < count; ++i) {
             const PointLight& light = frame.lights[i];
             material.set("positions[" + std::to_string(i) + "]", light.position);
             material.set("energies[" + std::to_string(i) + "]", light.light.color * light.light.intensity);
         }
+        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
         drawSurfaces(frame, view);
+        glDisable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        for (int i = 0; i < count; ++i) {
+            glActiveTexture(GL_TEXTURE0 + ShadowMaps::firstUnit + i);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glBindVertexArray(0);
         glUseProgram(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);

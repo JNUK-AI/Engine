@@ -26,6 +26,8 @@ Set `Vertex::opacity` in the registered triangle list. A mesh can mix opaque fra
 
 Use one sheet for thin glass. Triangles render from both sides. Overlapping transparent triangles are sorted by centre depth, so split large or intersecting faces where their depth order changes. See the [bridge panes](../projects/Courageous/Geometry.h) for an example.
 
+An opaque triangle casts shadows from sunlight and point lights and contributes to ambient occlusion when all three vertices have `opacity = 1` and at least one has `unlit < 1`. Give every corner of a sky enclosure or a glowing bulb `unlit = 1` to let light through. Glass can receive shadows while leaving the lighting of objects behind it intact.
+
 ## Tick order and lifetime
 
 1. The host samples movement. An advance runs zero to eight fixed updates. Each update represents 1/60 s.

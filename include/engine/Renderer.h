@@ -16,8 +16,10 @@ public:
     ~Renderer();
 
     /// @brief Draw a frame into colour and ID attachments.
-    /// @details Opaque geometry precedes translucent triangles sorted by centre depth. Intersecting layers
-    /// can require subdivision. Nonpositive dimensions throw std::invalid_argument.
+    /// @details Opaque lit triangles cast shadows from sunlight and the first eight point lights, and
+    /// contribute to screen-space ambient occlusion. Translucent triangles follow in centre-depth
+    /// order and can require subdivision where they intersect. Nonpositive dimensions throw
+    /// std::invalid_argument. Incomplete framebuffers throw std::runtime_error.
     /// @param frame Submission borrowed for this draw.
     /// @param width Target width in pixels.
     /// @param height Target height in pixels.

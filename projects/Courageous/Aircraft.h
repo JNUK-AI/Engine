@@ -90,18 +90,6 @@ inline void swordfish(Geometry& g)
         roundel({ side * .43f, 1.37f, 3.9f }, { side * .53f, 1.37f, 3.9f }, .77f);
         roundel({ side * 5.1f, 3.7f, -.55f }, { side * 5.1f, 3.75f, -.55f }, 1);
     }
-    // Keep the contact patches between the deck and its raised markings.
-    for (Point centre : { Point(0, .007f, .1f), Point(0, .012f, 2.3f), Point(-1.29f, .017f, -1.08f), Point(1.29f, .017f, -1.08f) }) {
-        for (int i = 0; i < 24; ++i) {
-            auto edge = [&](int j) {
-                float a = j * glm::two_pi<float>() / 24;
-                Point size = centre.x != 0 ? Point(.48f, 0, .62f) : centre.z > 1 ? Point(1.1f, 0, 5.4f)
-                                                                                 : Point(6.68f, 0, 1.56f);
-                return centre + size * Point(std::cos(a), 0, std::sin(a));
-            };
-            g.triangle(centre.x == 0 ? rgb(0x3e474b) : dark, centre, edge(i), edge(i + 1));
-        }
-    }
 }
 
 /// @brief Place aircraft on deck and in both hangars.

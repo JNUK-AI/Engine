@@ -107,14 +107,15 @@ public:
         patch({ a, b, c, d }, { base, base, top, top });
     }
 
-    /// @brief Append a fully unlit quadrilateral.
+    /// @brief Append a tinted quadrilateral.
     /// @details Two triangles share a diagonal and interpolate the four corner colours.
     /// @param points Perimeter positions in winding order.
     /// @param colours Vertex tints in matching order.
-    void patch(std::array<Point, 4> points, std::array<Colour, 4> colours)
+    /// @param unlit Fraction of authored colour independent of lighting, one for the sky.
+    void patch(std::array<Point, 4> points, std::array<Colour, 4> colours, float unlit = 1)
     {
         for (int i : { 0, 1, 2, 2, 3, 0 })
-            m_vertices.push_back({ points[i], { 0, 1, 0 }, colours[i], 1 });
+            m_vertices.push_back({ points[i], { 0, 1, 0 }, colours[i], unlit });
     }
 
     /// @brief Build a translucent pane with a diagonal highlight.
