@@ -114,6 +114,7 @@ The revision tracks observed document changes within a session. It provides no e
 
 | Requirements | Where to look |
 |---|---|
+| R30–R31 | [Contact impulses and mechanical wear](src/core/Vehicle.cpp), [fixed obstacle normals](src/core/Navigation.cpp) and [vehicle tests](tests/CoreTests.cpp) |
 | R29 | [Four-wheel suspension and combined tyre forces](src/core/Vehicle.cpp) and [contact tests](tests/CoreTests.cpp) |
 | R28 | [Bicycle steering and vehicle speed](include/engine/Navigation.h) with [fixed-tick tests](tests/CoreTests.cpp) |
 | R20–R27 | [Flight, payloads, bipeds, cameras, clearance, walker dynamics and jumping](tests/CoreTests.cpp) and [door and lift components](tests/ComponentTests.cpp) |

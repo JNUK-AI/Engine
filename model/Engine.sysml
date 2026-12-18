@@ -482,6 +482,23 @@ package EngineDesign {
                Reject invalid contact input before changing state. */
     }
 
+    requirement <R30> vehicleImpact {
+        subject system : Engine;
+        doc /* Resolve closing planar contacts against fixed surfaces or another
+               car. Apply normal restitution and limited tangential friction
+               at the contact, conserving pair momentum. Off-centre forces
+               shall affect yaw. Ignore separating contacts and reject invalid
+               contact geometry without mutation. */
+    }
+
+    requirement <R31> mechanicalDamage {
+        subject system : Engine;
+        doc /* Accumulate bounded drivetrain, steering and brake wear from
+               dissipated impact energy above a low-speed threshold. Reduce
+               propulsion, steering authority and braking as damage increases.
+               Repair shall restore baseline performance. */
+    }
+
     requirement <R12> modelProtocol {
         subject system : Engine;
         doc /* Opt-in stdio JSON-RPC shall negotiate MCP, advertise schemas, ignore
@@ -547,6 +564,8 @@ package EngineDesign {
     assert satisfy walkerJump by player;
     assert satisfy vehicleMotion by player;
     assert satisfy fourWheelDynamics by player;
+    assert satisfy vehicleImpact by player;
+    assert satisfy mechanicalDamage by player;
     assert satisfy hierarchy by editor;
     assert satisfy edits by editor;
     assert satisfy modules by editor;
@@ -677,6 +696,16 @@ package EngineDesign {
         doc /* Check thin wall crossings, sliding, corners, posts, overhead clearance,
                free fall, landing and reset. */
         objective { verify walkerDynamics; }
+    }
+    verification def VehicleImpact {
+        subject sut : Engine;
+        doc /* Check rebound, grazing, rotation, momentum and invalid contacts. */
+        objective { verify vehicleImpact; }
+    }
+    verification def MechanicalDamage {
+        subject sut : Engine;
+        doc /* Check repeated hits, low-speed contacts, degradation and repair. */
+        objective { verify mechanicalDamage; }
     }
     verification def Hierarchy {
         subject sut : Engine;

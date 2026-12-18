@@ -45,6 +45,15 @@ struct WalkerBarrier {
     float radius; ///< Nonnegative half-thickness in metres.
 };
 
+/// @brief Find the outward normal at the deepest overlapping obstacle.
+/// @details Uses the same height interval and radius as walkerBlocked.
+/// @param barriers Nearby fixed obstacles borrowed for this query.
+/// @param body Circular probe dimensions in metres.
+/// @param position Probe centre in world XZ metres.
+/// @param floor Lower probe elevation in metres.
+/// @return Unit normal, zero for coincident axes, or nullopt when clear.
+std::optional<glm::vec2> barrierNormal(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor);
+
 /// @brief Test body clearance at a proposed resting position.
 /// @details Vertical contact at the feet or above the head is allowed.
 /// @param barriers Nearby barriers borrowed for this query.

@@ -49,6 +49,24 @@ namespace {
     }
 }
 
+std::optional<glm::vec2> barrierNormal(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor)
+{
+    std::optional<glm::vec2> normal;
+    float deepest = 0;
+    for (const WalkerBarrier& wall : barriers) {
+        if (wall.top <= floor || wall.bottom >= floor + body.clearance)
+            continue;
+        glm::vec2 gap = separation(wall, position);
+        float distance = glm::length(gap);
+        float penetration = body.radius + wall.radius - distance;
+        if (penetration > deepest) {
+            deepest = penetration;
+            normal = distance > 0 ? gap / distance : glm::vec2(0);
+        }
+    }
+    return normal;
+}
+
 bool walkerBlocked(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor)
 {
     for (const WalkerBarrier& wall : barriers)

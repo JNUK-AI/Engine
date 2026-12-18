@@ -207,6 +207,8 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R23 | CameraFollow | Headroom, stair sightlines, pitch preservation, bounded yaw, reversal and decay |
 | R24 | SurfaceClearance | Rotated stairs, rail endpoints, lateral exits and convex edges and corners in either winding order |
 | R25 | DoorAndLift | Door hysteresis and obstruction, reversal, unequal lift intervals, intermediate starts, passenger clearance, shaft protection and disconnected legs |
+| R30 | VehicleImpact | Barrier normals, rebound, grazing, separation, angular and linear momentum, energy and invalid inputs |
+| R31 | MechanicalDamage | Threshold, progressive wear, bounded losses of power, steering and braking, repair |
 | R29 | FourWheelDynamics | Kerb response, heave and attitude recovery, contact loss, grip limits, braking, split friction and reversing |
 | R28 | VehicleMotion | Forward and reverse limits, braking, steering direction, traction, grade and reset |
 | R27 | WalkerJump | Launch validation, ballistic rise, overhead contact, airborne rejection and touchdown |

@@ -1513,3 +1513,102 @@ TEST(FourWheelDynamics, ContactRecovery)
         ASSERT_LT(std::abs(car.roll), .4);
     }
 }
+
+/// @brief Compare a centred wall strike, an offset glancing blow and release.
+/// @details Axes use XZ with yaw zero facing negative Z. Invalid normals
+/// must leave the vehicle unchanged.
+TEST(VehicleImpact, Wall)
+{
+    FourWheelCar car;
+    car.speed = 10;
+    EXPECT_THROW(car.impact(0, { 0, -2 }, { }), std::invalid_argument);
+    EXPECT_EQ(car.speed, 10);
+    EXPECT_GT(car.impact(0, { 0, -2 }, { 0, 1 }), 0);
+    EXPECT_LT(car.speed, -1);
+    EXPECT_GT(car.speed, -4);
+    EXPECT_EQ(car.yawRate, 0);
+    float speed = car.speed;
+    EXPECT_EQ(car.impact(0, { 0, -2 }, { 0, 1 }), 0);
+    EXPECT_EQ(car.speed, speed);
+    car = { };
+    car.speed = 12;
+    car.lateral = 3;
+    car.impact(0, { 1, -1.2 }, { -1, 0 });
+    EXPECT_GT(car.speed, 10);
+    EXPECT_LT(car.yawRate, 0);
+    EXPECT_LT(car.lateral + 1.2f * car.yawRate, 0);
+}
+
+/// @brief Exchange momentum at a shared world-space contact.
+/// @details Use different vehicle headings. Check angular momentum about
+/// the contact and nonincreasing kinetic energy.
+TEST(VehicleImpact, Pair)
+{
+    FourWheelCar a, b;
+    a.speed = 12;
+    a.impact(0, { .5, -2 }, { 0, 1 }, &b, 90, { -.5, 2 });
+    EXPECT_LT(a.speed, 12);
+    EXPECT_GT(b.lateral, 3);
+    EXPECT_NEAR(a.speed + b.lateral, 12, .001);
+    EXPECT_NEAR(a.lateral - b.speed, 0, .001);
+    float angular = 1680 * (a.yawRate + b.yawRate) + 1200 * (.5f * (a.speed - b.lateral) - 2 * (a.lateral + b.speed));
+    EXPECT_NEAR(angular, 7200, .1);
+    auto energy = [](const FourWheelCar& car) {
+        return 600 * (car.speed * car.speed + car.lateral * car.lateral) + 840 * car.yawRate * car.yawRate;
+    };
+    EXPECT_LT(energy(a) + energy(b), 600 * 144);
+    EXPECT_GT(b.damage.brakes, 0);
+}
+
+/// @brief Verify wear accumulation and restored performance.
+/// @details Compare identical controls after repeated strikes and repair.
+TEST(MechanicalDamage, RepeatedHits)
+{
+    FourWheelCar car;
+    auto hit = [&](float speed) {
+        car.stop();
+        car.speed = speed;
+        car.impact(0, { .4, -2 }, { 0, 1 });
+    };
+    hit(.5f);
+    EXPECT_EQ(car.damage.drive, 0);
+    hit(8);
+    float first = car.damage.drive;
+    EXPECT_GT(first, 0);
+    hit(8);
+    EXPECT_GT(car.damage.drive, first);
+    for (int i = 0; i < 20; ++i)
+        hit(10);
+    EXPECT_EQ(car.damage.drive, 1);
+    EXPECT_EQ(car.damage.steering, 1);
+    EXPECT_EQ(car.damage.brakes, 1);
+    car.stop();
+    FourWheelCar restored = car;
+    restored.damage = { };
+    std::array<TyreContact, 4> road { };
+    float yaw = 0, other = 0;
+    for (int i = 0; i < 30; ++i) {
+        car.advance(yaw, 1, 1, false, road);
+        restored.advance(other, 1, 1, false, road);
+    }
+    EXPECT_LT(car.speed, restored.speed * .65f);
+    EXPECT_LT(car.wheels[0].steer, restored.wheels[0].steer);
+    car = { };
+    car.damage.brakes = 1;
+    restored = { };
+    car.speed = restored.speed = 10;
+    car.advance(yaw, 0, 0, true, road);
+    restored.advance(other, 0, 0, true, road);
+    EXPECT_GT(car.speed, restored.speed);
+}
+
+/// @brief Resolve normals for vehicle contacts with walls and round posts.
+/// @details Ignore overhead geometry. Return no contact after separation.
+TEST(VehicleImpact, SurveyNormals)
+{
+    WalkerShape body { 1, 1, .3, 1.55 };
+    std::array<WalkerBarrier, 2> walls { WalkerBarrier { { 0, 0 }, { 3, 0 }, 0, 2, .1 }, WalkerBarrier { { 0, 1 }, { 0, 1 }, 2, 3, .5 } };
+    EXPECT_EQ(barrierNormal(walls, body, { 0, 1 }, 0), glm::vec2(0, 1));
+    EXPECT_FALSE(barrierNormal(walls, body, { 0, 1.2 }, 0));
+    EXPECT_EQ(barrierNormal(walls, body, { 1, 1 }, 2), glm::vec2(1, 0));
+}
