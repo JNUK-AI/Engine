@@ -79,8 +79,8 @@ bool Handling::sortie(Engine::World& world, Engine::Id camera, bool launch)
         payload.release(world, plane.store, sample.velocity);
     if (sequence.seconds() >= release && sequence.seconds() < rearm) {
         auto height = [&](Point p) {
-            float fade = 1 - glm::smoothstep(135.f, 255.f, std::hypot(p.x, p.z));
-            return Engine::waterHeight(world.matrix(ocean), *world.at(ocean).surface, p, water, .92f * fade);
+            // The downwind leg stays entirely inside the full-amplitude wave grid.
+            return Engine::waterHeight(world.matrix(ocean), *world.at(ocean).surface, p, water, .92f);
         };
         payload.update(world, sequence.seconds() - release, height, world.at(spray), { 0, 0, 8 });
     }

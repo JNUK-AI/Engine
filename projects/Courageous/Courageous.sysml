@@ -30,7 +30,8 @@ package CourageousDesign {
         subject system : Walkthrough;
         doc /* In Play, carry the walker with the ship at 8 m/s through
                independently travelling translucent swells. Show bow wash and
-               a trailing wake. Scale swell height, gentle pitch and roll together
+               a trailing wake. Continue textured waves past the flight circuit
+               into a hazy horizon with no flat offshore band. Scale swell height, gentle pitch and roll together
                with sea state. Follow the swell slope with partial camera
                stabilization while keeping walking and deck contact ship-relative.
                Calm water shall leave the deck level. When audio is available, increase surf
@@ -120,7 +121,7 @@ package CourageousDesign {
                folded wings and escape from an obstructed stroke. */
         doc /* Compare simultaneous sources at different ranges, speed changes,
                reversal, end stops, blocked movement and automatic resumption. */
-        doc /* Check water coverage, aft drift, independent swell phase,
+        doc /* Check water coverage through the flight circuit to the horizon, aft drift, independent swell phase,
                pitch and roll over a swell cycle, calm and bounded high sea states,
                walking with stable deck footing, camera compensation, bounded surf samples and restart.
                Compare calm and rough surf, stairs, sheltered spaces, camera

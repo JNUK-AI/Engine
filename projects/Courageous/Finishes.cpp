@@ -26,7 +26,7 @@ glm::vec2 coordinates(Finish finish, Point p, Point n)
         // Offset the joints from the centres of the island portholes.
         return (uv + glm::vec2(.55f, -.63f)) / 4.f;
     case Finish::Sea:
-        return uv / glm::vec2(48, 32);
+        return uv / seaTile;
     default:
         return uv;
     }
@@ -90,7 +90,7 @@ namespace Texture {
             float low = glm::smoothstep(0.f, .32f, elevation);
             float high = glm::smoothstep(.32f, 1.13f, elevation);
             float skyV = std::clamp(elevation < .32f ? elevation * .55f / .32f : .55f + (elevation - .32f) * .45f / .81f, 0.f, 1.f);
-            Point clouds = sample(Finish::Sky, glm::fract(2 * u), skyV).colour;
+            Point clouds = sample(Finish::Sky, glm::fract(u + .5f), skyV).colour;
             Point sky = glm::mix(glm::mix(Point(1.38f, 1.44f, 1.36f), Point(.52f, .84f, 1.14f), low), Point(.09f, .26f, .5f), high);
             Point ocean = glm::mix(Point(.025f, .065f, .09f), Point(.22f, .35f, .42f), std::exp(5 * std::min(0.f, elevation)));
             return { glm::mix(ocean, sky * clouds * clouds, glm::smoothstep(-.025f, .012f, elevation)), 1, 0 };
@@ -147,18 +147,29 @@ namespace Texture {
                 .79f + .18f * wear - .09f * rib, .22f * wear + .04f * grit + .48f * rib - .74f * seam };
         }
         if (finish == Finish::Sky) {
-            float clouds = .6f * wear + .32f * noise(u, v, 13, 14) + .18f * noise(u, v, 41, 47) + .08f * noise(u, v, 119, 97) + .04f * grit;
-            float cover = glm::smoothstep(-.25f, .38f, clouds);
-            float fade = glm::smoothstep(0.f, .09f, std::min(v, 1 - v));
-            Point light = glm::mix(Point(.89f, .95f, 1.01f), Point(1.24f, 1.12f, 1.03f), cover);
-            return { glm::mix(Point(1), light - .09f * std::abs(broad), fade), 1, 0 };
+            // Shear the smaller clouds across the broad weather front. The low
+            // cloud bank dissolves in haze and the top meets a plain zenith.
+            float x = u + .021f * broad + .035f * v;
+            float y = v + .024f * noise(u, v, 11, 6);
+            float cloud = .54f * noise(x, y, 18, 5) + .32f * noise(x, y, 43, 13)
+                + .19f * noise(x, y, 94, 24) + .135f * noise(x, y, 178, 48) + .085f * noise(x, y, 245, 96);
+            float cover = glm::smoothstep(-.12f, .29f, cloud);
+            float fade = glm::smoothstep(0.f, .12f, v) * (1 - glm::smoothstep(.76f, 1.f, v));
+            Point base = glm::mix(Point(.79f, .89f, .98f), Point(.63f, .81f, .98f), v);
+            Point light = glm::mix(Point(.92f, .95f, .99f), Point(1.35f, 1.17f, 1.05f),
+                glm::smoothstep(-.22f, .52f, cloud + .35f * noise(x, y + .035f, 43, 13)));
+            return { glm::mix(Point(1), glm::mix(base, light, cover), fade), 1, 0 };
         }
         if (finish == Finish::Sea) {
-            float chop = noise(u, v + .012f * broad, 19, 53) + .4f * noise(u, v, 55, 129);
-            float ripples = noise(u + .01f * chop, v, 84, 172);
-            float crest = glm::smoothstep(.73f, 1.4f, chop + .35f * ripples);
-            return { Point(1 + .09f * chop + .32f * crest), .29f + .29f * crest,
-                2.2f * wear + 1.2f * chop + .18f * ripples + .045f * grit };
+            // Cross two wind directions and break the crests into streaks.
+            float x = u + .018f * noise(u, v, 12, 9);
+            float y = v + .023f * broad + .006f * noise(u, v, 24, 15);
+            float swell = noise(x, y, 11, 27);
+            float chop = noise(x, y + .007f * swell, 27, 66);
+            float ripples = noise(u + .004f * chop, v, 86, 153);
+            float crest = glm::smoothstep(.86f, 1.4f, swell + .45f * chop + .23f * ripples);
+            return { Point(1 + .16f * swell + .09f * chop + .75f * crest), .29f + .5f * crest,
+                2.6f * swell + .78f * chop + .19f * ripples + .024f * grit };
         }
         if (finish == Finish::Deck || finish == Finish::Timber) {
             bool deck = finish == Finish::Deck;
@@ -266,6 +277,7 @@ namespace Texture {
                 result->layers.push_back(bake(Finish(i)));
             result->environment = unsigned(Finish::Panorama);
             result->skyLayer = unsigned(Finish::Sky);
+            result->waterLayer = unsigned(Finish::Sea);
             result->diffuseFill = .55f;
             for (Finish layer : { Finish::OutsidePaint, Finish::OutsidePlate, Finish::FlightBoards, Finish::Sea, Finish::WingUnderside, Finish::WingCamouflage, Finish::UpperWing, Finish::LowerWing, Finish::Airframe, Finish::Alloy })
                 result->reflectiveLayers |= 1u << (unsigned(layer) - 1);

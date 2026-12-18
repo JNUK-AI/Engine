@@ -401,41 +401,16 @@ void island(Geometry& g, Passage& path)
 void atlantic(Geometry& g)
 {
     constexpr float extent = 264;
-    // A distant horizon and graded sky enclose the editor and the walking route.
-    for (int i = 0; i < 64; ++i) {
-        auto point = [](int j, float y, float r) {
-            float angle = (j % 64) * glm::two_pi<float>() / 64;
-            return Point(r * std::cos(angle), y, r * std::sin(angle));
-        };
-        // Meet the square wave grid at its perimeter, including the corners.
-        auto edge = [&](int j) {
-            Point dir = point(j, 0, 1);
-            return Point(0, water, 0) + dir * (extent / std::max(std::abs(dir.x), std::abs(dir.z)));
-        };
-        // Both sky bands share the same texture coordinates at the join.
-        auto sky = [&](int j, float y, float r, Colour tint, float v) {
-            return Engine::Vertex { point(j, y, r), { 0, 1, 0 }, tint, 1, 1, { j / 32.f, v }, unsigned(Finish::Sky) };
-        };
-        auto horizon = [&](int j) { return sky(j, water, 1250, rgb(0xdde0d9), 0); };
-        auto middle = [&](int j) { return sky(j, 410, 1250, rgb(0x8caec6), .55f); };
-        auto high = [&](int j) { return sky(j, 1150, 550, rgb(0x2e618a), 1); };
-        g.patch({ horizon(i), horizon(i + 1), middle(i + 1), middle(i) });
-        g.patch({ middle(i), middle(i + 1), high(i + 1), high(i) });
-        g.triangle(rgb(0x2e618a), point(i, 1150, 550), point(i + 1, 1150, 550), { 0, 1150, 0 }, 1);
-        auto ocean = [&](int j, bool far) {
-            Point p = far ? point(j, water, 1250) : edge(j);
-            return Engine::Vertex { p, { 0, 1, 0 }, far ? rgb(0xb9c7c8) : rgb(0x647f8d), 1 };
-        };
-        g.patch({ ocean(i, false), ocean(i + 1, false), ocean(i + 1, true), ocean(i, true) });
-    }
+    constexpr float horizon = 1450;
     // A deep blue floor below the keel keeps the editor grid and background
     // out of the transmitted colour while letting the submerged hull show.
     auto deep = [](float x, float z) {
         return Engine::Vertex { { x, water - 14, z }, { 0, 1, 0 }, rgb(0x052634), 1 };
     };
-    g.patch({ deep(-extent, -extent), deep(-extent, extent), deep(extent, extent), deep(extent, -extent) });
+    g.patch({ deep(-horizon, -horizon), deep(-horizon, horizon), deep(horizon, horizon), deep(horizon, -horizon) });
     auto sea = [&](float x, float z) {
-        float fade = glm::smoothstep(135.f, 255.f, std::hypot(x, z));
+        float range = std::hypot(x, z);
+        float haze = glm::smoothstep(380.f, horizon, range);
         float side = std::abs(x);
         float fromBow = z + length / 2;
         // The bow wave spreads beyond the beam and breaks up astern.
@@ -446,17 +421,51 @@ void atlantic(Geometry& g)
         float wake = trail * std::exp(-side * side / (width * width));
         float flecks = glm::fract(std::sin(x * 71.718f + z * 89.381f) * 3745.63f);
         float foam = (wash + wake) * (.55f + .4f * flecks);
-        Colour tint = glm::mix(rgb(0x154354), rgb(0xcde6e5), foam);
+        Colour tint = glm::mix(rgb(0x103e50), rgb(0xd9efed), foam);
         Point p(x, water + .36f * wash, z);
-        return Engine::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0x647f8d), fade),
-            glm::mix(.08f, 1.f, fade), glm::mix(.7f + .25f * foam, 1.f, fade), coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
+        float opacity = glm::mix(.76f + .2f * foam, .999f, glm::smoothstep(95.f, 260.f, range));
+        return Engine::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0xc5d1d3), haze),
+            glm::mix(.08f, 1.f, haze), opacity, coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
     };
-    // Preserve the fine grid around the hull. Offshore, the material carries
-    // the short-wave detail. Shared coordinate steps keep every seam watertight.
+    // Extend each boundary segment independently. Sharing the endpoints avoids
+    // gaps between moving waves and the progressively coarser offshore rings.
+    auto offshore = [&](glm::vec2 a, glm::vec2 b) {
+        glm::vec2 left = glm::normalize(a), right = glm::normalize(b);
+        glm::vec2 previousA = a, previousB = b;
+        for (float fraction : { .008f, .019f, .035f, .056f, .084f, .12f, .17f, .24f, .33f, .44f, .57f, .71f, .86f, .94f, 1.f }) {
+            glm::vec2 nextA = glm::mix(a, horizon * left, fraction);
+            glm::vec2 nextB = glm::mix(b, horizon * right, fraction);
+            g.patch({ sea(previousA.x, previousA.y), sea(previousB.x, previousB.y), sea(nextB.x, nextB.y), sea(nextA.x, nextA.y) });
+            previousA = nextA;
+            previousB = nextB;
+        }
+        // Wrap longitude without interpolating backwards at the seam.
+        float u = std::atan2(left.y, left.x) / glm::two_pi<float>();
+        float v = std::atan2(right.y, right.x) / glm::two_pi<float>();
+        if (v < u)
+            v += 1;
+        auto sky = [](glm::vec2 dir, float longitude, float y, float r, Colour tint, float elevation) {
+            return Engine::Vertex { { r * dir.x, y, r * dir.y }, { 0, 1, 0 }, tint, 1, 1, { longitude, elevation }, unsigned(Finish::Sky) };
+        };
+        auto band = [&](float y, float r, Colour tint, float elevation, float top, float upperRadius, Colour upperTint, float upperV) {
+            g.patch({ sky(left, u, y, r, tint, elevation), sky(right, v, y, r, tint, elevation),
+                sky(right, v, top, upperRadius, upperTint, upperV), sky(left, u, top, upperRadius, upperTint, upperV) });
+        };
+        band(water, horizon, rgb(0xd5dcdb), 0, 94, horizon, rgb(0xb2c7d4), .18f);
+        band(94, horizon, rgb(0xb2c7d4), .18f, 460, 1350, rgb(0x749cbc), .55f);
+        band(460, 1350, rgb(0x749cbc), .55f, 1150, 550, rgb(0x2e618a), 1);
+        g.triangle(rgb(0x2e618a), { 550 * left.x, 1150, 550 * left.y }, { 550 * right.x, 1150, 550 * right.y }, { 0, 1150, 0 }, 1);
+    };
     for (float x = -extent; x < extent;) {
-        float nextX = x + (x < -48 || x >= 48 ? 18 : 3);
+        float nextX = x + (x < -48 || x >= 48 ? 9 : 3);
+        offshore({ x, -extent }, { nextX, -extent });
+        offshore({ nextX, extent }, { x, extent });
         for (float z = -extent; z < extent;) {
             float nextZ = z + (z < -128 || z >= 128 ? 4 : 2);
+            if (x == -extent) {
+                offshore({ extent, z }, { extent, nextZ });
+                offshore({ -extent, nextZ }, { -extent, z });
+            }
             // This grid-aligned opening stays inside the waterline belt, even at wave troughs.
             if (x < -12 || x >= 12 || z < -46 || z >= 44)
                 g.patch({ sea(x, z), sea(nextX, z), sea(nextX, nextZ), sea(x, nextZ) });

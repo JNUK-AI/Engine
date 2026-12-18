@@ -45,6 +45,7 @@ constexpr float mainDeck = -16;
 constexpr float gallery = -19;
 constexpr float machineryFloor = -22.1f;
 constexpr float water = -17;
+constexpr float seaTile = 256; ///< Width and length of the repeating swell field in metres.
 constexpr float eyes = 1.65f;
 constexpr float radius = .3f;
 constexpr Engine::WalkerShape walkerShape { eyes, radius, .09f, 2.35f };

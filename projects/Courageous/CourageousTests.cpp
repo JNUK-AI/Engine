@@ -126,6 +126,33 @@ protected:
 };
 }
 
+/// @brief Check the offshore view from the banked flight path.
+/// @details Follow the same water material from the ship past the turn to the horizon.
+TEST_F(DeckWalk, OffshoreWater)
+{
+    const Surface ocean = registry.surface("North Atlantic");
+    unsigned tile = 0;
+    for (const Vertex& v : *ocean.mesh)
+        if (v.opacity < 1 && v.detail)
+            tile = v.detail;
+    ASSERT_NE(tile, 0u);
+    ASSERT_EQ(ocean.details->waterLayer, tile);
+    int offshore = 0, horizon = 0;
+    for (const Vertex& v : *ocean.mesh) {
+        float range = std::hypot(v.position.x, v.position.z);
+        if (v.position.y < -16 && v.position.y > -18 && range > 260 && range < 1000) {
+            ASSERT_EQ(v.detail, tile);
+            ASSERT_LT(v.unlit, .95f);
+            ASSERT_LT(v.opacity, 1);
+            ++offshore;
+        }
+        if (range > 1200 && v.detail == tile && v.unlit > .98f)
+            ++horizon;
+    }
+    EXPECT_GT(offshore, 500);
+    EXPECT_GT(horizon, 100);
+}
+
 /// @brief Check the water around the moving carrier.
 /// @details Require partial coverage near the hull while the sky remains opaque.
 TEST_F(DeckWalk, Underway)
@@ -150,7 +177,7 @@ TEST_F(DeckWalk, Underway)
     const Surface& sea = *runtime.at(14).surface;
     float initial = sea.swell.z;
     EXPECT_LT(glm::distance(eye, walk({ }, 59)), .001f);
-    EXPECT_NEAR(sea.drift.y, -.25f, .0001f);
+    EXPECT_NEAR(sea.drift.y * 256, -8, .0001f);
     EXPECT_GT(sea.amplitudes.x, 0);
     EXPECT_GT(std::abs(sea.swell.z - initial + 8 * sea.swell.y), .1f);
     EXPECT_EQ(draft.at(14).surface->drift.y, 0);

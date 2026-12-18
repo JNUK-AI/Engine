@@ -94,7 +94,7 @@ void sail(std::map<Engine::Id, Engine::Transform>& origins, Engine::World& world
         sea.swell = wave(.023f, .0125f, -.507);
         sea.chop = wave(-.18f, .38f, 2.03);
         sea.amplitudes = state * glm::vec2(.48f, .19f);
-        sea.drift = { 0, -float(std::fmod(distance, 32.) / 32.) };
+        sea.drift = { 0, -float(std::fmod(distance, Courageous::seaTile) / Courageous::seaTile) };
 
         // In deck coordinates the sea and horizon take the inverse tilt.
         // Pivot at the waterline so the opening stays centred inside the hull.
