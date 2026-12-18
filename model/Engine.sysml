@@ -277,6 +277,8 @@ package EngineDesign {
         subject system : Engine;
         doc /* The desktop OpenGL backend shall resize its target, shade triangles,
                depth test and return the nearest visible entity ID or zero at a pixel.
+               Resolve opaque surfaces separated by 8 mm along the view
+               direction at 350 metres in either submission order.
                Offer 2, 4 and 8 samples per pixel for multisample anti-aliasing,
                defaulting to 4. Limit the effective setting to device support.
                Reject other requests without changing the current setting.
@@ -606,6 +608,8 @@ package EngineDesign {
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour and invalid layer indices.
                Verify reflected panorama colour and layer isolation with fixed geometry.
+               Compare colour and picking for millimetre-separated surfaces at
+               large world offsets across multisample settings.
                Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty
                grid pixels, vertex colour interpolation, unlit weights and the

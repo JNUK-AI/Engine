@@ -13,6 +13,66 @@
 
 namespace Engine {
 namespace {
+    /// @brief Detect native zero-to-one clip depth for this context.
+    /// @details Available in OpenGL 4.5 or through ARB_clip_control.
+    /// @return Whether camera passes can retain fixed-function depth writes.
+    bool hasClipControl()
+    {
+        GLint major, minor, count;
+        glGetIntegerv(GL_MAJOR_VERSION, &major);
+        glGetIntegerv(GL_MINOR_VERSION, &minor);
+        if (major > 4 || (major == 4 && minor >= 5))
+            return true;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+        for (int i = 0; i < count; ++i) {
+            if (std::string_view(reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, i))) == "GL_ARB_clip_control")
+                return true;
+        }
+        return false;
+    }
+
+    /// @brief Configure the camera fragment stage for the current context.
+    /// @details Without clip control, keep conventional clipping but derive
+    /// reciprocal depth directly from fragment W before precision is lost.
+    /// @param source GLSL starting with a version line.
+    /// @param native Whether zero-to-one clipping is available.
+    /// @return Shader source for compilation.
+    std::string cameraFragment(std::string source, bool native)
+    {
+        if (!native)
+            source.insert(source.find('\n') + 1, "#define CAMERA_NEAR " + std::to_string(View::nearPlane) + "\n");
+        return source;
+    }
+
+    /// @brief Select reversed camera depth for the duration of the camera passes.
+    /// @details Shadows and subsequent desktop draws use conventional OpenGL
+    /// clipping, depth comparison and clear values, even after an exception.
+    struct CameraDepth {
+        bool native; ///< Context supports zero-to-one clipping.
+
+        /// @brief Clear to the farthest value and accept closer fragments.
+        /// @details Zero-to-one clipping avoids cancellation in the viewport transform.
+        /// @param supported Whether glClipControl is available.
+        explicit CameraDepth(bool supported)
+            : native(supported)
+        {
+            if (native)
+                glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+            glClearDepth(0);
+            glDepthFunc(GL_GREATER);
+        }
+
+        /// @brief Restore the renderer's conventional depth state.
+        /// @details The creating context must still be current.
+        ~CameraDepth()
+        {
+            if (native)
+                glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
+            glClearDepth(1);
+            glDepthFunc(GL_LESS);
+        }
+    };
+
     /// @brief Compile one OpenGL shader stage.
     /// @details Deletes a failed shader and throws std::runtime_error containing the compiler log.
     /// @param type OpenGL stage enumeration.
@@ -471,7 +531,7 @@ namespace {
         void allocate(int width, int height)
         {
             glBindFramebuffer(GL_FRAMEBUFFER, target);
-            constexpr GLenum formats[] { GL_RGBA8, GL_R32UI, GL_DEPTH_COMPONENT24 };
+            constexpr GLenum formats[] { GL_RGBA8, GL_R32UI, GL_DEPTH_COMPONENT32F };
             constexpr GLenum attachments[] { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_DEPTH_ATTACHMENT };
             for (int i = 0; i < 3; ++i) {
                 glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, textures[i]);
@@ -795,12 +855,13 @@ namespace {
 /// @brief Manage context-local renderer resources.
 /// @details Keeps OpenGL types, shader programs and mesh caches inside the graphics implementation.
 struct Renderer::Impl {
+    const bool nativeDepth = hasClipControl(); ///< Native reversed camera projection available.
     /// Fullscreen fill and optional analytic grid.
     Program background { Shader::backgroundVertex, Shader::backgroundFragment };
     /// Shared lighting and object identity for both geometry passes.
-    Program material { Shader::meshVertex, Shader::meshFragment };
+    Program material { Shader::meshVertex, cameraFragment(Shader::meshFragment, nativeDepth).c_str() };
     /// Camera-space normals and depth for visible solids.
-    Program surfaces { Shader::meshVertex, Shader::surfaceFragment };
+    Program surfaces { Shader::meshVertex, cameraFragment(Shader::surfaceFragment, nativeDepth).c_str() };
     /// Estimate ambient visibility from the camera-space surface texture.
     Program ambient { Shader::backgroundVertex, Shader::occlusionFragment };
     /// Multisample scene attachments and the colour and picking resolve.
@@ -819,7 +880,7 @@ struct Renderer::Impl {
     GLuint target;
     /// RGBA8 display texture followed by R32UI identity.
     GLuint colors[2];
-    /// Shared 24-bit depth attachment.
+    /// Shared floating-point camera depth attachment.
     GLuint depth;
     /// Full-resolution surface and half-resolution ambient visibility framebuffers.
     GLuint visibilityTargets[2];
@@ -879,7 +940,7 @@ struct Renderer::Impl {
         }
         glBindTexture(GL_TEXTURE_2D, 0);
         glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, w, h);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
         glDrawBuffers(2, buffers);
         checkTarget("viewport");
@@ -1085,7 +1146,14 @@ struct Renderer::Impl {
         int count = static_cast<int>(std::min<size_t>(ShadowMaps::maxLights, frame.lights.size()));
         glm::mat4 view = frame.view.view();
         glm::mat4 projection = frame.view.projection(float(width) / height);
-        glm::mat4 vp = projection * view;
+        // Grid unprojection and shadow fitting use the public projection.
+        glm::mat4 camera = projection;
+        if (nativeDepth) {
+            // Form the reverse coefficients directly. Subtracting conventional
+            // projected Z from W would already have lost distant detail.
+            camera[2][2] = View::nearPlane / (View::farPlane - View::nearPlane);
+            camera[3][2] = View::farPlane * camera[2][2];
+        }
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
@@ -1094,15 +1162,17 @@ struct Renderer::Impl {
         if (!casters.empty()) {
             glEnable(GL_DEPTH_TEST);
             shadows.update(frame, count, projection, casters, previous);
-            drawAmbient(frame.view, view, projection, casters);
         }
+        CameraDepth depthState(nativeDepth);
+        if (!casters.empty())
+            drawAmbient(frame.view, view, camera, casters);
 
         msaa.begin(target);
         glViewport(0, 0, width, height);
         glDisable(GL_DEPTH_TEST);
         glClear(GL_DEPTH_BUFFER_BIT);
         background.use();
-        background.set("inverseVP", glm::inverse(vp));
+        background.set("inverseVP", glm::inverse(projection * view));
         glUniform1i(background.location("showGrid"), grid);
         glBindVertexArray(emptyArray);
         glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1113,7 +1183,7 @@ struct Renderer::Impl {
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, visibilityTextures[1]);
         glUniform1i(material.location("occlusion"), 1);
-        material.set("vp", vp);
+        material.set("vp", camera * view);
         material.set("eye", frame.view.eye);
         material.set("apertures", glm::clamp(frame.apertures, 0.f, 1.f));
         glUniform1ui(material.location("selected"), selected);

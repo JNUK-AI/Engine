@@ -1397,3 +1397,42 @@ TEST(Raster, WaterHorizon)
     EXPECT_NEAR(read(0), 51, 2);
     EXPECT_NEAR(read(1), 204, 2);
 }
+
+/// @brief Check that distant detail stays visible over its supporting surface.
+/// @details Two unlit sheets at survey-scale offsets differ by 8 mm.
+/// Check pixels across the overlap after reversing draw order and moving
+/// the eye across all supported multisample settings.
+TEST(Raster, DistantDepth)
+{
+    Desktop desktop("Distant depth", true);
+    Renderer renderer;
+    Frame frame;
+    auto sheet = [](float y, glm::vec3 colour) {
+        auto vertices = std::make_shared<std::vector<Vertex>>();
+        for (glm::vec2 p : { glm::vec2(-400, -400), glm::vec2(0, 400), glm::vec2(400, -400) })
+            vertices->push_back({ { 2600 + p.x, y, 2150 + p.y }, { 0, 1, 0 }, colour, 1 });
+        Surface surface;
+        surface.mesh = vertices;
+        surface.color = glm::vec3(1);
+        return surface;
+    };
+    frame.draws.push_back({ 1, glm::mat4(1), sheet(40, { 1, 0, 0 }) });
+    frame.draws.push_back({ 2, glm::mat4(1), sheet(40.008f, { 0, 1, 0 }) });
+    frame.view.up = { 0, 0, -1 };
+    for (int samples : { 2, 4, 8 }) {
+        renderer.setSamples(samples);
+        for (float distance : { 120.f, 350.f }) {
+            frame.view.eye = { 2600.3f, 40 + distance, 2150.2f };
+            frame.view.target = { 2600.3f, 40, 2150.2f };
+            for (int order = 0; order < 2; ++order) {
+                renderer.render(frame, 64, 64);
+                for (int x : { 23, 32, 41 }) {
+                    EXPECT_EQ(renderer.pick(x, 32), 2u) << distance << " m";
+                    EXPECT_EQ(renderer.pixel(x, 32).g, 255);
+                }
+                std::swap(frame.draws[0], frame.draws[1]);
+            }
+        }
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}

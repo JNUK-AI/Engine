@@ -5,7 +5,7 @@ Engine is a C++23 3D engine for Linux. Build a scene in the editor, add custom b
 You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed-the-libraries) in your own application with CMake.
 
 - **Edit** scene hierarchies, transforms, lights and linked OBJ meshes. Preview changes on a disposable copy of the world.
-- **Render** procedural materials, dynamic shadows, reflections and baked interior lighting with OpenGL.
+- **Render** procedural materials, dynamic shadows, reflections and baked interior lighting with OpenGL. Reversed floating-point depth keeps closely spaced surfaces distinct at long viewing distances.
 - **Build** interactive scenes with reusable cameras, character movement, stairs, doors and lifts.
 - **Automate** editing, simulation and image capture through an optional [local MCP server](docs/ModelControl.md).
 

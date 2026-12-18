@@ -197,7 +197,7 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R05 | Assets | Both windings, relative indices, extreme coordinate scales, unit normals and rejection of malformed, concave, nonplanar and self-crossing faces |
 | R06 | Persistence | Project round trips, invalid input, shared assets, relative paths and file replacement verified using a hard link |
 | R07 | Extraction | Camera choice, fallback, vertical projection angle, local −Z, mesh lifetime, visibility and point lights |
-| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, multisample colour and nearest ID resolve, depth, grid, resize, light contribution, directional and point-light shadows, per-view culling and reuse, ambient occlusion and top-left coordinates |
+| R08 | Raster | Vertex tint interpolation, unlit weights, translucency, sky reflection, multisample colour and nearest ID resolve, 8 mm depth separation at 120 m and 350 m in either draw order, grid, resize, light contribution, directional and point-light shadows, per-view culling and reuse, ambient occlusion and top-left coordinates |
 | R09 | Interaction | Start empty, create, undo, redo, play, pause, stop, pick, drag, undo, redo, save, focus, sample selection and invalid launch arguments |
 | R10 | Standalone | Three frames in an independent player, sample selection and rejection of invalid counts and missing projects |
 | R11 | WorldSystems | Registration order, spawn and removal before same-tick dispatch, parameter changes and fresh state per play session |

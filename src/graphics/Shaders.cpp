@@ -69,13 +69,13 @@ void main()
 {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 sum = vec4(0);
-    float nearest = 1.0;
+    float nearest = 0.0;
     identity = 0u;
     for (int i = 0; i < samples; ++i) {
         int index = indices[i];
         sum += texelFetch(colours, p, index);
         float depth = texelFetch(depths, p, index).r;
-        if (depth < nearest) {
+        if (depth > nearest) {
             nearest = depth;
             identity = texelFetch(identities, p, index).r;
         }
@@ -169,6 +169,9 @@ layout(location=1) out vec4 reflectedTint;
 /// @details Orient both sides of thin plates toward the eye as in the material pass.
 void main()
 {
+#ifdef CAMERA_NEAR
+    gl_FragDepth = CAMERA_NEAR * gl_FragCoord.w;
+#endif
     vec3 n = normalize(direction);
     if (dot(n, eye - world) < 0.0) n = -n;
     reflectedTint = vec4(tintScale * paint.rgb, paint.a);
@@ -485,6 +488,9 @@ vec3 mappedNormal(vec3 n, vec3 dx, vec3 dy, vec2 u, vec2 w, vec2 slopes)
 /// @details Discard empty coverage and mix the lit, reflective and unlit contributions before blending.
 void main()
 {
+#ifdef CAMERA_NEAR
+    gl_FragDepth = CAMERA_NEAR * gl_FragCoord.w;
+#endif
     // Derivatives need neighbouring lanes, including those discarded for empty coverage.
     vec2 u = dFdx(coordinates), w = dFdy(coordinates);
     vec3 dx = dFdx(world), dy = dFdy(world);

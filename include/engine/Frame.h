@@ -5,6 +5,9 @@ namespace Engine {
 /// @brief Describe a right-handed perspective view.
 /// @details The default editor camera looks at the origin with positive Y up.
 struct View {
+    static constexpr float nearPlane = .03f; ///< Camera near clip distance in metres.
+    static constexpr float farPlane = 2000.f; ///< Camera far clip distance in metres.
+
     /// World-space optical centre.
     glm::vec3 eye { 5, 4, 7 };
     /// Point along the viewing direction, distinct from the eye.

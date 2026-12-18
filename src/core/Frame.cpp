@@ -9,7 +9,7 @@ glm::mat4 View::view() const
 
 glm::mat4 View::projection(float aspect) const
 {
-    return glm::perspective(glm::radians(verticalFov), aspect, .03f, 2000.f);
+    return glm::perspective(glm::radians(verticalFov), aspect, nearPlane, farPlane);
 }
 
 Frame extract(const World& world, View fallback, bool useCamera)
