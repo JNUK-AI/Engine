@@ -1180,6 +1180,12 @@ struct Renderer::Impl {
         glEnable(GL_DEPTH_TEST);
         material.use();
         shadows.bind(material, !casters.empty());
+        float cloudCover = 0;
+        for (const Draw& item : frame.draws) {
+            if (item.surface.mesh && item.surface.details)
+                cloudCover = std::max(cloudCover, item.surface.details->cloudCover);
+        }
+        glUniform1f(material.location("cloudCover"), cloudCover);
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, visibilityTextures[1]);
         glUniform1i(material.location("occlusion"), 1);

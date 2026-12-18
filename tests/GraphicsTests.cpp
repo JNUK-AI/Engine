@@ -1098,11 +1098,11 @@ TEST(MouseLook, NumberKeyEdges)
     desktop.handleEvent(focus);
     SDL_Event key { };
     key.type = SDL_KEYDOWN;
-    for (SDL_Scancode code : { SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, SDL_SCANCODE_5, SDL_SCANCODE_6 }) {
+    for (SDL_Scancode code : { SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, SDL_SCANCODE_5, SDL_SCANCODE_6, SDL_SCANCODE_7 }) {
         key.key.keysym.scancode = code;
         desktop.handleEvent(key);
     }
-    EXPECT_EQ(sample(), 63u);
+    EXPECT_EQ(sample(), 127u);
     EXPECT_EQ(sample(), 0u);
     key.key.repeat = 1;
     desktop.handleEvent(key);
@@ -1324,6 +1324,15 @@ TEST(Raster, DirectionalSky)
     maps->skyLayer = 3;
     EXPECT_THROW(maps->validate(), std::invalid_argument);
     maps->skyLayer = 1;
+    for (float cover : { -.1f, 1.1f, std::numeric_limits<float>::quiet_NaN() }) {
+        maps->cloudCover = cover;
+        EXPECT_THROW(maps->validate(), std::invalid_argument);
+    }
+    maps->cloudCover = 1;
+    maps->skyLayer = 0;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->cloudCover = 0;
+    maps->skyLayer = 1;
     maps->diffuseFill = -1;
     EXPECT_THROW(maps->validate(), std::invalid_argument);
     maps->diffuseFill = 1;
@@ -1347,6 +1356,14 @@ TEST(Raster, DirectionalSky)
         EXPECT_LT(renderer.pixel(155, 100).r, 120);
         EXPECT_EQ(renderer.pick(100, 100), 42u);
     }
+    auto covered = std::make_shared<DetailMaps>(*maps);
+    covered->cloudCover = 1;
+    frame.draws.front().surface.details = covered;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, 245);
+    EXPECT_GT(renderer.pixel(155, 100).r, 120);
+    EXPECT_EQ(renderer.pick(100, 100), 42u);
+    frame.draws.front().surface.details = maps;
     auto plain = std::make_shared<std::vector<Vertex>>(*mesh);
     for (Vertex& vertex : *plain)
         vertex.detail = 2;
@@ -1361,10 +1378,33 @@ TEST(Raster, DirectionalSky)
     renderer.render(frame, 201, 201);
     int studio = renderer.pixel(100, 100).r;
     auto dim = std::make_shared<DetailMaps>(*maps);
+    frame.draws.front().surface.details = covered;
+    renderer.render(frame, 201, 201);
+    EXPECT_GT(renderer.pixel(100, 100).r, studio);
     dim->diffuseFill = .55f;
     frame.draws.front().surface.details = dim;
     renderer.render(frame, 201, 201);
     EXPECT_LT(renderer.pixel(100, 100).r, studio - 5);
+
+    // Isolate direct light, then move the same surface into the haze.
+    frame.view.eye = { 0, 1, 0 };
+    frame.view.target = { 0, 0, 0 };
+    frame.view.up = { 0, 0, -1 };
+    auto direct = std::make_shared<DetailMaps>(*maps);
+    direct->diffuseFill = 0;
+    frame.draws.front().surface.details = direct;
+    renderer.render(frame, 201, 201);
+    int sunny = renderer.pixel(100, 100).r;
+    auto muted = std::make_shared<DetailMaps>(*direct);
+    muted->cloudCover = 1;
+    frame.draws.front().surface.details = muted;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, sunny - 5);
+    frame.view.eye.y = 1000;
+    frame.draws.front().model[0][0] = frame.draws.front().model[2][2] = 1000;
+    renderer.render(frame, 201, 201);
+    EXPECT_GT(renderer.pixel(100, 100).r, 150);
+    EXPECT_EQ(renderer.pick(100, 100), 42u);
 }
 
 /// @brief Fade water detail without tinting the distant haze.

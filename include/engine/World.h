@@ -102,6 +102,7 @@ struct DetailMaps {
     unsigned skyLayer { 0 }; ///< One-based unlit sky layer showing the directional sun, or zero to disable.
     float diffuseFill { 1 }; ///< Fraction of exterior diffuse ambient light retained, in [0, 1].
     unsigned waterLayer { 0 }; ///< One-based wave tile with multiscale slopes and haze, zero disables it.
+    float cloudCover { 0 }; ///< Sky cover from zero (clear) to one (overcast). Requires a sky layer when nonzero.
 
     /// @brief Check the dimensions of all images before registration or upload.
     /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects
@@ -133,7 +134,7 @@ struct Surface {
     glm::vec3 chop { 0 };
     /// Runtime vertical amplitudes in metres, attenuated by the unlit weight.
     glm::vec2 amplitudes { 0 };
-    /// Runtime offset in repeating texture coordinates for translucent vertices.
+    /// Runtime offset in repeating texture coordinates for translucent vertices and procedural sky clouds.
     glm::vec2 drift { 0 };
 
     /// @brief Compare surface snapshots.

@@ -408,11 +408,11 @@ TEST(WorldSystems, ActionEdges)
     Simulation sim;
     sim.play(world, registry);
     sim.advance(Step::seconds / 2, { }, Controls { .actions = 1 });
-    sim.advance(2 * Step::seconds, { }, Controls { .actions = 62 });
+    sim.advance(2 * Step::seconds, { }, Controls { .actions = 126 });
     sim.advance(Step::seconds / 4, { }, Controls { .actions = 2 });
     sim.pause(true);
     sim.step({ });
-    EXPECT_EQ(presses, (std::vector<unsigned> { 63, 0, 0 }));
+    EXPECT_EQ(presses, (std::vector<unsigned> { 127, 0, 0 }));
     EXPECT_FLOAT_EQ(world.apertures.x, 0);
 }
 

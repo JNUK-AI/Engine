@@ -11,7 +11,7 @@ struct Controls {
     glm::vec2 look { 0 };
     /// Request faster travel.
     bool fast { false };
-    unsigned actions { 0 }; ///< One-shot presses of keys 1 through 6 in bits 0 through 5.
+    unsigned actions { 0 }; ///< One-shot presses of keys 1 through 7 in bits 0 through 6.
 };
 
 /// @brief Describe a single fixed update.

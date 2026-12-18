@@ -299,7 +299,9 @@ package EngineDesign {
                viewing distances. Detail shall follow the mesh under transforms
                without changing silhouettes, shadow geometry or picking.
                A registered sky layer shall show a single sun aligned with the
-               directional light from any eye position. Material libraries shall
+               directional light from any eye position. Cloud cover on sky layers shall
+               range from zero (clear) to one (obscured sun, reduced direct
+               light, increased diffuse fill and distance haze). Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
                Selected finishes shall reflect a registered panoramic environment
                with roughness filtering and visible screen-space geometry.
@@ -357,7 +359,7 @@ package EngineDesign {
         subject system : Engine;
         doc /* Each play session shall own its system state. World systems may create and
                erase entities before each fixed tick. New behaviours shall run that tick.
-               Removed entities shall receive no subsequent updates. Deliver six numbered
+               Removed entities shall receive no subsequent updates. Deliver seven numbered
                action presses once on the next fixed tick, including short frames.
                Share runtime aperture fractions with behaviours after system updates.
                Provide fixed-step animation cues, eased transitions, continuous
@@ -413,7 +415,7 @@ package EngineDesign {
     requirement <R14> modelPreview {
         subject system : Engine;
         doc /* The model may select and frame a view, drive the same preview with bounded
-               fixed steps, movement, look, fast input and six one-shot actions, inspect runtime state and
+               fixed steps, movement, look, fast input and seven one-shot actions, inspect runtime state and
                stop without altering the draft. Edits during preview shall fail. */
     }
     requirement <R15> modelHost {
@@ -433,7 +435,7 @@ package EngineDesign {
         doc /* Both desktop hosts shall capture the mouse for a requesting active
                camera during focused Play. Motion shall turn the view without a
                button. Release on pause, stop or loss of focus and discard stale
-               motion. Both hosts shall forward number keys 1 through 6 once per press
+               motion. Both hosts shall forward number keys 1 through 7 once per press
                during focused Play, ignoring auto-repeat. Leave other projects and authoring navigation unchanged. */
     }
     requirement <R19> sourceChecks {
@@ -476,7 +478,7 @@ package EngineDesign {
     verification def MouseLook {
         subject sut : Engine;
         doc /* Check button-free motion and its consumption once per frame.
-               Check all six numbered actions, auto-repeat and lost focus.
+               Check all seven numbered actions, auto-repeat and lost focus.
                Exercise pause, resume, stop and focus transitions. Check that
                only a requesting visible runtime camera takes the pointer. */
         objective { verify mouseLook; }
@@ -507,7 +509,7 @@ package EngineDesign {
         doc /* Select an entity and set the view. Check movement in world metres
                under a rotated and scaled parent. Resume the paused copy with
                Play and check that Stop leaves the authored transform intact.
-               Accept action masks 0 through 63. Reject invalid look or action input and check one-shot delivery across stepped controls. */
+               Accept action masks 0 through 127. Reject invalid look or action input and check one-shot delivery across stepped controls. */
         objective { verify modelPreview; }
     }
     verification def ModelHost {
@@ -535,7 +537,7 @@ package EngineDesign {
                unequal intervals, intermediate starts, reversal, clearance and
                disconnected legs. Create and remove entities in a world system and count callbacks
                in the same tick. Check that parameter edits preserve callback
-               state and a fresh session resets system state. Check delivery of pending six-bit actions and aperture updates. */
+               state and a fresh session resets system state. Check delivery of pending seven-bit actions and aperture updates. */
         objective { verify worldSystems; }
     }
     verification def Hierarchy {
@@ -605,6 +607,7 @@ package EngineDesign {
                Move a receiver between stacked rooms, checking endpoint colours,
                intermediate brightness, picking and invalid links.
                Compare sunward and off-axis sky pixels after moving the eye.
+               Reject invalid cover and compare clear and overcast lighting and picking.
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour and invalid layer indices.
                Verify reflected panorama colour and layer isolation with fixed geometry.

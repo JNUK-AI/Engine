@@ -262,6 +262,9 @@ uniform samplerCubeShadow lampMaps[8];
 uniform vec3 lampDepth;
 uniform bool translucent;
 uniform vec3 sun;
+uniform float cloudCover;
+uniform vec2 drift;
+const vec3 horizon = vec3(.78,.81,.84);
 uniform sampler2DArrayShadow shadows;
 uniform mat4 lightVP[4];
 uniform vec4 splitDepths;
@@ -484,6 +487,41 @@ vec3 mappedNormal(vec3 n, vec3 dx, vec3 dy, vec2 u, vec2 w, vec2 slopes)
     vec3 b = normalize(dy * u.x - dx * w.x);
     return normalize(n + orientation * (t * slopes.x + b * slopes.y));
 }
+/// @brief Generate a repeatable cloud density sample.
+/// @details Hash lattice corners without a texture lookup.
+/// @param p Integer lattice position.
+/// @return Unit interval sample.
+float cloudHash(vec2 p)
+{
+    vec3 h = fract(p.xyx * .1031);
+    h += dot(h, h.yzx + 33.33);
+    return fract((h.x + h.y) * h.z);
+}
+/// @brief Project a layered cloud deck onto the sky.
+/// @details Rotate successive noise octaves and fade the deck into haze at grazing angles.
+/// @param ray Unit viewing direction.
+/// @param clearSky Sky colour including the sun.
+/// @return Display colour for this direction.
+vec3 clouds(vec3 ray, vec3 clearSky)
+{
+    float elevation = max(ray.y, 0.0);
+    vec2 p = ray.xz * (1.65 / (elevation + .08)) + drift;
+    float density = 0.0, amplitude = .5;
+    for (int i = 0; i < 7; ++i) {
+        vec2 cell = floor(p), f = smoothstep(vec2(0), vec2(1), fract(p));
+        float a = mix(cloudHash(cell), cloudHash(cell + vec2(1,0)), f.x);
+        float b = mix(cloudHash(cell + vec2(0,1)), cloudHash(cell + vec2(1)), f.x);
+        density += amplitude * mix(a,b,f.y);
+        amplitude *= .51;
+        p = mat2(1.62,1.23,-1.23,1.62) * p + vec2(7.3,11.4);
+    }
+    float thickness = density + cloudCover - 1.0;
+    float opacity = max(smoothstep(.0,.13,thickness),smoothstep(.9,1.0,cloudCover));
+    vec3 deck = mix(vec3(.91,.92,.94), vec3(.46,.51,.58), smoothstep(.14,.87,thickness));
+    deck += .13 * pow(max(dot(ray,sun),0.0), 6.0);
+    vec3 sky = mix(clearSky,deck,opacity);
+    return mix(sky,horizon,smoothstep(0.0,.5,cloudCover) * exp(-6.0 * elevation));
+}
 /// @brief Shade a visible fragment and write its picking identity.
 /// @details Discard empty coverage and mix the lit, reflective and unlit contributions before blending.
 void main()
@@ -523,6 +561,8 @@ void main()
             float halo = .58 * exp(-angle * 24.0);
             pigment = mix(pigment, vec3(1,.94,.78), halo);
             pigment = mix(pigment, vec3(1,1,.95), disc);
+            if (cloudCover > 0.0)
+                pigment = clouds(normalize(ray), pigment);
         }
     }
     if (paint.a >= 1.0 && id != selected) {
@@ -537,7 +577,7 @@ void main()
     float depth = 1.0 / gl_FragCoord.w;
     // Interpolated coverage can round just below one, even on an opaque triangle.
     float ambient = translucent ? 1.0 : ambientVisibility(depth);
-    vec3 lit = diffuseFill * base * (.32 + .13 * n.y) * ambient;
+    vec3 lit = diffuseFill * base * (.32 + .13 * n.y + cloudCover * (.24 + .08 * n.y)) * ambient;
     vec3 diffuse = base * (1.0 - metallic * .8);
     vec4 highlight = vec4(mix(vec3(.06), base, metallic) * (2.0 - roughness), mix(160.0, 4.0, roughness));
     if (detailed) {
@@ -577,7 +617,7 @@ void main()
         vec3 environment = mix(vec3(.11,.095,.08), vec3(.65,.80,1.0), sky);
         float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
         vec3 fresnel = mix(f0, vec3(1), edge * (1.0 - matte));
-        vec3 fill = diffuseFill * diffuse * vec3(.9,.97,1.06) * (.21 + .115 * n.y);
+        vec3 fill = diffuseFill * diffuse * vec3(.9,.97,1.06) * (.21 + .115 * n.y + cloudCover * (.32 + .10 * n.y));
         if (layerIndex <= 32u && (reflectiveLayers & (1u << (layerIndex-1u))) != 0u) {
             vec3 ray = reflect(-v,n);
             // Longitude repeats. Keep latitude inside the last complete mip texel
@@ -673,7 +713,7 @@ void main()
         if (second < 0 || i == second) break;
     }
     if (exterior > 0.0 && dot(geometric, sun) > 0.0)
-        lit += shade(n, v, sun, diffuse, highlight) * (exterior * 1.35 * sunlight(geometric, depth));
+        lit += shade(n, v, sun, diffuse, highlight) * (exterior * mix(1.35,.055,cloudCover) * sunlight(geometric, depth));
     for (int i = 0; i < lightCount; ++i) {
         vec3 r = positions[i] - world;
         float d = max(dot(r,r), .001);
@@ -691,6 +731,10 @@ void main()
         vec3 sky = mix(vec3(.12,.19,.25), vec3(.8,.91,1), smoothstep(-.18,.13,ray.y));
         float grazing = pow(1.0 - clamp(dot(n,v), 0.0, 1.0), 5.0);
         mapped = mix(mapped, sky, (1.0 - coverage) * mix(.42, 1.0, grazing));
+    }
+    if (cloudCover > 0.0) {
+        float distanceRatio = length(world - eye) / 680.0;
+        mapped = mix(mapped,horizon,exterior * cloudCover * (1.0 - exp(-distanceRatio * distanceRatio)));
     }
     mapped = mix(mapped, pigment, paint.a);
     if (id == selected)
