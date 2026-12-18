@@ -1045,6 +1045,7 @@ struct Renderer::Impl {
         glUniform1i(material.location("hasDetails"), maps != nullptr);
         glUniform1ui(material.location("reflectiveLayers"), maps ? maps->reflectiveLayers : 0);
         glUniform1ui(material.location("wetLayers"), maps ? maps->wetLayers : 0);
+        glUniform1ui(material.location("puddleLayers"), maps ? maps->puddleLayers : 0);
         glUniform1ui(material.location("waterLayer"), maps ? maps->waterLayer : 0);
         glUniform1ui(material.location("skyLayer"), maps ? maps->skyLayer : 0);
         glUniform1f(material.location("diffuseFill"), maps ? maps->diffuseFill : 1.f);

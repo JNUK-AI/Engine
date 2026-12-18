@@ -263,7 +263,7 @@ uniform vec3 lampDepth;
 uniform bool translucent;
 uniform vec3 sun;
 uniform float cloudCover;
-uniform uint wetLayers;
+uniform uint wetLayers, puddleLayers;
 uniform vec3 precipitation; // Rain, retained water and repeating phase.
 uniform vec2 drift;
 const vec3 horizon = vec3(.78,.81,.84);
@@ -510,6 +510,32 @@ float weatherNoise(vec2 p)
     float b = mix(cloudHash(cell + vec2(0,1)), cloudHash(cell + vec2(1)), f.x);
     return mix(a,b,f.y);
 }
+/// @brief Scatter rain impacts over a wet surface.
+/// @details Randomise the centre and timing within each 24 cm cell. A brief
+/// splash gives way to two expanding rings on pooled water. Suppress
+/// subpixel rings as the projected footprint grows.
+/// @param position Horizontal world position in metres.
+/// @param footprint Maximum pixel extent in metres.
+/// @param pool Local fraction covered by standing water.
+/// @return Horizontal normal offset and highlight intensity.
+vec3 rainImpact(vec2 position, float footprint, float pool)
+{
+    vec2 grid = position / .24;
+    vec2 cell = floor(grid);
+    float age = fract(precipitation.z + cloudHash(cell + 19.2));
+    if (age > .48) return vec3(0);
+    vec2 centre = .36 + .28 * vec2(cloudHash(cell), cloudHash(cell+37.5));
+    vec2 offset = (fract(grid) - centre) * .24;
+    float r = length(offset);
+    float width = .002 + .48 * footprint;
+    float crest = r - (.004 + .16*age);
+    float ring = 1.0 - smoothstep(0.0,width,abs(crest));
+    float echo = 1.0 - smoothstep(0.0,width,abs(crest+.014));
+    float fade = precipitation.x * (1.0-smoothstep(.006,.032,footprint));
+    float ripple = pool * (1.0-smoothstep(.08,.48,age)) * (ring-.48*echo);
+    float flash = (1.0-smoothstep(.0,.095,age)) * (1.0-smoothstep(.002,.013+width,r));
+    return fade * vec3(.17*ripple*offset/max(.001,r), .55*flash+.13*abs(ripple));
+}
 /// @brief Project a layered cloud deck onto the sky.
 /// @details Rotate successive noise octaves and fade the deck into haze at grazing angles.
 /// @param ray Unit viewing direction.
@@ -593,6 +619,7 @@ void main()
     bool detailed = hasDetails && layerIndex != 0u;
     bool water = detailed && layerIndex == waterLayer;
     float slice = 2.0 * (float(layerIndex) - 1.0);
+    float splash = 0.0;
     float matte = roughness;
     float metal = metallic, localAO = 1.0;
     if (detailed) {
@@ -652,7 +679,8 @@ void main()
             slopes *= (.79 - .56*distant) * (1.0 - paint.a);
             matte = min(1.0, matte + .19*distant);
         }
-        float film = 0.0;
+        float film = 0.0, puddle = 0.0;
+        vec2 ripple = vec2(0);
         if (precipitation.y > 0.0 && layerIndex <= 32u && (wetLayers & (1u << (layerIndex-1u))) != 0u) {
             // Vary film thickness in world metres across boundaries between streamed tiles.
             vec2 patchUV = world.xz * vec2(.82,1.27);
@@ -662,8 +690,27 @@ void main()
             base *= 1.0 - .76*precipitation.y;
             matte = mix(matte,.065,film);
             slopes *= 1.0 - .85*film;
+            if ((puddleLayers & (1u << (layerIndex-1u))) != 0u && geometric.y > .9) {
+                float flatness = smoothstep(.975,.999,geometric.y);
+                float threshold = .99 - .40 * precipitation.y;
+                float basin = pool + .065*(weatherNoise(patchUV*22.0)-.5);
+                puddle = flatness * smoothstep(.3,.9,precipitation.y)
+                       * smoothstep(threshold-.024,threshold+.024,basin)
+                       * (1.0-smoothstep(15.0,35.0,depth));
+                matte = mix(matte,.045,puddle);
+                base *= 1.0 - .48*puddle;
+                slopes *= 1.0 - .97*puddle;
+                float footprint = max(length(dx),length(dy));
+                if (precipitation.x > 0.0 && footprint < .032) {
+                    vec3 impact = rainImpact(world.xz,footprint,puddle);
+                    ripple = impact.xy;
+                    splash = impact.z;
+                }
+            }
         }
         n = mappedNormal(n, dx, dy, u, w, slopes);
+        if (puddle > 0.0)
+            n = normalize(mix(n,vec3(0,1,0),.87*puddle) + vec3(ripple.x,0,ripple.y));
         localAO = response.a;
         metal = mix(metallic, 1.0, response.z);
         diffuse = base * (1.0 - metal);
@@ -690,6 +737,7 @@ void main()
                 skyLight = mix(skyLight,reflected,.8*(1.0-smoothstep(.18,.46,matte))*(1.0-smoothstep(35.0,55.0,depth)));
             }
             environment = mix(environment,skyLight,film);
+            fresnel = mix(fresnel,vec3(.065 + .91*pow(grazing,2.1)),puddle);
         }
         if (layerIndex <= 32u && (reflectiveLayers & (1u << (layerIndex-1u))) != 0u) {
             vec3 ray = reflect(-v,n);
@@ -809,6 +857,7 @@ void main()
         float distanceRatio = length(world - eye) / mix(680.0,360.0,precipitation.x);
         mapped = mix(mapped,horizon,exterior * cloudCover * (1.0 - exp(-distanceRatio * distanceRatio)));
     }
+    mapped = mix(mapped,vec3(.92,.96,1),splash);
     mapped = mix(mapped, pigment, paint.a);
     if (id == selected)
         mapped = mix(mapped, vec3(.26,.96,.79), .10 + .55 * pow(1.0 - clamp(dot(geometric,v), 0.0, 1.0), 3.0));

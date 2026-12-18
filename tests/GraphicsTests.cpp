@@ -1425,6 +1425,9 @@ TEST(Raster, RainAndWetness)
     maps->wetLayers = 4;
     EXPECT_THROW(maps->validate(), std::invalid_argument);
     maps->wetLayers = 2;
+    maps->puddleLayers = 1;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->puddleLayers = 0;
     maps->validate();
     auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
     for (Vertex& vertex : *mesh)
@@ -1451,6 +1454,34 @@ TEST(Raster, RainAndWetness)
     item.details = excluded;
     renderer.render(frame, 101, 101);
     EXPECT_EQ(renderer.pixel(50, 50).r, dry);
+
+    // Keep the patch between the airborne rain planes at X and Z = ±2 m.
+    auto pooled = std::make_shared<DetailMaps>(*maps);
+    pooled->puddleLayers = 2;
+    frame.draws.front().model[0][0] = frame.draws.front().model[2][2] = 4;
+    frame.view.eye.y = .85f;
+    frame.view.verticalFov = 94;
+    auto ground = [&](float rain, float water, float phase) {
+        item.weather = Weather { 1, rain, water, phase };
+        renderer.render(frame, 101, 101);
+        EXPECT_EQ(renderer.pick(50, 50), 42u);
+        std::vector<int> pixels;
+        for (int y = 6; y < 96; y += 3)
+            for (int x = 6; x < 96; x += 3)
+                pixels.push_back(renderer.pixel(x, y).r);
+        return pixels;
+    };
+    item.details = maps;
+    std::vector<int> film = ground(0, 1, 0);
+    std::vector<int> bare = ground(0, 0, 0);
+    EXPECT_EQ(ground(1, 1, 0), ground(1, 1, .23f));
+    item.details = pooled;
+    EXPECT_EQ(bare, ground(0, 0, 0));
+    EXPECT_NE(film, ground(0, 1, 0));
+    EXPECT_EQ(ground(0, 1, 0), ground(0, 1, .23f));
+    EXPECT_NE(ground(1, 1, 0), ground(1, 1, .23f));
+    frame.draws.front().model = glm::mat4(1);
+    item.details = excluded;
 
     auto sky = std::make_shared<std::vector<Vertex>>(*mesh);
     for (Vertex& vertex : *sky) {

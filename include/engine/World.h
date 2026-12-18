@@ -103,6 +103,7 @@ struct DetailMaps {
     float diffuseFill { 1 }; ///< Fraction of exterior diffuse ambient light retained, in [0, 1].
     unsigned waterLayer { 0 }; ///< One-based wave tile with multiscale slopes and haze, zero disables it.
     std::uint32_t wetLayers { 0 }; ///< Bit zero opts the first detail layer into wet shading.
+    std::uint32_t puddleLayers { 0 }; ///< Subset of wet layers supporting shallow pools and rain impacts.
     float cloudCover { 0 }; ///< Sky cover from zero (clear) to one (overcast). Requires a sky layer when nonzero.
 
     /// @brief Check the dimensions of all images before registration or upload.

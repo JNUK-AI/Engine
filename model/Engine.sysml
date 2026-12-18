@@ -304,7 +304,10 @@ package EngineDesign {
                light, increased diffuse fill and distance haze). Runtime sky
                weather shall animate rain in front of visible surfaces and
                change gloss and diffuse response only on opted-in wet layers
-               independently of rainfall. Preserve picking and dry defaults.
+               independently of rainfall. On selected wet layers show pools
+               on shallow slopes as water accumulates. Animate local splash
+               highlights and expanding ripples only in rain. Preserve picking
+               and dry defaults.
                Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
                Selected finishes shall reflect a registered panoramic environment
@@ -613,6 +616,8 @@ package EngineDesign {
                Compare sunward and off-axis sky pixels after moving the eye.
                Reject invalid cover and wet layer masks. Compare clear and
                overcast lighting, animated rain, wet and dry pixels and picking.
+               Compare pooled and unpooled surfaces and change rain phase
+               below the nearest airborne streak. Verify still pools after rain.
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour and invalid layer indices.
                Verify reflected panorama colour and layer isolation with fixed geometry.
