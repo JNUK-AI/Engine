@@ -998,3 +998,51 @@ TEST(Raster, ExteriorReflection)
     broken.environment = 3;
     EXPECT_THROW(broken.validate(), std::invalid_argument);
 }
+
+/// @brief Check haze stability while walking out of a sunlit lift well.
+/// @details A dark receiver isolates scattered light from the overhead opening.
+/// Move the eye in ten-centimetre increments along the same ray.
+TEST(Raster, WalkPastDaylightOpening)
+{
+    Desktop desktop("Moving through haze", true);
+    Renderer renderer;
+    Frame frame;
+    Surface surface;
+    surface.color = glm::vec3(0);
+    surface.metallic = 1;
+    auto vertices = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-4, -4, 0), glm::vec3(4, -4, 0), glm::vec3(0, 4, 0) })
+        vertices->push_back({ p, { 0, 0, 1 } });
+    surface.mesh = vertices;
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->layers.push_back({ { glm::u8vec4(128) }, { glm::u8vec4(128) } });
+    Interior& room = maps->interiors.emplace_back();
+    room.low = { -4, -2, 0 };
+    room.high = { 4, 2, 32 };
+    room.extinction = .007f;
+    constexpr int n = 256;
+    room.resolution = n;
+    room.faces.assign(6 * n * n, glm::vec3(0));
+    room.daylight = room.faces;
+    for (int row = 144; row < 160; ++row)
+        for (int x = 0; x < n; ++x)
+            room.daylight[3 * n * n + row * n + x].y = 7;
+    surface.details = maps;
+    frame.draws.push_back({ 7, glm::mat4(1), surface });
+    frame.apertures.y = 1;
+    int previous = 0, largest = 0;
+    for (int step = 0; step <= 80; ++step) {
+        frame.view.eye = { 0, 0, 24.f - step * .1f };
+        renderer.render(frame, 33, 33);
+        int blue = renderer.pixel(16, 16).b;
+        if (!step)
+            EXPECT_GT(blue, 30);
+        else
+            largest = std::max(largest, std::abs(blue - previous));
+        previous = blue;
+        EXPECT_EQ(renderer.pick(16, 16), 7u);
+    }
+    EXPECT_LT(previous, 3);
+    EXPECT_LE(largest, 6);
+}

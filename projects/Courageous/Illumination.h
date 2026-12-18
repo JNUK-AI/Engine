@@ -20,7 +20,8 @@ inline Engine::Interior lighting(float level, Bounds bounds, bool workshop = fal
     room.low = { bounds.left, level - .002f, bounds.fore };
     room.high = { bounds.right, level + height + .002f, bounds.aft };
     room.resolution = n;
-    room.extinction = .007f;
+    // Keep the ventilated upper hangar clear across the lift-to-aircraft sightline.
+    room.extinction = level == upper && !workshop ? .0015f : .007f;
 
     float width = bounds.right - bounds.left;
     float diagonal = std::hypot(width, height);

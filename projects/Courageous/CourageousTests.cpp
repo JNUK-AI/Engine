@@ -979,7 +979,11 @@ TEST_F(DeckWalk, FireBayLighting)
     for (int i : { 0, 2 }) {
         const Interior& room = rooms[i];
         EXPECT_FLOAT_EQ(room.high.z, rooms[i + 1].low.z);
-        EXPECT_FLOAT_EQ(room.extinction, .007f);
+        // Retain at least 95% of the direct light over a 25 m lift-to-aircraft sightline.
+        EXPECT_GT(room.extinction, 0.f);
+        if (i == 0) {
+            EXPECT_GT(std::exp(-25.f * room.extinction), .95f);
+        }
         int n = room.resolution;
         glm::vec3 bow = room.faces[4 * n * n + n * n / 2 + n / 2];
         EXPECT_GT(bow.r, bow.b);

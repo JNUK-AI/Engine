@@ -568,12 +568,20 @@ void main()
         vec3 travel = (eye-world)/span;
         vec3 limits = mix(p,1.0-p,step(vec3(0),travel))/max(abs(travel),vec3(1e-7));
         float segment = min(1.0,min(limits.x,min(limits.y,limits.z)));
-        transmission = exp(-fogDensity[i]*length(world-eye)*segment);
-        for (int j=0; j<6; ++j) {
-            vec3 q = p+travel*segment*((float(j)+.5)/6.0);
-            vec3 floorLight = roomLight(i,vec3(q.xz,first+2.0),1.0).rgb;
-            vec3 overhead = roomLight(i,vec3(q.xz,first+3.0),1.0).rgb;
-            mist += mix(floorLight,overhead,q.y)*(.65/6.0);
+        // Filter each interval over its projected footprint. A fixed mip lets an
+        // entire interval switch from dark to sunlit as its midpoint crosses a hatch.
+        const int samples = 8;
+        vec3 stride = travel * (segment / float(samples));
+        vec2 footprint = stride.xz * vec2(textureSize(rooms,0).xy);
+        float lod = log2(max(2.0,length(footprint)));
+        float through = exp(-fogDensity[i]*length(world-eye)*segment/float(samples));
+        for (int j=0; j<samples; ++j) {
+            vec3 q = p+stride*(float(j)+.5);
+            vec3 floorLight = roomLight(i,vec3(q.xz,first+2.0),lod).rgb;
+            vec3 overhead = roomLight(i,vec3(q.xz,first+3.0),lod).rgb;
+            // Composite from the receiver towards the eye, attenuating distant scatter.
+            mist = mix(.65*mix(floorLight,overhead,q.y),mist,through);
+            transmission *= through;
         }
         break;
     }
@@ -587,7 +595,7 @@ void main()
         if (cosine > 0.0)
             lit += energies[i] * shade(n,v,l,diffuse,highlight) * (pointShadow(i, -r, geometric, cosine) / d);
     }
-    lit = mix(mist,lit,transmission);
+    lit = mist + lit*transmission;
     vec3 mapped = pow(lit / (lit + vec3(.75)), vec3(1.0 / 2.2));
     if (translucent) {
         // Analytic studio reflection. Grazing angles favour reflected light

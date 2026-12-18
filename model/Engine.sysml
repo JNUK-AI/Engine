@@ -304,6 +304,8 @@ package EngineDesign {
                Registered interiors shall support baked indirect light, box-projected
                reflections with screen-space hits and distance extinction. Blend daylight
                into fill, reflected radiance and haze as openings move.
+               Filter haze over the sampled path so camera motion past a bright
+               opening changes scattered light continuously.
                Lighting shall preserve picking identity. */
     }
     requirement <R09> interaction {
@@ -513,6 +515,8 @@ package EngineDesign {
     verification def Raster {
         subject sut : Engine;
         doc /* Check that interior illumination changes colour within its bounds while preserving IDs. Vary daylight weights across frames.
+               Track a dark receiver while moving past a narrow daylight band
+               and bound the change in consecutive pixel values.
                Verify reflected panorama colour and layer isolation with fixed geometry.
                Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty
