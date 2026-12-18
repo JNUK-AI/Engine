@@ -214,6 +214,8 @@ centroid in vec2 coordinates;
 flat in uint layerIndex;
 uniform sampler2DArray detailMaps;
 uniform uint reflectiveLayers;
+uniform uint skyLayer;
+uniform float diffuseFill;
 uniform float panoramaSlice;
 uniform bool hasDetails;
 centroid in vec3 world;
@@ -478,6 +480,17 @@ void main()
         vec4 stain = textureGrad(detailMaps, vec3(coordinates, slice), u, w);
         pigment = min(vec3(1), pigment * stain.rgb * (255.0 / 128.0));
         matte *= stain.a;
+        if (layerIndex == skyLayer && paint.a >= .9999) {
+            // Chord length approximates radians near the half-degree solar disc.
+            // Use the eye ray so walking across a finite sky dome introduces no parallax.
+            vec3 ray = world - eye;
+            float angle = length(normalize(ray) - sun);
+            float edge = clamp(.5 * length(cross(dx, normalize(ray))) / length(ray), .00001, .0046);
+            float disc = 1.0 - smoothstep(.00465 - edge, .00465 + edge, angle);
+            float halo = .58 * exp(-angle * 24.0);
+            pigment = mix(pigment, vec3(1,.94,.78), halo);
+            pigment = mix(pigment, vec3(1,1,.95), disc);
+        }
     }
     if (paint.a >= 1.0 && id != selected) {
         color = vec4(pigment, coverage);
@@ -491,7 +504,7 @@ void main()
     float depth = 1.0 / gl_FragCoord.w;
     // Interpolated coverage can round just below one, even on an opaque triangle.
     float ambient = translucent ? 1.0 : ambientVisibility(depth);
-    vec3 lit = base * (.32 + .13 * n.y) * ambient;
+    vec3 lit = diffuseFill * base * (.32 + .13 * n.y) * ambient;
     vec3 diffuse = base * (1.0 - metallic * .8);
     vec4 highlight = vec4(mix(vec3(.06), base, metallic) * (2.0 - roughness), mix(160.0, 4.0, roughness));
     if (detailed) {
@@ -511,7 +524,7 @@ void main()
         vec3 environment = mix(vec3(.11,.095,.08), vec3(.65,.80,1.0), sky);
         float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
         vec3 fresnel = mix(f0, vec3(1), edge * (1.0 - matte));
-        vec3 fill = diffuse * vec3(.9,.97,1.06) * (.21 + .115 * n.y);
+        vec3 fill = diffuseFill * diffuse * vec3(.9,.97,1.06) * (.21 + .115 * n.y);
         if (layerIndex <= 32u && (reflectiveLayers & (1u << (layerIndex-1u))) != 0u) {
             vec3 ray = reflect(-v,n);
             // Longitude repeats. Keep latitude inside the last complete mip texel

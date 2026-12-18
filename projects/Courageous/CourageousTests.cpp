@@ -132,6 +132,10 @@ TEST_F(DeckWalk, ShipShadowsReachTheWater)
     int waves = 0;
     int sky = 0;
     int litSky = 0;
+    const Surface ocean = registry.surface("North Atlantic");
+    ASSERT_TRUE(ocean.details);
+    EXPECT_LT(ocean.details->diffuseFill, 1.f);
+    EXPECT_TRUE(std::ranges::any_of(*ocean.mesh, [&](const Vertex& v) { return v.position.y > 0 && v.detail != 0 && v.detail == ocean.details->skyLayer; }));
     for (const Vertex& v : *registry.mesh("North Atlantic")) {
         if (v.position.y > 0) {
             ++sky;
@@ -1002,7 +1006,9 @@ TEST_F(DeckWalk, FireBayLighting)
         EXPECT_GT(bow.r, bow.b);
         if (i == 0) {
             ASSERT_EQ(room.daylight.size(), room.faces.size());
-            EXPECT_GT(room.daylight[4 * n * n + n * n / 2 + n / 2].x, 7.f);
+            float opening = room.daylight[4 * n * n + n * n / 2 + n / 2].x;
+            EXPECT_GT(opening, 0.f);
+            EXPECT_LT(opening, 1.f);
         } else
             EXPECT_TRUE(room.daylight.empty());
         for (float x : { -3.45f, 3.45f })

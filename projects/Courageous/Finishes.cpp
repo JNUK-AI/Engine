@@ -261,6 +261,8 @@ namespace Texture {
             for (unsigned i = 1; i <= unsigned(Finish::Panorama); ++i)
                 result->layers.push_back(bake(Finish(i)));
             result->environment = unsigned(Finish::Panorama);
+            result->skyLayer = unsigned(Finish::Sky);
+            result->diffuseFill = .55f;
             for (Finish layer : { Finish::OutsidePaint, Finish::OutsidePlate, Finish::FlightBoards, Finish::Sea, Finish::WingUnderside, Finish::WingCamouflage, Finish::UpperWing, Finish::LowerWing, Finish::Airframe, Finish::Alloy })
                 result->reflectiveLayers |= 1u << (unsigned(layer) - 1);
             for (float level : { upper, lower }) {

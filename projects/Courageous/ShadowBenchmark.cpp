@@ -73,3 +73,67 @@ TEST(FlightDeck, MovingCubeShadowBudget)
     std::cout << "Median stationary " << stationary[3] << " ms, moving " << moving[3] << " ms.\n";
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
+
+/// @brief Keep the shaded bow reflection below the outdoor deck brightness.
+/// @details Ride the forward lift halfway down and compare the same bow-facing strip before and during descent.
+TEST(FlightDeck, BowReflectionDuringDescent)
+{
+    using namespace Engine;
+    Desktop desktop("Bow reflection", true);
+    Registry registry;
+    extendProject(registry);
+    World draft = loadProject(COURAGEOUS_WORLD, registry);
+    draft.at(1).transform.position = { 0, 1.65f, -18 };
+    Simulation session;
+    session.play(draft, registry);
+    session.pause(true);
+    session.step({ });
+    Renderer renderer;
+    auto brightness = [&] {
+        Frame frame = extract(session.world(), { });
+        frame.view.target = frame.view.eye + glm::vec3(0, -.12f, -1);
+        renderer.render(frame, 480, 270);
+        int total = 0;
+        for (int x = 220; x < 230; ++x)
+            total += renderer.pixel(x, 141).g;
+        return total / 10;
+    };
+    int outside = brightness();
+    session.step({ }, Controls { .actions = 2 });
+    for (int i = 1; i < 150; ++i)
+        session.step({ });
+    int shaded = brightness();
+    EXPECT_EQ(renderer.pick(225, 141), 6u);
+    EXPECT_GT(shaded, 30);
+    EXPECT_LT(shaded, outside);
+}
+
+/// @brief Keep the shaded lower hangar floor darker than the sky beyond the stern.
+/// @details Compare strips of sky and reflected daylight at standing height inside the open bay.
+TEST(FlightDeck, OpenSternReflection)
+{
+    using namespace Engine;
+    Desktop desktop("Open stern", true);
+    Registry registry;
+    extendProject(registry);
+    Simulation session;
+    session.play(loadProject(COURAGEOUS_WORLD, registry), registry);
+    session.pause(true);
+    session.step({ });
+    Frame frame = extract(session.world(), { });
+    frame.view.eye = { 0, -8.71f, 85 };
+    frame.view.target = frame.view.eye + glm::vec3(0, -.12f, 1);
+    Renderer renderer;
+    renderer.render(frame, 480, 270);
+    auto brightness = [&](int y) {
+        int total = 0;
+        for (int x = 220; x < 230; ++x)
+            total += renderer.pixel(x, y).g;
+        return total / 10;
+    };
+    ASSERT_EQ(renderer.pick(225, 100), 14u);
+    ASSERT_EQ(renderer.pick(225, 145), 8u);
+    int reflection = brightness(145);
+    EXPECT_GT(reflection, 50);
+    EXPECT_LT(reflection, brightness(100) - 30);
+}

@@ -287,6 +287,9 @@ package EngineDesign {
                Filter mapped colour, relief, roughness and metal response across
                viewing distances. Detail shall follow the mesh under transforms
                without changing silhouettes, shadow geometry or picking.
+               A registered sky layer shall show a single sun aligned with the
+               directional light from any eye position. Material libraries shall
+               support reduced exterior diffuse fill independently of direct light.
                Selected finishes shall reflect a registered panoramic environment
                with roughness filtering and visible screen-space geometry.
                The shared renderer shall filter and blend cascaded shadow maps
@@ -533,6 +536,8 @@ package EngineDesign {
                and bound the change in consecutive pixel values.
                Lower a surface through a ceiling opening and compare consecutive
                samples, endpoints, picking and a solid ceiling. Reject invalid blend maps.
+               Compare sunward and off-axis sky pixels after moving the eye.
+               Check layer isolation, picking and reduced fill on shaded faces.
                Verify reflected panorama colour and layer isolation with fixed geometry.
                Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty

@@ -1102,3 +1102,63 @@ TEST(Raster, CeilingTransition)
     }
     EXPECT_LE(jump, 8);
 }
+
+/// @brief Keep the sky disc aligned with directional shadows.
+/// @details Translate the eye under a plane and check the sky layer, ordinary paint and shaded fill.
+TEST(Raster, DirectionalSky)
+{
+    Desktop desktop("Directional sky", true);
+    Renderer renderer;
+    Registry registry;
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 4;
+    maps->layers.resize(2);
+    for (DetailLayer& layer : maps->layers) {
+        layer.colour.resize(16, { 128, 128, 128, 255 });
+        layer.response.resize(16, { 128, 128, 0, 255 });
+    }
+    maps->skyLayer = 3;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->skyLayer = 1;
+    maps->diffuseFill = -1;
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    maps->diffuseFill = 1;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    for (Vertex& vertex : *mesh) {
+        vertex.detail = 1;
+        vertex.unlit = std::nextafter(1.f, 0.f); // Allow for interpolation rounding on the dome.
+    }
+    Frame frame;
+    Surface surface;
+    surface.mesh = mesh;
+    surface.details = maps;
+    surface.color = glm::vec3(.4f);
+    frame.draws.push_back({ 42, glm::mat4(1), surface });
+    frame.view.verticalFov = 30;
+    for (float x : { -.1f, .1f }) {
+        frame.view.eye = { x, -.2f, 0 };
+        frame.view.target = frame.view.eye + glm::vec3(.5f, .9f, .4f);
+        renderer.render(frame, 201, 201);
+        EXPECT_GT(renderer.pixel(100, 100).r, 245);
+        EXPECT_LT(renderer.pixel(155, 100).r, 120);
+        EXPECT_EQ(renderer.pick(100, 100), 42u);
+    }
+    auto plain = std::make_shared<std::vector<Vertex>>(*mesh);
+    for (Vertex& vertex : *plain)
+        vertex.detail = 2;
+    frame.draws.front().surface.mesh = plain;
+    renderer.render(frame, 201, 201);
+    EXPECT_NEAR(renderer.pixel(100, 100).r, 102, 1);
+
+    auto shaded = std::make_shared<std::vector<Vertex>>(*plain);
+    for (Vertex& vertex : *shaded)
+        vertex.unlit = 0;
+    frame.draws.front().surface.mesh = shaded;
+    renderer.render(frame, 201, 201);
+    int studio = renderer.pixel(100, 100).r;
+    auto dim = std::make_shared<DetailMaps>(*maps);
+    dim->diffuseFill = .55f;
+    frame.draws.front().surface.details = dim;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, studio - 5);
+}

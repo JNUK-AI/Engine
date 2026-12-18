@@ -28,9 +28,11 @@ Engine::Interior lighting(float level, Bounds bounds, bool workshop)
         float distance = bow ? z - hangarFore : hangarAft - z;
         if (transfer) {
             Point gain(0);
-            gain.x = 3.8f / (1 + distance * distance * .12f + x * x * .045f);
+            // The overhanging flight deck shades the flying-off deck seen through
+            // the bow doors. Its reflection and diffuse spill share that exposure.
+            gain.x = .12f / (1 + distance * distance * .12f + x * x * .045f);
             if (face == 4 && distance < .01f && std::abs(x) < 4 && y < 4)
-                gain.x = 8;
+                gain.x = .26f;
             for (int index = 0; index < 2; ++index) {
                 float along = z - liftStations[index];
                 float edge = std::max(0.f, std::abs(along) - 4);
@@ -42,9 +44,11 @@ Engine::Interior lighting(float level, Bounds bounds, bool workshop)
             }
             return gain;
         }
-        float aperture = 7.f;
-        if (open && !workshop && face == (bow ? 4 : 5) && distance < .01f && std::abs(x) < aperture && y < 4)
-            return daylight * 8.f;
+        // The wide stern admits more skylight than the bow doors, but the
+        // overhang still shades the floor. Include room for the baked bounce.
+        constexpr float aperture = 7.f;
+        if (open && !workshop && face == 5 && distance < .01f && std::abs(x) < aperture && y < 4)
+            return daylight * .36f;
         float dz = std::remainder(z - (workshop ? 1 : 3), 4.f);
         float dx = std::abs(x) - (workshop ? 10.f : 3.45f);
         float dy = 4.4f - y;
@@ -57,7 +61,7 @@ Engine::Interior lighting(float level, Bounds bounds, bool workshop)
         if (face < 2)
             pool += .16f / (.66f + dz * dz + (y - 2.2f) * (y - 2.2f));
         // Aircraft move in Play. Only live shadows should follow their footprints.
-        float sky = !open || workshop ? 0.f : 3.8f / (1 + distance * distance * .12f + x * x * .045f);
+        float sky = !open || workshop ? 0.f : .18f / (1 + distance * distance * .12f + x * x * .045f);
         return tungsten * pool + daylight * sky;
     };
     auto bake = [&](std::vector<Point>& output) {

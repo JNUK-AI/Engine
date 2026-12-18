@@ -979,6 +979,8 @@ struct Renderer::Impl {
         const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
         glUniform1i(material.location("hasDetails"), maps != nullptr);
         glUniform1ui(material.location("reflectiveLayers"), maps ? maps->reflectiveLayers : 0);
+        glUniform1ui(material.location("skyLayer"), maps ? maps->skyLayer : 0);
+        glUniform1f(material.location("diffuseFill"), maps ? maps->diffuseFill : 1.f);
         glUniform1f(material.location("panoramaSlice"), maps && maps->environment ? float(2 * (maps->environment - 1)) : 0.f);
         glUniform1i(material.location("roomCount"), maps ? maps->interiors.size() : 0);
         if (maps) {
