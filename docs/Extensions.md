@@ -90,6 +90,8 @@ Set `Vertex::opacity` in the registered triangle list. A mesh can mix opaque fra
 
 Use one sheet for thin glass. Triangles render from both sides. Overlapping transparent triangles are sorted by centre depth, so split large or intersecting faces where their depth order changes. See the [bridge panes](../projects/Courageous/Geometry.cpp) for an example.
 
+For open water, set `DetailMaps::waterLayer` to a one-based tile distinct from the sky layer. The renderer combines three scales of the tile’s normal slopes, animates the fine ripples with wave phase and filters reflections at shallow viewing angles. Increase the vertex unlit weight towards one at the horizon to fade waves and surface detail into the vertex tint. Leave the layer at zero for ordinary material shading.
+
 For a moving water surface, set the runtime surface’s `drift` in UV repeats. Set `swell` and `chop` to triples containing X and Z wave numbers in radians per metre and a phase in radians. Set `amplitudes` to the two vertical amplitudes in metres. The renderer displaces vertices with opacity below one, fading displacement to zero at full unlit weight. Sorting and CPU geometry queries use the original mesh. The [Courageous system](../projects/Courageous/Courageous.cpp) advances these values on fixed ticks.
 
 An opaque triangle casts shadows from sunlight and point lights and contributes to ambient occlusion when all three vertices have `opacity = 1` and at least one has `unlit < 1`. Give every corner of a sky enclosure or a glowing bulb `unlit = 1` to let light through. Glass can receive shadows while leaving the lighting of objects behind it intact.

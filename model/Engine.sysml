@@ -284,6 +284,8 @@ package EngineDesign {
                opacity. Blend translucent layers back to front over opaque geometry.
                Allow runtime waves to displace translucent surfaces and scroll their detail independently.
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
+               An optional water detail layer shall combine filtered wave slopes
+               at multiple scales and fade into the authored horizon colour.
                Zero opacity shall leave colour, depth and picking unchanged.
                Defaults shall preserve the opaque lit material.
                Filter mapped colour, relief, roughness and metal response across
@@ -580,6 +582,7 @@ package EngineDesign {
                samples, endpoints, picking and a solid ceiling. Reject invalid blend maps.
                Compare sunward and off-axis sky pixels after moving the eye.
                Check layer isolation, picking and reduced fill on shaded faces.
+               Check water detail isolation, distant haze colour and invalid layer indices.
                Verify reflected panorama colour and layer isolation with fixed geometry.
                Read back colour and entity IDs from overlapping meshes before
                and after resizing. Check top-left picking coordinates, empty

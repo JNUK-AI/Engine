@@ -98,6 +98,7 @@ struct DetailMaps {
     std::uint32_t reflectiveLayers { 0 }; ///< Bit zero opts layer one into outdoor reflections.
     unsigned skyLayer { 0 }; ///< One-based unlit sky layer showing the directional sun, or zero to disable.
     float diffuseFill { 1 }; ///< Fraction of exterior diffuse ambient light retained, in [0, 1].
+    unsigned waterLayer { 0 }; ///< One-based wave tile with multiscale slopes and haze, zero disables it.
 
     /// @brief Check the dimensions of all images before registration or upload.
     /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects

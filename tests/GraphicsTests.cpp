@@ -1316,3 +1316,34 @@ TEST(Raster, DirectionalSky)
     renderer.render(frame, 201, 201);
     EXPECT_LT(renderer.pixel(100, 100).r, studio - 5);
 }
+
+/// @brief Fade water detail without tinting the distant haze.
+/// @details A dark tile must disappear at the unlit horizon only on the designated layer.
+TEST(Raster, WaterHorizon)
+{
+    Desktop desktop("Water horizon", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view.eye = { 0, 0, 2 };
+    Surface surface;
+    surface.color = glm::vec3(1);
+    auto mesh = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-3, -3, 0), glm::vec3(3, -3, 0), glm::vec3(0, 3, 0) })
+        mesh->push_back({ p, { 0, 0, 1 }, glm::vec3(.8f), 1, .999f, glm::vec2(p), 1 });
+    surface.mesh = mesh;
+    frame.draws.push_back({ 8, glm::mat4(1), surface });
+    auto read = [&](unsigned water) {
+        auto maps = std::make_shared<DetailMaps>();
+        maps->size = 1;
+        maps->layers = { { { { 32, 32, 32, 255 } }, { { 128, 128, 0, 255 } } } };
+        maps->waterLayer = water;
+        maps->validate();
+        frame.draws.front().surface.details = maps;
+        renderer.render(frame, 65, 65);
+        EXPECT_EQ(renderer.pick(32, 32), 8u);
+        return renderer.pixel(32, 32).r;
+    };
+    EXPECT_THROW(read(2), std::invalid_argument);
+    EXPECT_NEAR(read(0), 51, 2);
+    EXPECT_NEAR(read(1), 204, 2);
+}

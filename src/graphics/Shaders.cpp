@@ -94,6 +94,8 @@ layout(location=5) in vec2 uv;
 layout(location=6) in uint detail;
 uniform vec3 swell, chop;
 uniform vec2 amplitudes, drift;
+uniform uint waterLayer;
+uniform vec3 eye;
 centroid out vec2 coordinates;
 flat out uint layerIndex;
 // A covered edge can miss the pixel centre. Interpolate inside the primitive
@@ -118,6 +120,13 @@ void main()
         vec2 height = amplitudes * (1.0 - unlit);
         local.y += dot(height, sin(phase));
         vec2 slope = height * cos(phase);
+        if (detail != 0u && detail == waterLayer) {
+            // Unresolved back slopes would flip the two-sided lighting at
+            // grazing angles. Keep displacement but filter their normals.
+            vec3 localEye = (inverse(model) * vec4(eye,1)).xyz;
+            float incidence = abs(dot(normalize(localEye-local), normal));
+            slope *= smoothstep(.025,.16,incidence);
+        }
         facing.xz -= facing.y * (slope.x * swell.xy + slope.y * chop.xy);
     }
     vec4 p = model * vec4(local, 1);
@@ -228,6 +237,8 @@ flat in uint layerIndex;
 uniform sampler2DArray detailMaps;
 uniform uint reflectiveLayers;
 uniform uint skyLayer;
+uniform uint waterLayer;
+uniform vec3 swell, chop;
 uniform float diffuseFill;
 uniform float panoramaSlice;
 uniform bool hasDetails;
@@ -486,11 +497,14 @@ void main()
     identity = id;
     vec3 pigment = albedo * paint.rgb;
     bool detailed = hasDetails && layerIndex != 0u;
+    bool water = detailed && layerIndex == waterLayer;
     float slice = 2.0 * (float(layerIndex) - 1.0);
     float matte = roughness;
     float metal = metallic, localAO = 1.0;
     if (detailed) {
         vec4 stain = textureGrad(detailMaps, vec3(coordinates, slice), u, w);
+        // The haze at the horizon is authored in the vertex tint alone.
+        if (water) stain = mix(stain, vec4(128.0/255.0), paint.a);
         pigment = min(vec3(1), pigment * stain.rgb * (255.0 / 128.0));
         matte *= stain.a;
         if (layerIndex == skyLayer && paint.a >= .9999) {
@@ -522,7 +536,27 @@ void main()
     vec4 highlight = vec4(mix(vec3(.06), base, metallic) * (2.0 - roughness), mix(160.0, 4.0, roughness));
     if (detailed) {
         vec4 response = textureGrad(detailMaps, vec3(coordinates, slice + 1.0), u, w);
-        n = mappedNormal(n, dx, dy, u, w, (response.xy * 255.0 - 128.0) / 128.0);
+        vec2 slopes = (response.xy * 255.0 - 128.0) / 128.0;
+        if (water) {
+            // Integer rotations and scales stay seamless when the drift wraps.
+            // Transform the gradients for mip filtering and rotate slopes back.
+            mat2 chopUV = mat2(3,1,-1,3);
+            mat2 rippleUV = mat2(11,-4,4,11);
+            // Integer phase cycles make the finer ripples travel across the
+            // swell without a discontinuity when either angle wraps.
+            vec2 phase = vec2(swell.z, chop.z) * .15915494;
+            vec2 chopSlope = textureGrad(detailMaps,vec3(chopUV*coordinates,slice+1.0),chopUV*u,chopUV*w).xy;
+            vec2 rippleSlope = textureGrad(detailMaps,vec3(rippleUV*coordinates+phase,slice+1.0),rippleUV*u,rippleUV*w).xy;
+            slopes += .24 * ((chopSlope*255.0-128.0)/128.0 * chopUV);
+            slopes += .055 * ((rippleSlope*255.0-128.0)/128.0 * rippleUV);
+            // At grazing angles a pixel spans many crests. Broaden the
+            // reflection lobe as the unresolved slopes disappear.
+            float footprint = max(length(u), length(w)) * float(textureSize(detailMaps,0).x);
+            float distant = smoothstep(1.0, 12.0, footprint);
+            slopes *= (.79 - .56*distant) * (1.0 - paint.a);
+            matte = min(1.0, matte + .19*distant);
+        }
+        n = mappedNormal(n, dx, dy, u, w, slopes);
         localAO = response.a;
         metal = mix(metallic, 1.0, response.z);
         diffuse = base * (1.0 - metal);
@@ -544,11 +578,18 @@ void main()
             // so the poles cannot bleed into one another on a repeating array.
             vec2 uv = vec2(atan(ray.z,ray.x)*.15915494+.5,asin(clamp(ray.y,-1.0,1.0))*.31830989+.5);
             float lod = matte*6.0;
+            if (water) lod = max(lod, 3.15);
             float inset = min(.5,exp2(ceil(lod))*.5/float(textureSize(detailMaps,0).y));
             uv.y = clamp(uv.y,inset,1.0-inset);
             environment = textureLod(detailMaps,vec3(uv,panoramaSlice),lod).rgb * (255.0/128.0);
             if (matte < .48 && dot(ray,geometric) > .015)
                 environment = mix(environment,screenRay(ray,environment,vec3(.85,.91,1),texelFetch(hitDepth,ivec2(gl_FragCoord.xy),0).xyz),.78*(1.0-smoothstep(.15,.48,matte)));
+            if (water) {
+                // Adjacent crests mask glancing reflections from steep facets.
+                float visibility = smoothstep(-.12,.25,dot(n,v));
+                edge *= mix(.2,.87,visibility);
+                f0 = vec3(.021);
+            }
             fresnel = mix(f0,vec3(1),edge*(1.0-.45*matte));
             fill *= 1.0-.4*edge;
         }
