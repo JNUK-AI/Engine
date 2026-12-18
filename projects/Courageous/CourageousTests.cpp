@@ -564,10 +564,70 @@ TEST_F(DeckWalk, HeadingFastTravelAndLookLimits)
 TEST_F(DeckWalk, IslandIsSolidAndBridgeIsAccessible)
 {
     walk(forward, 2080); // Alongside the island, two metres aft of the bridge stairs.
-    EXPECT_NEAR(walk(-port, 600).x, 9.2, .04);
+    EXPECT_NEAR(walk(-port, 600).x, 9.091f, .026f);
     walk(port, 48);
     EXPECT_NEAR(walk(forward, 400).y, 4.85, .001);
     EXPECT_NEAR(walk(-forward, 400).y, 1.65, .001);
+}
+
+/// @brief Keep the sailor clear of both closed island doors.
+/// @details Approach the projecting hardware, step away and pass alongside the frame.
+TEST_F(DeckWalk, IslandDoorClearance)
+{
+    for (float z : { -9.f, 1.f }) {
+        session.stop();
+        draft.at(1).transform.position = { 8, 1.65f, z };
+        session.play(draft, registry);
+        session.pause(true);
+        EXPECT_NEAR(walk(-port, 80).x, 9.16f - .3f, .026f);
+        walk(port, 12);
+        EXPECT_NEAR(walk(forward, 60).z, z - 1.5f, .01f);
+        EXPECT_NEAR(walk(-port, 60).x, 9.091f, .026f);
+        EXPECT_NEAR(walk(-forward, 80).z, z - 1.19f / 2 - .3f, .026f);
+    }
+}
+
+/// @brief Check the flight deck fittings against the sailor's 30 cm clearance.
+/// @details Approach projecting parts from deck level and cross the low wires and tracks.
+TEST_F(DeckWalk, FlightDeckFittingClearance)
+{
+    auto approach = [&](float x, float z, glm::vec3 direction) {
+        session.stop();
+        draft.at(1).transform.position = { x, 1.65f, z };
+        session.play(draft, registry);
+        session.pause(true);
+        return walk(direction, 80);
+    };
+    for (float side : { -1.f, 1.f }) {
+        EXPECT_NEAR(approach(side * 11, 36, -side * port).x, side * 11.475f, .026f);
+        EXPECT_NEAR(approach(side * 12.1f, 97, forward).z, 96.55f, .026f);
+        EXPECT_NEAR(approach(side * 12.1f, 67, -side * port).x, side * 13.72f, .026f);
+        EXPECT_NEAR(approach(5 + side * 3, 17.2f, side * port).x, 5 + side * 1.96f, .026f);
+    }
+    EXPECT_NEAR(approach(0, 37, forward).z, 35, .01f);
+    EXPECT_NEAR(approach(5, -50, -port).x, 7, .01f);
+    EXPECT_NEAR(approach(8, -5, -port).x, 9.15f, .026f);
+    EXPECT_NEAR(approach(9.63f, 6, forward).z, 5.458f, .026f);
+    EXPECT_NEAR(approach(12, 6, forward).z, 5.3f, .026f);
+    for (float aft : { 28.f, -32.f }) {
+        EXPECT_NEAR(approach(-10, aft - 7, -forward).z, aft - 6.337f, .026f);
+        EXPECT_NEAR(approach(-8.85f, aft + 1, forward).z, aft + .337f, .026f);
+    }
+    EXPECT_NEAR(approach(8, -21, -forward).z, -20.38f, .026f);
+    EXPECT_NEAR(approach(6.85f, -13, forward).z, -13.663f, .026f);
+}
+
+/// @brief Keep the bridge rail clearance consistent at the bottom landing.
+/// @details Descend against the handrail and continue onto the flight deck without sidestepping.
+TEST_F(DeckWalk, BridgeRailExit)
+{
+    session.stop();
+    draft.at(1).transform.position = { 8, 1.65f, -13 };
+    session.play(draft, registry);
+    session.pause(true);
+    walk(forward, 160);
+    EXPECT_NEAR(walk(-port, 50).x, 8.813f, .026f);
+    EXPECT_NEAR(walk(-forward, 160).z, -13, .026f);
 }
 
 /// @brief Check aircraft wing clearance.

@@ -80,7 +80,7 @@ void Geometry::rail(Point a, Point b, Paint cap)
         box(steel, post + Point(0, .51f, 0), { .06f, 1.02f, .06f });
     }
     for (float h : { .48f, 1.f })
-        tube(h == 1 ? cap : steel, a + Point(0, h, 0), b + Point(0, h, 0), h == 1 ? .037f : .018f, 6);
+        tube(h == 1 ? cap : steel, a + Point(0, h, 0), b + Point(0, h, 0), h == 1 ? handrailRadius : .018f, 6);
 }
 
 void Geometry::sign(std::string_view text, Point centre, float unit, Point right)

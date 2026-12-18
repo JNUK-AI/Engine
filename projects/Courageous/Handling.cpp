@@ -17,6 +17,9 @@ void Aircraft::block(Passage& path, Point p) const
 {
     float level = std::abs(p.y - upper) < .04f ? upper : p.y;
     path.wings.push_back({ p, foldAngle(fold) });
+    // Reserve the swept disc even at idle so starting the engine is safe.
+    path.block(level, p.x, p.z + propellerHub.z, 2 * propellerRadius, .2f);
+    path.block(level, p.x, p.z + propellerHub.z - .118f, .356f, .236f);
     path.block(level, p.x, p.z - .96f, 3.1f, 4.08f);
     path.block(level, p.x, p.z + 3, 1.38f, 6);
     path.block(level, p.x, p.z + 7, 4.76f, 2.18f);

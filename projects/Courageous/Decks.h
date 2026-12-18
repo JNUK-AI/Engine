@@ -14,12 +14,14 @@ void plating(Geometry& g, Colour colour, float level, Bounds area);
 /// @details Uses the walking layout for landings and aligns treads, rails and destination signs with each
 /// route.
 /// @param g Mesh receiving all stair assemblies.
-void companionways(Geometry& g);
+/// @param path Walking map receiving the flight deck rails and landing walls.
+void companionways(Geometry& g, Passage& path);
 
 /// @brief Build the flight deck and landing markings.
 /// @details Leaves the lift wells open for separately registered platforms and braces the overhang.
 /// @param g Mesh receiving the flight deck.
-void landingArea(Geometry& g);
+/// @param path Walking map receiving the arrestor housings.
+void landingArea(Geometry& g, Passage& path);
 
 /// @brief Build a lift platform at the local origin.
 /// @details The project positions instances of this mesh at the lift stations.

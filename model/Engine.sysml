@@ -378,7 +378,10 @@ package EngineDesign {
                in place, alternate small steps while keeping the supporting
                shoe fixed, then settle both feet without translating the walker.
                Projects shall compose floor obstacles, stair flights, sliding doors
-               and passenger lifts. Reversible drives shall pause at obstructions
+               and passenger lifts. Walking queries shall account for finite rail
+               thickness on stairs and at landing entries and detect contact
+               between a circular walker and a convex obstacle outline.
+               Reversible drives shall pause at obstructions
                and carry riders without allowing entry into an open shaft. */
     }
 
@@ -512,7 +515,8 @@ package EngineDesign {
                Check two-tread intervals on fast ascent and descent and single steps after slowing.
                Measure running cadence, flight, lean, elbow bend and body travel relative to level and inclined floors.
                Check stationary turns, planted toe and heel, settling, rapid turns, decay after saturation, diagonal transitions, reversals, stance stability, approach strides, follow pitch under limited headroom, sightlines above rising treads and successive stance heights on ascent and descent, floor and stair clearance,
-               blocked and reversed motion, passenger height and shaft access.
+               rail ends and unobstructed exits on rotated stairs, convex edge and corner
+               contact in either winding order, blocked and reversed motion, passenger height and shaft access.
                Create and remove entities in a world system and count callbacks
                in the same tick. Check that parameter edits preserve callback
                state and a fresh session resets system state. Check delivery of pending six-bit actions and aperture updates. */

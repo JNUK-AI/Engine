@@ -49,6 +49,7 @@ constexpr float seaTile = 256; ///< Width and length of the repeating swell fiel
 constexpr float eyes = 1.65f;
 constexpr float radius = .3f;
 constexpr Engine::WalkerShape walkerShape { eyes, radius, .09f, 2.35f };
+constexpr float handrailRadius = .037f;
 constexpr float stairHalf = 1.15f;
 constexpr float run = 6;
 
@@ -83,7 +84,10 @@ struct Stairs {
 /// @return Signed stair flight with both landing labels.
 constexpr Stairs companionway(float x, float aft, float aftLevel, float foreLevel, const char* name, const char* back)
 {
-    return { { { x, aftLevel, aft }, { x, foreLevel, aft - run }, stairHalf }, name, back };
+    Engine::StairFlight route { { x, aftLevel, aft }, { x, foreLevel, aft - run }, stairHalf };
+    if (aftLevel == flight || foreLevel == flight)
+        route.railRadius = handrailRadius;
+    return { route, name, back };
 }
 
 constexpr Stairs stairs[] = {

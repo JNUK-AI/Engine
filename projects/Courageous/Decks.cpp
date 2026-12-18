@@ -88,7 +88,7 @@ void plating(Geometry& g, Colour colour, float level, Bounds area)
     }
 }
 
-void companionways(Geometry& g)
+void companionways(Geometry& g, Passage& path)
 {
     for (Stairs stair : stairs) {
         const auto& [route, name, origin] = stair;
@@ -115,6 +115,11 @@ void companionways(Geometry& g)
                     g.quad(grey, { edge, low, a }, { edge, low, b }, { edge, top, b }, { edge, top, a });
             }
         }
+        // The ship closes the far end with a cross rail or the bridge landing wall.
+        if (high == flight)
+            path.block(flight, x, back, 2 * stairHalf, 2 * handrailRadius);
+        if (low == flight)
+            path.block(flight, x, landing - .04f, 2 * stairHalf, .08f);
         for (float edge : { x - stairHalf, x + stairHalf }) {
             if (high != bridge)
                 g.rail({ edge, high, z - run }, { edge, high, z }, brass);
@@ -207,7 +212,7 @@ static void sternTruss(Geometry& g)
     }
 }
 
-void landingArea(Geometry& g)
+void landingArea(Geometry& g, Passage& path)
 {
     constexpr Colour deck = rgb(0x626566);
     plating(g, deck, flight, decks[0].area);
@@ -253,7 +258,10 @@ void landingArea(Geometry& g)
         for (float z = 36; z < 97; z += 5) {
             if (std::abs(z - liftStations[1]) < liftLength / 2 + .25f || std::abs(z - ringStation) < 7)
                 continue;
-            g.box(steel, { side * 12.1f, .11f, z }, { .65f, .24f, .5f });
+            Point housing(side * 12.1f, .11f, z);
+            constexpr Point size(.65f, .24f, .5f);
+            path.block(flight, housing.x, z, size.x, size.z);
+            g.box(steel, housing, size);
             g.tube(black, { 0, .05f, z }, { side * 12.1f, .14f, z }, .035f);
         }
     }

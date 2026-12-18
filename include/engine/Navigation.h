@@ -38,6 +38,14 @@ struct Platform {
     Footprint area; ///< Horizontal extent.
 };
 
+/// @brief Test a circular footprint against a solid convex polygon.
+/// @details Coordinates share a horizontal frame in metres. Either winding is accepted.
+/// @param outline Ordered vertices borrowed for the call. Adjacent duplicates are ignored.
+/// @param centre Disc centre in the outline's frame.
+/// @param radius Nonnegative disc radius in metres.
+/// @return True on overlap or contact, false for fewer than three distinct vertices.
+bool intersectsConvexOutline(std::span<const glm::vec2> outline, glm::vec2 centre, float radius);
+
 /// @brief Collect rectangular obstacles on discrete floors.
 /// @details Use resolved floor elevations for exact matching. Queries test short steps, not swept volumes.
 struct CollisionMap {
@@ -70,6 +78,7 @@ struct StairFlight {
     float halfWidth; ///< Distance from centreline to either rail in metres.
 
     float maximumRise = .2f; ///< Maximum vertical spacing of adjacent tread tops in metres.
+    float railRadius = 0; ///< Rail thickness from its centre in metres. Zero leaves approaches open.
 
     /// @brief Divide the flight into equally spaced treads.
     /// @details Tread centres sample the incline halfway through each interval.
@@ -91,6 +100,7 @@ struct StairFlight {
 
     /// @brief Resolve a short step near the flight.
     /// @details Prevents lateral entry through a rail and excessive changes in height.
+    /// A positive rail radius reserves walker clearance around both ends in flight-local axes.
     /// @param from Current eye position in metres.
     /// @param x Proposed X in metres.
     /// @param z Proposed Z in metres.

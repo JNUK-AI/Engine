@@ -5,6 +5,7 @@ namespace Courageous {
 class Geometry;
 
 constexpr glm::vec3 torpedoMount { 0, .735f, 0 }; ///< Practice store origin in aircraft metres.
+constexpr float propellerRadius = 1.66f; ///< Blade tip radius in metres.
 constexpr glm::vec3 propellerHub { 0, 2.05f, -2.8f }; ///< Shaft centre in aircraft metres.
 
 /// @brief Fit the three open cockpits and their occupants.

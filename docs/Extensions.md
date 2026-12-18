@@ -58,10 +58,11 @@ Keep one [FollowCamera and Biped](../include/engine/Character.h) per walker in a
 
 ## Compose a walkable structure
 
-[Navigation.h](../include/engine/Navigation.h) uses metres, Y up and eye positions in world coordinates. Define a `WalkerShape` for eye height, horizontal radius, maximum step and required headroom. The collision queries assume short steps and axis-aligned rectangular obstacles. Subdivide long moves to avoid skipping obstacles.
+[Navigation.h](../include/engine/Navigation.h) uses metres, Y up and eye positions in world coordinates. Define a `WalkerShape` for eye height, horizontal radius, maximum step and required headroom. The collision queries assume short steps. Subdivide long moves to avoid skipping obstacles.
 
-- Use `CollisionMap::block` to add an obstacle to a floor. Pass the floor’s exact elevation to `blocked` after resolving which floor supports the walker.
-- Give `StairFlight` two landing centres and a half-width. Use `treadCount()` and sample `height((i + 0.5f) / count)` for each zero-based tread index. The default maximum rise is 0.2 m. When `step` returns an empty optional, continue testing other surfaces. An unchanged eye position means the stair blocked the step.
+- Use `CollisionMap::block` to add an axis-aligned rectangular obstacle to a floor. Pass the floor’s exact elevation to `blocked` after resolving which floor supports the walker.
+- For a convex obstacle, pass ordered vertices, the walker centre and radius to `intersectsConvexOutline`. Express both the centre and the vertices in the same coordinate frame. For a rotating object, transform the walker into local coordinates to reuse the outline.
+- Give `StairFlight` two landing centres and the distance from the stair centreline to each rail centre. Set `railRadius` to include the rail thickness along the flight and around both ends. The default of zero leaves the approaches open. Use `treadCount()` and sample `height((i + 0.5f) / count)` for each zero-based tread index. The default maximum rise is 0.2 m. When `step` returns an empty optional, continue testing other surfaces. An unchanged eye position means the stair blocked the step.
 - Pair each `SlidingDoor` or `Lift` with a separate `TravelDrive` in the world system. Reverse on a control edge. Call the mechanism’s `advance` once per tick with the physical eye position before applying any camera offset. Read the drive fraction to position the door leaves or platform. Use that same fraction for passage and shaft checks.
 - Keep lift footprint storage alive for the lifetime of every lift copy. The [carrier layout](../projects/Courageous/Layout.h) uses static rectangles shared by rendering, walking and lighting. Each moving lift can carry one walker. The project handles other cargo and traffic.
 

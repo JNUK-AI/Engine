@@ -9,6 +9,32 @@ bool Footprint::contains(float x, float z, float margin) const
     return x >= left + margin && x <= right - margin && z >= minZ + margin && z <= maxZ - margin;
 }
 
+bool intersectsConvexOutline(std::span<const glm::vec2> outline, glm::vec2 centre, float radius)
+{
+    if (outline.size() < 3)
+        return false;
+
+    // An interior point lies on the same side of every directed edge.
+    bool left = false, right = false, contact = false;
+    float twiceArea = 0;
+    glm::vec2 a = outline.back();
+    for (glm::vec2 b : outline) {
+        glm::vec2 edge = b - a, offset = centre - a;
+        a = b;
+        float squaredLength = glm::dot(edge, edge);
+        if (squaredLength == 0)
+            continue;
+        float side = edge.x * offset.y - edge.y * offset.x;
+        twiceArea += side;
+        left |= side > 0;
+        right |= side < 0;
+        float along = glm::clamp(glm::dot(offset, edge) / squaredLength, 0.f, 1.f);
+        glm::vec2 gap = offset - along * edge;
+        contact |= glm::dot(gap, gap) <= radius * radius;
+    }
+    return twiceArea != 0 && (contact || !(left && right));
+}
+
 void CollisionMap::block(float level, float x, float z, float width, float depth)
 {
     solids.push_back({ level, { x - width / 2, x + width / 2, z - depth / 2, z + depth / 2 } });
@@ -55,10 +81,17 @@ std::optional<glm::vec3> StairFlight::step(glm::vec3 from, float x, float z, Wal
     glm::vec2 offset(x - start.x, z - start.z);
     float along = glm::dot(offset, axis);
     float across = std::abs(offset.x * axis.y - offset.y * axis.x);
-    if (across > halfWidth + shape.radius || along < 0 || along > length)
+    float clearance = shape.radius + railRadius;
+    if (across > halfWidth + clearance)
         return { };
+    if (along < 0 || along > length) {
+        // Only the rail ends extend onto the landing. Leave the centre open.
+        if (railRadius > 0 && along >= -clearance && along <= length + clearance && across > halfWidth - clearance)
+            return from;
+        return { };
+    }
     float level = height(along / length);
-    if (across > halfWidth - shape.radius || std::abs(feet - level) > shape.step)
+    if (across > halfWidth - clearance || std::abs(feet - level) > shape.step)
         return from;
     return glm::vec3(x, level + shape.eyes, z);
 }

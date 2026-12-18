@@ -127,7 +127,7 @@ void extendProject(Registry& registry)
     Portholes crewPorts = crewPortholes();
     hull(mesh, crewPorts);
     mesh.publishExterior(registry, "Courageous hull");
-    landingArea(mesh);
+    landingArea(mesh, path);
     mesh.publishExterior(registry, "Flight deck");
     lift(mesh);
     mesh.publishExterior(registry, "Aircraft lift");
@@ -147,7 +147,7 @@ void extendProject(Registry& registry)
     mesh.publishExterior(registry, "Flying-off deck");
     island(mesh, path);
     mesh.publishExterior(registry, "Island");
-    companionways(mesh);
+    companionways(mesh, path);
     mesh.publish(registry, "Companionways");
     aircraft(registry);
     atlantic(mesh);

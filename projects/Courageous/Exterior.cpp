@@ -236,9 +236,10 @@ static void bridgeWindows(Geometry& g, Point start, Point end)
 /// @brief Enclose the island below the bridge.
 /// @details Cuts both skins of each side wall and fits a glazed sleeve through each aligned opening.
 /// @param g Mesh receiving the island walls.
+/// @param path Walking map receiving the projecting porthole rims.
 /// @param bottom Lower elevation in metres.
 /// @param top Upper elevation in metres.
-static void islandWalls(Geometry& g, float bottom, float top)
+static void islandWalls(Geometry& g, Passage& path, float bottom, float top)
 {
     Portholes ports { 1.82f, .215f, { } };
     for (float z = -30; z <= 4; z += 2)
@@ -251,6 +252,8 @@ static void islandWalls(Geometry& g, float bottom, float top)
         ports.plate(g, pale, { x, bottom, -31 }, { x, bottom, 5 }, top);
     // Both walls are to starboard. Each sleeve spans only its own wall.
     for (float z : ports.stations) {
+        // Include the bolt heads on the inboard rim.
+        path.block(flight, 9.4f, z, .018f, 3 * ports.aperture);
         ports.fit(g, 1, z, 9.4f, 9.71f);
         ports.fit(g, 1, z, 14.29f, 14.59f);
     }
@@ -270,26 +273,35 @@ static void islandWalls(Geometry& g, float bottom, float top)
 
 void island(Geometry& g, Passage& path)
 {
-    path.block(flight, 12, -13, 5, 36);
+    constexpr float bandWidth = 5.1f;
+    path.block(flight, 12, -13, bandWidth, 36);
     // Stack the two colours so the fore and aft faces never share depth.
     constexpr float bandHeight = .5f;
-    g.box(steel, { 12, bandHeight / 2, -13 }, { 5.1f, bandHeight, 36 });
+    g.box(steel, { 12, bandHeight / 2, -13 }, { bandWidth, bandHeight, 36 });
     // The wheelhouse floor covers the forward part of the island. Stop
     // the structure at its underside and keep the aft roof at bridge level.
     constexpr float floorThickness = .32f;
     constexpr float underside = bridge - floorThickness;
-    islandWalls(g, bandHeight, underside);
+    islandWalls(g, path, bandHeight, underside);
     g.box(grey, { 12, bridge - floorThickness / 2, -7.5f }, { 5, floorThickness, 25 });
     for (float z : { -9.f, 1.f }) {
-        g.box(steel, { 9.41f, 1.13f, z }, { .16f, 2.26f, 1.19f });
+        constexpr float frameWidth = 1.19f;
+        constexpr float hardwareFace = 9.16f;
+        constexpr float wallFace = 9.5f;
+        // Cover the full frame out to the furthest projecting fitting.
+        path.block(flight, (hardwareFace + wallFace) / 2, z, wallFace - hardwareFace, frameWidth);
+        g.box(steel, { 9.41f, 1.13f, z }, { .16f, 2.26f, frameWidth });
         g.box(grey, { 9.33f, 1.12f, z }, { .11f, 2.1f, 1.02f });
-        g.tube(dark, { 9.27f, 1.23f, z }, { 9.16f, 1.23f, z }, .19f);
+        g.tube(dark, { 9.27f, 1.23f, z }, { hardwareFace, 1.23f, z }, .19f);
         for (float h : { .41f, 1.87f })
             g.box(pale, { 9.26f, h, z + .47f }, { .06f, .22f, .19f });
     }
     // Keep the two uprights outside the nameplate's brass border.
-    for (float x : { 9.63f, 14.37f })
-        g.tube(steel, { x, .12f, 5.07f }, { x, 3.22f, 5.07f }, .088f);
+    for (float x : { 9.63f, 14.37f }) {
+        constexpr float postRadius = .088f;
+        path.block(flight, x, 5.07f, 2 * postRadius, 2 * postRadius);
+        g.tube(steel, { x, .12f, 5.07f }, { x, 3.22f, 5.07f }, postRadius);
+    }
     g.sign("COURAGEOUS", { 12, 2.24f, 5.025f }, .107f);
     g.sign("BRIDGE", { 9.47f, 2.55f, -12 }, .09f, { 0, 0, 1 });
     // The entrance at the head of the port stairs stays open.

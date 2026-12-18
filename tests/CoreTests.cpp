@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <engine/Character.h>
 #include <engine/Document.h>
 #include <engine/MeshBuilder.h>
@@ -491,6 +493,39 @@ TEST(WorldSystems, FloorAndStairClearance)
     EXPECT_EQ(stair.step(from, 3, 3.8f, shape), from);
     EXPECT_EQ(stair.step(from, 4, 3, shape), from);
     EXPECT_FALSE(stair.step(from, 7, 3, shape));
+}
+
+/// @brief Check rail faces on an X-aligned flight and its approaches.
+/// @details The walker can leave both ends at the same offset used on the slope.
+TEST(WorldSystems, StairRailClearance)
+{
+    WalkerShape shape { 1.5f, .25f, .1f, 2 };
+    StairFlight stair { { 1, 0, 3 }, { 5, 2, 3 }, 1 };
+    glm::vec3 low(1, 1.5f, 3.6f), high(5, 3.5f, 2.4f);
+    EXPECT_FALSE(stair.step(low, .9f, 4, shape));
+    stair.railRadius = .1f;
+    EXPECT_EQ(stair.step(low, 1.1f, 3.7f, shape), low);
+    EXPECT_EQ(stair.step(low, .9f, 4, shape), low);
+    EXPECT_EQ(stair.step(high, 5.1f, 2, shape), high);
+    EXPECT_FALSE(stair.step(low, .9f, low.z, shape));
+    EXPECT_FALSE(stair.step(high, 5.1f, high.z, shape));
+    EXPECT_FALSE(stair.step(low, .6f, 4, shape));
+    EXPECT_FALSE(stair.step(high, 5.1f, 1.6f, shape));
+}
+
+/// @brief Check a circular walker against a convex obstacle in local coordinates.
+/// @details Test both windings, exact contact, a repeated vertex and an empty outline.
+TEST(WorldSystems, ConvexObstacleClearance)
+{
+    std::array<glm::vec2, 5> outline { { { 0, 0 }, { 2, 0 }, { 2, 2 }, { 0, 2 }, { 0, 0 } } };
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_TRUE(intersectsConvexOutline(outline, { 1, 1 }, .1f));
+        EXPECT_TRUE(intersectsConvexOutline(outline, { 2.25f, 1 }, .25f));
+        EXPECT_TRUE(intersectsConvexOutline(outline, { -.1f, -.1f }, .25f));
+        EXPECT_FALSE(intersectsConvexOutline(outline, { -.2f, -.2f }, .25f));
+        std::ranges::reverse(outline);
+    }
+    EXPECT_FALSE(intersectsConvexOutline({ }, { }, 1));
 }
 
 /// @brief Stop closing leaves at a walker and resume from the same tick.

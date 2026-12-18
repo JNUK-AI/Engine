@@ -99,19 +99,7 @@ bool WingPair::blocks(Point eye) const
         return points;
     }();
 
-    // A disc intersects a convex panel if its centre is inside or within reach of an edge.
-    bool inside = true;
-    glm::vec2 a = outline.back();
-    for (glm::vec2 b : outline) {
-        glm::vec2 edge = b - a, offset = local - a;
-        inside &= edge.x * offset.y >= edge.y * offset.x;
-        float along = glm::clamp(glm::dot(offset, edge) / glm::dot(edge, edge), 0.f, 1.f);
-        glm::vec2 gap = offset - along * edge;
-        if (glm::dot(gap, gap) <= radius * radius)
-            return true;
-        a = b;
-    }
-    return inside;
+    return Engine::intersectsConvexOutline(outline, local, radius);
 }
 
 /// @brief Fit one split root rib and its rear hinge.
@@ -261,7 +249,7 @@ static void propeller(Geometry& g, float sweep)
             };
             for (int j = 0; j < 12; ++j) {
                 float inner = .15f;
-                for (float outer : { .36f, .88f, 1.52f, 1.66f }) {
+                for (float outer : { .36f, .88f, 1.52f, propellerRadius }) {
                     Colour tint = inner >= 1.52f ? rgb(0xf4bd36) : black;
                     g.patch({ sample(j, inner, tint), sample(j, outer, tint), sample(j + 1, outer, tint), sample(j + 1, inner, tint) });
                     inner = outer;
@@ -283,7 +271,7 @@ static void propeller(Geometry& g, float sweep)
             return Engine::Vertex { position, outward, colour, 0, 1, { r, j / 10.f }, unsigned(Finish::OutsidePaint) };
         };
         float r = .1f, w = .045f;
-        for (glm::vec2 step : { glm::vec2(.48f, .115f), { 1, .122f }, { 1.52f, .076f }, { 1.65f, .043f }, { 1.66f, .01f } }) {
+        for (glm::vec2 step : { glm::vec2(.48f, .115f), { 1, .122f }, { 1.52f, .076f }, { 1.65f, .043f }, { propellerRadius, .01f } }) {
             for (int j = 0; j < 10; ++j) {
                 Engine::Vertex first = blade(r, w, j), second = blade(r, w, j + 1);
                 Engine::Vertex third = blade(step.x, step.y, j + 1), fourth = blade(step.x, step.y, j);
