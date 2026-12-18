@@ -106,6 +106,93 @@ TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+/// @brief Check repeating detail, layer selection, filtering and picking.
+/// @details Two halves of a square use different maps. Move the mesh and shrink the
+/// alternating stripes below pixel size, then switch to the original plain triangle list.
+TEST(Raster, DetailFollowsGeometryAndFiltersAtDistance)
+{
+    Desktop desktop("Detail", true);
+    Renderer renderer;
+    Registry registry;
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 4;
+    maps->layers.resize(2);
+    for (int i = 0; i < 16; ++i) {
+        maps->layers[0].colour.push_back(i % 4 < 2 ? glm::u8vec4(128, 16, 16, 255) : glm::u8vec4(16, 128, 16, 255));
+        maps->layers[1].colour.push_back({ 16, 16, 128, 255 });
+        for (DetailLayer& layer : maps->layers)
+            layer.response.push_back({ 128, 128, 0, 255 });
+    }
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    for (size_t i = 0; i < mesh->size(); ++i) {
+        Vertex& v = mesh->at(i);
+        v.detail = i < 3 ? 1 : 2;
+        v.uv = { 2 * v.position.x, v.position.z };
+    }
+    registry.addMesh("Detail", mesh, maps);
+    Frame frame { { { 0, .5f, 0 }, { }, { 0, 0, -1 }, 90 }, { { 23, glm::mat4(1), registry.surface("Detail") } }, { } };
+    Draw& draw = frame.draws.front();
+    draw.surface.color = glm::vec3(.6f);
+    renderer.render(frame, 128, 128);
+    EXPECT_GT(renderer.pixel(16, 100).r, renderer.pixel(16, 100).g + 60);
+    EXPECT_GT(renderer.pixel(48, 100).g, renderer.pixel(48, 100).r + 60);
+    EXPECT_GT(renderer.pixel(100, 20).b, renderer.pixel(100, 20).r + 60);
+    draw.model[3].x = .25f;
+    renderer.render(frame, 128, 128);
+    EXPECT_GT(renderer.pixel(48, 100).r, renderer.pixel(48, 100).g + 60);
+    EXPECT_EQ(renderer.pick(48, 100), 23u);
+    EXPECT_EQ(renderer.pick(16, 100), 0u);
+    draw.model = glm::mat4(1);
+    auto fine = std::make_shared<std::vector<Vertex>>(*mesh);
+    for (Vertex& v : *fine)
+        v.uv *= 256;
+    draw.surface.mesh = fine;
+    renderer.render(frame, 128, 128);
+    glm::u8vec4 average = renderer.pixel(16, 100);
+    EXPECT_NEAR(average.r, average.g, 2);
+    EXPECT_GT(average.r, average.b + 30);
+    registry.setMesh(draw.surface, "Plane");
+    renderer.render(frame, 128, 128);
+    glm::u8vec4 plain = renderer.pixel(16, 100);
+    EXPECT_EQ(plain.r, plain.b);
+    EXPECT_GT(plain.r, average.r);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+/// @brief Measure relief and reflectance independently of colour.
+/// @details Tilt the sampled normal towards and away from a point light. Compare a
+/// polished conductor and a matte dielectric under the same light with identical tint.
+TEST(Raster, DetailChangesHighlightsWithoutMovingTheSurface)
+{
+    Desktop desktop("Mapped lighting", true);
+    Renderer renderer;
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    for (Vertex& v : *mesh) {
+        v.detail = 1;
+        v.uv = { v.position.x, v.position.z };
+    }
+    Frame frame { { { 0, 1, 0 }, { }, { 0, 0, -1 } }, { }, { { { 1, .5f, 0 }, { glm::vec3(1), 2 } } } };
+    auto sample = [&](int slope, int roughness, int metallic) {
+        auto maps = std::make_shared<DetailMaps>();
+        maps->size = 1;
+        maps->layers.push_back({ { { 128, 128, 128, roughness } }, { { slope, 128, metallic, 255 } } });
+        Surface surface;
+        surface.mesh = mesh;
+        surface.details = maps;
+        surface.color = glm::vec3(.5f);
+        surface.roughness = 1;
+        frame.draws = { { 17, glm::mat4(1), surface } };
+        renderer.render(frame, 65, 65);
+        EXPECT_EQ(renderer.pick(32, 32), 17u);
+        return int(renderer.pixel(32, 32).g);
+    };
+    EXPECT_GT(sample(205, 255, 0), sample(51, 255, 0) + 35);
+    int polished = sample(207, 64, 255);
+    EXPECT_GT(polished, sample(207, 255, 255) + 15);
+    EXPECT_GT(polished, sample(207, 64, 0) + 5);
+}
+
 /// @brief Check depth and picking after a resize.
 /// @details Varies draw order while sampling the nearest visible surface.
 TEST(Raster, NearestPixelSurvivesResizeAndDrawOrder)

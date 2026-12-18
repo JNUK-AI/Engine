@@ -26,7 +26,7 @@ struct Portholes {
         auto strip = [&](Point a, Point b, float low, float high) {
             a.y = b.y = low;
             Point up(0, high - low, 0);
-            g.quad(paint, a, b, b + up, a + up);
+            g.quad({ paint, Finish::Plate }, a, b, b + up, a + up);
         };
         float cut = aperture + .002f;
         strip(fore, aft, fore.y, y - cut);
@@ -61,9 +61,12 @@ struct Portholes {
         };
         for (int i = 0; i < segments; ++i) {
             Point a = radial(i), b = radial(i + 1);
-            auto band = [&](Colour paint, float x1, float r1, float x2, float r2) {
+            auto band = [&](Paint paint, float x1, float r1, float x2, float r2) {
                 Point p = centre + out * x1, q = centre + out * x2;
-                g.quad(paint, p + a * r1, p + b * r1, q + b * r2, q + a * r2);
+                if (x1 == x2)
+                    g.quad(paint, p + a * r1, p + b * r1, q + b * r2, q + a * r2);
+                else
+                    g.curved(paint, { p + a * r1, p + b * r1, q + b * r2, q + a * r2 }, a, b);
             };
             band(dark, .1f, rim, 0, rim);
             band(steel, 0, rim, 0, aperture * 1.19f);

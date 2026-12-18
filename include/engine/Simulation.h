@@ -56,10 +56,12 @@ public:
     Registry();
 
     /// @brief Register an immutable mesh.
-    /// @details Throws std::invalid_argument for invalid vertices, incomplete triangles or invalid keys.
+    /// @details Throws std::invalid_argument for invalid vertices, incomplete triangles, invalid
+    /// detail layers or invalid keys.
     /// @param key Unique nonempty asset name.
     /// @param mesh Shared, nonempty triangle list.
-    void addMesh(std::string key, Mesh mesh);
+    /// @param details Optional immutable material tiles referenced by the vertices.
+    void addMesh(std::string key, Mesh mesh, std::shared_ptr<const DetailMaps> details = { });
 
     /// @brief Register a behaviour prototype.
     /// @details Throws std::invalid_argument for a missing callback, invalid key, unnamed field or nonfinite
@@ -94,11 +96,22 @@ public:
     /// @return Shared ownership of immutable vertices.
     Mesh mesh(const std::string& key) const { return m_meshes.at(key); }
 
+    /// @brief Replace geometry and detail maps while preserving material controls.
+    /// @details Clears any linked file path. A missing key throws std::out_of_range.
+    /// @param target Surface to update.
+    /// @param key Registered geometry name.
+    void setMesh(Surface& target, const std::string& key) const;
+
     /// @brief Create a default material for registered geometry.
     /// @details A missing key throws std::out_of_range.
     /// @param key Registered geometry name.
     /// @return Surface retaining the mesh and its registry key.
-    Surface surface(const std::string& key) const { return { mesh(key), key, { } }; }
+    Surface surface(const std::string& key) const
+    {
+        Surface result;
+        setMesh(result, key);
+        return result;
+    }
 
     /// @brief Create an editable behaviour attachment.
     /// @details Copies parameter defaults so edits remain local. Missing keys throw std::out_of_range.
@@ -125,6 +138,7 @@ public:
 private:
     std::vector<std::pair<std::string, System>> m_systems; ///< Ordered system prototypes.
     std::map<std::string, Mesh> m_meshes; ///< Shared immutable mesh library.
+    std::map<std::string, std::shared_ptr<const DetailMaps>> m_details; ///< Optional tiles by mesh key.
     std::set<std::string> m_mouseLookBehaviours; ///< Keys requesting relative pointer input.
     std::map<std::string, std::pair<Parameters, Tick>> m_behaviours; ///< Defaults and tick prototypes indexed by script key.
 };

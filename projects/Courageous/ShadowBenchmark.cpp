@@ -6,6 +6,36 @@
 #include <gtest/gtest.h>
 #include <iostream>
 
+/// @brief Look for local surface detail at walking distance.
+/// @details Sample along the boards, between portholes and across a mess table. Isolate each
+/// assembly without lamps so shadows or a change of paint at a fitting cannot supply the contrast.
+TEST(FlightDeck, DetailAcrossUnbrokenSurfaces)
+{
+    using namespace Engine;
+    Desktop desktop("Surface detail", true);
+    Registry registry;
+    extendProject(registry);
+    Renderer renderer;
+    auto check = [&](const char* key, View view) {
+        SCOPED_TRACE(key);
+        Surface surface = registry.surface(key);
+        surface.color = glm::vec3(1);
+        Frame frame { view, { { 42, glm::mat4(1), surface } }, { } };
+        renderer.render(frame, 128, 128);
+        int variation = 0;
+        for (int x = 24; x < 104; x += 8) {
+            for (int y = 32; y < 96; y += 4) {
+                ASSERT_EQ(renderer.pick(x, y), 42u);
+                variation += std::abs(renderer.pixel(x, y).g - renderer.pixel(x, y + 4).g);
+            }
+        }
+        EXPECT_GT(variation, 160);
+    };
+    check("Flight deck", { { -4, 1, 40 }, { -4, 0, 40 }, { 0, 0, -1 } });
+    check("Island", { { 8.7f, 1.6f, -5 }, { 9.5f, 1.6f, -5 } });
+    check("Ship accommodation", { { 5.1f, -11.55f, 1.5f }, { 5.1f, -12.3f, 1.5f }, { 0, 0, -1 } });
+}
+
 /// @brief Bound shadow work for one moving cube aboard the eight-lamp carrier.
 /// @details Alternate seven stationary and moving frames after warm-up. Report synchronized
 /// median times for comparison on the same device. Only primitive counts determine the budget.

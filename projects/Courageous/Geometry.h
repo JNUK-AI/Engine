@@ -1,5 +1,5 @@
 #pragma once
-#include "Layout.h"
+#include "Finishes.h"
 #include "Lettering.h"
 #include <array>
 #include <glm/gtc/constants.hpp>
@@ -19,15 +19,33 @@ constexpr Colour rgb(unsigned value)
 {
     return Colour((value >> 16) & 255, (value >> 8) & 255, value & 255) / 255.f;
 }
+
+/// @brief Pair an authored tint with the material underneath it.
+/// @details Ordinary colours use painted metal unless a fitting supplies its own finish.
+struct Paint {
+    Colour tint; ///< Display RGB before texturing.
+    Finish finish; ///< Tile used for lit faces.
+
+    /// @brief Choose the surface treatment for a face or assembly.
+    /// @details Accepts plain colours for the common painted fittings.
+    /// @param colour Display RGB tint.
+    /// @param material Shared material tile.
+    Paint(Colour colour, Finish material = Finish::Paint)
+        : tint(colour)
+        , finish(material)
+    {
+    }
+};
+
 constexpr Colour grey = rgb(0x94a1a5);
 constexpr Colour pale = rgb(0xd2d6cd);
 constexpr Colour steel = rgb(0x526470);
 constexpr Colour dark = rgb(0x283845);
 constexpr Colour black = rgb(0x151e27);
-constexpr Colour brass = rgb(0xe4ac53);
+inline const Paint brass { rgb(0xe4ac53), Finish::Brass };
 constexpr Colour signal = rgb(0xd54a35);
 constexpr Colour white = rgb(0xfff5d6);
-constexpr Colour timber = rgb(0x9f6640);
+inline const Paint timber { rgb(0x9f6640), Finish::Timber };
 constexpr Colour teal = rgb(0x386568);
 
 /// @brief Choose the horizontal faces of a box.
@@ -50,7 +68,7 @@ public:
     /// @param key Unique project mesh name.
     void publish(Engine::Registry& registry, std::string key)
     {
-        registry.addMesh(std::move(key), std::make_shared<const std::vector<Engine::Vertex>>(std::move(m_vertices)));
+        registry.addMesh(std::move(key), std::make_shared<const std::vector<Engine::Vertex>>(std::move(m_vertices)), Texture::library());
         m_vertices.clear();
     }
 
@@ -68,16 +86,17 @@ public:
 
     /// @brief Append a flat-shaded triangle.
     /// @details The winding of three noncollinear points determines the face normal.
-    /// @param colour Vertex tint.
+    /// Preserve the solid colours of the lamp diffusers, signals and lettering.
+    /// @param colour Vertex tint and finish.
     /// @param a First corner.
     /// @param b Second corner.
     /// @param c Third corner.
     /// @param unlit Fraction of lighting bypassed, from zero to one.
-    void triangle(Colour colour, Point a, Point b, Point c, float unlit = 0)
+    void triangle(Paint colour, Point a, Point b, Point c, float unlit = 0)
     {
         Point n = glm::normalize(glm::cross(b - a, c - a));
         for (Point p : { a, b, c })
-            m_vertices.push_back({ p, n, colour, unlit });
+            m_vertices.push_back({ p, n, colour.tint, unlit, 1, coordinates(colour.finish, p, n), unlit > 0 ? 0u : unsigned(colour.finish) });
     }
 
     /// @brief Append a four-sided face.
@@ -88,34 +107,39 @@ public:
     /// @param c Corner opposite the first.
     /// @param d Final corner.
     /// @param unlit Fraction of lighting bypassed, from zero to one.
-    void quad(Colour colour, Point a, Point b, Point c, Point d, float unlit = 0)
+    void quad(Paint colour, Point a, Point b, Point c, Point d, float unlit = 0)
     {
         triangle(colour, a, b, c, unlit);
         triangle(colour, c, d, a, unlit);
     }
 
-    /// @brief Shade a patch between two colours.
-    /// @details Assigns a constant tint to each of two opposite edges and interpolates across the face.
-    /// @param base Tint along the first edge.
-    /// @param top Tint along the opposite edge.
-    /// @param a First base corner.
-    /// @param b Second base corner.
-    /// @param c First top corner.
-    /// @param d Second top corner.
-    void gradient(Colour base, Colour top, Point a, Point b, Point c, Point d)
-    {
-        patch({ a, b, c, d }, { base, base, top, top });
-    }
-
-    /// @brief Append a tinted quadrilateral.
-    /// @details Two triangles share a diagonal and interpolate the four corner colours.
-    /// @param points Perimeter positions in winding order.
-    /// @param colours Vertex tints in matching order.
-    /// @param unlit Fraction of authored colour independent of lighting, one for the sky.
-    void patch(std::array<Point, 4> points, std::array<Colour, 4> colours, float unlit = 1)
+    /// @brief Append a quadrilateral with individual corner attributes.
+    /// @details Both triangles share the first-to-third diagonal.
+    /// @param vertices Corners in perimeter order.
+    void patch(std::array<Engine::Vertex, 4> vertices)
     {
         for (int i : { 0, 1, 2, 2, 3, 0 })
-            m_vertices.push_back({ points[i], { 0, 1, 0 }, colours[i], unlit });
+            m_vertices.push_back(vertices[i]);
+    }
+
+    /// @brief Interpolate normals along a curved strip.
+    /// @details Remove the axial component of each radial direction to follow tapered
+    /// sides. Use one projection for all four corners and keep the end caps sharp.
+    /// @param paint Colour and finish of the strip.
+    /// @param p Corners in perimeter order, wrapping from the first to the second.
+    /// @param a Outward radial direction at the first and fourth corners.
+    /// @param b Outward radial direction at the second and third corners.
+    void curved(Paint paint, std::array<Point, 4> p, Point a, Point b)
+    {
+        auto normal = [](Point radial, Point span) {
+            Point axis = glm::normalize(span);
+            return glm::normalize(radial - axis * glm::dot(radial, axis));
+        };
+        Point start = normal(a, p[3] - p[0]), end = normal(b, p[2] - p[1]);
+        auto corner = [&](Point position, Point n) {
+            return Engine::Vertex { position, n, paint.tint, 0, 1, coordinates(paint.finish, position, start + end), unsigned(paint.finish) };
+        };
+        patch({ corner(p[0], start), corner(p[1], end), corner(p[2], end), corner(p[3], start) });
     }
 
     /// @brief Build a translucent pane with a diagonal highlight.
@@ -155,7 +179,7 @@ public:
     /// @param size Full dimensions along X, Y and Z in metres.
     /// @param unlit Fraction of lighting bypassed.
     /// @param caps Horizontal faces to emit.
-    void box(Colour colour, Point centre, Point size, float unlit = 0, Caps caps = Caps::Both)
+    void box(Paint colour, Point centre, Point size, float unlit = 0, Caps caps = Caps::Both)
     {
         for (int i = 0; i < 3; ++i) {
             Point n(0), a(0), b(0);
@@ -193,7 +217,7 @@ public:
     /// @param colour Face tint.
     /// @param base Centre of the bottom face.
     /// @param size Full dimensions in metres.
-    void raised(Colour colour, Point base, Point size)
+    void raised(Paint colour, Point base, Point size)
     {
         box(colour, base + Point(0, size.y / 2, 0), size, 0, Caps::Top);
     }
@@ -211,7 +235,7 @@ public:
     /// @param outer Outer radius in metres.
     /// @param sides Number of perimeter segments.
     /// @param insets Inner boundaries ordered by decreasing radius.
-    void disc(Colour rim, Point a, Point b, float outer, int sides, std::initializer_list<Inset> insets)
+    void disc(Paint rim, Point a, Point b, float outer, int sides, std::initializer_list<Inset> insets)
     {
         tube(rim, a, b, outer, sides, outer, insets);
     }
@@ -225,7 +249,7 @@ public:
     /// @param sides Number of perimeter segments.
     /// @param radiusB Second radius in metres, negative to reuse the first.
     /// @param insets Concentric colour changes in descending radius order.
-    void tube(Colour colour, Point a, Point b, float radiusA, int sides = 8, float radiusB = -1, std::initializer_list<Inset> insets = { })
+    void tube(Paint colour, Point a, Point b, float radiusA, int sides = 8, float radiusB = -1, std::initializer_list<Inset> insets = { })
     {
         Point dir = glm::normalize(b - a);
         Point u = glm::normalize(glm::cross(dir, std::abs(dir.y) > .9f ? Point(1, 0, 0) : Point(0, 1, 0)));
@@ -236,9 +260,9 @@ public:
         for (int i = 1; i <= sides; ++i) {
             float theta = (i % sides) * glm::two_pi<float>() / sides;
             Point next = u * std::cos(theta) + v * std::sin(theta);
-            quad(colour, a + last * radiusA, b + last * radiusB, b + next * radiusB, a + next * radiusA);
+            curved(colour, { a + last * radiusA, a + next * radiusA, b + next * radiusB, b + last * radiusB }, last, next);
             auto cap = [&](Point centre, float outer) {
-                Colour paint = colour;
+                Paint paint = colour;
                 for (auto [inner, tint] : insets) {
                     quad(paint, centre + last * outer, centre + next * outer, centre + next * inner, centre + last * inner);
                     outer = inner;
@@ -257,7 +281,7 @@ public:
     /// @param a First post foot.
     /// @param b Last post foot, distinct from the first.
     /// @param cap Top rail tint.
-    void rail(Point a, Point b, Colour cap = pale)
+    void rail(Point a, Point b, Paint cap = pale)
     {
         int count = int(std::ceil(glm::distance(a, b) / 2.5f));
         for (int i = 0; i <= count; ++i) {
@@ -280,7 +304,7 @@ public:
         float half = (4 * text.size() + 1) * unit * .5f;
         float height = unit * 3.5f;
         auto point = [&](float x, float y) { return centre + right * x + Point(0, y, 0); };
-        auto tile = [&](Colour col, float left, float bottom, float r, float top) {
+        auto tile = [&](Paint col, float left, float bottom, float r, float top) {
             quad(col, point(left, bottom), point(r, bottom), point(r, top), point(left, top), .8f);
         };
         constexpr float rim = .02f;

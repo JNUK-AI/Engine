@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 
 namespace Engine {
 namespace {
@@ -114,6 +115,63 @@ namespace {
         std::map<std::string, GLint> m_locations; ///< Cached locations including inactive uniforms.
     };
 
+    /// @brief Cache one array of repeating material tiles on the current context.
+    /// @details Adjacent slices hold colour and response. Independent mip chains keep
+    /// unrelated finishes from bleeding into each other as the camera recedes.
+    struct DetailTexture {
+        GLuint name { 0 }; ///< Array texture owned by this upload.
+
+        /// @brief Upload all layers once and generate their mipmaps.
+        /// @details Reject dimensions beyond the device limits before allocating storage.
+        /// @param maps Validated images borrowed for the upload.
+        explicit DetailTexture(const DetailMaps& maps)
+        {
+            maps.validate();
+            GLint limit, depth;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+            glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &depth);
+            if (maps.size > limit || maps.layers.size() > size_t(depth / 2))
+                throw std::runtime_error("Detail maps exceed the device texture limits");
+            glGenTextures(1, &name);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, name);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, maps.size, maps.size, 2 * maps.layers.size(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            int slice = 0;
+            for (const DetailLayer& layer : maps.layers) {
+                for (const std::vector<glm::u8vec4>* image : { &layer.colour, &layer.response })
+                    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, slice++, maps.size, maps.size, 1, GL_RGBA, GL_UNSIGNED_BYTE, image->data());
+            }
+            glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            // Preserve cross-grain detail at shallow viewing angles when supported.
+            GLint extensions;
+            glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+            for (int i = 0; i < extensions; ++i) {
+                std::string_view extension(reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, i)));
+                if (extension == "GL_EXT_texture_filter_anisotropic" || extension == "GL_ARB_texture_filter_anisotropic") {
+                    GLfloat maximum;
+                    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
+                    glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY, std::min(4.f, maximum));
+                    break;
+                }
+            }
+        }
+
+        /// @brief Release the texture array.
+        /// @details Runs on the owning graphics context.
+        ~DetailTexture() { glDeleteTextures(1, &name); }
+
+        /// @brief Prevent shared ownership of an OpenGL name.
+        /// @details Only the cache entry may delete the texture.
+        /// @param other Texture that would be duplicated.
+        DetailTexture(const DetailTexture& other) = delete;
+
+        /// @brief Prevent overwriting a live texture name.
+        /// @details Cache entries remain in place until eviction.
+        /// @param other Texture that would be duplicated.
+        /// @return No result because assignment is deleted.
+        DetailTexture& operator=(const DetailTexture& other) = delete;
+    };
+
     /// @brief Own a GPU copy of a shared mesh.
     /// @details Precomputes opaque ranges, solid bounds and translucent triangle centres once per upload.
     class Geometry {
@@ -174,6 +232,10 @@ namespace {
             glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, unlit)));
             glEnableVertexAttribArray(4);
             glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, opacity)));
+            glEnableVertexAttribArray(5);
+            glVertexAttribPointer(5, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, uv)));
+            glEnableVertexAttribArray(6);
+            glVertexAttribIPointer(6, 1, GL_UNSIGNED_INT, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, detail)));
             glBindBuffer(GL_ARRAY_BUFFER, 0);
         }
 
@@ -682,6 +744,8 @@ struct Renderer::Impl {
     ShadowMaps shadows;
     /// Weak ownership permits collection after the last snapshot expires.
     std::map<std::weak_ptr<const std::vector<Vertex>>, Geometry, std::owner_less<>> cache;
+    /// Share one upload across meshes and instances using the same material library.
+    std::map<std::weak_ptr<const DetailMaps>, DetailTexture, std::owner_less<>> tiles;
     /// Previous solid instances. Their uploads remain valid through the next shadow update.
     Casters previous;
     /// Core profile requires a bound VAO even for generated fullscreen vertices.
@@ -838,6 +902,10 @@ struct Renderer::Impl {
         glUniform1f(material.location("metallic"), item.surface.metallic);
         glUniform1f(material.location("roughness"), item.surface.roughness);
         glUniform1ui(material.location("id"), item.id);
+        const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
+        glUniform1i(material.location("hasDetails"), maps != nullptr);
+        if (maps)
+            glBindTexture(GL_TEXTURE_2D_ARRAY, tiles.try_emplace(maps, *maps).first->second.name);
         geometry.bind();
     }
 
@@ -945,7 +1013,12 @@ struct Renderer::Impl {
             material.set("energies[" + std::to_string(i) + "]", light.light.color * light.light.intensity);
         }
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+        constexpr int detailUnit = ShadowMaps::firstUnit + ShadowMaps::maxLights;
+        glActiveTexture(GL_TEXTURE0 + detailUnit);
+        glUniform1i(material.location("detailMaps"), detailUnit);
         drawSurfaces(frame, view);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glActiveTexture(GL_TEXTURE1);
         glDisable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
         glBindTexture(GL_TEXTURE_2D, 0);
         for (int i = 0; i < count; ++i) {
@@ -962,6 +1035,7 @@ struct Renderer::Impl {
         // Keep removed meshes alive through the comparison of old and new bounds.
         previous = std::move(casters);
         std::erase_if(cache, [](const decltype(cache)::value_type& entry) { return entry.first.expired(); });
+        std::erase_if(tiles, [](const decltype(tiles)::value_type& entry) { return entry.first.expired(); });
     }
 
     /// @brief Read one offscreen pixel.

@@ -193,11 +193,29 @@ Registry::Registry()
     addMesh("Sphere", sphere());
 }
 
-void Registry::addMesh(std::string key, Mesh mesh)
+void DetailMaps::validate() const
+{
+    if (size <= 0 || layers.empty())
+        throw std::invalid_argument("Empty detail maps");
+    size_t count = size_t(size) * size;
+    for (const DetailLayer& layer : layers) {
+        if (layer.colour.size() != count || layer.response.size() != count)
+            throw std::invalid_argument("Incorrect detail map dimensions");
+    }
+}
+
+void Registry::addMesh(std::string key, Mesh mesh, std::shared_ptr<const DetailMaps> details)
 {
     if (key.empty() || !mesh || mesh->empty() || mesh->size() % 3)
         throw std::invalid_argument("Expected a named triangle list");
-    for (const Vertex& vertex : *mesh) {
+    if (details)
+        details->validate();
+    size_t layers = details ? details->layers.size() : 0;
+    for (size_t i = 0; i < mesh->size(); ++i) {
+        const Vertex& vertex = (*mesh)[i];
+        if (!std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)
+            || vertex.detail > layers || vertex.detail != (*mesh)[i - i % 3].detail)
+            throw std::invalid_argument("Invalid triangle detail mapping");
         glm::vec4 paint(vertex.tint, vertex.unlit);
         if (!glm::all(glm::greaterThanEqual(paint, glm::vec4(0))) || !glm::all(glm::lessThanEqual(paint, glm::vec4(1))))
             throw std::invalid_argument("Invalid vertex colour");
@@ -209,6 +227,17 @@ void Registry::addMesh(std::string key, Mesh mesh)
     }
     if (!m_meshes.emplace(key, std::move(mesh)).second)
         throw std::invalid_argument("Duplicate mesh: " + key);
+    if (details)
+        m_details.emplace(key, std::move(details));
+}
+
+void Registry::setMesh(Surface& target, const std::string& key) const
+{
+    target.mesh = mesh(key);
+    target.key = key;
+    target.source.clear();
+    auto it = m_details.find(key);
+    target.details = it == m_details.end() ? nullptr : it->second;
 }
 
 Mesh readObj(std::istream& stream)

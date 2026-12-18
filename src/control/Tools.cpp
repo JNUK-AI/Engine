@@ -127,9 +127,7 @@ namespace {
                 require(registry.meshes().contains(key), "Unregistered mesh: " + key);
                 if (!entity.surface)
                     entity.surface.emplace();
-                entity.surface->mesh = registry.mesh(key);
-                entity.surface->key = key;
-                entity.surface->source.clear();
+                registry.setMesh(*entity.surface, key);
             }
         }
         if (!edit.contains("color") && !edit.contains("metallic") && !edit.contains("roughness"))

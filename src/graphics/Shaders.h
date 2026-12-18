@@ -95,6 +95,10 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
 layout(location=3) in float unlit;
 layout(location=4) in float opacity;
+layout(location=5) in vec2 uv;
+layout(location=6) in uint detail;
+centroid out vec2 coordinates;
+flat out uint layerIndex;
 // A covered edge can miss the pixel centre. Interpolate inside the primitive
 // to avoid extrapolating vertex colours or discarding a visible opacity ramp.
 centroid out vec4 paint;
@@ -110,6 +114,8 @@ void main()
     vec4 p = model * vec4(position, 1);
     paint = vec4(tint, unlit);
     coverage = opacity;
+    coordinates = uv;
+    layerIndex = detail;
     world = p.xyz;
     direction = transpose(inverse(mat3(model))) * normal;
     gl_Position = vp * p;
@@ -210,6 +216,10 @@ constexpr const char* meshFragment = R"glsl(#version 330 core
 #endif
 centroid in vec4 paint;
 centroid in float coverage;
+centroid in vec2 coordinates;
+flat in uint layerIndex;
+uniform sampler2DArray detailMaps;
+uniform bool hasDetails;
 centroid in vec3 world;
 centroid in vec3 direction;
 layout(location=0) out vec4 color;
@@ -352,19 +362,40 @@ float pointShadow(int i, vec3 ray, vec3 n, float cosine)
 /// @param n World-space normal facing the viewer.
 /// @param v Direction to the eye.
 /// @param l Direction to the light.
-/// @param base Linear surface colour.
+/// @param diffuse Linear diffuse colour.
+/// @param highlight Specular colour and exponent.
 /// @return Reflected linear RGB for unit incoming light.
-vec3 shade(vec3 n, vec3 v, vec3 l, vec3 base)
+vec3 shade(vec3 n, vec3 v, vec3 l, vec3 diffuse, vec4 highlight)
 {
     vec3 h = normalize(l + v);
-    float spec = pow(max(dot(h, n), 0.0), mix(160.0, 4.0, roughness));
-    vec3 reflection = mix(vec3(.06), base, metallic) * spec * (2.0 - roughness);
-    return (base * (1.0 - metallic * .8) + reflection) * max(dot(n,l), 0.0);
+    float spec = pow(clamp(dot(h, n), 0.0, 1.0), highlight.w);
+    return (diffuse + highlight.rgb * spec) * max(dot(n,l), 0.0);
+}
+/// @brief Transform tangent slopes to a world-space shading normal.
+/// @details Invert the local UV gradient, accounting for mirrored faces. Degenerate
+/// coordinates keep the geometric normal. Normalize the axes separately for rectangular tiles.
+/// @param n Unit normal facing the eye.
+/// @param dx World displacement per horizontal pixel.
+/// @param dy World displacement per vertical pixel.
+/// @param u Horizontal pixel step in texture coordinates.
+/// @param w Vertical pixel step in texture coordinates.
+/// @param slopes Signed tangent and bitangent components relative to the normal.
+/// @return Unit lighting direction.
+vec3 mappedNormal(vec3 n, vec3 dx, vec3 dy, vec2 u, vec2 w, vec2 slopes)
+{
+    float orientation = sign(u.x * w.y - u.y * w.x);
+    if (orientation == 0.0) return n;
+    vec3 t = normalize(dx * w.y - dy * u.y);
+    vec3 b = normalize(dy * u.x - dx * w.x);
+    return normalize(n + orientation * (t * slopes.x + b * slopes.y));
 }
 /// @brief Shade a visible fragment and write its picking identity.
 /// @details Discard empty coverage and mix the lit, reflective and unlit contributions before blending.
 void main()
 {
+    // Derivatives need neighbouring lanes, including those discarded for empty coverage.
+    vec2 u = dFdx(coordinates), w = dFdy(coordinates);
+    vec3 dx = dFdx(world), dy = dFdy(world);
 #ifdef GL_ARB_gpu_shader5
     // Edge quads can include lanes with no samples. Skip their lighting
     // only when the first mask word describes every sample.
@@ -373,6 +404,14 @@ void main()
     if (coverage <= 0.0) discard;
     identity = id;
     vec3 pigment = albedo * paint.rgb;
+    bool detailed = hasDetails && layerIndex != 0u;
+    float slice = 2.0 * (float(layerIndex) - 1.0);
+    float matte = roughness;
+    if (detailed) {
+        vec4 stain = textureGrad(detailMaps, vec3(coordinates, slice), u, w);
+        pigment = min(vec3(1), pigment * stain.rgb * (255.0 / 128.0));
+        matte *= stain.a;
+    }
     if (paint.a >= 1.0 && id != selected) {
         color = vec4(pigment, coverage);
         return;
@@ -380,20 +419,42 @@ void main()
     vec3 n = normalize(direction);
     vec3 v = normalize(eye - world);
     if (dot(n,v) < 0.0) n = -n;
+    vec3 geometric = n;
     vec3 base = pow(pigment, vec3(2.2));
     float depth = 1.0 / gl_FragCoord.w;
     // Interpolated coverage can round just below one, even on an opaque triangle.
     float ambient = translucent ? 1.0 : ambientVisibility(depth);
     vec3 lit = base * (.32 + .13 * n.y) * ambient;
-    if (dot(n, sun) > 0.0)
-        lit += shade(n, v, sun, base) * (1.35 * sunlight(n, depth));
+    vec3 diffuse = base * (1.0 - metallic * .8);
+    vec4 highlight = vec4(mix(vec3(.06), base, metallic) * (2.0 - roughness), mix(160.0, 4.0, roughness));
+    if (detailed) {
+        vec4 response = textureGrad(detailMaps, vec3(coordinates, slice + 1.0), u, w);
+        n = mappedNormal(n, dx, dy, u, w, (response.xy * 255.0 - 128.0) / 128.0);
+        float metal = mix(metallic, 1.0, response.z);
+        diffuse = base * (1.0 - metal);
+        vec3 f0 = mix(vec3(.04), base, metal);
+        // Narrower lobes concentrate more light around the mirror direction.
+        float exponent = min(512.0, 2.0 / max(.0039, pow(matte, 4.0)));
+        highlight = vec4(f0 * ((exponent + 8.0) / 8.0), exponent);
+        // Blur the studio horizon on rough finishes. Bring out grazing reflections
+        // on polished surfaces, attenuated by the same visibility as the sky fill.
+        float blur = .045 + .65 * matte;
+        float sky = smoothstep(-blur, blur, reflect(-v, n).y);
+        vec3 environment = mix(vec3(.11,.095,.08), vec3(.65,.80,1.0), sky);
+        float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+        vec3 fresnel = mix(f0, vec3(1), edge * (1.0 - matte));
+        vec3 fill = diffuse * vec3(.9,.97,1.06) * (.21 + .115 * n.y);
+        lit = (fill + environment * fresnel * (1.0 - .93 * matte)) * ambient * response.a;
+    }
+    if (dot(geometric, sun) > 0.0)
+        lit += shade(n, v, sun, diffuse, highlight) * (1.35 * sunlight(geometric, depth));
     for (int i = 0; i < lightCount; ++i) {
         vec3 r = positions[i] - world;
         float d = max(dot(r,r), .001);
         vec3 l = r * inversesqrt(d);
-        float cosine = dot(n, l);
+        float cosine = dot(geometric, l);
         if (cosine > 0.0)
-            lit += energies[i] * shade(n,v,l,base) * (pointShadow(i, -r, n, cosine) / d);
+            lit += energies[i] * shade(n,v,l,diffuse,highlight) * (pointShadow(i, -r, geometric, cosine) / d);
     }
     vec3 mapped = pow(lit / (lit + vec3(.75)), vec3(1.0 / 2.2));
     if (translucent) {
@@ -406,7 +467,7 @@ void main()
     }
     mapped = mix(mapped, pigment, paint.a);
     if (id == selected)
-        mapped = mix(mapped, vec3(.26,.96,.79), .10 + .55 * pow(1.0 - max(dot(n,v), 0.0), 3.0));
+        mapped = mix(mapped, vec3(.26,.96,.79), .10 + .55 * pow(1.0 - clamp(dot(geometric,v), 0.0, 1.0), 3.0));
     color = vec4(mapped, coverage);
 }
 )glsl";

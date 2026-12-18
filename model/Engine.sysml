@@ -21,7 +21,9 @@ package EngineDesign {
     }
     item def Surface {
         doc /* A registry key or linked OBJ file supplies the mesh. The material
-               uses display-encoded RGB, metallic and roughness values from 0 to 1. */
+               uses display-encoded RGB, metallic and roughness values from 0 to 1.
+               A registered mesh may supply shared detail maps indexed per triangle
+               with repeating texture coordinates at each corner. */
         attribute geometry : ScalarValues::String;
         attribute baseColor : Unitless[3] ordered nonunique;
         attribute metallic : Unitless;
@@ -236,7 +238,9 @@ package EngineDesign {
         subject system : Engine;
         doc /* External C++ modules shall register named meshes and parameterised
                behaviours without editing engine code. Reject duplicate keys.
-               Reject vertex tint, unlit weights or opacity outside the unit interval. */
+               Reject vertex tint, unlit weights or opacity outside the unit interval.
+               Registered meshes may share detail maps. Reject malformed maps,
+               nonfinite texture coordinates and inconsistent or missing layers. */
     }
     requirement <R04> simulation {
         subject system : Engine;
@@ -278,6 +282,9 @@ package EngineDesign {
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
                Zero opacity shall leave colour, depth and picking unchanged.
                Defaults shall preserve the opaque lit material.
+               Filter mapped colour, relief, roughness and metal response across
+               viewing distances. Detail shall follow the mesh under transforms
+               without changing silhouettes, shadow geometry or picking.
                The shared renderer shall filter and blend cascaded shadow maps
                for the directional light. Opaque lit geometry shall cast shadows
                even outside the camera view. Screen-space ambient occlusion
@@ -455,8 +462,9 @@ package EngineDesign {
     }
     verification def Modules {
         subject sut : Engine;
-        doc /* Resolve a registered mesh. Reject invalid vertex colours and opacity, duplicate
-               keys and missing keys.
+        doc /* Resolve a registered mesh with and without detail maps. Reject invalid
+               vertex colours, opacity, map sizes, coordinates and layer indices,
+               duplicate keys and missing keys. Retry after failed registration.
                Measure Move in world metres per second, Spin in degrees per
                second and Bob in local metres at its specified frequency. */
         objective { verify modules; }
@@ -498,6 +506,8 @@ package EngineDesign {
                grid pixels, vertex colour interpolation, unlit weights and the
                colour change from a point light. Verify translucent layers,
                sky reflection, occlusion, picking and zero opacity in different draw orders.
+               Compare mapped colour and highlights across layers, transforms
+               and minification. Check plain surfaces and IDs alongside them.
                Move a caster over a receiver at near, split and far distances.
                Test off-screen casters, transparent and unlit exceptions, and
                ambient contact shading in isolation from directional shadows.

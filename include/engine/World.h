@@ -50,11 +50,37 @@ struct Vertex {
     float unlit { 0 };
     /// Interpolated coverage in [0,1]. Zero is invisible and unpickable.
     float opacity { 1 };
+    /// Repeating texture coordinates, measured in tiles.
+    glm::vec2 uv { 0 };
+    /// One-based detail layer shared by all three corners, or zero for no map.
+    std::uint32_t detail { 0 };
 };
 
 /// @brief Share an immutable triangle list.
 /// @details Each consecutive triple forms a face. Snapshots retain storage by reference.
 using Mesh = std::shared_ptr<const std::vector<Vertex>>;
+
+/// @brief Describe a repeating material tile.
+/// @details Both images use four bytes per texel in row-major order, starting at UV (0,0).
+struct DetailLayer {
+    /// Display RGB multipliers (128 is neutral) and roughness multiplier (255 is neutral).
+    std::vector<glm::u8vec4> colour;
+    /// Tangent slopes (128 is flat), metallic fraction and ambient visibility (255 is open).
+    std::vector<glm::u8vec4> response;
+};
+
+/// @brief Share material tiles across registered meshes.
+/// @details Each image has the same square dimensions. The registry key resolves these
+/// immutable data along with the mesh, including after project reload.
+struct DetailMaps {
+    int size { 0 }; ///< Width and height in texels.
+    std::vector<DetailLayer> layers; ///< Layer one uses the first entry.
+
+    /// @brief Check the dimensions of all images before registration or upload.
+    /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects
+    /// frames assembled directly without the registry.
+    void validate() const;
+};
 
 /// @brief Pair geometry with its material.
 /// @details The registry key or absolute OBJ path identifies the source for persistence.
@@ -71,6 +97,8 @@ struct Surface {
     float metallic { 0 };
     /// Unit interval from glossy to matte.
     float roughness { .55f };
+    /// Optional material tiles supplied by the registered mesh.
+    std::shared_ptr<const DetailMaps> details { };
 
     /// @brief Compare surface snapshots.
     /// @details Mesh identity avoids a scan of the shared vertex data.

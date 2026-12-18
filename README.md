@@ -102,7 +102,7 @@ The presets target Fedora's `/usr/bin/g++` and `/usr/bin/clang++`. On a fresh ma
 
 The OpenGL renderer supports opaque and translucent triangles, material colour, registered vertex tints and unlit weights, metallic and roughness controls, a directional light and up to eight point lights. Four cascaded shadow maps cover the first 350 metres of view depth for sunlight. Each point light casts its own shadows in all directions. Screen-space ambient occlusion darkens corners and contacts. These effects run automatically in the editor, player and model captures.
 
-[Registered meshes](docs/Extensions.md) can vary opacity across a surface. The OBJ reader uses positions and convex polygon faces, generates flat normals and ignores UVs, external materials and supplied normals. Linked assets stay on disk and resolve relative to the project. Move them with the project.
+[Registered meshes](docs/Extensions.md#material-detail) can supply repeating colour, normal, roughness, metallic and ambient visibility maps. They can also vary opacity across a surface. The OBJ reader uses positions and convex polygon faces, generates flat normals and ignores UVs, external materials and supplied normals. Linked assets stay on disk and resolve relative to the project. Move them with the project.
 
 The initial engine has no material texture import, skeletal animation, physics, networking, live code reload or large-world streaming. Its source-level module contract requires a rebuild. Performance and memory budgets for large projects have yet to be established.
 

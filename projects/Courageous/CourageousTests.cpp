@@ -127,6 +127,27 @@ TEST_F(DeckWalk, ShipShadowsReachTheWater)
     EXPECT_EQ(patches, 0);
 }
 
+/// @brief Check continuous reflections across round fittings.
+/// @details Find the long pipe in the gallery and check that its side normals
+/// point radially outwards at both corners of each segment.
+TEST_F(DeckWalk, RoundPipeNormalsFollowTheRadius)
+{
+    const std::vector<Vertex>& gallery = *registry.mesh("Upper gallery");
+    int triangles = 0;
+    for (size_t i = 0; i < gallery.size(); i += 3) {
+        auto [fore, aft] = std::minmax({ gallery[i].position.z, gallery[i + 1].position.z, gallery[i + 2].position.z });
+        if (aft - fore < 160 || std::abs(gallery[i].position.x - 6.42f) > .09f)
+            continue;
+        for (size_t j = i; j < i + 3; ++j) {
+            const Vertex& v = gallery[j];
+            glm::vec3 radial = v.position - glm::vec3(6.42f, -1.26f, v.position.z);
+            EXPECT_NEAR(glm::dot(radial, v.normal), .086f, .0001f);
+        }
+        ++triangles;
+    }
+    EXPECT_GT(triangles, 0);
+}
+
 /// @brief Locate each working lamp inside a visible ceiling fitting.
 /// @details Trace from below to the luminous diffuser and from the source towards the ceiling.
 /// Shallow rays check the sides of the shade as well as the backing directly overhead.

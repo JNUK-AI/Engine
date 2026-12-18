@@ -20,6 +20,24 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
             openings.push_back({ -liftWidth / 2, liftWidth / 2, z - liftLength / 2, z + liftLength / 2 });
     }
     std::ranges::sort(openings, { }, &Bounds::fore);
+    unsigned index = 0;
+    auto top = [&](Point p) {
+        Finish finish = level == flight || level == mess ? Finish::Deck : Finish::Plate;
+        glm::vec2 uv = coordinates(finish, p, { 0, 1, 0 });
+        float tone = .94f + .045f * Texture::grain(index, 31);
+        if (level == flight) {
+            // Break the repeat along neighbouring planks, including across well cutouts.
+            uv.y = uv.y * (1 + .18f * Texture::grain(index, 37)) + Texture::grain(index, 53);
+            float edge = glm::smoothstep(10.f, 14.f, std::abs(p.x));
+            float tracks = 1 - glm::smoothstep(.1f, .95f, std::abs(std::abs(p.x) - 1.3f));
+            tone -= .17f * edge + .13f * tracks;
+        } else {
+            // Accumulated grime along the feet of the bulkheads.
+            float distance = std::min(p.x - area.left, area.right - p.x);
+            tone *= .74f + .26f * glm::smoothstep(0.f, 1.5f, distance);
+        }
+        return Engine::Vertex { p, { 0, 1, 0 }, colour * tone, 0, 1, uv, unsigned(finish) };
+    };
     auto slab = [&](float l, float r, float f, float a) {
         if (r <= l || a <= f)
             return;
@@ -27,8 +45,8 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
         // board faces otherwise bleed through the deck in a distant overview.
         Point down(0, -.30f, 0);
         Point lf(l, level, f), rf(r, level, f), la(l, level, a), ra(r, level, a);
-        g.quad(colour, lf, la, ra, rf);
-        g.quad(steel, lf + down, la + down, ra + down, rf + down);
+        g.patch({ top(lf), top(la), top(ra), top(rf) });
+        g.quad({ steel, Finish::Plate }, lf + down, la + down, ra + down, rf + down);
         g.quad(steel, lf, rf, rf + down, lf + down);
         g.quad(steel, la, ra, ra + down, la + down);
         if (l == area.left || std::ranges::any_of(openings, [l](Bounds hole) { return l == hole.right; }))
@@ -37,11 +55,9 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
             g.quad(steel, rf, ra, ra + down, rf + down);
     };
     // Deck boards run fore and aft. Vary their tone without a coplanar overlay.
-    int index = 0;
     for (float l = area.left; l < area.right;) {
         float r = std::min(l + (level == flight ? .24f : 2.f), area.right);
-        Colour tone = colour;
-        colour *= .94f + .05f * std::sin(++index * 7.63f);
+        ++index;
         float f = area.fore;
         for (Bounds hole : openings) {
             if (hole.right <= l || hole.left >= r)
@@ -52,7 +68,6 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
             f = hole.aft;
         }
         slab(l, r, f, area.aft);
-        colour = tone;
         l = r;
     }
 }
@@ -166,7 +181,7 @@ inline void landingArea(Geometry& g)
 /// @param g Mesh receiving the platform and raised markings.
 inline void lift(Geometry& g)
 {
-    g.box(rgb(0x525d60), { 0, -.16f, 0 }, { liftWidth, .32f, liftLength });
+    g.box({ rgb(0x525d60), Finish::Plate }, { 0, -.16f, 0 }, { liftWidth, .32f, liftLength });
     for (float side : { -1.f, 1.f }) {
         g.raised(brass, { side * (liftWidth / 2 - .14f), 0, 0 }, { .14f, .016f, liftLength - .14f });
         g.raised(brass, { 0, 0, side * (liftLength / 2 - .14f) }, { liftWidth - .14f, .016f, .14f });
@@ -193,7 +208,7 @@ inline void bulkhead(Geometry& g, Passage& path, float y, float x, float z, floa
     path.block(y, x, z, width, depth);
     // Each band owns its part of the wall, including the door reveals.
     auto band = [&](Colour paint, float bottom, float top, Caps caps) {
-        g.box(paint, { x, y + (bottom + top) / 2, z }, { width, top - bottom, depth }, 0, caps);
+        g.box({ paint, Finish::Plate }, { x, y + (bottom + top) / 2, z }, { width, top - bottom, depth }, 0, caps);
     };
     // Only perimeter walls can project beyond the floor or ceiling.
     Bounds area = y == mess ? decks[3].area : decks[1].area;
@@ -346,8 +361,8 @@ inline void accommodation(Geometry& g, Passage& path, const Portholes& ports)
                         path.block(mess, bed, row, 2.22f, .88f);
                         for (float h : { .38f, 1.39f }) {
                             g.box(timber, { bed, mess + h, row }, { 2.2f, .1f, .85f });
-                            g.box(grey, { bed, mess + h + .12f, row }, { 2.12f, .15f, .8f });
-                            g.box(white, { bed - .76f, mess + h + .24f, row }, { .43f, .13f, .68f });
+                            g.box({ grey, Finish::Cloth }, { bed, mess + h + .12f, row }, { 2.12f, .15f, .8f });
+                            g.box({ white, Finish::Cloth }, { bed - .76f, mess + h + .24f, row }, { .43f, .13f, .68f });
                         }
                         for (float post : { bed - 1, bed + 1 })
                             g.box(steel, { post, mess + .74f, row }, { .07f, 1.48f, .84f });

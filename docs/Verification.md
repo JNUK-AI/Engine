@@ -1,5 +1,11 @@
 # Verification record
 
+## Registered detail maps and Courageous finishes
+
+The original [surface sampling test](../projects/Courageous/ShadowBenchmark.cpp) failed on the flight deck, island wall and mess table. The [R03 checks](../tests/CoreTests.cpp) now cover invalid maps, coordinates, layer assignments and changing geometry. The [R08 tests](../tests/GraphicsTests.cpp) check colour, relief, highlight response, filtering, movement and picking. The [visual comparison](../build/finishes/compare.html) uses 14 matching 1440 × 810 views of the original and updated builds at 4× MSAA. Repeating the Swordfish view after the other cameras produced identical PNGs within each build.
+
+All 99 tests passed in [headless dev](../build/finishes/headless.xml), [Courageous release](../build/finishes/ship.xml) and [Clang ASan, LSan and UBSan](../build/finishes/sanitizers.xml) runs. A pipe test initially assumed a particular vertex order. It now checks the span across all three corners. LeakSanitizer stopped during discovery under the process tracer and passed outside it with the Gallium preload. The [OpenGL 3.3 fallback](../build/finishes/gl33.xml) passed all 15 raster cases and the carrier surface test with GLSL 330 and `GL_ARB_gpu_shader5` disabled. The [player smoke run](../build/finishes/player.log) and [source, formatting and API checks](../build/finishes/quality.log) passed after completing the new field documentation. All graphics used Mesa llvmpipe 26.2.8. No physical GPU was available.
+
 ## Flight deck lighting under MSAA
 
 On Mesa llvmpipe 26.2.8, the 4× slowdown came from shading the scene. At 4× the geometry pass reported 2.28 million fragment shader invocations, fewer than the 2.41 million at 8×. Replacing lighting with flat colour restored the expected order ([148 ms at 4×](../build/flight/simple-4.log) and [161 ms at 8×](../build/flight/simple-8.log)). A [control shader](../build/flight/impossible-4.log) read the incoming sample mask but never skipped lighting. Its median frame took 752 ms at 4×. [Skipping empty masks](../build/flight/mask-4.log) reduced that to 331 ms with the same invocation and passing sample counts. These probes isolate wasted work on uncovered pixels. They do not establish why this driver penalizes 4× more heavily.

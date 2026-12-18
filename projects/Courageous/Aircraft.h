@@ -7,22 +7,23 @@ namespace Courageous {
 /// @param g Mesh receiving the airframe and fittings.
 inline void swordfish(Geometry& g)
 {
-    Colour fabric = rgb(0x677465);
-    Colour slate = rgb(0x455663);
+    Paint fabric { rgb(0x677465), Finish::Cloth };
+    Paint slate { rgb(0x455663), Finish::Cloth };
     Colour blue = rgb(0x1a3357);
     auto fuselage = [](int i, float z, float y, float width, float h) {
         float angle = glm::two_pi<float>() * i / 16;
         return Point(width * std::cos(angle), y + h * std::sin(angle), z);
     };
     for (int i = 0; i < 16; ++i) {
-        Colour skin = i >= 9 && i <= 14 ? pale : fabric;
+        Paint skin = i >= 9 && i <= 14 ? pale : fabric;
         auto a = [&](int j) { return fuselage(j, -1.95f, 2.02f, .69f, .73f); };
         auto b = [&](int j) { return fuselage(j, 1.1f, 1.75f, .65f, .68f); };
         auto c = [&](int j) { return fuselage(j, 3.9f, 1.37f, .48f, .56f); };
         auto d = [&](int j) { return fuselage(j, 7.94f, .75f, .08f, .24f); };
-        g.quad(skin, a(i), a(i + 1), b(i + 1), b(i));
-        g.quad(skin, b(i), b(i + 1), c(i + 1), c(i));
-        g.quad(skin, c(i), c(i + 1), d(i + 1), d(i));
+        Point start = fuselage(i, 0, 0, 1, 1), end = fuselage(i + 1, 0, 0, 1, 1);
+        g.curved(skin, { a(i), a(i + 1), b(i + 1), b(i) }, start, end);
+        g.curved(skin, { b(i), b(i + 1), c(i + 1), c(i) }, start, end);
+        g.curved(skin, { c(i), c(i + 1), d(i + 1), d(i) }, start, end);
     }
     g.tube(slate, { 0, 2.05f, -2.61f }, { 0, 2.02f, -1.89f }, .76f, 24);
     g.tube(black, { 0, 2.05f, -2.64f }, { 0, 2.05f, -2.6f }, .61f, 24);
@@ -64,7 +65,7 @@ inline void swordfish(Geometry& g)
             std::array<Point, 4> start = section(0);
             for (int end : { 4, 8, 12, 14, 15 }) {
                 std::array<Point, 4> next = section(end);
-                Colour paint = end == 4 || end == 12 ? fabric : slate;
+                Paint paint = end == 4 || end == 12 ? fabric : slate;
                 for (int i = 0; i < 4; ++i) {
                     int j = (i + 1) % 4;
                     g.quad(paint, start[i], start[j], next[j], next[i]);

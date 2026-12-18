@@ -40,7 +40,7 @@ inline void hull(Geometry& g, const Portholes& ports)
                     ports.fit(g, side, z, 11.67f, shell + .045f);
                 }
             } else
-                g.quad(grey, a[0], b[0], b[1], a[1]);
+                g.quad({ grey, Finish::Plate }, a[0], b[0], b[1], a[1]);
             for (int j = 1; j < 7; ++j)
                 g.quad(j < 2 ? grey : j < 4 ? black
                                             : rgb(0x8f3d34),
@@ -113,7 +113,7 @@ inline void forecastle(Geometry& g, Passage& path)
 {
     float tip = forecastleHalf(-110);
     float base = forecastleHalf(hangarFore);
-    g.quad(steel, { -tip, upper, -110 }, { tip, upper, -110 }, { base, upper, hangarFore }, { -base, upper, hangarFore });
+    g.quad({ steel, Finish::Plate }, { -tip, upper, -110 }, { tip, upper, -110 }, { base, upper, hangarFore }, { -base, upper, hangarFore });
     g.rail({ -tip, upper, -110 }, { tip, upper, -110 });
     for (float side : { -1.f, 1.f }) {
         g.rail({ side * tip, upper, -110 }, { side * base, upper, hangarFore });
@@ -174,7 +174,7 @@ inline void islandWalls(Geometry& g, float bottom, float top)
     for (float z = -30; z <= 4; z += 2)
         ports.stations.push_back(z);
     for (float z : { -31.f, 5.f })
-        g.quad(grey, { 9.5f, bottom, z }, { 14.5f, bottom, z }, { 14.5f, top, z }, { 9.5f, top, z });
+        g.quad({ grey, Finish::Plate }, { 9.5f, bottom, z }, { 14.5f, bottom, z }, { 14.5f, top, z }, { 9.5f, top, z });
     for (float x : { 9.5f, 14.5f })
         ports.plate(g, grey, { x, bottom, -31 }, { x, bottom, 5 }, top);
     for (float x : { 9.64f, 14.36f })
@@ -228,7 +228,7 @@ inline void island(Geometry& g, Passage& path)
     g.sign("COURAGEOUS", { 12, 2.24f, 5.025f }, .107f);
     g.sign("BRIDGE", { 9.47f, 2.55f, -12 }, .09f, { 0, 0, 1 });
     // The entrance at the head of the port stairs stays open.
-    g.box(steel, { 10.925f, bridge - floorThickness / 2, -26 }, { 8.15f, floorThickness, 12 });
+    g.box({ steel, Finish::Plate }, { 10.925f, bridge - floorThickness / 2, -26 }, { 8.15f, floorThickness, 12 });
     for (float x : { 6.85f, 15.f })
         g.box(grey, { x, bridge + .48f, -26 }, { .16f, .96f, 12 });
     g.box(grey, { 10.925f, bridge + .48f, -32 }, { 8.15f, .96f, .15f });
@@ -237,7 +237,7 @@ inline void island(Geometry& g, Passage& path)
     bridgeWindows(g, { 6.85f, sill, -32 }, { 15, sill, -32 });
     bridgeWindows(g, { 15, sill, -32 }, { 15, sill, -20 });
     g.box(grey, { 12.075f, bridge + 1.3f, -20 }, { 5.85f, 2.6f, .15f });
-    g.box(pale, { 10.925f, bridge + 2.65f, -26 }, { 8.6f, .3f, 12.7f });
+    g.box({ pale, Finish::Plate }, { 10.925f, bridge + 2.65f, -26 }, { 8.6f, .3f, 12.7f });
     g.box(steel, { 10.925f, bridge + 2.85f, -26 }, { 8.7f, .14f, 12.8f });
     g.rail({ 6.75f, bridge + 2.94f, -32 }, { 15.1f, bridge + 2.94f, -32 });
     // Telegraph faces and central helm.
@@ -293,8 +293,13 @@ inline void island(Geometry& g, Passage& path)
             float angle = j * glm::two_pi<float>() / 24;
             return Point(12 + 2.38f * std::cos(angle), y, -5 + .1f * y + 5.28f * std::sin(angle));
         };
+        auto radial = [](int j) {
+            float angle = j * glm::two_pi<float>() / 24;
+            return Point(std::cos(angle) / 2.38f, 0, std::sin(angle) / 5.28f);
+        };
         for (auto [bottom, top] : { std::pair(3.2f, 12.f), std::pair(12.f, 14.6f) })
-            g.quad(top == 12 ? grey : black, at(i, bottom), at(i + 1, bottom), at(i + 1, top), at(i, top));
+            g.curved({ top == 12 ? grey : black, Finish::Plate },
+                { at(i, bottom), at(i + 1, bottom), at(i + 1, top), at(i, top) }, radial(i), radial(i + 1));
         for (float y : { 4.f, 7.f, 10.f, 14.6f })
             g.tube(steel, at(i, y), at(i + 1, y), .072f, 5);
         g.triangle(black, at(i, 14.6f), at(i + 1, 14.6f), { 12, 14.3f, -3.54f });
@@ -318,29 +323,40 @@ inline void atlantic(Geometry& g)
             Point dir = point(j, 0, 1);
             return Point(0, water, 0) + dir * (extent / std::max(std::abs(dir.x), std::abs(dir.z)));
         };
-        g.gradient(rgb(0xe0e1d7), rgb(0x78a8c8), point(i, water, 1250), point(i + 1, water, 1250), point(i + 1, 410, 1250), point(i, 410, 1250));
-        g.gradient(rgb(0x78a8c8), rgb(0x2e618a), point(i, 410, 1250), point(i + 1, 410, 1250), point(i + 1, 1150, 550), point(i, 1150, 550));
+        // Both sky bands share the same texture coordinates at the join.
+        auto sky = [&](int j, float y, float r, Colour tint, float v) {
+            return Engine::Vertex { point(j, y, r), { 0, 1, 0 }, tint, 1, 1, { j / 32.f, v }, unsigned(Finish::Sky) };
+        };
+        auto horizon = [&](int j) { return sky(j, water, 1250, rgb(0xdde0d9), 0); };
+        auto middle = [&](int j) { return sky(j, 410, 1250, rgb(0x8caec6), .55f); };
+        auto high = [&](int j) { return sky(j, 1150, 550, rgb(0x2e618a), 1); };
+        g.patch({ horizon(i), horizon(i + 1), middle(i + 1), middle(i) });
+        g.patch({ middle(i), middle(i + 1), high(i + 1), high(i) });
         g.triangle(rgb(0x2e618a), point(i, 1150, 550), point(i + 1, 1150, 550), { 0, 1150, 0 }, 1);
-        g.gradient(rgb(0x295466), rgb(0xa4bcc1), edge(i), edge(i + 1), point(i + 1, water, 1250), point(i, water, 1250));
+        auto ocean = [&](int j, bool far) {
+            Point p = far ? point(j, water, 1250) : edge(j);
+            return Engine::Vertex { p, { 0, 1, 0 }, far ? rgb(0xb9c7c8) : rgb(0x647f8d), 1 };
+        };
+        g.patch({ ocean(i, false), ocean(i + 1, false), ocean(i + 1, true), ocean(i, true) });
     }
     // Deterministic short chop, fading into the distant water at the perimeter.
     auto ripple = [](float x, float z) {
         float wave = .09f * std::sin(z * 1.36f + .46f * x) + .06f * std::cos(x - z * 1.95f);
         return Point(x, water + wave * (1 - glm::smoothstep(230.f, extent, std::hypot(x, z))), z);
     };
-    auto sea = [](float x, float z) {
+    auto sea = [&](float x, float z) {
         float noise = std::sin(x * 71.718f + z * 89.381f) * 3745.63f;
-        float fade = glm::smoothstep(90.f, 245.f, std::hypot(x, z));
+        float fade = glm::smoothstep(135.f, 255.f, std::hypot(x, z));
         float crest = noise - std::floor(noise);
-        Colour tint = glm::mix(rgb(0x123849), rgb(0x528399), crest * crest);
-        return glm::mix(tint, rgb(0x295466), fade);
+        Colour tint = glm::mix(rgb(0x103241), rgb(0x244f5d), crest * crest);
+        Point p = ripple(x, z);
+        return Engine::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0x647f8d), fade),
+            glm::mix(.08f, 1.f, fade), 1, coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
     };
     for (float x = -extent; x < extent; x += 6) {
         for (float z = -extent; z < extent; z += 2) {
             // Let the ship shade the waves. Blend back to the fixed horizon colour offshore.
-            float unlit = glm::mix(.3f, 1.f, glm::smoothstep(155.f, 245.f, std::hypot(x + 3, z + 1)));
-            g.patch({ ripple(x, z), ripple(x + 6, z), ripple(x + 6, z + 2), ripple(x, z + 2) },
-                { sea(x, z), sea(x + 6, z), sea(x + 6, z + 2), sea(x, z + 2) }, unlit);
+            g.patch({ sea(x, z), sea(x + 6, z), sea(x + 6, z + 2), sea(x, z + 2) });
         }
     }
 }

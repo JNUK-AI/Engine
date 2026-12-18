@@ -14,11 +14,24 @@ Select an object, choose **Add component → Pulse**, then play. A project that 
 
 | Extension point | Contract |
 |---|---|
-| `addMesh(key, mesh)` | Supply a shared immutable triangle list with finite object-space positions and nonzero normals. Optional vertex RGB tint, unlit weight and opacity must be in [0, 1]. The defaults give an opaque, lit surface with white tint. The key appears in the creation palette and geometry selector |
+| `addMesh(key, mesh, details)` | Supply a shared immutable triangle list with finite object-space positions and nonzero normals. Optional vertex RGB tint, unlit weight and opacity must be in [0, 1]. The defaults give an opaque, lit surface with white tint. Detail maps are optional. The key appears in the creation palette and geometry selector |
 | `addBehaviour(key, defaults, callback, mouseMode)` | Each attachment gets its own copy of the callback. Named floats become inspector fields and are persisted in the project |
 | `addSystem(key, callback)` | Each session gets one copy of the callback. Registration order defines execution order. A system receives the whole runtime world before entity dispatch |
 
 Choose unique, stable keys and avoid the editor creation labels Empty, Camera and Point light. Persisted parameter names are part of the file contract. The loader supplies defaults for newly added settings and rejects unknown keys. A module should capture owned state by value. A shared pointer or reference captured in a callback shares its target across copies.
+
+## Material detail
+
+Pass a shared immutable [`DetailMaps`](../include/engine/World.h) as the third argument of `addMesh`. Each `DetailLayer` contains two square images of `size × size` RGBA bytes in row order starting at UV (0, 0). The renderer repeats each image, filters its mipmaps independently and uses up to 4× anisotropic filtering where available.
+
+| Image | RGB | Alpha |
+|---|---|---|
+| `colour` | Multiply the tinted display colour by RGB / 128 before lighting and clamp to 1 | Multiply the surface roughness by A / 255 |
+| `response` | R and G encode tangent and bitangent slopes as (channel − 128) / 128. B / 255 blends the surface metallic setting towards 1 | Multiply ambient visibility by A / 255 |
+
+Set `Vertex::uv` in repeats and give all three corners of a triangle the same `Vertex::detail`. Zero uses the original material. One selects the first layer. Degenerate UVs leave the lighting normal unchanged. Unlit surfaces use only the mapped colour. Opacity still comes from the vertices.
+
+The registry rejects nonfinite coordinates, inconsistent or missing layer indices and incomplete images. Use `Registry::surface` to resolve the mesh and its maps or `Registry::setMesh` to change geometry while keeping the material controls. A saved project needs only the existing mesh key. The [carrier extension](../projects/Courageous/Finishes.h) builds its tiles in memory.
 
 ## Translucent meshes
 

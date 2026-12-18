@@ -58,6 +58,8 @@ The carrier has a starboard island, transverse arresting wires, two catapult tra
 
 ## Development
 
+The [ship finishes](Finishes.h) are generated once per process and shared by the assemblies. The flight deck uses staggered boards with grain, plugs and wear along the landing path. Painted steel has plate joints, rivets and streaks. Furniture, brass fittings and fabric have separate finishes. The cloud cover and short waves are static. These details are illustrative. They use the engine's [material maps](../../docs/Extensions.md#material-detail) and require no external texture files.
+
 The shared renderer casts sunlight shadows from the Swordfish, island and hull onto the deck and nearby waves. The [Atlantic mesh](Exterior.h) fades the water back to its authored colour offshore and keeps the sky unlit. Glass in the bridge and portholes admits sunlight. Below decks, screen-space ambient occlusion shades visible corners around the beams, bunks and stairs. Each of the eight local lamps casts its own shadows, so bulkheads block light between rooms and furniture shades the deck. The shadow maps stay cached while you walk.
 
 The eight working light sources sit at the mouths of [ceiling fittings](Geometry.h), 10 cm below the supporting deck or beam. A steel housing blocks upward light and the warm white diffuser faces the room. The other illuminated fittings are decorative. When moving a working lamp, keep its position in [Courageous.world](Courageous.world) aligned with the fitting in [Decks.h](Decks.h) or [Exterior.h](Exterior.h).

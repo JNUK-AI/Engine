@@ -297,6 +297,39 @@ TEST(SimulationChecks, EqualElapsedTimeAtDifferentDisplayRates)
     }
 }
 
+/// @brief Validate shared detail maps before publishing a registry key.
+/// @details Reject mismatched channels, missing layers and invalid UVs. Switching back to a
+/// plain mesh must drop the maps while preserving material edits.
+TEST(Modules, ValidatesDetailMapsBeforeRegistration)
+{
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 2;
+    maps->layers.resize(1);
+    maps->layers[0].colour.resize(4);
+    for (Vertex& v : *mesh)
+        v.detail = 1;
+    EXPECT_THROW(registry.addMesh("Mapped", mesh), std::invalid_argument);
+    EXPECT_THROW(registry.addMesh("Mapped", mesh, maps), std::invalid_argument);
+    maps->layers[0].response.resize(4);
+    mesh->front().detail = 2;
+    EXPECT_THROW(registry.addMesh("Mapped", mesh, maps), std::invalid_argument);
+    mesh->front().detail = 0;
+    EXPECT_THROW(registry.addMesh("Mapped", mesh, maps), std::invalid_argument);
+    mesh->front().detail = 1;
+    mesh->front().uv.x = std::numeric_limits<float>::infinity();
+    EXPECT_THROW(registry.addMesh("Mapped", mesh, maps), std::invalid_argument);
+    mesh->front().uv.x = -3;
+    registry.addMesh("Mapped", mesh, maps);
+    Surface material = registry.surface("Mapped");
+    EXPECT_EQ(material.details, maps);
+    material.roughness = .4f;
+    registry.setMesh(material, "Cube");
+    EXPECT_FALSE(material.details);
+    EXPECT_EQ(material.roughness, .4f);
+}
+
 /// @brief Reject malformed vertex colours.
 /// @details Exercises invalid tint and lighting inputs at mesh registration.
 TEST(Modules, RejectsInvalidVertexPaint)

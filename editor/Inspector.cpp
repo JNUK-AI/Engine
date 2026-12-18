@@ -146,11 +146,8 @@ void Editor::material(Surface& surface)
     std::string name = surface.source.empty() ? surface.key : surface.source.filename().string();
     if (UI::BeginCombo("Geometry", name.c_str())) {
         for (auto& [key, mesh] : m_registry.meshes()) {
-            if (UI::Selectable(key.c_str(), key == surface.key)) {
-                surface.key = key;
-                surface.source.clear();
-                surface.mesh = mesh;
-            }
+            if (UI::Selectable(key.c_str(), key == surface.key))
+                m_registry.setMesh(surface, key);
         }
         UI::EndCombo();
     }
