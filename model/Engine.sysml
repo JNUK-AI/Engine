@@ -454,6 +454,14 @@ package EngineDesign {
                under gravity in fixed ticks and stop on the supporting floor. */
     }
 
+    requirement <R27> walkerJump {
+        subject system : Engine;
+        doc /* Accept one positive finite launch speed per grounded interval.
+               Integrate ascent and descent at 9.81 metres per second squared.
+               Stop ascent at a supplied clearance limit, reject airborne
+               relaunch and restore grounded state on contact with support. */
+    }
+
     requirement <R12> modelProtocol {
         subject system : Engine;
         doc /* Opt-in stdio JSON-RPC shall negotiate MCP, advertise schemas, ignore
@@ -516,6 +524,7 @@ package EngineDesign {
     assert satisfy surfaceClearance by player;
     assert satisfy doorAndLift by player;
     assert satisfy walkerDynamics by player;
+    assert satisfy walkerJump by player;
     assert satisfy hierarchy by editor;
     assert satisfy edits by editor;
     assert satisfy modules by editor;
@@ -623,6 +632,11 @@ package EngineDesign {
                intermediate starts, passenger clearance, shaft protection and disconnected
                legs. */
         objective { verify doorAndLift; }
+    }
+    verification def WalkerJump {
+        subject sut : Engine;
+        doc /* Check invalid launches, apex, head contact, landing and recovery. */
+        objective { verify walkerJump; }
     }
     verification def WalkerDynamics {
         subject sut : Engine;

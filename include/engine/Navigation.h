@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -48,16 +49,29 @@ glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body,
 /// @details Keep one per character. Reset to a fresh value after teleportation.
 class WalkerFall {
 public:
-    /// @brief Integrate one fixed tick of descent at 9.81 metres per second squared.
+    /// @brief Begin an upward arc from confirmed support.
+    /// @details Call on a press edge after checking the current floor.
+    /// @param velocity Positive finite launch speed in metres per second.
+    /// @return False without changing state for invalid or airborne launches.
+    bool jump(float velocity);
+
+    /// @brief Query whether vertical travel is active.
+    /// @details Remains true at the apex and after overhead contact until landing.
+    /// @return True between launch or support loss and touchdown.
+    bool airborne() const { return inAir; }
+
+    /// @brief Integrate one fixed tick of vertical movement at 9.81 metres per second squared.
     /// @details Grounded steps down within the snap distance follow the floor.
     /// The caller checks permitted upward steps before advancing.
     /// @param feet Current foot elevation in metres.
     /// @param support Target floor elevation in metres.
     /// @param snap Maximum grounded step down in metres.
-    /// @return New foot elevation, clamped on landing.
-    float advance(float feet, float support, float snap);
+    /// @param limit Highest foot elevation in metres after allowing for body height.
+    /// @return New foot elevation, clamped on landing or head contact.
+    float advance(float feet, float support, float snap, float limit = std::numeric_limits<float>::infinity());
 
 private:
+    bool inAir = false; ///< Suppresses ground snap during a jump or fall.
     float speed = 0; ///< Downward speed in metres per second.
 };
 

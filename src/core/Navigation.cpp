@@ -98,13 +98,29 @@ glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body,
     return position;
 }
 
-float WalkerFall::advance(float feet, float support, float snap)
+bool WalkerFall::jump(float velocity)
+{
+    if (inAir || !std::isfinite(velocity) || velocity <= 0)
+        return false;
+    speed = -velocity;
+    inAir = true;
+    return true;
+}
+
+float WalkerFall::advance(float feet, float support, float snap, float limit)
 {
     constexpr float dt = float(Step::seconds);
     float next = feet - (speed + 4.905f * dt) * dt;
-    if (next <= support || (speed == 0 && feet - support <= snap)) {
+    if (next <= support || (!inAir && feet - support <= snap)) {
+        inAir = false;
         speed = 0;
         return support;
+    }
+    inAir = true;
+    if (next >= limit) {
+        speed = 0;
+        inAir = limit > support;
+        return std::max(support, limit);
     }
     speed += 9.81f * dt;
     return next;

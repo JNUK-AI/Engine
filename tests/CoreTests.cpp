@@ -1318,3 +1318,30 @@ TEST(WalkerDynamics, WalkerGravity)
     fall = { };
     EXPECT_GT(fall.advance(2, 0, .16f), 1.99f);
 }
+
+/// @brief Exercise a ballistic jump with an optional overhead limit.
+/// @details Reject repeat launches through the apex and recover on touchdown.
+TEST(WalkerJump, ArcAndHeadroom)
+{
+    WalkerFall motion;
+    EXPECT_FALSE(motion.jump(-1));
+    EXPECT_FALSE(motion.jump(std::numeric_limits<float>::infinity()));
+    ASSERT_TRUE(motion.jump(3.6f));
+    float feet = 10;
+    for (int i = 0; i < 22; ++i)
+        feet = motion.advance(feet, 10, .16f);
+    EXPECT_NEAR(feet, 10.66055f, .001f);
+    EXPECT_TRUE(motion.airborne());
+    EXPECT_FALSE(motion.jump(3.6f));
+    for (int i = 0; i < 23; ++i)
+        feet = motion.advance(feet, 10, .16f);
+    EXPECT_EQ(feet, 10);
+    EXPECT_FALSE(motion.airborne());
+    ASSERT_TRUE(motion.jump(3.6f));
+    EXPECT_EQ(motion.advance(10, 10, .16f, 10.02f), 10.02f);
+    EXPECT_LT(motion.advance(10.02f, 10, .16f), 10.02f);
+    EXPECT_FALSE(motion.jump(3.6f));
+    motion = { };
+    motion.advance(10, 8, .16f);
+    EXPECT_FALSE(motion.jump(3.6f));
+}
