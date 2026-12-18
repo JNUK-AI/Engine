@@ -296,6 +296,9 @@ package EngineDesign {
                A positive shore depth on translucent water shall fade its
                coverage against nearby opaque geometry in metres, preserving
                full coverage in deep water. Zero disables the fade.
+               Optional whitewater shall churn shallow contacts and form
+               animated downstream eddies behind up to eight circular
+               obstacles. Reverse wakes with current and fade at slack flow.
                Zero opacity shall leave colour, depth and picking unchanged.
                Defaults shall preserve the opaque lit material.
                Filter mapped colour, relief, roughness and metal response across
@@ -638,6 +641,8 @@ package EngineDesign {
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour, invalid layer indices,
                shore depth rejection and shallow versus deep coverage.
+               Compare whitewater at shore, in deep water and behind a
+               circular obstacle before and after reversing current.
                Verify reflected panorama colour and layer isolation with fixed geometry.
                Compare colour and picking for millimetre-separated surfaces at
                large world offsets across multisample settings.

@@ -1794,4 +1794,24 @@ TEST(Raster, ShoreDepth)
     maps->shoreDepth = 0;
     frame.draws[1].surface.details = maps;
     EXPECT_EQ(sample(.04f), deep);
+    maps = std::make_shared<DetailMaps>(*maps);
+    maps->shoreDepth = 1;
+    Surface& water = frame.draws[1].surface;
+    water.details = maps;
+    auto green = [&](float gap) {
+        sample(gap);
+        return renderer.pixel(32, 32).g;
+    };
+    int still = green(.55f);
+    Whitewater& flow = water.whitewater.emplace();
+    flow.velocity = { 1, 0 };
+    EXPECT_GT(green(.55f), still + 4);
+    EXPECT_LT(green(2), 5);
+    flow.obstacles[0] = { -4, 0, 2 };
+    int wake = green(2);
+    EXPECT_GT(wake, 6);
+    flow.velocity.x = -1;
+    EXPECT_LT(green(2), wake);
+    flow.velocity.x = 0;
+    EXPECT_LT(green(2), 5);
 }

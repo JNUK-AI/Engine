@@ -255,6 +255,7 @@ uniform uint waterLayer;
 uniform vec3 swell, chop;
 uniform float diffuseFill;
 uniform float shoreDepth;
+uniform vec3 current, breakers[8];
 uniform bool hasSolids;
 uniform float panoramaSlice;
 uniform bool hasDetails;
@@ -531,6 +532,55 @@ float weatherNoise(vec2 p)
     float b = mix(cloudHash(cell + vec2(0,1)), cloudHash(cell + vec2(1)), f.x);
     return mix(a,b,f.y);
 }
+/// @brief Compute surface disturbance around banks and circular obstructions.
+/// @details Alternate signed vortices along a widening wake, using radius
+/// units for distance. Advect foam filaments with the water material.
+/// @param shore Fractional turbulence from shallow solid contact.
+/// @return Horizontal normal perturbation and foam fraction.
+vec3 whiteWater(float shore)
+{
+    float speed = length(current.xy);
+    float energy = smoothstep(.0,.75,speed)*(1.0-smoothstep(95.0,180.0,distance(eye,world)));
+    if (energy <= 0.0) return vec3(0);
+    vec2 along = current.xy/speed;
+    vec2 across = vec2(-along.y,along.x);
+    float phase = current.z;
+    vec2 foamUV = coordinates*24.0;
+    vec2 swirl = vec2(0);
+    float strength = shore*.68;
+    for (int i = 0; i < 8; ++i) {
+        vec3 obstacle = breakers[i];
+        if (obstacle.z <= 0.0) continue;
+        vec2 offset = (world.xz-obstacle.xy)/obstacle.z;
+        float r = length(offset);
+        if (r > 11.0) continue;
+        float x = dot(offset,along), y = dot(offset,across);
+        float collar = 1.0-smoothstep(.92,1.49,r);
+        float wave = 1.8*x-phase;
+        float wake = smoothstep(.2,1.25,x)*(1.0-smoothstep(2.0,10.0,x));
+        float side = y-.53*sin(wave);
+        wake *= 1.0-smoothstep(.35,1.6+.09*x,abs(side));
+        strength = max(strength,max(collar,.85*wake));
+        // Counter-rotate alternating cores shed from the two sides.
+        vec2 core = vec2(sin(wave),y-.65*cos(wave));
+        float rotation = 2.9*cos(wave)*exp(-dot(core,core))*wake;
+        vec2 curl = mat2(cos(rotation),sin(rotation),-sin(rotation),cos(rotation))*core-core;
+        swirl += curl + collar*vec2(-y,x)*.35;
+    }
+    if (strength <= 0.0) return vec3(0);
+    vec2 p = foamUV + 1.55*swirl;
+    vec2 turn = vec2(cos(phase),sin(phase));
+    vec2 cell = floor(p*.57);
+    vec2 local = fract(p*.57)-.5;
+    float spin = (weatherNoise(cell)-.5)*5.0*sin(phase+dot(cell,vec2(1.7,2.3)));
+    p += shore*vec2(-local.y,local.x)*spin*(1.0-smoothstep(.0,.5,length(local)));
+    float streak = weatherNoise(p*vec2(1.4,3.2)+.35*turn);
+    float fleck = weatherNoise(p*8.0+streak*2.0-turn);
+    float lace = smoothstep(.54,.72,.6*streak+.4*fleck);
+    vec2 rough = vec2(streak,fleck)-.5;
+    float foam = min(1.0,energy*.13 + sqrt(energy)*.87*lace);
+    return strength*vec3(energy*(.28*rough+.14*swirl),foam);
+}
 /// @brief Scatter rain impacts over a wet surface.
 /// @details Randomise the centre and timing within each 24 cm cell. A brief
 /// splash gives way to two expanding rings on pooled water. Suppress
@@ -688,6 +738,7 @@ void main()
                 pigment = clouds(normalize(ray), pigment);
         }
     }
+    float shore = 0.0;
     float alpha = coverage;
     if (translucent && water && shoreDepth > 0.0 && hasSolids) {
         // Convert view-space Z separation to metres along the surface normal.
@@ -695,9 +746,16 @@ void main()
         if (bed > 0.0) {
             float depth = 1.0 / gl_FragCoord.w;
             float gap = max(0.0,bed-depth)*abs(dot(eye-world,normalize(direction)))/depth;
+            shore = 1.0-smoothstep(.36,1.5,gap/shoreDepth);
             alpha *= smoothstep(0.0,shoreDepth,gap);
             if (alpha <= 0.0) discard;
         }
+    }
+    vec3 churn = vec3(0);
+    if (water && translucent && dot(current.xy,current.xy) > 0.0) {
+        churn = whiteWater(shore);
+        pigment = mix(pigment,vec3(.89,.93,.90),churn.z);
+        matte = mix(matte,.78,churn.z);
     }
     if (paint.a >= 1.0 && id != selected) {
         color = vec4(rainfall(pigment), alpha);
@@ -706,6 +764,7 @@ void main()
     vec3 n = normalize(direction);
     vec3 v = normalize(eye - world);
     if (dot(n,v) < 0.0) n = -n;
+    n = normalize(n + vec3(churn.x,0,churn.y));
     vec3 geometric = n;
     vec3 base = pow(pigment, vec3(2.2));
     float depth = 1.0 / gl_FragCoord.w;

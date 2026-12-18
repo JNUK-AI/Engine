@@ -1065,6 +1065,13 @@ struct Renderer::Impl {
         material.set("model", item.model);
         material.set("albedo", item.surface.color);
         material.set("swell", item.surface.swell);
+        glm::vec3 current(0);
+        if (item.surface.whitewater) {
+            const Whitewater& flow = *item.surface.whitewater;
+            current = glm::vec3(flow.velocity, flow.phase);
+            glUniform3fv(material.location("breakers[0]"), flow.obstacles.size(), glm::value_ptr(flow.obstacles.front()));
+        }
+        material.set("current", current);
         material.set("chop", item.surface.chop);
         glUniform2fv(material.location("amplitudes"), 1, glm::value_ptr(item.surface.amplitudes));
         glUniform2fv(material.location("drift"), 1, glm::value_ptr(item.surface.drift));

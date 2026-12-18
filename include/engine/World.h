@@ -169,6 +169,20 @@ struct Weather {
     bool operator==(const Weather& other) const = default;
 };
 
+/// @brief Drive shallow foam and wakes on a runtime water surface.
+/// @details Positions use world XZ metres. A nonpositive radius disables a slot.
+struct Whitewater {
+    glm::vec2 velocity { 0 }; ///< World XZ current in metres per second.
+    float phase { 0 }; ///< Periodic eddy animation angle in radians.
+    std::array<glm::vec3, 8> obstacles { }; ///< X, Z and radius in metres.
+
+    /// @brief Compare the current and every obstruction.
+    /// @details Exact equality for runtime snapshots.
+    /// @param other Snapshot to compare.
+    /// @return True if the settings match.
+    bool operator==(const Whitewater& other) const = default;
+};
+
 /// @brief Pair geometry with its material.
 /// @details The registry key or absolute OBJ path identifies the source for persistence.
 struct Surface {
@@ -193,6 +207,7 @@ struct Surface {
     glm::vec3 chop { 0 };
     /// Runtime vertical amplitudes in metres, attenuated by the unlit weight.
     glm::vec2 amplitudes { 0 };
+    std::optional<Whitewater> whitewater; ///< Runtime foam and wakes on translucent water.
     /// Runtime offset in repeating texture coordinates for translucent vertices and procedural sky clouds.
     glm::vec2 drift { 0 };
     std::shared_ptr<const RainField> rainField { }; ///< Optional local weather snapshot on the sky.
