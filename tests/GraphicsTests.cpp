@@ -47,6 +47,10 @@ TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
     }
     // Move a straight edge through one pixel. Its red fraction must be an
     // integral number of samples, even when the driver rounds storage up.
+    Mesh unlit = frame.draws.front().surface.mesh;
+    auto lit = std::make_shared<std::vector<Vertex>>(*unlit);
+    for (Vertex& vertex : *lit)
+        vertex.unlit = 0;
     for (int requested : { 2, 8, 4 }) {
         SCOPED_TRACE(requested);
         renderer.setSamples(requested);
@@ -54,7 +58,7 @@ TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
         EXPECT_EQ(count, std::min(requested, renderer.maxSamples()));
         EXPECT_THROW(renderer.setSamples(3), std::invalid_argument);
         EXPECT_EQ(renderer.samples(), count);
-        int partial = 0;
+        bool partial = false;
         for (int offset = -8; offset <= 8; ++offset) {
             frame.draws.front().model[3].x = 4.f * offset / (16 * 65);
             renderer.render(frame, 65, 65);
@@ -63,11 +67,22 @@ TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
             EXPECT_NEAR(edge.r, 255.f * covered / count, 1);
             EXPECT_NEAR(edge.r + edge.b, 255, 1);
             EXPECT_EQ(renderer.pick(32, 32), covered ? front : back);
-            if (covered > 0 && covered < count)
-                ++partial;
+            if (covered > 0 && covered < count && !partial) {
+                // Lighting must preserve the first thin hit and the blue
+                // backing visible through the remaining samples.
+                frame.draws.front().surface.mesh = lit;
+                renderer.render(frame, 65, 65);
+                glm::u8vec4 shaded = renderer.pixel(32, 32);
+                EXPECT_GT(shaded.r, 0);
+                EXPECT_GE(shaded.b, edge.b);
+                EXPECT_EQ(renderer.pick(32, 32), front);
+                EXPECT_EQ(renderer.pick(33, 32), back);
+                frame.draws.front().surface.mesh = unlit;
+                partial = true;
+            }
         }
         if (count > 1) {
-            EXPECT_GT(partial, 0);
+            EXPECT_TRUE(partial);
         }
     }
     frame.draws.front().model[3].x = 0;

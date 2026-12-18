@@ -271,6 +271,8 @@ package EngineDesign {
                Average sample colours and pick the nearest covered sample's ID
                without averaging IDs. Preserve these rules across resizes and
                sample changes, including partial coverage against the grid.
+               Where the shader can read the full sample mask in one word,
+               skip lighting for fragments with no covered samples.
                Interpolate registered vertex RGB multipliers, unlit weights and
                opacity. Blend translucent layers back to front over opaque geometry.
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
@@ -508,7 +510,9 @@ package EngineDesign {
                leaving a view clears the old shadow, including at cube seams.
                Measure fractional coverage at the default and selected sample
                counts. Check nearest IDs at mixed edges, misses, invalid settings,
-               resizes and changes of sample count at a fixed size. */
+               resizes and changes of sample count at a fixed size. Compare
+               frame times, resolved colours and IDs with and without the
+               empty-mask check on a detailed scene. */
         objective { verify raster; }
     }
     verification def Interaction {

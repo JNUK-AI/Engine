@@ -1,5 +1,21 @@
 # Verification record
 
+## Flight deck lighting under MSAA
+
+On Mesa llvmpipe 26.2.8, the 4× slowdown came from shading the scene. At 4× the geometry pass reported 2.28 million fragment shader invocations, fewer than the 2.41 million at 8×. Replacing lighting with flat colour restored the expected order ([148 ms at 4×](../build/flight/simple-4.log) and [161 ms at 8×](../build/flight/simple-8.log)). A [control shader](../build/flight/impossible-4.log) read the incoming sample mask but never skipped lighting. Its median frame took 752 ms at 4×. [Skipping empty masks](../build/flight/mask-4.log) reduced that to 331 ms with the same invocation and passing sample counts. These probes isolate wasted work on uncovered pixels. They do not establish why this driver penalizes 4× more heavily.
+
+The [R08 release probe](../build/flight/check.cpp) used the Courageous starting camera at 1440 × 900 with all eight lamps. Each setting had one warm-up and nine timed frames synchronized with `glFinish`, excluding readback and presentation. The [first baseline](../build/flight/before.log) used `d92219b`, followed by the [optimized renderer](../build/flight/after.log). A second run reversed both the sample order and the build order ([optimized](../build/flight/new.log), [baseline](../build/flight/old.log)). These are combined medians over 18 frames per setting on the software renderer. No physical GPU was available.
+
+| MSAA | Before | After | Frame time reduction |
+|---|---:|---:|---:|
+| 2× | 735.7 ms | 329.9 ms | 55.2% |
+| 4× default | 748.4 ms | 357.1 ms | 52.3% |
+| 8× | 423.6 ms | 370.5 ms | 12.5% |
+
+At each setting the probe captured the starting view and two further views, shifting the eye by 15 cm and the target by 18 cm along X per step. Every [RGBA and 32-bit entity ID buffer](../build/flight/results.log) matched byte for byte across builds and repetitions. The [edge regression](../tests/GraphicsTests.cpp) also checks that lighting preserves the first partially covered hit and the exposed background. Only the local diagnostic asserts timing order.
+
+All 94 tests passed in [headless dev](../build/flight/headless.log), [Courageous release](../build/flight/courageous.log) and [Clang ASan, LSan and UBSan](../build/flight/sanitize.xml) runs. All 13 raster tests passed with Mesa restricted to [OpenGL 3.3 and GLSL 330](../build/flight/gl33.log) and again with [`GL_ARB_gpu_shader5` disabled](../build/flight/fallback.log). Source checks, formatting and Doxygen passed.
+
 ## Multisample anti-aliasing
 
 The [R08 edge test](../tests/GraphicsTests.cpp) initially [missed a partially covered foreground](../build/msaa/red.xml) and returned the background object's ID. A [second failure](../build/msaa/opacity-red.xml) exposed an opacity gradient that reached zero at the pixel centre. Centroid interpolation now keeps the sample inside the covered triangle. Tests move an edge across one pixel, switch settings without a resize, resize the target, reverse the drawing order and reject invalid sample counts. They check fractional colours and exact 32-bit IDs, including over the grid.

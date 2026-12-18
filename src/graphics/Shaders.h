@@ -205,6 +205,9 @@ void main()
 
 /// Shadowed sunlight, ambient sky fill and up to eight point lights in linear space.
 constexpr const char* meshFragment = R"glsl(#version 330 core
+#ifdef GL_ARB_gpu_shader5
+#extension GL_ARB_gpu_shader5 : enable
+#endif
 centroid in vec4 paint;
 centroid in float coverage;
 centroid in vec3 world;
@@ -362,6 +365,11 @@ vec3 shade(vec3 n, vec3 v, vec3 l, vec3 base)
 /// @details Discard empty coverage and mix the lit, reflective and unlit contributions before blending.
 void main()
 {
+#ifdef GL_ARB_gpu_shader5
+    // Edge quads can include lanes with no samples. Skip their lighting
+    // only when the first mask word describes every sample.
+    if (gl_SampleMaskIn.length() == 1 && gl_SampleMaskIn[0] == 0) return;
+#endif
     if (coverage <= 0.0) discard;
     identity = id;
     vec3 pigment = albedo * paint.rgb;
