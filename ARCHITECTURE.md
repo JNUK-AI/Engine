@@ -26,7 +26,7 @@ flowchart TD
 
 | Boundary | Responsibility and entry points |
 |---|---|
-| `Engine::Core` | [World and components](include/engine/World.h), [document history](include/engine/Document.h), [simulation](include/engine/Simulation.h), [project files](include/engine/Project.h) and [frame extraction](include/engine/Frame.h). Uses GLM for maths and yaml-cpp for persistence. |
+| `Engine::Core` | [World and components](include/engine/World.h), [document history](include/engine/Document.h), [simulation](include/engine/Simulation.h), [motion and tracking](include/engine/Motion.h), [project files](include/engine/Project.h) and [frame extraction](include/engine/Frame.h). Uses GLM for maths and yaml-cpp for persistence. |
 | `Engine::Graphics` | [Renderer](src/graphics/Renderer.cpp) and [shaders](src/graphics/Shaders.cpp). Converts a frame into OpenGL colour, depth and picking data. |
 | `engine_desktop` | [Desktop](src/desktop/Desktop.cpp) owns the SDL window and GL context, samples movement and swaps buffers. |
 | `project_module` | [Project registration](extensions/Project.cpp) installs the same compiled behaviours and optional extension in both hosts. |

@@ -37,6 +37,16 @@ registry.addMesh("Stool", stool.release());
 
 `append` copies the source. `release` transfers the assembled vertices and empties the builder. To project textures onto primitives, supply a paint type with the same constructor and vertex method as `MeshPaint`. [Courageous geometry](../projects/Courageous/Geometry.cpp) shows how to extend the builder with project-specific fittings.
 
+## Animate a route and a release
+
+Keep an [Engine::Sequence](../include/engine/Motion.h) in the world system and call `advance()` once per active fixed step. Use `crossed(seconds)` for a one-time cue and `ramp(start, end)` for a smooth transition. Call `reset()` to replay from the start.
+
+Pass a span of `FlightLeg` values to `sampleFlight`. The path starts at rest facing −Z. Each straight leg reaches its requested speed with constant acceleration. A turn keeps the entry speed and takes a signed angle in degrees. Add altitude changes with `FlightSample::climb` before calling `pose()` so the velocity includes the climb rate. Set pitch independently. Apply a `TrackingShot` to a root camera using a world-space sample. Save the camera pose and lens before the shot if the project needs to restore them.
+
+At the release cue, pass the attached entity and its world velocity to `Payload::release`. A successful release makes the object a root. Reacquire entity references after changing parents. Call `Payload::update` with seconds since release, a water elevation callback, an initially disabled root effect and the water velocity. It reports contact once, hides the object and animates the effect. Use `MeshBuilder::splash` to build the spray and `waterHeight` to sample a wave plane. The project supplies material attenuation and decides when to reattach the object.
+
+The [Courageous flight](../projects/Courageous/Sortie.cpp) uses a deck-relative world, so the route and inherited velocity share the same frame. It sets the camera offsets, flight timings and rearming cues in the project.
+
 ## Compose a walking character
 
 Keep one [FollowCamera and Biped](../include/engine/Character.h) per walker in a world system. Create the figure once with body, arm and leg surfaces. Model the body relative to the feet and each limb relative to its joint. For articulated motion, pass upper arms and thighs as the limbs to `create`, then call `articulate` with forearm, shin and shoe surfaces. Place their origins at the elbow, knee and ankle respectively. Match the segment lengths to the meshes and place the sole at local Y equal to `-ankleHeight`. For stairs, pass the active `StairFlight` to `pose` while approaching, crossing and leaving the flight. Use `supports` with enough approach distance for the next footfall. Each foot then follows its own tread while the eye follows the incline. Keep the level stride until the step onto the first tread. Normal strides resume at the exit landing even while the trailing shoe still needs stair clearance. Without a flight, both feet share a horizontal support plane. Reacquire the camera by ID after creating entities.

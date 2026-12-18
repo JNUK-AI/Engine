@@ -348,6 +348,11 @@ package EngineDesign {
                Removed entities shall receive no subsequent updates. Deliver six numbered
                action presses once on the next fixed tick, including short frames.
                Share runtime aperture fractions with behaviours after system updates.
+               Provide fixed-step animation cues, eased transitions, continuous
+               straight and banked flight legs with climb rates and level tracking cameras.
+               Released objects shall preserve their world pose, inherit velocity
+               and fall independently under gravity. Water entry shall trigger
+               one drifting splash on a moving wave surface.
                Provide reusable heading-relative walking, articulated biped motion and
                a switchable follow camera that preserves the walker pose when obstructed.
                Report the landing position once per completed jointed step.
@@ -496,6 +501,9 @@ package EngineDesign {
     }
     verification def WorldSystems {
         subject sut : Engine;
+        doc /* Check cue boundaries and restart, path tangency, climb rates and banking,
+               tracking offsets, independent payload motion, rejected releases,
+               wave height, splash contact, drift and expiry. */
         doc /* Check walking direction, opposing limb motion and camera restoration
                across held input and obstruction. Measure joint flexion, planted feet
                and single-tick landing reports during forward, reverse and lateral strides at different headings.

@@ -1,6 +1,7 @@
 #include <engine/Character.h>
 #include <engine/Document.h>
 #include <engine/MeshBuilder.h>
+#include <engine/Motion.h>
 #include <engine/Navigation.h>
 #include <engine/Simulation.h>
 #include <gtest/gtest.h>
@@ -1131,4 +1132,100 @@ TEST(WorldSystems, BipedPivot)
     }
     EXPECT_GE(steps[0], 3);
     EXPECT_GE(steps[1], 3);
+}
+
+/// @brief Verify sequence timing and flight sampling independently of any project.
+/// @details Cross a cue between steps, restart, then join a straight leg to a banked left turn.
+TEST(WorldSystems, MotionSequence)
+{
+    Sequence sequence;
+    sequence.advance();
+    EXPECT_TRUE(sequence.crossed(.01f));
+    sequence.advance();
+    EXPECT_FALSE(sequence.crossed(.01f));
+    EXPECT_NEAR(sequence.ramp(0, .1f), 7.f / 27, .0001f);
+    sequence.reset();
+    EXPECT_EQ(sequence.seconds(), 0);
+    EXPECT_FALSE(sequence.crossed(.01f));
+    const FlightLeg path[] = { { 2, 10 }, { 2, 10, 180, 30, .5f }, { 1, 0 } };
+    FlightSample entry = sampleFlight({ }, path, 2);
+    EXPECT_NEAR(entry.position.z, -10, .001f);
+    EXPECT_NEAR(entry.velocity.z, -10, .001f);
+    FlightSample middle = sampleFlight({ }, path, 3);
+    EXPECT_NEAR(middle.velocity.x, -10, .001f);
+    EXPECT_NEAR(middle.pose().matrix()[0].y, .5f, .001f);
+    middle.climb(3, 2, 4, 8);
+    EXPECT_FLOAT_EQ(middle.position.y, 4);
+    EXPECT_FLOAT_EQ(middle.velocity.y, 6);
+    middle.pitch = 15;
+    EXPECT_NEAR(-middle.pose().matrix()[2].y, std::sin(glm::radians(15.f)), .0001f);
+    FlightSample end = sampleFlight({ }, path, 6);
+    end.climb(6, 2, 4, 8);
+    EXPECT_FLOAT_EQ(end.position.y, 8);
+    EXPECT_THROW(end.climb(6, 2, 2, 1), std::invalid_argument);
+    EXPECT_NEAR(end.position.z, -5, .001f);
+    EXPECT_NEAR(end.position.x, -40 / glm::pi<float>(), .001f);
+    EXPECT_NEAR(glm::length(end.velocity), 0, .001f);
+    const FlightLeg invalid[] = { { 0, 1 } };
+    EXPECT_THROW(sampleFlight({ }, invalid, 1), std::invalid_argument);
+    Entity view;
+    TrackingShot shot { { 0, 2, 5 }, { 0, 2, 0 } };
+    EXPECT_FALSE(shot.apply(view, middle));
+    view.camera.emplace();
+    ASSERT_TRUE(shot.apply(view, middle));
+    EXPECT_NEAR(view.transform.position.x, middle.position.x + 5, .001f);
+    EXPECT_NEAR(view.camera->viewRotation[2].x, 1, .001f);
+    EXPECT_NEAR(view.camera->viewRotation[1].y, 1, .001f);
+    shot.target = shot.eye;
+    EXPECT_FALSE(shot.apply(view, middle));
+}
+
+/// @brief Release a child under a rotated parent and follow water entry.
+/// @details Check failed release, inherited velocity, gravity, a single contact and splash expiry.
+TEST(WorldSystems, MotionRelease)
+{
+    World world;
+    Id parent = world.create("Carrier");
+    Id child = world.create("Load");
+    world.reparent(child, parent);
+    world.at(parent).transform.rotation.y = 90;
+    world.at(parent).transform.position.y = 4;
+    world.at(child).transform.position.z = 2;
+    Payload load;
+    world.at(parent).transform.scale.x = 2;
+    world.at(child).transform.rotation.y = 45;
+    EXPECT_FALSE(load.release(world, child, { }));
+    ASSERT_EQ(world.parent(child), parent);
+    world.at(child).transform.rotation.y = 0;
+    glm::mat4 before = world.matrix(child);
+    EXPECT_FALSE(load.release(world, parent, { }));
+    ASSERT_TRUE(load.release(world, child, { 3, 0, 0 }));
+    EXPECT_FALSE(load.release(world, child, { }));
+    EXPECT_EQ(world.parent(child), 0u);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_LT(glm::distance(before[i], world.matrix(child)[i]), .0001f);
+    world.at(parent).transform.position.x = 90;
+    Entity spray;
+    spray.enabled = false;
+    auto height = [](glm::vec3) { return 0.f; };
+    EXPECT_FALSE(load.update(world, .5f, height, spray, { 0, 0, 2 }));
+    EXPECT_NEAR(world.at(child).transform.position.x, 3.5f, .001f);
+    EXPECT_NEAR(world.at(child).transform.position.y, 4 - 9.81f / 8, .001f);
+    EXPECT_TRUE(load.update(world, 1, height, spray, { 0, 0, 2 }));
+    EXPECT_FALSE(world.visible(child));
+    EXPECT_TRUE(spray.enabled);
+    EXPECT_EQ(spray.transform.position.y, 0);
+    EXPECT_FALSE(load.update(world, 1.5f, height, spray, { 0, 0, 2 }));
+    EXPECT_NEAR(spray.transform.position.z, 1, .001f);
+    EXPECT_FALSE(load.update(world, 4, height, spray, { 0, 0, 2 }));
+    EXPECT_FALSE(spray.enabled);
+    Surface waves;
+    waves.swell.z = glm::half_pi<float>();
+    waves.amplitudes.x = 2;
+    Transform sea;
+    sea.position.y = 3;
+    EXPECT_NEAR(waterHeight(sea.matrix(), waves, { }, -1, .5f), 3, .001f);
+    MeshBuilder<> mesh;
+    mesh.splash(glm::vec3(1), glm::vec3(1));
+    EXPECT_FALSE(mesh.release()->empty());
 }

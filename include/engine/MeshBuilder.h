@@ -83,6 +83,22 @@ public:
         }
     }
 
+    /// @brief Build a unit spray crown around the origin.
+    /// @details Taper each radial jet and place a separate droplet above it.
+    /// @param foam Material for the jets.
+    /// @param droplet Material for the airborne tips.
+    void splash(Paint foam, Paint droplet)
+    {
+        for (int i = 0; i < 48; ++i) {
+            float a = i * glm::two_pi<float>() / 48;
+            glm::vec3 radial(std::cos(a), 0, std::sin(a));
+            glm::vec3 jet = radial * (.7f + .25f * std::sin(17 * a));
+            jet.y = .55f + .32f * std::sin(13 * a) + .12f * std::cos(5 * a);
+            tube(foam, radial * .36f - glm::vec3(0, .1f, 0), jet, .14f, 6, .018f);
+            tube(droplet, jet * 1.15f, jet * 1.24f, .026f, 5, .012f);
+        }
+    }
+
     /// @brief Append a flat-shaded triangle.
     /// @details The winding of three noncollinear points determines the face normal.
     /// @param colour Vertex tint and finish.
