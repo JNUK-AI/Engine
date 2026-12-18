@@ -38,7 +38,7 @@ void Handling::bind(Engine::World& world, Engine::Id group)
     };
     for (Point p : aircraftPositions) {
         Engine::Id body = attach(0, group, p);
-        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) } });
+        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)) });
     }
 }
 
@@ -103,6 +103,7 @@ void Handling::update(Engine::World& world, const Point* eye, unsigned actions)
         Point& p = world.at(plane.body).transform.position;
         if (plane.aboard >= 0 && destination != plane.aboard)
             p.y = aircraftLifts[plane.aboard].height(world.apertures[plane.aboard + 1]);
+        world.at(plane.crew).enabled = p.y == flight;
         int next = std::clamp(plane.fold + (plane.closing ? 1 : -1), 0, Aircraft::duration);
         if (next == plane.fold)
             continue;

@@ -1,6 +1,7 @@
 #include "Aircraft.h"
 #include "Geometry.h"
 #include "Layout.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
@@ -12,25 +13,63 @@ const Paint rubber { rgb(0x212127), Finish::Cloth };
 
 constexpr float ribGap = .009f;
 constexpr float lowerSpan = 6.67f;
-constexpr float halfChord = .99f;
+constexpr float upperSpan = 6.935f;
+constexpr float upperSweep = .059f;
 
 /// @brief Locate the ribs shared by the loft and walking outline.
-/// @details The first station is skipped on surfaces without a folding joint.
+/// @details Resolve the centre cutout, straight bays and the two different tip radii.
 /// @param span Half span in metres.
 /// @param folding Whether to split at the wing root.
 /// @return Ordered distances from the aircraft centreline in metres.
-static std::array<float, 9> stations(float span, bool folding)
+static std::vector<float> stations(float span, bool folding)
 {
-    return { folding ? wingRoot : 0.f, span * .34f, span * .65f, span - .59f, span - .32f, span - .15f, span - .06f, span - .015f, span };
+    if (!folding)
+        return { span * .34f, span * .65f, span - .59f, span - .32f, span - .15f, span - .06f, span - .015f, span };
+    return { .55f, .86f, .97f, wingRoot, 1.44f, 1.75f, 2.36f, 3.35f, 4.5f, span - 1.65f,
+        span - 1.32f, span - 1.f, span - .73f, span - .5f, span - .32f, span - .19f,
+        span - .11f, span - .06f, span - .028f, span - .009f, span };
 }
 
-/// @brief Scale the chord and thickness around a rounded tip.
-/// @details The final station retains a small end face for the tip cap.
-/// @param t Normalized travel through the tip from zero to one.
-/// @return Remaining fraction of the elliptical profile.
-static float tipScale(float t)
+/// @brief Describe one airfoil section.
+/// @details Chord limits and rise are relative to the root centre in metres.
+struct Section {
+    float front; ///< Leading edge.
+    float back; ///< Trailing edge.
+    float rise; ///< Height gained through dihedral.
+    float scale; ///< Remaining fraction of airfoil thickness.
+};
+
+/// @brief Sample the Mk I silhouette from the three-view drawing.
+/// @details The upper leading edge sweeps aft beyond the hinge. Most tip curvature
+/// is on the trailing edge. Leave a narrow end face to close the loft.
+/// @param x Distance from centreline in metres.
+/// @param span Half span in metres.
+/// @param finish Base finish identifying the upper wing, lower wing or tail.
+/// @return Local chord, elevation and thickness.
+static Section sectionAt(float x, float span, Finish finish)
 {
-    return std::sqrt(1 - t * t);
+    auto arc = [&](float extent) {
+        float t = glm::clamp((x - span + extent) / (extent + .001f), 0.f, 1.f);
+        return std::sqrt(1 - t * t);
+    };
+    if (finish == Finish::Paint) {
+        float t = glm::clamp((x - span + .59f) / .6f, 0.f, 1.f);
+        float scale = std::sqrt(1 - t * t);
+        float width = .72f * (.52f + .48f * scale);
+        return { -width, width, 0, scale };
+    }
+    bool top = finish == Finish::UpperWing;
+    float distance = std::max(0.f, x - wingRoot - ribGap);
+    float sweep = top ? upperSweep * distance : 0;
+    float width = top ? 1.19f : .99f;
+    float front = -width + sweep + .53f * (1 - arc(.11f));
+    float back = width + sweep - (2 * width - .53f) * (1 - arc(1.65f));
+    if (top && x < 1.44f)
+        back = .32f + .81f * glm::smoothstep(.55f, wingRoot - ribGap, x)
+            + .06f * glm::smoothstep(wingRoot + ribGap, 1.44f, x) + sweep;
+    if (!top)
+        back -= .43f * (1 - glm::smoothstep(ribGap, .67f, std::abs(x - wingRoot)));
+    return { front, back, distance * (top ? .042f : .018f), arc(1.65f) };
 }
 
 bool WingPair::blocks(Point eye) const
@@ -46,16 +85,17 @@ bool WingPair::blocks(Point eye) const
 
     // Only the lower wing is at walking height. Follow its cut-back root and rounded tip.
     static const std::vector<glm::vec2> outline = [] {
-        std::vector<glm::vec2> points { { wingRoot + ribGap, -halfChord } };
+        std::vector<glm::vec2> points;
         for (float station : stations(lowerSpan, true)) {
-            if (station == wingRoot)
+            if (station < wingRoot)
                 continue;
-            float t = glm::clamp((station - lowerSpan + .59f) / .6f, 0.f, 1.f);
-            points.emplace_back(station, -halfChord * (.52f + .48f * tipScale(t)));
+            float across = station == wingRoot ? station + ribGap : station;
+            points.emplace_back(across, sectionAt(across, lowerSpan, Finish::LowerWing).front);
         }
-        for (size_t i = points.size() - 1; i > 0; --i)
-            points.emplace_back(points[i].x, -points[i].y);
-        points.emplace_back(wingRoot + ribGap, hingeZ - .06f);
+        for (size_t i = points.size(); i > 0; --i) {
+            float across = points[i - 1].x;
+            points.emplace_back(across, sectionAt(across, lowerSpan, Finish::LowerWing).back);
+        }
         return points;
     }();
 
@@ -105,31 +145,29 @@ static void rootFittings(Geometry& body, Geometry& wing, float side, Point centr
 static void flyingSurface(Geometry& g, float side, Point centre, float span, Finish finish, Geometry* outer = nullptr)
 {
     bool tail = finish == Finish::Paint;
-    float chord = tail ? .72f : halfChord;
+
     auto vertex = [&](float x, int index, Finish skin) {
         float a = (index % 24) * glm::two_pi<float>() / 24;
         float c = std::cos(a), s = std::sin(a);
-        float t = glm::clamp((x - span + .59f) / .6f, 0.f, 1.f);
-        float scale = tipScale(t);
-        float width = chord * (.52f + .48f * scale);
+        Section rib = sectionAt(x, span, finish);
+        float width = (rib.back - rib.front) * .5f;
         float h = tail ? .065f : .113f;
         float camber = tail ? 0 : .033f;
         float height = h * s * (1 + .58f * c) + camber * s * s;
-        // Fair both staggered trailing edges into the same vertical hinge line.
-        if (outer && (x == wingRoot - ribGap || x == wingRoot + ribGap) && c < 0)
-            width = hingeZ - .06f - centre.z;
-        Point p = centre + Point(side * x, height * scale, -width * c);
+        auto chord = [&](Section section) { return glm::mix(section.front, section.back, .5f - .5f * c); };
+        Point p = centre + Point(side * x, rib.rise + height * rib.scale, chord(rib));
         float slope = h * (c + .58f * (c * c - s * s)) + 2 * camber * s * c;
-        Point n(0, width * s, -scale * slope);
-        n.x = side * t / (.6f * scale) * (height * n.y - .48f * chord * c * n.z);
-        return Engine::Vertex { p, glm::normalize(n), tail ? grey : Point(1), 0, 1, { x / 7, .5f - width * c / 2.2f }, unsigned(skin) };
+        Point n(0, width * s, -rib.scale * slope);
+        // Make the normal perpendicular to the span tangent including sweep and rise.
+        Section left = sectionAt(x - .0005f, span, finish), right = sectionAt(x + .0005f, span, finish);
+        n.x = -side * ((right.rise - left.rise + height * (right.scale - left.scale)) * n.y + (chord(right) - chord(left)) * n.z) / .001f;
+        float uv = chord(rib) - (finish == Finish::UpperWing ? upperSweep * std::max(0.f, x - wingRoot - ribGap) : 0);
+        return Engine::Vertex { p, glm::normalize(n), tail ? grey : Point(1), 0, 1, { x / 7, .5f + uv / 2.5f }, unsigned(skin) };
     };
     if (outer)
         rootFittings(g, *outer, side, centre);
     float start = 0;
     for (float end : stations(span, outer != nullptr)) {
-        if (end == 0)
-            continue;
         Geometry& panel = outer && start >= wingRoot ? *outer : g;
         float inner = start == wingRoot ? start + ribGap : start;
         float outerEdge = end == wingRoot ? end - ribGap : end;
@@ -146,7 +184,7 @@ static void flyingSurface(Geometry& g, float side, Point centre, float span, Fin
                 panel.triangle(steel, centre + Point(side * root, 0, 0), vertex(root, i, skin).position, vertex(root, i + 1, skin).position);
             }
             if (end == span)
-                panel.triangle(tail ? grey : pale, centre + Point(side * span, 0, 0), vertex(end, i, skin).position, vertex(end, i + 1, skin).position);
+                panel.triangle(tail ? grey : pale, (vertex(span, 0, skin).position + vertex(span, 12, skin).position) * .5f, vertex(end, i, skin).position, vertex(end, i + 1, skin).position);
         }
         start = end;
     }
@@ -232,6 +270,54 @@ static void radialEngine(Geometry& g)
     revolved(g, { rgb(0x243e67), Finish::Alloy }, hub, axis, { { -.236f, .007f }, { -.21f, .087f }, { -.13f, .152f }, { -.045f, .178f }, { .035f, .178f } });
 }
 
+/// @brief Model the rear cockpit's Vickers K silhouette.
+/// @details The static display follows the photograph's shallow barrel angle,
+/// pan magazine, raised sights, bracket and paired grips.
+/// @param g Airframe receiving the fittings in aircraft metres.
+static void rearGun(Geometry& g)
+{
+    const Paint blued { rgb(0x232730), Finish::Alloy };
+    Point pivot(0, 2.39f, 3.39f);
+    Point aft = glm::normalize(Point(0, .115f, 1));
+    Point up(0, aft.z, -aft.y);
+    auto at = [&](float along, float height) { return pivot + aft * along + up * height; };
+    g.tube(steel, { 0, 2.03f, 3.39f }, at(0, -.063f), .034f, 16);
+    g.tube(graphite, at(0, -.18f), at(0, -.088f), .046f, 16);
+    g.disc(steel, { -.08f, 2.325f, 3.39f }, { .08f, 2.325f, 3.39f }, .04f, 16, { { .023f, graphite.tint }, { .014f, alloy.tint } });
+    g.box(blued, { 0, 2.364f, 3.31f }, { .108f, .093f, .36f });
+    for (float side : { -1.f, 1.f }) {
+        g.box(graphite, { side * .056f, 2.372f, 3.31f }, { .012f, .043f, .255f });
+        g.tube(steel, { side * .06f, 2.32f, 3.39f }, { side * .06f, 2.36f, 3.5f }, .017f);
+        g.tube(blued, { side * .053f, 2.273f, 3.106f }, { side * .053f, 2.38f, 3.136f }, .019f);
+    }
+    g.tube(blued, at(.065f, 0), at(.707f, 0), .016f, 16);
+    g.tube(graphite, at(.075f, -.045f), at(.422f, -.045f), .015f, 12);
+    g.tube(blued, at(.41f, -.074f), at(.41f, .017f), .02f);
+    g.disc(blued, at(.675f, 0), at(.746f, 0), .023f, 16, { { .012f, black } });
+
+    // Rolled pan edges and a short carrying loop above the lid.
+    g.tube(graphite, at(0, .034f), at(0, .09f), .143f, 40);
+    for (float h : { .036f, .091f })
+        g.disc(blued, at(0, h - .005f), at(0, h + .005f), .148f, 40, { { .136f, steel }, { .124f, graphite.tint }, { .045f, blued.tint } });
+    Point last = at(-.034f, .096f);
+    for (int i = 1; i <= 10; ++i) {
+        float angle = glm::pi<float>() * i / 10;
+        Point next = at(-.034f * std::cos(angle), .096f + .034f * std::sin(angle));
+        g.tube(blued, last, next, .006f);
+        last = next;
+    }
+    g.tube(blued, at(.605f, 0), at(.605f, .129f), .005f);
+    g.tube(blued, at(.18f, 0), at(.18f, .107f), .007f);
+    Point sight = at(.18f, .129f);
+    last = sight + up * .024f;
+    for (int i = 1; i <= 16; ++i) {
+        float angle = glm::two_pi<float>() * i / 16;
+        Point next = sight + .024f * (up * std::cos(angle) + Point(std::sin(angle), 0, 0));
+        g.tube(blued, last, next, .003f, 6);
+        last = next;
+    }
+}
+
 /// @brief Loft the tapered hull around the open crew stations.
 /// @details Leave the crown open between cockpit frames and line the exposed cut edges.
 /// @param g Airframe receiving the shell and seats.
@@ -269,18 +355,11 @@ static void airframeSkin(Geometry& g)
                 g.tube(steel, p, q, .008f, 4);
         }
     }
-    for (float z : { .76f, 1.86f, 2.78f }) {
-        float y = 2.47f - .155f * z;
-        g.box(black, { 0, y - .29f, z }, { .86f, .15f, .85f });
-        g.box({ rgb(0x554232), Finish::Cloth }, { 0, y - .08f, z + .29f }, { .49f, .47f, .093f });
-        g.tube(dark, { 0, y + .14f, z + .29f }, { 0, y + .21f, z + .29f }, .14f, 12);
-    }
-    g.tube(graphite, { 0, 2.02f, 3.08f }, { 0, 2.68f, 3.87f }, .033f);
+    rearGun(g);
     auto glass = [](float x, float y, float z) {
         return Engine::Vertex { { x, y, z }, glm::normalize(Point(0, .16f, -.41f)), rgb(0xaad4de), 0, .32f };
     };
     g.patch({ glass(-.41f, 2.55f, .29f), glass(.41f, 2.55f, .29f), glass(.26f, 2.96f, .45f), glass(-.26f, 2.96f, .45f) });
-    g.tube(black, { 0, 2.18f, 3.26f }, { 0, 2.41f, 3.55f }, .067f);
     for (float side : { -1.f, 1.f }) {
         g.tube(alloy, { side * .41f, 2.55f, .29f }, { side * .26f, 2.96f, .45f }, .022f);
         g.tube(alloy, { side * .26f, 2.96f, .45f }, { 0, 2.96f, .45f }, .022f);
@@ -344,7 +423,7 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
             g.tube(pale, wheel, { side * .43f, 1.65f, z }, .066f);
         g.tube(pale, wheel, { side * .87f, 1.40f, -.60f }, .079f);
         Geometry& wing = wings[side > 0];
-        flyingSurface(g, side, { 0, 3.63f, -.57f }, 6.935f, Finish::UpperWing, &wing);
+        flyingSurface(g, side, { 0, 3.63f, -.57f }, upperSpan, Finish::UpperWing, &wing);
         flyingSurface(g, side, { 0, 1.43f, 0 }, lowerSpan, Finish::LowerWing, &wing);
         flyingSurface(g, side, { 0, .99f, 7.06f }, 2.38f, Finish::Paint);
         g.tube(steel, { side * .1f, .61f, 7.24f }, { side * 1.63f, .99f, 7.02f }, .029f);
@@ -355,7 +434,9 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
             constexpr float rootPost = wingRoot + .12f;
             Point previousBase { }, previousHead { };
             for (float support : { rootPost, 3.35f, 5.78f }) {
-                Point strutBase(side * support, 1.44f, offset), head(side * support, 3.63f, offset - .57f);
+                float bay = support == rootPost ? 0 : support - wingRoot - ribGap;
+                Point strutBase(side * support, 1.44f + sectionAt(support, lowerSpan, Finish::LowerWing).rise, offset);
+                Point head(side * support, 3.63f + sectionAt(support, upperSpan, Finish::UpperWing).rise, offset - .57f + upperSweep * bay);
                 if (support == rootPost && offset > 0) {
                     strutBase = hinge + Point(0, 1.52f, 0);
                     head = hinge + Point(0, 3.54f, 0);
@@ -397,16 +478,20 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
 
 void aircraft(Engine::Registry& registry)
 {
-    Geometry body, formation;
+    Geometry body, formation, crew;
     std::array<Geometry, 2> wings;
     swordfish(body, wings);
+    cockpits(body, crew);
     for (Point p : aircraftPositions) {
         formation.append(body, p);
+        if (p.y == flight)
+            formation.append(crew, p);
         for (const Geometry& wing : wings)
             formation.append(wing, p);
     }
     formation.publishExterior(registry, "Swordfish");
     body.publishExterior(registry, "Swordfish body");
+    crew.publishExterior(registry, "Swordfish crew");
     for (int side : { 0, 1 }) {
         Geometry panel;
         panel.append(wings[side], -hinges[side]);

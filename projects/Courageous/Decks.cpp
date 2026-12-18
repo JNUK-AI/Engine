@@ -431,8 +431,8 @@ static void overheadStores(Geometry& g, float level)
 {
     float y = level + 4.42f;
     g.tube({ dark, Finish::Cloth }, { -6.28f, y, 52 }, { 6.28f, y, 52 }, .29f, 16);
-    g.box({ rgb(0x958367), Finish::Cloth }, { 0, y - .31f, 52.25f }, { 12.42f, .6f, .05f });
-    g.box(steel, { 0, y - .6f, 52.25f }, { 12.54f, .09f, .1f });
+    g.box({ rgb(0x958367), Finish::Cloth }, { 0, y - .18f, 52.25f }, { 12.42f, .35f, .05f });
+    g.box(steel, { 0, y - .35f, 52.25f }, { 12.54f, .09f, .1f });
     for (float side : { -1.f, 1.f }) {
         g.box(steel, { side * 6.28f, y - .04f, 52 }, { .15f, .78f, .74f });
         g.box(grey, { side * 6.28f, y + .39f, 52 }, { .12f, .14f, .18f });
@@ -441,11 +441,11 @@ static void overheadStores(Geometry& g, float level)
         return;
     for (float x : { -2.22f, 0.f, 2.22f })
         g.box(steel, { x, -1.04f, -5 }, { .16f, .14f, 8 });
-    g.box(steel, { 0, -1.01f, -1.08f }, { 4.6f, .44f, .16f });
+    g.box(steel, { 0, -.96f, -1.08f }, { 4.6f, .34f, .16f });
     for (float z : { -8.f, -5.f, -2.f }) {
-        g.box(grey, { 0, -1.16f, z }, { 4.84f, .12f, .14f });
+        g.box(grey, { 0, -1.07f, z }, { 4.84f, .12f, .14f });
         for (float side : { -1.f, 1.f })
-            g.box(grey, { side * 2.36f, -.725f, z }, { .12f, .85f, .14f });
+            g.box(grey, { side * 2.36f, -.685f, z }, { .12f, .77f, .14f });
     }
     for (float x : { -1.f, 1.f }) {
         g.box({ pale, Finish::Cloth }, { x, -.86f, -5 }, { 1.72f, .22f, 7.6f });
@@ -504,8 +504,9 @@ void hangar(Geometry& g, Passage& path, float level)
         serviceGallery(g, level, side);
         // Run the pipes above the aircraft and below the diagonal braces.
         for (float offset : { 0.f, .32f, .57f }) {
-            float pipe = side * (level == upper ? 6.84f + .7f * offset : 6.42f + offset);
-            g.tube({ rgb(0xa3aaa8), Finish::Zinc }, { pipe, level + 3.92f, hangarFore }, { pipe, level + 3.92f, hangarAft }, .086f);
+            float pipe = side * (level == upper ? 6.84f + .7f * offset : 6.5f + .8f * offset);
+            float elevation = level + (std::abs(pipe) < 7 ? 4.115f : 3.92f);
+            g.tube({ rgb(0xa3aaa8), Finish::Zinc }, { pipe, elevation, hangarFore }, { pipe, elevation, hangarAft }, .086f);
         }
         g.raised({ pale, Finish::Stripe }, { side * 5.85f, level, mid }, { .085f, .018f, span });
         for (float z : ports.stations) {
@@ -513,7 +514,7 @@ void hangar(Geometry& g, Passage& path, float level)
             float seat = overWell(z) ? 7.f : 5.65f;
             if (overWell(z))
                 g.box(enamel, { side * seat, level + 4.69f, z }, { .34f, .36f, .24f });
-            g.tube(steel, { side * 7.4f, level + 3.99f, z }, { side * seat, level + 4.7f, z }, .1f);
+            g.tube(steel, { side * 7.4f, level + 4.19f, z }, { side * seat, level + 4.7f, z }, .1f);
             if ((level == upper && side < 0 && z == 13) || (level == lower && side > 0 && z == -11))
                 g.ceilingLamp({ side * 3.45f, level + height - .38f, z }, .6f, .22f);
             if (!overWell(z - 2))

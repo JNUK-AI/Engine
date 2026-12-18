@@ -159,7 +159,7 @@ void extendProject(Registry& registry)
     Surface leaf = registry.surface("Bow shutter");
     leaf.color = Point(1);
     leaf.roughness = .83f;
-    Handling handling { { registry.surface("Swordfish body"), registry.surface("Swordfish port"), registry.surface("Swordfish starboard") } };
+    Handling handling { { registry.surface("Swordfish body"), registry.surface("Swordfish port"), registry.surface("Swordfish starboard"), registry.surface("Swordfish crew") } };
     registry.addSystem("Underway", [origins = std::map<Id, Transform> { }](World& world, const Step& tick) mutable {
         sail(origins, world, tick);
     });

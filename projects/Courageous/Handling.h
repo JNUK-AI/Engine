@@ -8,6 +8,7 @@ namespace Courageous {
 struct Aircraft {
     Engine::Id body; ///< Runtime fuselage ID.
     Engine::Id panels[2]; ///< Port and starboard hinge IDs.
+    Engine::Id crew; ///< Seated crew attached to the fuselage, visible on the flight deck.
     int fold = 0; ///< Elapsed hinge ticks from fully spread.
     bool closing = false; ///< Requested folded state.
     int aboard = -1; ///< Lift index, or -1 while off the lift.
@@ -23,7 +24,7 @@ struct Aircraft {
 /// @brief Coordinate wing hinges, towing and lift cargo.
 /// @details One tow runs at a time. Only folded aircraft may cross a docked lift sill.
 struct Handling {
-    std::array<Engine::Surface, 3> parts; ///< Shared body, port and starboard meshes.
+    std::array<Engine::Surface, 4> parts; ///< Shared body, port panel, starboard panel and crew meshes.
     std::vector<Aircraft> planes { }; ///< Live aircraft in authored stand order.
     int towing = -1; ///< Aircraft index in transit or -1 when idle.
     int destination = -1; ///< Locked lift index during loading or unloading, otherwise -1.

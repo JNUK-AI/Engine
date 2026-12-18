@@ -322,7 +322,7 @@ TEST_F(DeckWalk, RoundPipeNormalsFollowTheRadius)
             continue;
         for (size_t j = i; j < i + 3; ++j) {
             const Vertex& v = gallery[j];
-            glm::vec3 radial = v.position - glm::vec3(6.84f, -1.26f, v.position.z);
+            glm::vec3 radial = v.position - glm::vec3(6.84f, -1.065f, v.position.z);
             EXPECT_NEAR(glm::dot(radial, v.normal), .086f, .0001f);
         }
         ++triangles;
@@ -899,7 +899,7 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
         };
         for (glm::vec3 p : ends) {
             EXPECT_TRUE(enclosed(p)) << "Unseated brace at " << p.x << ", " << p.y << ", " << p.z;
-            if (level < 0 && p.y < level + 4) {
+            if (level < 0 && p.y < level + 4.4f) {
                 EXPECT_TRUE(enclosed({ p.x, level + .001f, p.z })) << "Post above deck at " << p.x << ", " << p.z;
             }
         }
@@ -1040,7 +1040,7 @@ TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
     check("Catapult track end", { 6.31f, .095f, -35.5f }, aft);
     check("Centreline under wing shadow", { .04f, .036f, 20.15f }, up);
     check("Swordfish fuselage roundel", { 5.495f, 1.429f, 23.945f }, starboard, .03f);
-    check("Swordfish wing roundel", { 10.45f, 3.77f, 19.48f }, up, .03f);
+    check("Swordfish wing roundel", { 10.45f, 3.96f, 19.69f }, up, .03f);
     // Sample both sides of the boiler casing below the drum centre and
     // the turbine end plates where the horizontal flange meets them.
     for (float side : { -1.f, 1.f }) {
@@ -1074,12 +1074,18 @@ TEST_F(DeckWalk, UptakesAndHangarStores)
         EXPECT_FALSE(crosses(key, { 10, eye, -28 }, { 10, eye, 10 }));
         EXPECT_TRUE(crosses(key, { 2, eye + 2.4f, 51 }, { 2, eye + 2.4f, 53 }));
         // The folded upper wing must pass under the raised curtain.
-        EXPECT_FALSE(crosses(key, { 2, eye + 2.1f, 51 }, { 2, eye + 2.1f, 53 }));
+        EXPECT_FALSE(crosses(key, { 2, eye + 2.35f, 51 }, { 2, eye + 2.35f, 53 }));
         EXPECT_FALSE(crosses(key, { 2, eye, 51 }, { 2, eye, 53 }));
     }
     for (float station : { -24.f, -20.f, -16.f, -12.f, -6.f, 6.f }) {
         EXPECT_TRUE(crosses("Ship accommodation", { 8.06f, -11.9f, station + .07f }, { 8.06f, -10.72f, station + .07f })) << station;
         EXPECT_TRUE(crosses("Lower gallery", { 8, -8.71f, station }, { 9.7f, -8.71f, station })) << station;
+    }
+    // Keep the 4 m folded envelope clear below the store and the spread tips below the pipes.
+    EXPECT_FALSE(crosses("Upper gallery", { 2, -1.18f, -9.5f }, { 2, -1.18f, -.5f }));
+    for (float side : { -1.f, 1.f }) {
+        EXPECT_FALSE(crosses("Upper gallery", { side * 6.84f, -1.5f, 6 }, { side * 6.84f, -1.18f, 6 }));
+        EXPECT_FALSE(crosses("Lower gallery", { side * 6.5f, -6.7f, -14 }, { side * 6.5f, -6.36f, -14 }));
     }
     EXPECT_TRUE(crosses("Upper gallery", { .3f, -1.6f, -5 }, { .3f, -.9f, -5 }));
     EXPECT_FALSE(crosses("Lower gallery", { .3f, -6.78f, -5 }, { .3f, -6.08f, -5 }));
@@ -1472,6 +1478,67 @@ TEST_F(DeckWalk, ExteriorFinishes)
     }
 }
 
+/// @brief Check all three Swordfish flying helmets and empty hangar seats.
+/// @details Probe the authored mesh at head height and check Play binds one
+/// crew assembly per fuselage with visibility determined by deck height.
+TEST_F(DeckWalk, SwordfishFlightCrew)
+{
+    press(0, 1);
+    const World& live = session.world();
+    int crews = 0;
+    for (const auto& [id, entity] : live.entities()) {
+        if (!entity.surface || entity.surface->key != "Swordfish body")
+            continue;
+        glm::vec3 p = entity.transform.position;
+        bool onDeck = p.y == 0;
+        for (float station : { .76f, 1.86f, 2.78f }) {
+            glm::vec3 head(0, 3.06f - .155f * station, station);
+            glm::vec3 across(.19f, 0, 0);
+            EXPECT_EQ(crosses("Swordfish", p + head - across, p + head + across), onDeck);
+        }
+        Id crew = 0;
+        for (const auto& [child, part] : live.entities())
+            if (live.parent(child) == id && part.surface && part.surface->key == "Swordfish crew")
+                crew = child;
+        ASSERT_NE(crew, 0u);
+        EXPECT_EQ(live.visible(crew), onDeck);
+        EXPECT_EQ(live.matrix(crew), live.matrix(id));
+        ++crews;
+    }
+    EXPECT_EQ(crews, 7);
+}
+
+/// @brief Check the Mk I outline against the supplied three-view drawing.
+/// @details Sample the centre cutout, swept leading edge, rising upper tip
+/// and unequal leading and trailing corner radii on both wing levels.
+TEST_F(DeckWalk, SwordfishPlanform)
+{
+    auto skin = [&](float x, float y, float z) {
+        glm::vec3 p(5 + x, y, 20 + z);
+        return crosses("Swordfish", p, p + glm::vec3(0, .6f, 0));
+    };
+    EXPECT_FALSE(skin(.15f, 3.4f, .1f));
+    for (float side : { -1.f, 1.f }) {
+        EXPECT_TRUE(skin(side * 2, 3.4f, -1.64f));
+        EXPECT_FALSE(skin(side * 5, 3.4f, -1.64f));
+        EXPECT_TRUE(skin(side * 6.78f, 3.78f, -1.27f));
+        EXPECT_FALSE(skin(side * 6.78f, 3.4f, .10f));
+        EXPECT_TRUE(skin(side * 6.52f, 1.25f, -.85f));
+        EXPECT_FALSE(skin(side * 6.52f, 1.25f, .52f));
+    }
+}
+
+/// @brief Check the silhouette of the rear cockpit Vickers K.
+/// @details Probe the wide top pan, pivot post and shallow aft barrel
+/// while rejecting the previous steep placeholder barrel.
+TEST_F(DeckWalk, SwordfishRearGun)
+{
+    EXPECT_TRUE(crosses("Swordfish body", { .092f, 2.40f, 3.39f }, { .092f, 2.56f, 3.39f }));
+    EXPECT_TRUE(crosses("Swordfish body", { -.15f, 2.23f, 3.39f }, { .15f, 2.23f, 3.39f }));
+    EXPECT_TRUE(crosses("Swordfish body", { 0, 2.38f, 3.94f }, { 0, 2.52f, 3.94f }));
+    EXPECT_FALSE(crosses("Swordfish body", { -.1f, 2.62f, 3.8f }, { .1f, 2.62f, 3.8f }));
+}
+
 /// @brief Check the parked Swordfish wing profile and finish.
 /// @details Sample the unobstructed upper starboard bay away from struts and insignia.
 TEST_F(DeckWalk, SwordfishAirfoil)
@@ -1631,7 +1698,13 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     for (const auto& [id, entity] : live.entities())
         if (live.parent(id) == body)
             assembly.push_back(id);
-    ASSERT_EQ(assembly.size(), 3u);
+    ASSERT_EQ(assembly.size(), 4u);
+    Id crew = 0;
+    for (Id id : assembly)
+        if (live.at(id).surface->key == "Swordfish crew")
+            crew = id;
+    ASSERT_NE(crew, 0u);
+    EXPECT_FALSE(live.visible(crew));
     for (Id id : assembly) {
         glm::mat4 matrix = live.matrix(id);
         for (const Vertex& v : *live.at(id).surface->mesh) {
@@ -1645,10 +1718,13 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     press(4, 150);
     EXPECT_NEAR(live.at(1).transform.position.y, live.at(body).transform.position.y + 1.65f, .001f);
     press(0, 150);
+    EXPECT_TRUE(live.visible(crew));
     press(32, 840);
     EXPECT_NEAR(live.at(body).transform.position.z, 65, .001f);
     EXPECT_FLOAT_EQ(live.at(body).transform.position.y, 0);
     press(8, 180);
+    EXPECT_TRUE(live.visible(crew));
+    EXPECT_EQ(live.matrix(crew), live.matrix(body));
     for (Id id : assembly)
         EXPECT_FLOAT_EQ(live.at(id).transform.rotation.y, 0);
 }

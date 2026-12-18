@@ -144,7 +144,7 @@ The levels fit inside the existing hull, with the machinery floor above the keel
 
 The supplied *Courageous* sectional illustration shows raised galleries in both hangars and a shallow peaked girder above the stern opening. The model leaves gaps in the raised galleries for the parked Swordfish with their wings spread. These galleries are scenery. Use the floor-level passages to walk around the aircraft. The perforated beams and overhead rails take their appearance from the supplied *Furious* hangar photograph. Their spacing and hole pattern are illustrative.
 
-The seven [Swordfish](Aircraft.cpp) share a parked airframe with open crew stations, a nine-cylinder radial engine and a red-nosed practice torpedo. The camouflage, roundels and fin flash combine details from the supplied photographs. They are illustrative and do not identify a particular aircraft aboard *Courageous* in 1939.
+The seven [Swordfish](Aircraft.cpp) share a parked airframe with open crew stations, a nine-cylinder radial engine and a red-nosed practice torpedo. At flight-deck height each aircraft carries a seated [pilot, observer and rear gunner](Aircrew.cpp). The crew disappear when the lift leaves the flight deck and reappear when it returns. The swept upper wing, rounded tips and rear cockpit follow the supplied Mk I drawing. The Vickers K is a static model with a pan magazine and raised sights. The camouflage, roundels and fin flash combine details from the supplied photographs. They are illustrative and do not identify a particular aircraft aboard *Courageous* in 1939.
 
 ## Development
 

@@ -65,9 +65,30 @@ package CourageousDesign {
     }
     assert satisfy wingFold by editor;
     assert satisfy wingFold by player;
+    requirement <R05> flightCrew {
+        subject system : Walkthrough;
+        doc /* Each Swordfish at flight-deck height shall carry a seated pilot,
+               observer and aft-facing gunner. Hangar aircraft shall be empty. */
+    }
+    assert satisfy flightCrew by editor;
+    assert satisfy flightCrew by player;
+    requirement <R06> swordfishProfile {
+        subject system : Walkthrough;
+        doc /* The Swordfish shall show a swept upper wing with a relieved
+               centre section, rising panels and tips rounded more deeply
+               on the trailing edge. The wings shall clear hangar services
+               when parked and towed. The rear cockpit shall carry a visual
+               Vickers K with a top pan, sights and pivot mount. */
+    }
+    assert satisfy swordfishProfile by editor;
+    assert satisfy swordfishProfile by player;
     verification def DeckWalk {
         subject sut : Walkthrough;
-        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; }
+        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; }
+        doc /* Probe both wing outlines, tip rise, cockpit cutout, magazine,
+               mount and barrel. Check the folded envelope on the lift and below hangar fittings. */
+        doc /* Probe all three seats in the authored formation and Play.
+               Check crew visibility through folding, towing and lift transfers. */
         doc /* Check continuous fixed and moving rib faces on both sides at both wing levels. */
         doc /* Check fixed root struts, moving cross wires and hinge barrels on both wing levels,
                alignment during partial and full travel, reversal, passage beside

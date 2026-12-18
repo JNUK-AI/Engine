@@ -119,10 +119,14 @@ namespace Texture {
             // Paint into the skin so the markings follow the ribs and cannot float or cast shadows.
             bool wing = finish != Finish::Airframe;
             float x = wing ? 7 * u : 10 * u - 2;
-            float y = wing ? 2.2f * (v - .5f) : 3 * v;
+            float y = wing ? 2.5f * (v - .5f) : 3 * v;
             float roundelRadius = wing ? std::hypot(x - 5.45f, y) / .72f : std::hypot(x - 3.9f, y - 1.37f) / .46f;
             float rib = wing ? glm::smoothstep(.87f, 1.f, std::cos(22 * glm::two_pi<float>() * u)) : 0;
             float seam = wing && x > 3.4f && (std::abs(y - .54f) < .009f || (y > .54f && std::abs(x - 3.45f) < .014f)) ? 1 : 0;
+            // The outer slats sit along the upper wing's swept leading edge.
+            if ((finish == Finish::UpperWing || finish == Finish::WingUnderside) && x > 3.35f
+                && (std::abs(y + .91f) < .01f || (y < -.91f && x < 3.37f)))
+                seam = 1;
             if (!wing) {
                 float station = glm::fract(x * 1.25f);
                 float stringer = glm::fract((y + .15f * x) * 5);
