@@ -49,18 +49,21 @@ namespace {
     }
 }
 
-void Handling::runEngine(Engine::World& world, Aircraft& plane, const Point* eye) const
+void Handling::runEngine(Engine::World& world, Aircraft& plane, const Point* eye, float throttle) const
 {
     Engine::Entity& body = world.at(plane.body);
     Engine::Entity& rotor = world.at(plane.propeller);
     float dt = float(Engine::Step::seconds);
-    if (body.transform.position.y == flight && plane.aboard < 0 && !plane.closing && plane.fold == 0) {
+    if (throttle > 0) {
+        plane.running = 0;
+        plane.rate += std::clamp(throttle - plane.rate, -.56f * dt, .56f * dt);
+    } else if (body.transform.position.y == flight && plane.aboard < 0 && !plane.closing && plane.fold == 0) {
         plane.running += Engine::Step::seconds;
         // Catch, settle at idle, then open the throttle and ease back between checks.
         float t = float(std::fmod(plane.running, 18.));
         float load = glm::smoothstep(4.f, 7.5f, t) - glm::smoothstep(12.f, 15.f, t);
-        float target = .64f + 1.04f * load + .022f * std::sin(6 * t) + .012f * std::sin(13 * t);
-        plane.rate += std::clamp(target - plane.rate, -.56f * dt, .56f * dt);
+        float requested = .64f + 1.04f * load + .022f * std::sin(6 * t) + .012f * std::sin(13 * t);
+        plane.rate += std::clamp(requested - plane.rate, -.56f * dt, .56f * dt);
     } else {
         plane.running = 0;
         plane.rate = std::max(0.f, plane.rate - .86f * dt);
@@ -84,9 +87,9 @@ void Handling::runEngine(Engine::World& world, Aircraft& plane, const Point* eye
     }
     static const std::shared_ptr<const std::vector<float>> radial = recording(false);
     static const std::shared_ptr<const std::vector<float>> blades = recording(true);
-    Point offset = body.transform.position + rotor.transform.position - *eye;
+    Point offset = Point(body.transform.matrix() * glm::vec4(rotor.transform.position, 1)) - *eye;
     float range = 1 / (1 + glm::dot(offset, offset) / 169.f);
-    float deck = glm::smoothstep(upper, flight, eye->y - eyes);
+    float deck = throttle > 0 ? 1.f : glm::smoothstep(upper, flight, eye->y - eyes);
     float gain = range * (.055f + .945f * deck) * glm::smoothstep(0.f, .32f, plane.rate);
     float power = plane.rate / 1.8f;
     float brightness = .2f + .8f * range * deck;

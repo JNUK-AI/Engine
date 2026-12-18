@@ -36,6 +36,12 @@ In Play, a Swordfish on the flight deck with its wings spread starts automatical
 
 Press **4** to fold the wings and let the propeller coast to a stop. Spreading the wings fully on the flight deck restarts it. Aircraft on the lift or in the hangar stay silent.
 
+### Swordfish practice flight
+
+Press **Shift+4** in Play to follow a 102-second automatic flight. The starting Swordfish must be at its original stand with wings spread, both lifts up, no other aircraft on deck and all deck machinery stopped. The default starting arrangement is ready.
+
+The camera follows the takeoff and port circuit, then pans down as the practice torpedo falls into open water. The Swordfish returns over the stern, lands and taxis back to its stand. Watch the replacement torpedo lift onto the rack. Walking and deck controls resume in your previous view once rearming finishes. Press **Shift+4** again to repeat.
+
 ### Aircraft lifts and bow doors
 
 Press **1** near the upper hangar’s forward opening to hear the paired shutters roll and latch. **2** and **3** operate the forward and aft lifts. Each hoist winds up and slows with its platform, then settles with a low clunk. Reversing travel changes the motor pitch. A blocked mechanism goes quiet until it can move again. The sound fades with distance from each moving part and follows the sailor in both views.
@@ -61,6 +67,7 @@ The flight deck uses 4× multisample anti-aliasing by default. Compare the dista
 | 2 | Lower or raise the forward aircraft lift |
 | 3 | Lower or raise the aft aircraft lift |
 | 4 | Fold or spread the nearest Swordfish on your deck. Press again to reverse |
+| Shift+4 | Follow the Swordfish practice flight through rearming |
 | 5 | Tow a folded Swordfish onto the forward lift, or unload its cargo |
 | 6 | Tow a folded Swordfish onto the aft lift, or unload its cargo |
 | Space in the player, F6 in the editor | Pause or resume |

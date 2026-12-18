@@ -13,6 +13,8 @@ void Portals::bind(Engine::World& world)
             continue;
         if (entity.surface->key == "Swordfish" && world.visible(id))
             formation = id;
+        if (entity.surface->key == "North Atlantic")
+            handling.ocean = id;
         if (entity.surface->key == "Machinery spaces")
             plant = id;
         if (entity.surface->key == "Upper hangar")
@@ -203,6 +205,16 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
         bind(world);
     bool bound = world.contains(doors[0]) && world.contains(doors[1]);
     Engine::Id camera = walker(world);
+    bool launch = tick.controls.fast && (tick.controls.actions & 8);
+    bool ready = world.contains(lifts[0]) && world.contains(lifts[1])
+        && std::ranges::all_of(drives, [](const Engine::TravelDrive& drive) { return drive.arrived(); });
+    if (camera && handling.sortie(world, camera, launch && ready)) {
+        if (sailor.figure.body)
+            world.at(sailor.figure.body).enabled = false;
+        if (world.contains(plant))
+            world.at(plant).ambience.reset();
+        return;
+    }
     if (camera)
         sailor.begin(world, camera, tick.input.y < 0);
     Point* eye = camera ? &world.at(camera).transform.position : nullptr;
@@ -215,6 +227,8 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
         advance(i, world, eye);
     }
     unsigned actions = tick.controls.actions;
+    if (launch)
+        actions &= ~8u;
     for (int i : { 0, 1 })
         if (!world.contains(lifts[i]) || !drives[i + 1].arrived())
             actions &= ~(16u << i);

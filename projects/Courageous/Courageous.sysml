@@ -92,9 +92,21 @@ package CourageousDesign {
     }
     assert satisfy swordfishRunUp by editor;
     assert satisfy swordfishRunUp by player;
+    requirement <R08> swordfishSortie {
+        subject system : Walkthrough;
+        doc /* Shift and action four shall launch the spread Swordfish from its
+               original stand with a clear deck and both lifts up. Follow the
+               crewed aircraft through takeoff, a banked circuit, a practice
+               torpedo drop and splash at sea, landing and taxi. Reserve the
+               deck until rearmed at the stand and restore the walking view. */
+    }
+    assert satisfy swordfishSortie by editor;
+    assert satisfy swordfishSortie by player;
     verification def DeckWalk {
         subject sut : Walkthrough;
-        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; }
+        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; verify swordfishSortie; }
+        doc /* Check flight poses, sound, independent release, water entry, reattachment, recovery,
+               repeat launch, folded wings and lift interlocks. */
         doc /* Check hub placement, rotation and both sound layers through
                startup, acceleration, folding, restart and lift transfer.
                Compare near and distant gains and verify bounded samples. */

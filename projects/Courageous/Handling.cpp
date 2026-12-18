@@ -37,9 +37,11 @@ void Handling::bind(Engine::World& world, Engine::Id group)
         world.at(id).surface = std::move(part);
         return id;
     };
+    spray = attach(8, 0, Point(0));
+    world.at(spray).enabled = false;
     for (Point p : aircraftPositions) {
         Engine::Id body = attach(0, group, p);
-        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)), attach(4, body, propellerHub) });
+        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)), attach(4, body, propellerHub), attach(7, body, torpedoMount) });
     }
 }
 

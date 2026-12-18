@@ -424,15 +424,16 @@ static void centreSectionSupports(Geometry& body, float side)
     strut(aftFoot, { side * .94f, 3.61f, .07f }, steel, .038f);
 }
 
-/// @brief Build the parked Swordfish in local metres.
-/// @details Both main tyres and the tailwheel touch the deck. The practice torpedo hangs between the legs.
-/// @param g Mesh receiving the airframe and fittings.
-/// @param wings Port and starboard folding panels in aircraft coordinates.
-static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
+/// @brief Build a detachable practice store and the water-entry spray.
+/// @details The crown opens out as it collapses. Each jet has a separate droplet.
+/// @param g Empty mesh returned with the torpedo centred at its mount.
+/// @param registry Destination for the splash mesh.
+static void practiceStore(Geometry& g, Engine::Registry& registry)
 {
-    airframeSkin(g);
-    radialEngine(g);
-    Point axis = glm::normalize(Point(0, -.115f, 1)), store(0, .735f, 0);
+    Geometry spray;
+    spray.splash(rgb(0xd1ebed), rgb(0xf5ffff));
+    spray.publishExterior(registry, "Practice splash");
+    Point axis = glm::normalize(Point(0, -.115f, 1)), store(0);
     revolved(g, { rgb(0xca1921), Finish::Alloy }, store, axis, { { -2.59f, .005f }, { -2.56f, .1f }, { -2.49f, .18f }, { -2.38f, .22f }, { -1.94f, .22f } });
     revolved(g, graphite, store, axis, { { -1.94f, .22f }, { 1.35f, .22f }, { 1.95f, .18f }, { 2.76f, .07f }, { 3.04f, .05f } });
     revolved(g, graphite, store, axis, { { 2.8f, .21f }, { 3.07f, .21f } });
@@ -440,6 +441,16 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
         g.tube(black, store + axis * (z - .022f), store + axis * (z + .022f), .231f, 24);
     g.box(steel, store + axis * 2.84f, { .41f, .022f, .37f });
     g.box(steel, store + axis * 2.84f, { .022f, .41f, .37f });
+}
+
+/// @brief Build the parked Swordfish in local metres.
+/// @details Both main tyres and the tailwheel touch the deck. The rack stays between the legs.
+/// @param g Mesh receiving the airframe and fittings.
+/// @param wings Port and starboard folding panels in aircraft coordinates.
+static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
+{
+    airframeSkin(g);
+    radialEngine(g);
     g.box(graphite, { 0, 1.1f, 0 }, { .18f, .36f, 1.37f });
     g.tube(rubber, { -.075f, .17f, 7.39f }, { .075f, .17f, 7.39f }, .17f, 20);
     g.tube(steel, { 0, .17f, 7.39f }, { 0, .74f, 7 }, .052f);
@@ -506,13 +517,15 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
 
 void aircraft(Engine::Registry& registry)
 {
-    Geometry body, formation, crew, rotor;
+    Geometry body, formation, crew, rotor, store;
+    practiceStore(store, registry);
     propeller(rotor, 0);
     std::array<Geometry, 2> wings;
     swordfish(body, wings);
     cockpits(body, crew);
     for (Point p : aircraftPositions) {
         formation.append(body, p);
+        formation.append(store, p + torpedoMount);
         formation.append(rotor, p + propellerHub);
         if (p.y == flight)
             formation.append(crew, p);
@@ -521,6 +534,7 @@ void aircraft(Engine::Registry& registry)
     }
     formation.publishExterior(registry, "Swordfish");
     body.publishExterior(registry, "Swordfish body");
+    store.publishExterior(registry, "Swordfish torpedo");
     crew.publishExterior(registry, "Swordfish crew");
     rotor.publishExterior(registry, "Swordfish propeller");
     propeller(rotor, .78f);

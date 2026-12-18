@@ -1478,6 +1478,109 @@ TEST_F(DeckWalk, ExteriorFinishes)
     }
 }
 
+/// @brief Follow a full practice circuit in ship coordinates.
+/// @details Sample each leg and check that recovery restores the original assembly and view.
+TEST_F(DeckWalk, SwordfishSortieReturns)
+{
+    const World& live = session.world();
+    Transform start = live.at(1).transform;
+    Controls launch { .fast = true, .actions = 8 };
+    session.step({ }, launch);
+    Id body = 0, store = 0, spray = 0, crew = 0;
+    for (const auto& [id, e] : live.entities()) {
+        if (e.name == "Swordfish body" && e.transform.position.y == 0)
+            body = id;
+        if (e.name == "Practice splash")
+            spray = id;
+    }
+    ASSERT_NE(body, 0u);
+    for (const auto& [id, e] : live.entities()) {
+        if (live.parent(id) != body)
+            continue;
+        if (e.name == "Swordfish torpedo")
+            store = id;
+        if (e.name == "Swordfish crew")
+            crew = id;
+    }
+    ASSERT_NE(store, 0u);
+    ASSERT_NE(crew, 0u);
+    ASSERT_NE(spray, 0u);
+    Transform parked = live.at(body).transform;
+    Transform loaded = live.at(store).transform;
+    const Transform& pose = live.at(body).transform;
+    press(62, 8 * 60 - 1);
+    // Keep the starboard upper tip clear of the overhanging bridge.
+    EXPECT_LT(pose.position.x + 6.935f, 6.75f);
+    press(0, 9 * 60);
+    EXPECT_EQ(live.apertures.y, 0);
+    EXPECT_EQ(live.apertures.z, 0);
+    EXPECT_LT(pose.position.z, -150);
+    EXPECT_GT(pose.position.y, 10);
+    EXPECT_GT(std::abs(pose.rotation.z), 10);
+    EXPECT_TRUE(live.visible(crew));
+    EXPECT_TRUE(live.at(body).ambience);
+    EXPECT_LT(glm::distance(live.at(1).transform.position, pose.position), 30);
+    session.step({ }, launch);
+    press(0, 15 * 60 - 1);
+    EXPECT_LT(pose.position.x, -150);
+    EXPECT_TRUE(live.visible(store));
+    EXPECT_EQ(live.parent(store), 0u);
+    EXPECT_LT(live.matrix(store)[3].y, pose.position.y - 3);
+    press(0, 90);
+    EXPECT_FALSE(live.visible(store));
+    EXPECT_TRUE(live.visible(spray));
+    EXPECT_NEAR(live.matrix(spray)[3].y, -17, 4);
+    press(0, 17 * 60);
+    EXPECT_FALSE(live.visible(spray));
+    EXPECT_GT(pose.position.z, 100);
+    EXPECT_GT(pose.position.y, 0);
+    press(0, 6 * 60);
+    EXPECT_FLOAT_EQ(pose.position.y, 0);
+    EXPECT_LT(pose.position.z, 55);
+    press(0, 3 * 60);
+    EXPECT_LT(pose.position.x + 6.935f, 6.75f);
+    press(0, 3 * 60);
+    EXPECT_LT(live.at(1).transform.position.x, 0);
+    press(0, 14 * 60);
+    EXPECT_LT(pose.position.x, -4);
+    EXPECT_FALSE(live.visible(store));
+    press(0, 21 * 60);
+    EXPECT_EQ(pose, parked);
+    EXPECT_FALSE(live.visible(store));
+    press(0, 90);
+    ASSERT_TRUE(live.visible(store));
+    EXPECT_EQ(live.parent(store), body);
+    glm::mat4 lifting = live.matrix(store);
+    for (const Vertex& vertex : *live.at(store).surface->mesh)
+        ASSERT_GE((lifting * glm::vec4(vertex.position, 1)).y, 0);
+    press(0, 210);
+    EXPECT_TRUE(live.visible(store));
+    EXPECT_EQ(live.at(store).transform, loaded);
+    EXPECT_EQ(live.at(1).transform, start);
+    session.step({ }, launch);
+    press(0, 600);
+    EXPECT_LT(pose.position.z, -30);
+}
+
+/// @brief Refuse a flight with a folded wing or an open lift.
+/// @details A rejected command must neither toggle the wings nor seize the camera.
+TEST_F(DeckWalk, SwordfishSortieInterlocks)
+{
+    Controls launch { .fast = true, .actions = 8 };
+    press(8, 180);
+    const World& live = session.world();
+    Transform start = live.at(1).transform;
+    session.step({ }, launch);
+    press(0, 600);
+    EXPECT_EQ(live.at(1).transform, start);
+    press(8, 180);
+    press(2, 300);
+    session.step({ }, launch);
+    press(0, 600);
+    EXPECT_EQ(live.at(1).transform, start);
+    EXPECT_FLOAT_EQ(live.apertures.y, 1);
+}
+
 /// @brief Check the parked aircraft run-up and wind-down.
 /// @details Compare both sound layers with the shaft motion, distance and
 /// folding state. Hangar propellers stay still throughout.
@@ -1772,7 +1875,7 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     for (const auto& [id, entity] : live.entities())
         if (live.parent(id) == body)
             assembly.push_back(id);
-    ASSERT_EQ(assembly.size(), 5u);
+    ASSERT_EQ(assembly.size(), 6u);
     Id crew = 0;
     for (Id id : assembly)
         if (live.at(id).surface->key == "Swordfish crew")
