@@ -9,8 +9,10 @@ package CourageousDesign {
                between eye level and following a sailor in 1939 Royal Navy
                uniform with adult proportions, a white cap, a striped blue collar
                and flared trousers. Bend knees and elbows while walking, plant
-               shoes on the deck and step sideways when strafing. Match planted
-               soles to individual companionway treads in both directions. Maintain
+               shoes on the deck and step sideways when strafing. Run on deck
+               and climb or descend companionways at 2.4 m/s with Shift held,
+               taking two treads per step between landings.
+               Match planted soles to individual treads in both directions. Maintain
                user-controlled follow pitch and continuous camera travel
                across stair landings. Keep the camera above the treads on descent. Limit third-person
                yaw to 180 degrees per second with a rapidly decaying release
@@ -63,7 +65,7 @@ package CourageousDesign {
                Check engine levels on descent, through the boiler rooms and
                beside both turbine sets, and silence without machinery. */
         doc /* Compare shoe contacts with wooden, steel and stair sounds,
-               walking and fast cadence, camera changes and stationary travel. */
+               fast stair speed, hip height and shoe clearance, walking and fast cadence, camera changes and stationary travel. */
         doc /* Check alternating steps on the spot, rapid turning and decay while walking, diagonal transitions, perspective changes, held input, figure dimensions, cap and collar, shoe contact on deck and on ascending and descending stairs, camera clearance on descent and continuity at both landings, sidesteps, return and restart. */
     }
 }

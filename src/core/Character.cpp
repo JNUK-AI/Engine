@@ -164,12 +164,25 @@ void Biped::resetStride()
 {
     footfall.reset();
     m_initialized = false;
+    m_stairLead = 0;
+    m_drop = 0;
+    m_run = 0;
+    m_running = false;
     m_stopping = false;
     m_progress = 0;
     m_direction = { };
 }
 
 namespace {
+    /// @brief Extract the engine's local Euler rotation.
+    /// @details Resolve a joint orientation after compensating for its parent.
+    /// @param basis Orthonormal local axes.
+    /// @return XYZ angles in degrees for the ZYX transform convention.
+    glm::vec3 jointAngles(glm::mat3 basis)
+    {
+        return glm::degrees(glm::vec3(std::atan2(basis[1].z, basis[2].z), std::asin(std::clamp(-basis[0].z, -1.f, 1.f)), std::atan2(basis[0].y, basis[0].x)));
+    }
+
     /// @brief Aim a two-segment leg at a foot contact.
     /// @details Roll into the target plane, bend the knee forward and counter-rotate
     /// the ankle using the engine's ZYX Euler convention to keep the sole horizontal.
@@ -193,7 +206,7 @@ namespace {
         Transform heading;
         heading.rotation.y = yaw;
         inverse *= glm::mat3(heading.matrix());
-        shoe = { { 0, -b, 0 }, glm::degrees(glm::vec3(std::atan2(inverse[1].z, inverse[2].z), std::asin(std::clamp(-inverse[0].z, -1.f, 1.f)), std::atan2(inverse[0].y, inverse[0].x))) };
+        shoe = { { 0, -b, 0 }, jointAngles(inverse) };
     }
 
     /// @brief Fit an ankle to a tread or an adjacent landing.
@@ -306,14 +319,25 @@ void Biped::stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displace
     bool climbing = aligned && !approaching && remaining > -.5f * distance;
     if (climbing)
         stride = depth / std::abs(advance);
+    // Release the trailing foot before touchdown on long running strides.
+    // Treads and their approaches still need independent, exact contacts.
+    bool running = !climbing && !approaching && distance > 2.5f * float(Step::seconds);
+    if (running != m_running) {
+        m_progress = 0;
+        m_running = running;
+    }
+    if (running)
+        stride = 2 * stepLength;
     constexpr float turnPerStep = 36;
     if (m_progress == 0)
-        m_turnStride = turn > 0 ? distance * turnPerStep / turn : stepLength;
+        m_turnStride = turn > 0 ? distance * turnPerStep / turn : std::max(stepLength, stride);
     if (!climbing && !approaching && moving)
         stride = std::min(stride, m_turnStride);
     float lead = (m_swing ? 1.f : -1.f) * lateral;
     bool launching = m_progress == 0;
     if (launching) {
+        bool previousDouble = m_stairLead > 0;
+        m_stairLead = 0;
         m_launch = m_anchors[m_swing];
         m_launchYaw = m_heading[m_swing];
         if (moving) {
@@ -326,14 +350,37 @@ void Biped::stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displace
                 travel = entry + distance;
             if (climbing) {
                 float along = glm::dot(neutral[m_swing] - displacement - stairs->start, axis);
-                float edge = std::round((along + advance * travel) / depth) * depth;
-                travel = (edge - along) / advance;
+                bool fast = distance * std::abs(advance) > 2 * float(Step::seconds) && stride <= .55f * (hip.y - ankleHeight);
+                if (fast || previousDouble) {
+                    // Count from the planted shoe even on the first walking
+                    // step after slowing. Finish odd flights one tread at a time.
+                    float planted = glm::dot(m_anchors[1 - m_swing] - stairs->start, axis);
+                    int step = advance > 0 ? 1 : -1;
+                    int next = int(std::floor(planted / depth)) + step;
+                    if (fast && next + step >= 0 && next + step < count)
+                        next += step;
+                    if (next >= 0 && next < count) {
+                        // Bias the hips downhill so the lower leg can extend.
+                        bool uphill = advance * (stairs->end.y - stairs->start.y) > 0;
+                        if (fast)
+                            m_stairLead = (uphill ? 1.25f : .75f) * stride;
+                        float leadDistance = fast ? m_stairLead : .5f * stride;
+                        travel = ((next + .5f) * depth - along) / advance - leadDistance;
+                    } else {
+                        travel = remaining + distance;
+                    }
+                } else {
+                    float edge = std::round((along + advance * travel) / depth) * depth;
+                    travel = (edge - along) / advance;
+                }
             }
             // Plan touchdown on a tick boundary at the current walking speed.
             m_stride = std::max(1.f, std::round(travel / distance)) * distance;
         }
     }
-    bool levelStep = moving && !climbing && !approaching;
+    // The landing is still level ground. A run can leave the supporting
+    // ankle behind the hips, so shorten the approach before the first riser.
+    bool levelStep = moving && !running && !climbing;
     if (levelStep) {
         // Intersect the hip's path with the planted leg's reach circle.
         // Bring touchdown forward if a direction change would pull it too far.
@@ -372,23 +419,50 @@ void Biped::stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displace
         float gap = entry - travelLeft;
         ahead = gap <= .5f * distance ? .5f * depth / std::abs(advance) : std::min(ahead, gap - .005f);
     }
+    if (climbing && m_stairLead > 0)
+        ahead = m_stairLead;
     if (climbing && remaining <= travelLeft + .5f * distance)
         ahead = .5f * stepLength;
+    if (running) {
+        // Carry the swing trajectory with the hips until touchdown.
+        ahead = .42f * stepLength * (1 + lead);
+        m_launch += displacement;
+        travelLeft = 0;
+    }
     glm::vec3 landing = neutral[m_swing] + direction * (ahead + travelLeft);
     landing = contact(landing);
     // Lift before clearing the riser going up and lower only after
     // passing its edge going down.
-    float rise = landing.y - m_launch.y;
+    float rise = running ? 0.f : landing.y - m_launch.y;
     float blend = glm::smoothstep(rise > .001f ? .25f : 0.f, rise < -.001f ? .75f : 1.f, m_progress);
     glm::vec3& foot = m_anchors[m_swing];
     glm::vec3 before = foot;
     foot = glm::mix(m_launch, landing, blend);
+    glm::vec3& support = m_anchors[1 - m_swing];
+    if (running) {
+        // Recover the heel under the hip once the leg reaches toe-off.
+        // The leading leg swings relative to the moving pelvis during flight.
+        glm::vec3 trailing = neutral[1 - m_swing] - support;
+        trailing.y = 0;
+        float reach = .38f * (hip.y - ankleHeight);
+        float excess = glm::length(trailing) - reach;
+        if (excess > 0) {
+            support += glm::normalize(trailing) * excess;
+            support.y = std::min(1.6f * clearance, support.y + .4f * excess);
+        }
+    } else if (m_run > 0) {
+        // A stop or slowdown can interrupt flight with both shoes raised.
+        support.y = std::max(contact(support).y, support.y - .04f);
+    }
     m_heading[m_swing] = m_launchYaw + blend * std::remainder(yaw - m_launchYaw, 360.f);
+    // A two-tread stride carries the free shoe over four risers. Spread
+    // that rise across the swing so the knee clears each edge in turn.
+    float verticalSpan = m_stairLead > 0 ? .7f : .42f;
     if (rise > .001f)
-        foot.y = std::lerp(m_launch.y, landing.y, glm::smoothstep(0.f, .42f, m_progress));
+        foot.y = std::lerp(m_launch.y, landing.y, glm::smoothstep(0.f, verticalSpan, m_progress));
     else if (rise < -.001f)
-        foot.y = std::lerp(m_launch.y, landing.y, glm::smoothstep(.58f, 1.f, m_progress));
-    foot.y += m_lift * std::sin(glm::pi<float>() * m_progress);
+        foot.y = std::lerp(m_launch.y, landing.y, glm::smoothstep(1 - verticalSpan, 1.f, m_progress));
+    foot.y += (running ? 1.65f : 1.f) * m_lift * std::sin(glm::pi<float>() * m_progress);
     // During steering constrain only the free shoe. Leave the stance foot fixed.
     glm::vec3 outward = m_swing ? right : -right;
     float separation = glm::dot(foot - m_anchors[1 - m_swing], outward);
@@ -424,7 +498,7 @@ void Biped::pose(World& world, const Transform& eye, float height, glm::vec3 dis
     }
     Transform& root = world.at(body).transform;
     root.position = eye.position - glm::vec3(0, height, 0);
-    root.rotation.y = eye.rotation.y;
+    root.rotation = { 0, eye.rotation.y, 0 };
     glm::mat3 basis(root.matrix());
     std::array<glm::vec3, 2> neutral;
     for (int i = 0; i < 2; ++i) {
@@ -433,6 +507,7 @@ void Biped::pose(World& world, const Transform& eye, float height, glm::vec3 dis
         neutral[i] = root.position + basis * pivot;
         neutral[i].y = 0;
     }
+    bool ascending = root.position.y > m_floor;
     stepFeet(neutral, displacement, basis[0], eye.rotation.y, root.position.y, stairs);
 
     // Lower the pelvis just enough to keep both ankle targets within reach.
@@ -444,16 +519,44 @@ void Biped::pose(World& world, const Transform& eye, float height, glm::vec3 dis
         float reach = std::hypot(targets[i].x, targets[i].z);
         pelvis = std::min(pelvis, targets[i].y + std::sqrt(std::max(0.f, leg * leg - reach * reach)));
     }
-    root.position.y += pelvis - leg;
+    // Absorb tread height changes with bent knees. Allow immediate lowering
+    // for leg reach, but avoid straightening fully between successive risers.
+    float recovery = stairs && distance > 0 ? .0015f : .009f;
+    m_drop = std::max(leg - pelvis, m_drop - recovery);
+    if (m_running)
+        m_drop = std::max(m_drop, .055f + .014f * std::sin(glm::two_pi<float>() * m_progress));
+    pelvis = leg - m_drop;
+    root.position.y -= m_drop;
+    bool bounding = m_stairLead > 0;
+    float effort = m_running ? 1.f : .8f * float(bounding);
+    m_run += std::clamp(effort - m_run, -.1f, .1f);
+    // Pitch the torso about the hips, cancelling the tilt at each thigh
+    // so the solved shoe contacts stay fixed in world space.
+    root.rotation.x = -9 * m_run;
+    glm::mat3 tilted(root.matrix());
+    glm::vec3 centre(0, hip.y, hip.z);
+    root.position += (basis - tilted) * centre;
+    glm::mat3 untilt = glm::transpose(tilted) * basis;
     for (int i = 0; i < 2; ++i) {
         glm::vec3 target = targets[i];
         target.y -= pelvis;
         placeLeg(world.at(legs[i]).transform, world.at(knees[i]).transform, world.at(feet[i]).transform, target, thigh, leg - thigh, m_heading[i] - root.rotation.y);
+        if (bounding && ascending && i == m_swing) {
+            // Lift the heel behind the body and flatten the shoe before contact.
+            float heel = glm::smoothstep(.12f, .35f, m_progress) * (1 - glm::smoothstep(.35f, .65f, m_progress));
+            world.at(feet[i]).transform.rotation.x -= 48 * heel;
+        }
+        if (m_run > 0) {
+            Transform& upper = world.at(legs[i]).transform;
+            upper.rotation = jointAngles(untilt * glm::mat3(upper.matrix()));
+        }
         float side = i ? 1.f : -1.f;
         float swing = std::clamp((targets[i].z - targets[1 - i].z) / stepLength, -1.f, 1.f);
         float spread = std::clamp((targets[1].x - targets[0].x) / (2 * sideStep), 0.f, 1.f);
         float bend = 10 + 12 * std::max(0.f, swing) + 8 * spread;
-        world.at(arms[i]).transform = { shoulder * glm::vec3(side, 1, 1), { swingAngle * swing - 5, 0, side * (armSpread + 7 * spread) } };
+        bend = std::lerp(bend, 74.f + 10 * swing, m_run);
+        float pump = std::lerp(swingAngle * swing - 5, 32.f * swing - 15, m_run);
+        world.at(arms[i]).transform = { shoulder * glm::vec3(side, 1, 1), { pump, 0, side * (armSpread + 7 * spread) } };
         world.at(elbows[i]).transform = { { 0, -upperArm, 0 }, { bend, 0, 0 } };
     }
 }

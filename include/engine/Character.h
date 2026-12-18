@@ -95,7 +95,7 @@ struct Biped {
     float upperArm = .315f; ///< Shoulder to elbow in metres.
     float thigh = .42f; ///< Hip to knee in metres.
     float ankleHeight = .09f; ///< Sole to ankle in metres. Shin length is hip height minus thigh and ankle.
-    float stepLength = .54f; ///< Forward travel per footfall in metres.
+    float stepLength = .54f; ///< Forward walking travel per footfall in metres.
     float sideStep = .30f; ///< Lateral travel per footfall in metres.
     float clearance = .105f; ///< Peak sole lift in metres.
     glm::vec3 shoulder { .2f, 1.4f, 0 }; ///< Right shoulder offset in metres.
@@ -129,6 +129,8 @@ struct Biped {
 
     /// @brief Step along resolved motion and solve joint angles for planted shoes.
     /// @details Call once per fixed tick. The floor follows eye elevation, including vertical lifts.
+    /// Above 2.5 m/s on level ground, jointed figures run with a flight phase.
+    /// Above 2 m/s along stairs, take two treads when leg reach permits.
     /// A figure without lower limbs uses the original rigid gait.
     /// @param world Runtime world owning the figure.
     /// @param eye Physical eye pose after collision handling.
@@ -153,6 +155,9 @@ private:
     void stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displacement, glm::vec3 right, float yaw, float floor, const StairFlight* stairs);
 
     glm::vec3 m_shoeBounds { }; ///< Half-width, toe reach and heel reach from the ankle in metres.
+    float m_drop = 0; ///< Previous pelvis lowering below the walking plane in metres.
+    float m_run = 0; ///< Running arm pose weight, eased across speed changes.
+    bool m_running = false; ///< Whether the current step includes flight.
     float m_floor = 0; ///< Previous support plane elevation in metres.
 
     std::array<float, 2> m_heading { }; ///< World shoe headings in degrees.
@@ -164,6 +169,7 @@ private:
     glm::vec3 m_launch { }; ///< Swing foot position at toe-off.
     glm::vec3 m_direction { }; ///< Last horizontal walking direction.
     float m_progress = 0; ///< Fraction of the current step.
+    float m_stairLead = 0; ///< Horizontal lead in metres for a two-tread touchdown, zero for walking.
     float m_stride = 0; ///< Planned body travel before the next footfall in metres.
     int m_swing = 0; ///< Index of the moving foot.
     bool m_initialized = false; ///< Whether contact positions have been established.

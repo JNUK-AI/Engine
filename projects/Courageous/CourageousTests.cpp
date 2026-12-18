@@ -1667,6 +1667,59 @@ TEST_F(DeckWalk, RatingProportions)
     EXPECT_EQ(shoes, 2);
 }
 
+/// @brief Run onto the companionway without collapsing at either landing.
+/// @details Hold Shift through descent and ascent and measure the rendered hips
+/// against the ship's incline, including the transition from deck speed.
+TEST_F(DeckWalk, FastStairTravel)
+{
+    for (bool descending : { true, false }) {
+        session.stop();
+        Transform& start = draft.at(1).transform;
+        start.position = descending ? glm::vec3(-10, 1.65f, 31.4f) : glm::vec3(-10, -3.53f, 18.6f);
+        start.rotation.y = descending ? 0 : 180;
+        session.play(draft, registry);
+        session.pause(true);
+        session.step({ 0, -1, 0 });
+        const World& live = session.world();
+        std::vector<Id> thighs, shoes;
+        for (const auto& [id, entity] : live.entities()) {
+            if (entity.surface && entity.surface->key == "Trouser thigh")
+                thighs.push_back(id);
+            if (entity.surface && entity.surface->key == "Deck shoe")
+                shoes.push_back(id);
+        }
+        ASSERT_EQ(thighs.size(), 2u);
+        ASSERT_EQ(shoes.size(), 2u);
+        float z = start.position.z;
+        int impacts = 0;
+        for (int tick = 0; tick < 240; ++tick) {
+            session.step(forward, Controls { .fast = true });
+            float previous = z;
+            for (Id thigh : thighs) {
+                glm::vec3 hip(live.matrix(thigh)[3]);
+                z = hip.z;
+                float floor = -5.18f * std::clamp((28 - z) / 6, 0.f, 1.f);
+                ASSERT_GT(hip.y - floor, .65f) << descending << " tick " << tick;
+            }
+            if (previous < 28 && previous > 22) {
+                ASSERT_NEAR(std::abs(z - previous), .04f, .001f);
+                impacts += int(live.sounds.size());
+                for (Id shoe : shoes) {
+                    glm::mat4 model = live.matrix(shoe);
+                    for (const Vertex& vertex : *live.at(shoe).surface->mesh) {
+                        glm::vec4 point = model * glm::vec4(vertex.position, 1);
+                        float step = std::floor((28 - point.z) * 26 / 6);
+                        float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
+                        ASSERT_GE(point.y, top - .001f) << descending << " tick " << tick;
+                    }
+                }
+            }
+        }
+        EXPECT_NEAR(impacts, 13, 1);
+        EXPECT_TRUE(descending ? z < 22 : z > 28);
+    }
+}
+
 /// @brief Check contact timing, cadence and material selection.
 /// @details Compare the left shoe on identical first steps, then sample a
 /// stair, steel deck and aircraft lift. Passive lift travel stays silent.

@@ -353,9 +353,13 @@ package EngineDesign {
                Report the landing position once per completed jointed step.
                Jointed bipeds shall bend elbows and knees and step according to
                resolved displacement, keeping the supporting foot level and
-               stationary on a flat floor throughout its stance. On stair flights,
-               plant each foot independently on discrete treads while the
-               walking viewpoint follows the continuous incline. Retain level
+               stationary on a flat floor throughout its stance. At running speed,
+               lengthen forward strides, lean into the run, flex the elbows
+               and allow brief airborne phases. Limit vertical body oscillation
+               on runs and inclines. On stair flights, plant each foot
+               independently on discrete treads. At fast stair speeds, take
+               two treads per step where reach and remaining travel permit.
+               Keep the walking viewpoint on the continuous incline. Retain level
                strides on approach until the step onto the flight. Limit follow
                distance for headroom and rising stairs behind the walker
                without changing the requested pitch. Support rate-limited
@@ -495,6 +499,8 @@ package EngineDesign {
         doc /* Check walking direction, opposing limb motion and camera restoration
                across held input and obstruction. Measure joint flexion, planted feet
                and single-tick landing reports during forward, reverse and lateral strides at different headings.
+               Check two-tread intervals on fast ascent and descent and single steps after slowing.
+               Measure running cadence, flight, lean, elbow bend and body travel relative to level and inclined floors.
                Check stationary turns, planted toe and heel, settling, rapid turns, decay after saturation, diagonal transitions, reversals, stance stability, approach strides, follow pitch under limited headroom, sightlines above rising treads and successive stance heights on ascent and descent, floor and stair clearance,
                blocked and reversed motion, passenger height and shaft access.
                Create and remove entities in a world system and count callbacks

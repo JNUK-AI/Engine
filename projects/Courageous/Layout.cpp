@@ -77,7 +77,17 @@ void Passage::operator()(Engine::Entity& entity, [[maybe_unused]] const Engine::
             pose.rotation = { 7, -18, 0 };
         }
     }
-    Point delta = Engine::WalkingMotion { 1.5f, 4.f }.displacement(pose, tick);
+    Engine::WalkingMotion motion { 1.5f, 4.f };
+    if (tick.controls.fast) {
+        // Shorten the last stride before the first riser in either direction.
+        for (const Stairs& stair : stairs) {
+            if (stair.route.supports(pose.position - Point(0, eyes, 0), .6f)) {
+                motion.fastSpeed = 2.4f;
+                break;
+            }
+        }
+    }
+    Point delta = motion.displacement(pose, tick);
     // Resolve axes independently so the walker slides along bulkheads.
     pose.position = tryMove(tryMove(pose.position, delta.x, 0, tick.apertures), 0, delta.z, tick.apertures);
 }

@@ -49,7 +49,7 @@ The flight deck uses 4× multisample anti-aliasing by default. Compare the dista
 | W / S | Walk forwards or backwards at 1.5 m/s |
 | A / D | Sidestep left or right |
 | Mouse movement or arrow keys | Look around without holding a button. Looking up or down leaves your feet on the deck |
-| Hold Shift | Travel at 4 m/s |
+| Hold Shift | Run at 4 m/s on deck. Take stairs two treads at a time at 2.4 m/s. |
 | Q | Switch between first person (default) and following a sailor in Royal Navy uniform |
 | 1 | Open or close the paired bow doors |
 | 2 | Lower or raise the forward aircraft lift |
@@ -62,7 +62,7 @@ The flight deck uses 4× multisample anti-aliasing by default. Compare the dista
 
 The [sailor](Sailor.cpp) wears a dark blue jumper and bell-bottom trousers, a blue collar with three rows of white tape, a black neckerchief and a white-covered cap. The left sleeve carries an anchor and chevron.
 
-The sailor bends his knees and elbows as he walks, keeping the supporting shoe planted on the deck. When moving sideways he steps out with the leading foot and brings the other foot in. When turning on the spot, he keeps both shoes planted for small adjustments, then takes short alternating steps once the turn reaches 8 degrees. Both feet follow the lift together. On stairs each shoe plants on an individual tread while the camera follows the smooth incline. The camera draws closer to clear the deckhead and the treads behind you on descent. It keeps your chosen viewing angle through the landings.
+The sailor bends his knees and elbows as he walks, keeping the supporting shoe planted on the deck. When moving sideways he steps out with the leading foot and brings the other foot in. When turning on the spot, he keeps both shoes planted for small adjustments, then takes short alternating steps once the turn reaches 8 degrees. Both feet follow the lift together. On stairs the camera follows the smooth incline. Walk one tread at a time or hold Shift to take two at a time in either direction. The sailor shortens his stride near the landings. The camera draws closer to clear the deckhead and the treads behind you on descent. It keeps your chosen viewing angle through the landings.
 
 In third person the sailor turns at up to 180 degrees per second and takes shorter steps through tight turns. After release the turn rate halves every 10 milliseconds and settles within a tenth of a second. Even at full speed the extra turn is less than 1.5 degrees. Reversing direction cancels the remaining motion. First-person look and vertical aim respond directly.
 

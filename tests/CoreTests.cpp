@@ -589,6 +589,62 @@ TEST(WorldSystems, Footfall)
     EXPECT_FALSE(figure.footfall);
 }
 
+/// @brief Measure running and stair motion relative to the walking plane.
+/// @details Count contacts and airborne frames, then verify recovery after stopping.
+TEST(WorldSystems, RunningAndStairBounce)
+{
+    StairFlight flight { { 0, 0, 0 }, { 0, 5.18f, -6 }, 1 };
+    for (int slope : { 0, 1, -1 }) {
+        World world;
+        Biped figure;
+        figure.create(world, { });
+        figure.articulate(world, { });
+        Transform eye;
+        eye.position.z = slope < 0 ? -6 : 0;
+        eye.rotation.y = slope < 0 ? 180 : 0;
+        glm::vec3 move(0, 0, (slope ? -1.5f * slope : -4.f) * float(Step::seconds));
+        int contacts = 0, airborne = 0;
+        std::array<glm::vec3, 2> previous { };
+        float low = 1, high = -1;
+        for (int tick = 0; tick < 120; ++tick) {
+            eye.position += move;
+            float floor = slope ? flight.height(-eye.position.z / 6) : 0;
+            eye.position.y = floor + 1.65f;
+            figure.pose(world, eye, 1.65f, move, slope ? &flight : nullptr);
+            if (tick < 60)
+                continue;
+            float offset = world.at(figure.body).transform.position.y - floor;
+            low = std::min(low, offset);
+            high = std::max(high, offset);
+            contacts += figure.footfall.has_value();
+            if (!slope) {
+                for (int i = 0; i < 2; ++i) {
+                    glm::vec3 ankle(world.matrix(figure.feet[i])[3]);
+                    if (tick > 60 && ankle.y < figure.ankleHeight + .001f && previous[i].y < figure.ankleHeight + .001f) {
+                        EXPECT_LT(glm::distance(ankle, previous[i]), .001f);
+                    }
+                    previous[i] = ankle;
+                }
+                if (std::min(previous[0].y, previous[1].y) > figure.ankleHeight + .01f)
+                    ++airborne;
+            }
+        }
+        EXPECT_LT(high - low, .045f) << slope;
+        if (!slope) {
+            EXPECT_GE(contacts, 3);
+            EXPECT_LE(contacts, 4);
+            EXPECT_GT(airborne, 5);
+            EXPECT_LT(world.at(figure.body).transform.rotation.x, -5);
+            EXPECT_GT(world.at(figure.elbows[0]).transform.rotation.x, 50);
+            for (int tick = 0; tick < 30; ++tick)
+                figure.pose(world, eye, 1.65f, glm::vec3(0));
+            EXPECT_NEAR(world.at(figure.body).transform.rotation.x, 0, .001f);
+            for (Id foot : figure.feet)
+                EXPECT_NEAR(world.matrix(foot)[3].y, figure.ankleHeight, .001f);
+        }
+    }
+}
+
 /// @brief Check joint hierarchy and direction-dependent foot placement.
 /// @details Compare successive sole positions over multiple steps, then stop on a rising platform.
 TEST(WorldSystems, BipedFootPlacement)
@@ -733,6 +789,93 @@ TEST(WorldSystems, BipedStairContacts)
                 firstDeckStep = beyond;
         }
         EXPECT_NEAR(firstDeckStep, figure.stepLength, std::abs(travel));
+    }
+}
+
+/// @brief Check fast stair contacts and the return to walking.
+/// @details Count tread intervals at steady speed on steep and shallow flights.
+/// Change speed mid-flight and verify the next completed strides follow suit.
+TEST(WorldSystems, FastStairContacts)
+{
+    for (float rise : { 5.18f, 2.8f, -5.18f, -2.8f }) {
+        StairFlight stairs { { 0, 0, 0 }, { 0, rise, -6 }, 1 };
+        World world;
+        Biped figure;
+        figure.create(world, { });
+        figure.articulate(world, { });
+        Transform eye;
+        int previous = -1;
+        int doubles = 0, singles = 0;
+        bool slowing = true;
+        float heelLift = 0;
+        while (eye.position.z > -6) {
+            float speed = eye.position.z > -3.5f ? 2.4f : 1.5f;
+            glm::vec3 move(0, 0, -speed * float(Step::seconds));
+            eye.position += move;
+            float floor = stairs.height(std::min(1.f, -eye.position.z / 6));
+            eye.position.y = floor + 1.65f;
+            figure.pose(world, eye, 1.65f, move, &stairs);
+            ASSERT_GT(world.at(figure.body).transform.position.y - floor, -.27f) << rise << " at " << eye.position.z;
+            if (speed > 2) {
+                for (Id shoe : figure.feet)
+                    heelLift = std::max(heelLift, world.matrix(shoe)[2].y);
+            }
+            if (!figure.footfall)
+                continue;
+            int index = int(std::floor(-figure.footfall->z * stairs.treadCount() / 6));
+            if (previous >= 0 && eye.position.z > -3.5f) {
+                EXPECT_EQ(index - previous, 2) << rise;
+                ++doubles;
+            }
+            if (eye.position.z <= -3.5f && index < stairs.treadCount()) {
+                // An airborne shoe completes the stride planned at toe-off.
+                if (!slowing || index - previous != 2) {
+                    EXPECT_EQ(index - previous, 1) << rise;
+                    ++singles;
+                }
+                slowing = false;
+            }
+            previous = index;
+        }
+        if (rise > 0) {
+            EXPECT_GT(heelLift, .5f);
+        } else {
+            EXPECT_LT(heelLift, .01f);
+        }
+        EXPECT_GE(doubles, 2);
+        EXPECT_GE(singles, 2);
+    }
+}
+
+/// @brief Keep the hips above the landing when a run meets a stair flight.
+/// @details Vary the approach by one tick through a full running cycle.
+/// Measure both hips against the incline from either end through the exit.
+TEST(WorldSystems, RunningStairApproach)
+{
+    StairFlight stairs { { 0, 0, 0 }, { 0, 5.18f, -6 }, 1 };
+    for (float sign : { 1.f, -1.f }) {
+        for (int phase = 0; phase < 32; ++phase) {
+            World world;
+            Biped figure;
+            figure.create(world, { });
+            figure.articulate(world, { });
+            Transform eye;
+            eye.rotation.y = sign > 0 ? 0 : 180;
+            glm::vec3 floor = sign > 0 ? stairs.start : stairs.end;
+            floor.z += sign * (3 + phase * 4 * float(Step::seconds));
+            float lowest = figure.hip.y;
+            for (int tick = 0; tick < 360; ++tick) {
+                float speed = stairs.supports(floor, .6f) ? 2.4f : 4.f;
+                glm::vec3 move(0, 0, -sign * speed * float(Step::seconds));
+                floor.z += move.z;
+                floor.y = stairs.height(std::clamp(-floor.z / 6, 0.f, 1.f));
+                eye.position = floor + glm::vec3(0, 1.65f, 0);
+                figure.pose(world, eye, 1.65f, move, stairs.supports(floor, 2 * figure.stepLength) ? &stairs : nullptr);
+                for (Id leg : figure.legs)
+                    lowest = std::min(lowest, world.matrix(leg)[3].y - floor.y);
+            }
+            EXPECT_GT(lowest, .65f) << sign << " phase " << phase;
+        }
     }
 }
 
