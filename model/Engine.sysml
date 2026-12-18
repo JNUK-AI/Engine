@@ -462,6 +462,15 @@ package EngineDesign {
                relaunch and restore grounded state on contact with support. */
     }
 
+    requirement <R28> vehicleMotion {
+        subject system : Engine;
+        doc /* Integrate signed speed and a steering angle at 60 Hz using a
+               bicycle model. Bound forward and reverse speed, brake to rest
+               before reversing, centre released steering and account for
+               surface grip, rolling resistance and longitudinal grade.
+               Stationary vehicles shall not pivot. */
+    }
+
     requirement <R12> modelProtocol {
         subject system : Engine;
         doc /* Opt-in stdio JSON-RPC shall negotiate MCP, advertise schemas, ignore
@@ -525,6 +534,7 @@ package EngineDesign {
     assert satisfy doorAndLift by player;
     assert satisfy walkerDynamics by player;
     assert satisfy walkerJump by player;
+    assert satisfy vehicleMotion by player;
     assert satisfy hierarchy by editor;
     assert satisfy edits by editor;
     assert satisfy modules by editor;
@@ -632,6 +642,12 @@ package EngineDesign {
                intermediate starts, passenger clearance, shaft protection and disconnected
                legs. */
         objective { verify doorAndLift; }
+    }
+    verification def VehicleMotion {
+        subject sut : Engine;
+        doc /* Check acceleration, braking, coasting, reverse, steering
+               direction, traction, incline and reset. */
+        objective { verify vehicleMotion; }
     }
     verification def WalkerJump {
         subject sut : Engine;

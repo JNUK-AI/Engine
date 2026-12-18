@@ -6,6 +6,26 @@
 #include <vector>
 
 namespace Engine {
+/// @brief Integrate a compact vehicle with a kinematic bicycle model.
+/// @details One state per car, with a 2.5 m wheelbase. Reset on teleport.
+/// The caller resolves swept contact and clears speed on impact.
+struct VehicleMotion {
+    float speed = 0; ///< Signed longitudinal velocity in m/s, positive forward.
+    float steering = 0; ///< Front wheel angle in radians, positive right.
+
+    /// @brief Advance one fixed tick and update heading and speed.
+    /// @details Limit acceleration and braking by grip. Opposite input
+    /// stops the car before engaging the other direction on a later tick.
+    /// @param yaw In/out Y rotation in degrees, zero facing negative Z.
+    /// @param throttle Signed drive request from -1 to 1.
+    /// @param turn Signed steering request from -1 to 1, positive right.
+    /// @param brake Override drive and stop without reversing.
+    /// @param grip Surface traction fraction from zero to one.
+    /// @param grade Sine of the slope, positive uphill along the nose.
+    /// @return World XZ displacement in metres before contact resolution.
+    glm::vec2 advance(float& yaw, float throttle, float turn, bool brake, float grip, float grade);
+};
+
 /// @brief Describe a walker for local clearance queries.
 /// @details All dimensions are in metres. Queries use eye positions with Y up.
 struct WalkerShape {

@@ -5,6 +5,35 @@
 #include <stdexcept>
 
 namespace Engine {
+glm::vec2 VehicleMotion::advance(float& yaw, float throttle, float turn, bool brake, float grip, float grade)
+{
+    constexpr float dt = float(Step::seconds);
+    grip = std::clamp(grip, 0.f, 1.f);
+    throttle = std::clamp(throttle, -1.f, 1.f);
+    float lock = .55f / (1 + .012f * speed * speed);
+    float target = lock * std::clamp(turn, -1.f, 1.f);
+    steering += std::clamp(target - steering, -1.65f * dt, 1.65f * dt);
+    auto slow = [&](float rate) {
+        speed -= std::clamp(speed, -rate * dt, rate * dt);
+    };
+    if (brake || speed * throttle < 0)
+        slow(1 + 8 * grip);
+    else {
+        float acceleration = throttle * 4.8f * grip - 9.81f * std::clamp(grade, -1.f, 1.f);
+        if (speed != 0 || throttle != 0)
+            speed += acceleration * dt;
+        slow(.35f + .004f * speed * speed + (1 - grip) * .9f);
+        if (std::abs(speed) > 6 + 14 * grip)
+            slow(5);
+    }
+    speed = std::clamp(speed, -6.f, 20.f);
+    float distance = speed * dt;
+    float angle = -distance * std::tan(steering) / 2.5f;
+    float middle = glm::radians(yaw) + angle * .5f;
+    yaw = std::remainder(yaw + glm::degrees(angle), 360.f);
+    return -distance * glm::vec2(std::sin(middle), std::cos(middle));
+}
+
 namespace {
     /// @brief Find the vector from a barrier to the walker.
     /// @details Clamp the closest point to the finite segment.

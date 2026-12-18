@@ -114,6 +114,7 @@ The revision tracks observed document changes within a session. It provides no e
 
 | Requirements | Where to look |
 |---|---|
+| R28 | [Bicycle steering and vehicle speed](include/engine/Navigation.h) with [fixed-tick tests](tests/CoreTests.cpp) |
 | R20–R27 | [Flight, payloads, bipeds, cameras, clearance, walker dynamics and jumping](tests/CoreTests.cpp) and [door and lift components](tests/ComponentTests.cpp) |
 | R01–R04 and R11 | [Graph, history, registration, fixed steps and systems](tests/CoreTests.cpp) |
 | R05–R07 | [Mesh input, persistence and extraction](tests/DataTests.cpp) |

@@ -1345,3 +1345,51 @@ TEST(WalkerJump, ArcAndHeadroom)
     motion.advance(10, 8, .16f);
     EXPECT_FALSE(motion.jump(3.6f));
 }
+
+/// @brief Exercise a car on the ground at fixed tick intervals.
+/// @details Check yaw sign in both gears, limited traction and stops.
+TEST(VehicleMotion, Bicycle)
+{
+    VehicleMotion car;
+    float yaw = 0;
+    auto step = [&](float throttle, float steer = 0, bool brake = false) {
+        return car.advance(yaw, throttle, steer, brake, 1, 0);
+    };
+    EXPECT_EQ(step(0, 1), glm::vec2(0));
+    EXPECT_EQ(yaw, 0);
+    car = { };
+    glm::vec2 position(0);
+    for (int i = 0; i < 60; ++i)
+        position += step(1);
+    EXPECT_NEAR(position.x, 0, .001);
+    EXPECT_LT(position.y, -1.5f);
+    float speed = car.speed;
+    step(0);
+    EXPECT_LT(car.speed, speed);
+    EXPECT_GT(car.speed, 0);
+    step(1, 1);
+    EXPECT_LT(yaw, 0);
+    for (int i = 0; i < 90; ++i)
+        step(1, 0, true);
+    EXPECT_EQ(car.speed, 0);
+    EXPECT_EQ(car.steering, 0);
+    float heading = yaw;
+    step(-1, 1);
+    EXPECT_GT(yaw, heading);
+    for (int i = 0; i < 300; ++i)
+        step(-1);
+    EXPECT_NEAR(car.speed, -6, .01);
+    for (int i = 0; i < 120 && car.speed < 0; ++i)
+        step(1);
+    EXPECT_EQ(car.speed, 0);
+    for (int i = 0; i < 600; ++i)
+        step(1);
+    EXPECT_NEAR(car.speed, 20, .01);
+    for (glm::vec2 terrain : { glm::vec2(.4, 0), glm::vec2(1, .12) }) {
+        car = { };
+        for (int i = 0; i < 60; ++i)
+            car.advance(yaw, 1, 0, false, terrain.x, terrain.y);
+        EXPECT_LT(car.speed, speed);
+        EXPECT_GT(car.speed, 0);
+    }
+}
