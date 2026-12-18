@@ -326,26 +326,6 @@ package EngineDesign {
                stdio configuration for its sibling editor and at most one .world path.
                It shall not install a global server configuration. */
     }
-    requirement <R17> deckWalk {
-        subject system : Engine;
-        doc /* An optional project shall support first-person walking at human eye
-               height on a metre-scale ship, with heading-relative movement,
-               solid boundaries and continuous stair access between decks.
-               Its active camera shall request automatic mouse capture.
-               Diagonal braces below the flight deck and inside both hangar
-               levels shall meet supporting structure at both ends and
-               stay clear of stair openings, parked aircraft and pipework.
-               Ship signs shall use proportionally spaced lettering with
-               curved outlines and continuous diagonals on a single face.
-               The island nameplate shall be unobstructed from the flight deck aft.
-               Berth and mess signs shall be visible at walking eye height
-               from the central passage on the crew deck.
-               The bridge shall have see-through front and side windows.
-               At flight-deck eye height, opposing glazed portholes shall
-               give a view through the island below the bridge.
-               Glazed portholes on both sides of the hangar galleries and crew
-               deck shall give a view out through the plating at eye height. */
-    }
     requirement <R18> mouseLook {
         subject system : Engine;
         doc /* Both desktop hosts shall capture the mouse for a requesting active
@@ -365,7 +345,6 @@ package EngineDesign {
     }
     assert satisfy sourceChecks by editor;
     assert satisfy mouseLook by editor;
-    assert satisfy deckWalk by player;
     assert satisfy clientLaunch by editor;
     assert satisfy modelProtocol by editor;
     assert satisfy modelEditing by editor;
@@ -397,26 +376,6 @@ package EngineDesign {
                Exercise pause, resume, stop and focus transitions. Check that
                only a requesting visible runtime camera takes the pointer. */
         objective { verify mouseLook; }
-    }
-    verification def DeckWalk {
-        subject sut : Engine;
-        doc /* Load the Courageous carrier project. Measure hull, flight deck,
-               hangars and lifts in metres. Walk between levels in both directions.
-               Check both ends of the deck and hangar braces for attachment,
-               including the bow and stern overhangs. Check clearance at the
-               stairs and above the wings of the hangared aircraft.
-               Attempt to cross bulkheads, obstacles and deck edges. Check heading,
-               pitch limits, automatic mouse capture, accelerated travel and isolation
-               of the draft. Sample curved and diagonal letter edges on the
-               ship signs and check for overlapping faces. View the island
-               nameplate from aft. Check each berth and mess sign from the
-               passage and both approaches. Probe the bridge glazing and
-               the open stair entrance.
-               Check each pair of island portholes for one pane per wall and
-               a clear view across the space between them.
-               Trace sightlines through the portholes, check the surrounding
-               plating and attempt to walk through the glazed walls. */
-        objective { verify deckWalk; }
     }
     verification def ModelLaunch {
         subject sut : Engine;

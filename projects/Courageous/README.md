@@ -64,9 +64,13 @@ The [sign lettering](Lettering.h) uses original, proportionally spaced capitals 
 
 The [world file](Courageous.world) assembles the camera, registered meshes and eight lights. The [geometry helpers](Geometry.h) group triangles by assembly. [Decks](Decks.h), [exterior](Exterior.h) and [aircraft](Aircraft.h) supply the shapes and collision footprints. The [porthole rows](Portholes.h) align the glazing with openings in the walls and hull. The ship uses +X to starboard, −Z forward, Y = 0 at flight deck level. The walker has a 1.65 m eye height and a nominal 0.30 m radius. The stairs use a continuous walking slope over individual visible treads. Large obstacles have simplified footprints. Small fittings are decorative.
 
-Navigation uses the fixed ship layout in the extension. Moving or hiding a mesh in the editor does not move its collision boundary. Keep the root camera and ship assemblies aligned and change the layout in source when moving structures. Rebuild the courageous preset after changes. The [DeckWalk tests](../../tests/CourageousTests.cpp) also run in the default dev build.
+Navigation uses the fixed ship layout in the extension. Moving or hiding a mesh in the editor does not move its collision boundary. Keep the root camera and ship assemblies aligned and change the layout in source when moving structures. Rebuild the courageous preset after changes.
+
+## Demonstration checks
+
+The [DeckWalk tests](CourageousTests.cpp) cover this demonstration's dimensions, walking routes, fittings, glazing, lighting and sightlines. They run in the separate `courageous_tests` executable. Keep ship-specific checks here and use the Engine SysML model for reusable capabilities. From the Engine root with the default dev configuration, run
 
 ```sh
-cmake --build --preset dev --target core_tests
-./build/dev/core_tests --gtest_filter='DeckWalk.*'
+cmake --build --preset dev --target courageous_tests
+ctest --preset headless -L demo
 ```

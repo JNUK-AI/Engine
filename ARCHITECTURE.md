@@ -101,8 +101,9 @@ The revision tracks observed document changes within a session. It provides no e
 | R08 and linked module coverage for R03 | [Real OpenGL readback and project behaviours](tests/GraphicsTests.cpp) |
 | R09–R10 and R16 | [Editor interaction, independent player processes and launcher arguments](tests/HostTests.cpp) |
 | R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
-| R17 | [Optional carrier project](projects/Courageous/README.md) and [walking and dimension tests](tests/CourageousTests.cpp) |
 | R18 | [Desktop mouse capture](src/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
-[Trace.cmake](cmake/Trace.cmake) checks the links between requirements, allocations, verification objectives and active test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
+[Trace.cmake](cmake/Trace.cmake) checks the links between Engine requirements, allocations, verification objectives and active Engine test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
+
+Demonstrations own their content and regression tests. The [Courageous demonstration](projects/Courageous/README.md) exercises the public extension interfaces. Its [walkthrough tests](projects/Courageous/CourageousTests.cpp) run in a separate executable under the CTest label `demo`. Engine traceability runs independently of that executable.

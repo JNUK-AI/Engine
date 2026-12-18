@@ -27,7 +27,7 @@ The player uses the first enabled camera in ID order. Without a camera, it uses 
 
 ## Walk aboard HMS Courageous
 
-The optional [1939 carrier project](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Pause with Space in the player or F6 in the editor to release the pointer.
+The optional [1939 carrier demonstration](projects/Courageous/README.md) has a walkable flight deck, bridge, two hangars and crew spaces. Use its dedicated player or editor. The walking camera captures the mouse automatically. Move it to look around, use WASD to walk and hold Shift to travel faster. Pause with Space in the player or F6 in the editor to release the pointer.
 
 ```sh
 cmake --preset courageous
@@ -79,6 +79,8 @@ cmake --preset release
 cmake --build --preset release
 ctest --preset release
 ```
+
+The full test run includes optional demonstrations. Use `ctest --preset headless -LE demo` for Engine checks alone or `ctest --preset headless -L demo` for demonstration checks. Set `-DENGINE_BUILD_DEMO_TESTS=OFF` at configure time to omit the demonstration test targets. Engine's SysML checks run in either configuration.
 
 Top-level builds run `check-source` automatically. To check the [C++ conventions](AGENTS.md#code-and-ownership) on their own, run `cmake --build --preset dev --target check-source`. The check reads Doxygen XML and reports incomplete documentation and ambiguous `auto` declarations by file and line. It covers first-party projects, examples and tests even when they are disabled. The separate `api` target generates HTML.
 
