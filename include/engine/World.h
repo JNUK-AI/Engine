@@ -120,6 +120,8 @@ struct RainCell {
     float cover { -10000 }; ///< Height of an overhead barrier or a sentinel below the world.
     float water { 0 }; ///< Retained depth in millimetres.
     float loss { 0 }; ///< Local infiltration or drain capacity in millimetres per second.
+    float canopy { -10000 }; ///< Top of porous cover in metres or a sentinel below the world.
+    float storage { 0 }; ///< Intercepted canopy water in millimetres.
 };
 
 /// @brief Simulate a local rain catchment.
@@ -143,6 +145,11 @@ struct RainField {
     /// @param point World position in metres.
     /// @return True if the point is below an overhead barrier.
     bool sheltered(glm::vec3 point) const;
+    /// @brief Estimate the fraction of direct rain reaching a point.
+    /// @details Overhead solid cover blocks all rain. Outside the grid rain is unobstructed.
+    /// @param point Listener position in world metres.
+    /// @return Direct rainfall fraction in the unit interval.
+    float exposure(glm::vec3 point) const;
 };
 
 /// @brief Override the authored sky during simulation.

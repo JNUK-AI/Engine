@@ -1204,12 +1204,16 @@ struct Renderer::Impl {
             glActiveTexture(GL_TEXTURE0 + detailUnit + 4);
             glBindTexture(GL_TEXTURE_2D, rainTexture);
             if (uploadedRain.lock() != field) {
-                static_assert(sizeof(RainCell) == 4 * sizeof(float));
+                // Keep infiltration and stored canopy water on the CPU.
+                std::vector<glm::vec4> columns;
+                columns.reserve(field->cells.size());
+                for (const RainCell& cell : field->cells)
+                    columns.emplace_back(cell.elevation, cell.cover, cell.water, cell.canopy);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, RainField::side, RainField::side, 0, GL_RGBA, GL_FLOAT, field->cells.data());
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, RainField::side, RainField::side, 0, GL_RGBA, GL_FLOAT, columns.data());
                 uploadedRain = field;
             }
             material.set("rainOrigin", glm::vec3(field->origin, 1.f / RainField::spacing));

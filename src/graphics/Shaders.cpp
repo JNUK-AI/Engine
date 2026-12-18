@@ -574,9 +574,10 @@ vec3 rainAt(vec3 p)
     vec2 size = vec2(textureSize(rainGrid,0));
     float edge = min(min(cell.x,cell.y),min(size.x-cell.x,size.y-cell.y));
     if (edge <= 0.0) return openAir;
-    float cover = texelFetch(rainGrid,ivec2(cell),0).y;
+    vec4 column = texelFetch(rainGrid,ivec2(cell),0);
+    float exposure = step(column.y,p.y+.05) * (p.y < column.w ? .4 : 1.0);
     float depth = textureLod(rainGrid,cell/size,0.0).z;
-    return vec3(step(cover,p.y+.05),depth,smoothstep(0.0,12.0,edge));
+    return vec3(exposure,depth,smoothstep(0.0,12.0,edge));
 }
 /// @brief Sample wind-slanted streaks on parallel vertical planes.
 /// @details Intersect the eye ray with the next four world-space planes. Fade
@@ -605,7 +606,8 @@ float rainPlanes(vec3 origin, vec3 ray, float distanceLimit, bool swapped)
         float streak = (1.0-smoothstep(.0,.045,y)) * (1.0-smoothstep(.0,.012+.006*t,x));
         if (streak > 0.0) {
             vec3 point = origin + t*ray;
-            streak *= rainAt(swapped ? point.zyx : point).x;
+            float exposure = rainAt(swapped ? point.zyx : point).x;
+            if (seed >= exposure) streak = 0.0;
         }
         total += streak * smoothstep(.4,1.8,t) * (1.0-smoothstep(6.0,16.0,t));
     }
@@ -710,7 +712,7 @@ void main()
         vec3 localRain = receivesRain ? rainAt(world) : vec3(0);
         // Drained asphalt retains a thin damp film while standing water moves on.
         float retained = max(.78*precipitation.y,smoothstep(0.0,.25,localRain.y));
-        float wetness = localRain.x * mix(precipitation.y,retained,localRain.z);
+        float wetness = step(.01,localRain.x) * mix(precipitation.y*localRain.x,retained,localRain.z);
         if (wetness > 0.0) {
             // Vary film thickness in world metres across boundaries between streamed tiles.
             vec2 patchUV = world.xz * vec2(.82,1.27);
@@ -735,8 +737,8 @@ void main()
                 float footprint = max(length(dx),length(dy));
                 if (precipitation.x > 0.0 && footprint < .032) {
                     vec3 impact = rainImpact(world.xz,footprint,puddle);
-                    ripple = impact.xy;
-                    splash = impact.z;
+                    ripple = impact.xy * localRain.x;
+                    splash = impact.z * localRain.x;
                 }
             }
         }

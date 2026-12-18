@@ -10,8 +10,20 @@ void RainField::advance(float rain, float evaporation)
 {
     if (!std::isfinite(rain) || !std::isfinite(evaporation) || rain < 0 || evaporation < 0)
         throw std::invalid_argument("Invalid rain or evaporation rate");
-    for (RainCell& cell : cells)
-        cell.water = std::max(0.f, cell.water + .25f * (rain - evaporation - cell.loss));
+    for (RainCell& cell : cells) {
+        // Drain previously intercepted rain before filling the leaves again.
+        // Excess beyond the storage capacity reaches the ground immediately.
+        float input = .25f * rain;
+        if (cell.canopy > cell.elevation || cell.storage > 0) {
+            float drip = std::min(.01f, cell.storage);
+            float capture = cell.canopy > cell.elevation
+                ? std::min(.6f * input, .6f - cell.storage + drip)
+                : 0.f;
+            cell.storage += capture - drip;
+            input += drip - capture;
+        }
+        cell.water = std::max(0.f, cell.water + input - .25f * (evaporation + cell.loss));
+    }
 
     // Each shared face is processed once. A cell can give at most a quarter
     // of its water to each neighbour. Apply transfers simultaneously.
@@ -34,12 +46,20 @@ void RainField::advance(float rain, float evaporation)
         cells[i].water += change[i];
 }
 
-bool RainField::sheltered(glm::vec3 point) const
+float RainField::exposure(glm::vec3 point) const
 {
     glm::vec2 offset = (glm::vec2(point.x, point.z) - origin) / spacing;
     if (!(offset.x >= 0 && offset.y >= 0 && offset.x < side && offset.y < side))
-        return false;
-    return point.y + .05f < cells[int(offset.y) * side + int(offset.x)].cover;
+        return 1;
+    const RainCell& cell = cells[int(offset.y) * side + int(offset.x)];
+    if (point.y + .05f < cell.cover)
+        return 0;
+    return point.y < cell.canopy ? .4f : 1.f;
+}
+
+bool RainField::sheltered(glm::vec3 point) const
+{
+    return exposure(point) == 0;
 }
 
 glm::mat4 Transform::matrix() const

@@ -1443,6 +1443,36 @@ TEST(Raster, Runoff)
     EXPECT_EQ(road.water, 0);
 }
 
+/// @brief Check interception, saturation and throughfall.
+/// @details A uniform canopy on level ground has no lateral flux or soil losses.
+TEST(Raster, Canopy)
+{
+    RainField field;
+    RainCell& cell = field.cells.front();
+    for (RainCell& column : field.cells)
+        column.canopy = 8;
+    EXPECT_FLOAT_EQ(field.exposure({ .25f, 2, .25f }), .4f);
+    EXPECT_FLOAT_EQ(field.exposure({ .25f, 9, .25f }), 1);
+    EXPECT_FLOAT_EQ(field.exposure({ -1, 2, .25f }), 1);
+    cell.cover = 3;
+    EXPECT_FLOAT_EQ(field.exposure({ .25f, 2, .25f }), 0);
+    cell.cover = -10000;
+    field.advance(1, 0);
+    EXPECT_NEAR(cell.water, .1f, 1e-5f);
+    EXPECT_NEAR(cell.storage, .15f, 1e-5f);
+    for (int i = 0; i < 7; ++i)
+        field.advance(1, 0);
+    EXPECT_NEAR(cell.storage, .6f, 1e-5f);
+    EXPECT_NEAR(cell.water, 1.4f, 1e-5f);
+    field.advance(0, 0);
+    EXPECT_GT(cell.water, 1.4f);
+    EXPECT_LT(cell.water, 2);
+    for (int i = 0; i < 80; ++i)
+        field.advance(0, 0);
+    EXPECT_NEAR(cell.water, 2, 1e-5f);
+    EXPECT_NEAR(cell.storage, 0, 1e-5f);
+}
+
 /// @brief Check opt-in wet shading and animated precipitation.
 /// @details Compare the same material in dry and wet weather, then sample falling rain on an unlit sky.
 TEST(Raster, RainAndWetness)
@@ -1550,6 +1580,15 @@ TEST(Raster, RainAndWetness)
     EXPECT_EQ(sample(0), sample(.17f));
     item.rainField.reset();
     std::vector<int> first = sample(0);
+    auto canopy = std::make_shared<RainField>();
+    canopy->origin = { -32, -32 };
+    for (RainCell& cell : canopy->cells)
+        cell.canopy = 15;
+    item.rainField = canopy;
+    std::vector<int> partial = sample(0);
+    EXPECT_NE(partial, first);
+    EXPECT_NE(partial, sample(.17f));
+    item.rainField.reset();
     EXPECT_NE(first, sample(.17f));
     EXPECT_EQ(first, sample(0));
     // A surface closer than the near rain fade must occlude every streak.

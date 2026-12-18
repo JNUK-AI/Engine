@@ -312,6 +312,9 @@ package EngineDesign {
                neighbours, move it down hydraulic gradients and subtract
                configured losses without negative depths. Overhead cover
                shall reject rain below it while leaving its top exposed.
+               A porous canopy shall initially transmit 40 percent of rain,
+               store at most 0.6 mm and release it gradually. Solid cover
+               takes precedence for listeners and rain rendering.
                Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
                Selected finishes shall reflect a registered panoramic environment
@@ -624,6 +627,8 @@ package EngineDesign {
                below the nearest airborne streak. Verify still pools after rain.
                Check runoff mass, kerb barriers, sink losses, shelter
                heights and dry fragments below a cover plane.
+               Verify partial exposure, overflow, delayed drainage, mass
+               balance and visible rain under porous cover.
                Check layer isolation, picking and reduced fill on shaded faces.
                Check water detail isolation, distant haze colour and invalid layer indices.
                Verify reflected panorama colour and layer isolation with fixed geometry.
