@@ -61,6 +61,9 @@ if(NOT PROJECT_IS_TOP_LEVEL)
     return()
 endif()
 
+include(cmake/SourceChecks.cmake)
+add_dependencies(engine_core check-source)
+
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
@@ -78,7 +81,8 @@ if(BUILD_TESTING)
         add_executable(host_tests tests/HostTests.cpp)
         target_link_libraries(host_tests PRIVATE engine_core GTest::gtest_main engine_options)
         target_compile_definitions(host_tests PRIVATE EDITOR_PATH="$<TARGET_FILE:editor>"
-            PLAYER_PATH="$<TARGET_FILE:player>" LAUNCHER_PATH="$<TARGET_FILE:engine-codex>")
+            PLAYER_PATH="$<TARGET_FILE:player>" LAUNCHER_PATH="$<TARGET_FILE:engine-codex>"
+            CMAKE_PATH="${CMAKE_COMMAND}" SOURCE_FIXTURE="${PROJECT_SOURCE_DIR}/tests/SourceChecks.cmake")
         add_dependencies(host_tests editor player engine-codex)
         gtest_discover_tests(host_tests DISCOVERY_MODE PRE_TEST)
         add_test(NAME ModelHost.EditorOverStdio COMMAND ${CMAKE_COMMAND}
@@ -97,13 +101,9 @@ if(BUILD_TESTING)
     endif()
 endif()
 
-find_program(DOXYGEN doxygen)
-if(DOXYGEN)
-    add_custom_target(api COMMAND "${DOXYGEN}" Doxyfile WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-endif()
+add_custom_target(api COMMAND "${DOXYGEN}" Doxyfile WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+add_dependencies(api check-source)
 find_program(CLANG_FORMAT clang-format)
 if(CLANG_FORMAT)
-    file(GLOB_RECURSE engine_sources CONFIGURE_DEPENDS
-        include/*.h src/*.h src/*.cpp editor/*.h editor/*.cpp player/*.cpp tests/*.cpp extensions/*.cpp projects/*.cpp projects/*.h examples/*.cpp tools/*.cpp tools/*.h)
     add_custom_target(check-format COMMAND "${CLANG_FORMAT}" --dry-run --Werror ${engine_sources})
 endif()

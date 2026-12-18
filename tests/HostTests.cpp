@@ -10,7 +10,7 @@
 using namespace Engine;
 
 namespace {
-/// @brief Launch a real host for integration checks.
+/// @brief Launch a program for integration checks.
 /// @details Passes literal arguments to the executable and waits for the child without shell expansion.
 /// @param binary Executable path.
 /// @param flag Command-line mode.
@@ -64,4 +64,18 @@ TEST(Standalone, OpenProjectAndRejectMissingFile)
 TEST(ModelLaunch, RejectsMultipleProjectsBeforeStartingTheClient)
 {
     EXPECT_EQ(run(LAUNCHER_PATH, "first.world", "second.world"), 2);
+}
+
+/// @brief Require complete contracts in the default build.
+/// @details Rebuilds a disposable project after removing type, parameter and return documentation.
+TEST(SourceChecks, RejectsIncompleteDocumentation)
+{
+    EXPECT_EQ(run(CMAKE_PATH, "-DCASE=docs", "-P" SOURCE_FIXTURE), 0);
+}
+
+/// @brief Check deduction rules in a newly added source.
+/// @details Exercises permitted declarations, invalid uses and a subsequent repair in the same build tree.
+TEST(SourceChecks, RejectsAmbiguousAutoAndAcceptsRepairs)
+{
+    EXPECT_EQ(run(CMAKE_PATH, "-DCASE=auto", "-P" SOURCE_FIXTURE), 0);
 }

@@ -68,7 +68,7 @@ The panels dock and resize. **View → Reset layout** restores their initial arr
 
 ## Build and check
 
-Fedora dependencies on this machine include GCC, Clang, CMake, Ninja, OpenGL headers, SDL2 compatibility headers, yaml-cpp, zlib, GoogleTest, Doxygen and clang-format. No system packages were changed for this build.
+Fedora dependencies on this machine include GCC, Clang, CMake, Ninja, OpenGL headers, SDL2 compatibility headers, yaml-cpp, zlib, GoogleTest, Python 3.9 or later, Doxygen and clang-format.
 
 ```sh
 cmake --preset dev
@@ -79,6 +79,10 @@ cmake --preset release
 cmake --build --preset release
 ctest --preset release
 ```
+
+Top-level builds run `check-source` automatically. To check the [C++ conventions](AGENTS.md#code-and-ownership) on their own, run `cmake --build --preset dev --target check-source`. The check reads Doxygen XML and reports incomplete documentation and ambiguous `auto` declarations by file and line. It covers first-party projects, examples and tests even when they are disabled. The separate `api` target generates HTML.
+
+The [checker](cmake/CheckSource.py) recognizes direct typed initializers such as `new T()`, `T{}`, `get<T>()` and `std::make_unique<T>()`, as well as lambdas, structured bindings and common iterator expressions such as `items.begin()` and `std::find_if(...)`. It checks syntax, so use an explicit type for a custom iterator factory it cannot recognize. Embedding Engine with `add_subdirectory` adds no Python or Doxygen dependency.
 
 The presets target Fedora's `/usr/bin/g++` and `/usr/bin/clang++`. On a fresh machine the first configure downloads pinned GLM, Dear ImGui, ImGuizmo and nlohmann/json source archives. [Dependency checksums](cmake/Dependencies.cmake) are verified across presets. Cached archives in `build/downloads` allow offline rebuilds. The optional SysML CLI enables two additional model checks. See [verification](docs/Verification.md) for the exact commands.
 

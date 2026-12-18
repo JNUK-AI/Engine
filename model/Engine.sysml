@@ -342,6 +342,17 @@ package EngineDesign {
                button. Release on pause, stop or loss of focus and discard stale
                motion. Leave other projects and authoring navigation unchanged. */
     }
+    requirement <R19> sourceChecks {
+        subject system : Engine;
+        doc /* The top-level build shall check first-party C++ sources and report
+               violations by file and line. Named types and functions shall have
+               a Doxygen summary, details and documentation of each template
+               parameter, argument and returned value where applicable.
+               Require explicit types except for obvious typed initializers,
+               iterators, structured bindings and lambda closures.
+               Embedded consumers shall have no build-time checking dependency. */
+    }
+    assert satisfy sourceChecks by editor;
     assert satisfy mouseLook by editor;
     assert satisfy deckWalk by player;
     assert satisfy clientLaunch by editor;
@@ -361,6 +372,14 @@ package EngineDesign {
     assert satisfy interaction by editor;
     assert satisfy standalone by player;
 
+    verification def SourceChecks {
+        subject sut : Engine;
+        doc /* Build isolated fixtures with missing and incomplete contracts
+               and ambiguous type deduction. Check diagnostics, permitted
+               initializers and repair on a subsequent build. Ignore examples
+               inside comments and string literals. */
+        objective { verify sourceChecks; }
+    }
     verification def MouseLook {
         subject sut : Engine;
         doc /* Check button-free motion and its consumption once per frame.

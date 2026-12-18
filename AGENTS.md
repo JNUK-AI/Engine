@@ -36,7 +36,9 @@ ctest --preset headless
 cmake --build --preset dev --target check-format api
 ```
 
-`headless` is a **test** preset using the dev build and Mesa software rendering. The first configure may download pinned dependencies. The format and API targets appear when CMake finds clang-format and Doxygen. The optional SysML CLI enables syntax and requirements-profile checks. See [verification](docs/Verification.md) for installation, hardware and sanitizer commands.
+Top-level builds require Python 3.9 or later and Doxygen. They run [check-source](cmake/SourceChecks.cmake) automatically when first-party C++ files or the checker change. Use `cmake --build --preset dev --target check-source` to run just this check. The [checker](cmake/CheckSource.py) recognizes iterator expressions by syntax. Spell out the type when the expression is ambiguous.
+
+`headless` is a **test** preset using the dev build and Mesa software rendering. The first configure may download pinned dependencies. The format target appears when CMake finds clang-format. The optional SysML CLI enables syntax and requirements-profile checks. See [verification](docs/Verification.md) for installation, hardware and sanitizer commands.
 
 | Change | Focused check after building |
 |---|---|
@@ -44,6 +46,7 @@ cmake --build --preset dev --target check-format api
 | Rendering and picking | `ctest --preset headless -R '^Raster[.]'` |
 | Editor and player processes | `ctest --preset headless -R '^(Interaction|Standalone)[.]'` |
 | Model control, transport and launcher | `ctest --preset headless -R '^Model'` |
+| Build-time source checks | `ctest --preset headless -R '^SourceChecks[.]'` |
 | SysML and traceability | `ctest --preset headless -R '^Design[.]'` |
 
 ## Working with model control

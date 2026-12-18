@@ -1,5 +1,11 @@
 # Verification record
 
+## Build-time source checks
+
+Both R19 tests first reproduced a successful build with invalid sources. The [fixtures](../tests/SourceChecks.cmake) now check rejection by the default build, file and line diagnostics, permitted deductions and successful rebuilds after repairs. An unchanged dev build skipped the scan. A separate CMake consumer built and ran with Python discovery disabled.
+
+All 82 tests passed in [dev headless](../build/enforcement/headless.xml), [Courageous release](../build/enforcement/release.xml) and [Clang sanitizer](../build/enforcement/sanitize.xml) runs. The Courageous smoke run, format check and Doxygen build also passed. Graphics used Mesa llvmpipe. ASan, LSan and UBSan ran outside the process tracer with the Gallium preload described below. No physical GPU run was made.
+
 ## Deck braces
 
 The [R17 regressions](../tests/CourageousTests.cpp) initially found unsupported brace ends, intrusions into stair openings and hangar posts 2 cm above the deck. After fitting the [braces](../projects/Courageous/Decks.h), the checks found structure around both ends of all 88 flight-deck braces and 252 internal braces. The full 2.30 m opening is now checked on all three levels. The walking camera reached the [forward overhang](../build/courageous/views/brace-final-play.png).
@@ -108,6 +114,7 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R16 | ModelLaunch | Session-only settings, sibling resolution, quoted paths, extension checks and rejection of multiple project arguments |
 | R17 | DeckWalk | Metre-scale mesh bounds, first-person controls, stairs, bridge glazing, porthole sightlines, hangars, crew spaces, surface separation, clearance and collision limits |
 | R18 | MouseLook | Camera opt-in, relative motion without buttons, focus, pause, resume and stop using synthetic SDL events |
+| R19 | SourceChecks | Doxygen contracts, permitted and ambiguous type deduction, diagnostics and recovery in a disposable build |
 
 [Core tests](../tests/CoreTests.cpp), [data tests](../tests/DataTests.cpp), [graphics tests](../tests/GraphicsTests.cpp), [process tests](../tests/HostTests.cpp), [model tests](../tests/ControlTests.cpp) and [stdio integration](../tests/Mcp.cmake) are the executable specifications.
 
