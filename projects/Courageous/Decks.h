@@ -16,8 +16,10 @@ inline void plating(Geometry& g, Colour colour, float level, Bounds area)
             openings.push_back({ s.x - stairHalf, s.x + stairHalf, s.aft - run, s.aft });
     }
     if (level == flight) {
-        for (float z : liftStations)
-            openings.push_back({ -liftWidth / 2, liftWidth / 2, z - liftLength / 2, z + liftLength / 2 });
+        for (float z : liftStations) {
+            for (Bounds section : liftSections)
+                openings.push_back({ section.left, section.right, z + section.fore, z + section.aft });
+        }
     }
     std::ranges::sort(openings, { }, &Bounds::fore);
     unsigned index = 0;
@@ -143,37 +145,116 @@ inline void deckBrace(Geometry& g, float side, float z)
     g.tube(grey, base, head, .075f, 12);
 }
 
+/// @brief Carry the flight deck beyond the aft hangar wall.
+/// @details Two braced frames project from the jambs to the transverse lattice girder.
+/// All attachment points are in ship coordinates, in metres.
+/// @param g Mesh receiving the cantilever and aft edge fittings.
+inline void sternTruss(Geometry& g)
+{
+    constexpr float root = hangarAft + .24f;
+    constexpr float end = flightAft - .2f;
+    constexpr float span = end - root;
+    g.box(grey, { 0, -1.1f, end }, { 27.8f, .22f, .32f });
+    g.box(steel, { 0, -.42f, end }, { 27.8f, .24f, .36f });
+    for (int i = -12; i < 12; ++i) {
+        float x = i * 1.15f;
+        g.tube(grey, { x, -1.1f, end }, { x, -.42f, end }, .052f);
+        g.tube(pale, { x, i % 2 ? -.42f : -1.1f, end }, { x + 1.15f, i % 2 ? -1.1f : -.42f, end }, .06f);
+        if (i % 2 == 0)
+            g.box(steel, { x, -.46f, root + span / 2 }, { .15f, .32f, span });
+    }
+    g.box(grey, { 0, -.85f, root }, { 24, .52f, .42f });
+    for (float side : { -1.f, 1.f }) {
+        float x = side * 7.65f;
+        Point footPoint(x, -5.28f, root);
+        g.box(grey, { x, -3, root }, { .56f, 5.4f, .56f });
+        g.box(steel, { x, -5.32f, root }, { 1, .46f, .9f });
+        g.box(grey, { x, -.78f, root + span / 2 }, { .45f, .86f, span });
+        g.tube(grey, footPoint, { x, -1, end }, .24f, 8);
+        g.tube(grey, footPoint, { side * 11.75f, -1, end }, .2f, 8);
+        // The stern elevation shows a shallow peaked girder with short knees.
+        constexpr float face = hangarAft + .78f;
+        Point knee(x, -3.33f, face);
+        g.tube(grey, { 0, -1.8f, face }, knee, .21f, 8);
+        g.tube(pale, { 0, -1.61f, face }, knee + Point(0, .19f, 0), .065f, 6);
+        g.tube(grey, footPoint, knee, .18f, 8);
+        g.tube(grey, knee, { x, -.85f, root }, .16f, 8);
+        for (float offset : { 0.f, 3.f, 6.f }) {
+            if (offset == 0 && side < 0)
+                continue;
+            g.tube(steel, { side * offset, -1.8f - offset * .2f, face }, { side * offset, -.85f, root }, .065f);
+        }
+        g.tube(grey, footPoint, { side * 12, -.86f, root }, .19f, 8);
+        g.tube(grey, { x, -2.55f, root }, { side * 3.2f, -1.08f, end }, .15f, 8);
+        g.box(grey, { side * 9, -.76f, root + span / 2 }, { .22f, .92f, span });
+        for (int i = 1; i < 4; ++i) {
+            float t = i / 4.f;
+            float z = root + t * span;
+            g.tube(steel, { x, -5.28f + 4.28f * t, z }, { x, -.8f, z }, .095f);
+        }
+    }
+}
+
 /// @brief Build the flight deck and landing markings.
 /// @details Leaves the lift wells open for separately registered platforms and braces the overhang.
 /// @param g Mesh receiving the flight deck.
 inline void landingArea(Geometry& g)
 {
-    plating(g, rgb(0x736f60), flight, decks[0].area);
+    constexpr Colour deck = rgb(0x626566);
+    plating(g, deck, flight, decks[0].area);
+    sternTruss(g);
+    // A pale crescent wraps the darker centre of the projecting bow.
+    Point centre(0, 0, flightFore);
+    Point down(0, -.3f, 0);
+    auto nose = [&](int i, float scale) {
+        float angle = glm::pi<float>() * i / 48;
+        return centre + scale * Point(flightWidth / 2 * std::cos(angle), 0, -noseLength * std::sin(angle));
+    };
+    for (int i = 0; i < 48; ++i) {
+        Point a = nose(i, 1), b = nose(i + 1, 1);
+        Point c = nose(i, .65f), d = nose(i + 1, .65f);
+        g.triangle({ deck, Finish::Deck }, centre, c, d);
+        g.quad(pale, c, a, b, d);
+        g.quad(steel, a, a + down, b + down, b);
+        g.triangle(steel, centre + down, b + down, a + down);
+    }
+    constexpr float ringStation = 67;
+    auto ring = [](int i, float r) {
+        float angle = glm::two_pi<float>() * i / 80;
+        return Point(r * std::cos(angle), .046f, ringStation - r * std::sin(angle));
+    };
+    for (int i = 0; i < 80; ++i)
+        g.quad(white, ring(i, 6.25f), ring(i, 6.85f), ring(i + 1, 6.85f), ring(i + 1, 6.25f));
     for (float side : { -1.f, 1.f }) {
         float x = side * flightWidth * .5f;
         g.box(steel, { x - side * .075f, -.23f, (flightAft + flightFore) / 2 }, { .15f, .5f, flightAft - flightFore });
-        g.raised(white, { x * .93f, 0, 19.78f }, { .17f, .017f, 173 });
+        g.raised(white, { side * 7.25f, 0, 37.5f }, { .58f, .04f, 135 });
+        g.tube(grey, { side * 9, upper, -72 }, { side * 9, -.28f, -72 }, .19f);
         for (float z = flightFore + 1; z < flightAft; z += 4) {
             g.box(dark, { x * .98f, .025f, z }, { .25f, .06f, .65f });
             g.box(brass, { x * .98f, .061f, z }, { .18f, .018f, .38f }, .7f);
             deckBrace(g, side, z);
         }
         // Paired catapult tracks forward and transverse arrestor wires aft.
-        float track = side * 4.4f;
-        g.raised(black, { track, 0, -51 }, { .44f, .028f, 33 });
+        float track = side * 6.15f;
+        g.raised(steel, { track, 0, -53.5f }, { 2.8f, .028f, 36 });
+        g.raised(black, { track, .028f, -53.5f }, { .48f, .04f, 36 });
         for (float offset : { -.15f, .15f })
-            g.raised(grey, { track + offset, .028f, -51 }, { .07f, .018f, 33 });
-        for (float z = 46; z < 97; z += 5) {
-            if (std::abs(z - 68) < 8)
+            g.raised(grey, { track + offset, .068f, -53.5f }, { .08f, .055f, 36 });
+        for (float z = 36; z < 97; z += 5) {
+            if (std::abs(z - liftStations[1]) < liftLength / 2 + .25f || std::abs(z - ringStation) < 7)
                 continue;
             g.box(steel, { side * 12.1f, .11f, z }, { .65f, .24f, .5f });
             g.tube(black, { 0, .05f, z }, { side * 12.1f, .14f, z }, .035f);
         }
     }
-    for (float z = -65; z < 106; z += 6) {
-        if (std::abs(z + 26) > 9 && std::abs(z - 68) > 9)
-            g.raised(white, { 0, 0, z }, { .22f, .022f, 3.4f });
+    float start = -75;
+    for (float z : liftStations) {
+        float end = z - liftLength / 2;
+        g.raised(white, { 0, 0, (start + end) / 2 }, { .25f, .036f, end - start });
+        start = z + liftLength / 2;
     }
+    g.raised(white, { 0, 0, (start + 105) / 2 }, { .25f, .036f, 105 - start });
 }
 
 /// @brief Build a lift platform at the local origin.
@@ -181,14 +262,28 @@ inline void landingArea(Geometry& g)
 /// @param g Mesh receiving the platform and raised markings.
 inline void lift(Geometry& g)
 {
-    g.box({ rgb(0x525d60), Finish::Plate }, { 0, -.16f, 0 }, { liftWidth, .32f, liftLength });
-    for (float side : { -1.f, 1.f }) {
-        g.raised(brass, { side * (liftWidth / 2 - .14f), 0, 0 }, { .14f, .016f, liftLength - .14f });
-        g.raised(brass, { 0, 0, side * (liftLength / 2 - .14f) }, { liftWidth - .14f, .016f, .14f });
-        for (int i = -6; i <= 6; ++i)
-            g.raised(dark, { side * 6.55f, 0, i * 1.f }, { .16f, .036f, .16f });
+    constexpr float stripe = .16f;
+    for (Bounds section : liftSections) {
+        float centre = (section.fore + section.aft) / 2;
+        float depth = section.aft - section.fore;
+        g.box({ rgb(0x525d60), Finish::Plate }, { 0, -.16f, centre }, { section.right - section.left, .32f, depth });
+        for (float side : { -1.f, 1.f })
+            g.raised(pale, { side * (section.right - stripe / 2), 0, centre }, { stripe, .029f, depth });
     }
-    g.raised(white, { 0, 0, 0 }, { .22f, .02f, 12 });
+    // The transverse lines follow only the exposed parts of each step.
+    constexpr Bounds waist = liftSections[1];
+    for (Bounds end : { liftSections[0], liftSections[2] }) {
+        bool forward = end.fore < waist.fore;
+        float inset = forward ? stripe / 2 : -stripe / 2;
+        float tip = forward ? end.fore : end.aft;
+        float shoulder = forward ? waist.fore : waist.aft;
+        g.raised(pale, { 0, 0, tip + inset }, { 2 * (end.right - stripe), .029f, stripe });
+        for (float side : { -1.f, 1.f }) {
+            float x = (end.right + waist.right) / 2 - stripe;
+            g.raised(pale, { side * x, 0, shoulder + inset }, { waist.right - end.right, .029f, stripe });
+        }
+    }
+    g.raised(white, { 0, 0, 0 }, { .25f, .036f, liftLength });
 }
 
 /// @brief Build a painted bulkhead and its collision footprint.
@@ -243,6 +338,64 @@ inline bool belowOpening(float x, float z, float level)
     });
 }
 
+/// @brief Build a flanged transverse beam with lightening holes.
+/// @details Each metre of the central web joins a rectangular perimeter to an octagonal bore.
+/// Solid ends retain the seats for the diagonal braces.
+/// @param g Mesh receiving the steelwork.
+/// @param y Height of the web centre in metres.
+/// @param z Beam station in metres.
+inline void hangarBeam(Geometry& g, float y, float z)
+{
+    for (float side : { -1.f, 1.f }) {
+        g.box(steel, { 0, y + side * .17f, z }, { 15.24f, .04f, .28f });
+        g.box(grey, { side * 6.31f, y, z }, { 2.62f, .3f, .24f });
+    }
+    constexpr Point corners[] = { { 1, 0, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { -1, 1, 0 },
+        { -1, 0, 0 }, { -1, -1, 0 }, { 0, -1, 0 }, { 1, -1, 0 } };
+    // A single two-sided sheet keeps the repeated webs inexpensive in shadow views.
+    for (int cell = -5; cell < 5; ++cell) {
+        Point centre(cell + .5f, y, z);
+        for (int i = 0; i < 8; ++i) {
+            Point a = corners[i], b = corners[(i + 1) % 8];
+            Point p = centre + glm::normalize(a) * .115f, q = centre + glm::normalize(b) * .115f;
+            Point u = centre + a * Point(.5f, .15f, 0), v = centre + b * Point(.5f, .15f, 0);
+            g.quad(grey, p, q, v, u);
+        }
+    }
+}
+
+/// @brief Fit a raised service gallery inside the hangar.
+/// @details Wall brackets carry the deck above the door heads. Interrupt the gallery at each aircraft
+/// bay to keep posts and handrails outside the unfolded wings.
+/// @param g Mesh receiving the fixed gallery.
+/// @param level Hangar floor height in metres.
+/// @param side Negative one for port, positive one for starboard.
+inline void serviceGallery(Geometry& g, float level, float side)
+{
+    float y = level + 2.78f;
+    float edge = side * 6.45f;
+    float start = hangarFore + .4f;
+    auto section = [&](float end) {
+        float mid = (start + end) / 2;
+        g.box({ steel, Finish::Plate }, { side * 6.98f, y - .07f, mid }, { 1.1f, .14f, end - start });
+        g.box(grey, { edge, y + .065f, mid }, { .08f, .13f, end - start });
+        g.rail({ edge, y, start }, { edge, y, end }, grey);
+        for (float z : { start, end })
+            g.rail({ edge, y, z }, { side * 7.5f, y, z }, grey);
+        for (float z = start + 1; z < end; z += 2.5f) {
+            Point wall(side * 7.53f, y - .14f, z);
+            g.triangle(steel, wall, { edge, wall.y, z }, wall - Point(0, .4f, 0));
+        }
+    };
+    for (Point aircraft : aircraftPositions) {
+        if (aircraft.y != level)
+            continue;
+        section(aircraft.z - 2.5f);
+        start = aircraft.z + 2;
+    }
+    section(hangarAft - .6f);
+}
+
 /// @brief Fit out a hangar and its side galleries.
 /// @details Builds walls and fittings against the shared stair layout and records obstructions as it goes.
 /// @param g Mesh receiving the interior.
@@ -272,6 +425,7 @@ inline void hangar(Geometry& g, Passage& path, float level)
             start = door + 1.25f;
         }
         bulkhead(g, path, level, x, (start + hangarAft) / 2, .18f, hangarAft - start, height);
+        serviceGallery(g, level, side);
         // Run the pipes above the aircraft and below the diagonal braces.
         for (float offset : { 0.f, .32f, .57f }) {
             float pipe = side * (6.42f + offset);
@@ -307,8 +461,22 @@ inline void hangar(Geometry& g, Passage& path, float level)
         g.tube(signal, { side * 11.7f, level + 2.42f, hangarFore }, { side * 11.7f, level + 2.42f, hangarAft }, .065f);
     }
     for (float z = hangarFore + 3; z < hangarAft; z += 4)
-        g.box(grey, { 0, level + height - .19f, z }, { 15.24f, .38f, .24f }, 0, Caps::Bottom);
-    bulkhead(g, path, level, 0, hangarAft, 24, .2f, height);
+        hangarBeam(g, level + height - .19f, z);
+    for (float x : { -4.6f, -1.6f, 1.6f, 4.6f })
+        g.box(steel, { x, level + 4.46f, mid }, { .12f, .08f, span });
+    if (level == lower) {
+        // Leave the lower bay open to daylight. The walkable floor ends at the sill.
+        for (float side : { -1.f, 1.f }) {
+            bulkhead(g, path, level, side * 9.5f, hangarAft, 5, .2f, height);
+            g.box(grey, { side * 7.32f, level + 2.4f, hangarAft + .28f }, { .64f, 4.8f, .4f });
+            for (int i = 0; i < 4; ++i)
+                g.box(steel, { side * (7.12f + .14f * i), level + 2.2f, hangarAft + .5f }, { .07f, 4.4f, .08f });
+        }
+        g.box(grey, { 0, level + 4.62f, hangarAft }, { 14, .52f, .35f });
+        g.box(steel, { 0, level + 4.35f, hangarAft + .19f }, { 14, .12f, .14f });
+        g.rail({ -7, level, hangarAft - .04f }, { 7, level, hangarAft - .04f });
+    } else
+        bulkhead(g, path, level, 0, hangarAft, 24, .2f, height);
     if (level == upper) {
         for (float side : { -1.f, 1.f })
             bulkhead(g, path, level, side * 8, hangarFore, 8, .2f, height);
@@ -316,7 +484,7 @@ inline void hangar(Geometry& g, Passage& path, float level)
     } else
         bulkhead(g, path, level, 0, hangarFore, 24, .2f, height);
     g.sign(level == upper ? "UPPER HANGAR" : "LOWER HANGAR", { 0, level + 4.35f, hangarFore + .2f }, .12f);
-    g.sign("AFT", { 0, level + 2, hangarAft - .14f }, .17f, { -1, 0, 0 });
+    g.sign("AFT", { level == lower ? 9.5f : 0.f, level + 2, hangarAft - .14f }, .17f, { -1, 0, 0 });
 }
 
 /// @brief Build the mess and berth spaces.

@@ -21,7 +21,7 @@ entities:
     parent: 3
     name: Aircraft lift
     enabled: true
-    position: [0, 0, -26]
+    position: [0, 0, -18]
     rotation: [0, 0, 0]
     scale: [1, 1, 1]
     surface: {mesh: Aircraft lift, color: [1, 1, 1], metallic: 0, roughness: 0.83}
@@ -29,7 +29,7 @@ entities:
     parent: 3
     name: Aircraft lift
     enabled: true
-    position: [0, 0, 68]
+    position: [0, 0, 84.8]
     rotation: [0, 0, 0]
     scale: [1, 1, 1]
     surface: {mesh: Aircraft lift, color: [1, 1, 1], metallic: 0, roughness: 0.83}

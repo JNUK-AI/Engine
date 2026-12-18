@@ -14,13 +14,13 @@ constexpr float length = 786.75f * foot;
 constexpr float beam = 90.5f * foot;
 constexpr float flightWidth = 92 * foot;
 constexpr float flightFore = -68;
+constexpr float noseLength = 7.5f;
 constexpr float flightAft = flightFore + 576 * foot;
 constexpr float hangarHalf = 25 * foot;
 constexpr float hangarFore = -66;
 constexpr float hangarAft = hangarFore + 550 * foot;
-constexpr float liftWidth = 46 * foot;
 constexpr float liftLength = 48 * foot;
-constexpr float liftStations[] = { -26, 68 };
+constexpr float liftStations[] = { -18, 84.8f };
 constexpr float bridge = 3.2f;
 constexpr float flight = 0;
 constexpr float upper = -5.18f;
@@ -31,6 +31,13 @@ constexpr float eyes = 1.65f;
 constexpr float radius = .3f;
 constexpr float stairHalf = 1.15f;
 constexpr float run = 6;
+
+// Keep stations in bow-to-stern order on each level so gallery runs can
+// stop short of the unfolded wings of each parked aircraft.
+constexpr Point aircraftPositions[] = {
+    { 5, flight, 20 }, { .32f, upper, 6 }, { .32f, upper, 43 }, { .32f, upper, 78 },
+    { .32f, lower, -46 }, { .32f, lower, -14 }, { .32f, lower, 41 }
+};
 
 /// @brief Connect two deck landings with a straight stair.
 /// @details The aft station and common run determine the stairwell used by both mesh generation and walking.
@@ -71,6 +78,14 @@ struct Bounds {
     }
 };
 
+// Local metres from the bounding-box centre. On the 1935 plan both lifts
+// have a short narrow bow extension and a longer, wider stern extension.
+constexpr Bounds liftSections[] = {
+    { -2.6f, 2.6f, -liftLength / 2, -5.3f },
+    { -6.7f, 6.7f, -5.3f, 3.8f },
+    { -4.1f, 4.1f, 3.8f, liftLength / 2 }
+};
+
 /// @brief Locate a horizontal footprint at a deck height.
 /// @details The same representation describes walkable areas and obstacles.
 struct Platform {
@@ -79,12 +94,12 @@ struct Platform {
 };
 
 /// @brief Measure the flying-off deck at a station.
-/// @details The half-width tapers linearly from the hangar mouth toward the stem.
+/// @details The broad launch area narrows more rapidly beyond the forward mounts.
 /// @param z Longitudinal coordinate in metres.
 /// @return Distance in metres from centreline to the deck edge.
 inline float forecastleHalf(float z)
 {
-    return 11.6f + .135f * (z - hangarFore);
+    return z < -91 ? .2f + 10.f * (z + length / 2) / (length / 2 - 91) : 11.6f + .056f * (z - hangarFore);
 }
 
 constexpr Platform decks[] = {
@@ -140,8 +155,13 @@ struct Passage {
             if (std::abs(y - deck.level) > step)
                 continue;
             bool inside = deck.area.contains(x, z, radius);
+            if (deck.level == flight && z < flightFore + radius) {
+                float across = x / (flightWidth / 2 - radius);
+                float along = std::min(0.f, z - flightFore) / (noseLength - radius);
+                inside = across * across + along * along <= 1;
+            }
             if (deck.level == upper && z < hangarFore + radius)
-                inside = z >= -110 + radius && std::abs(x) < forecastleHalf(z) - radius;
+                inside = z >= -length / 2 + radius && std::abs(x) < forecastleHalf(z) - radius;
             if (deck.level == bridge && z > -20 - radius)
                 inside = std::abs(x - 8) <= stairHalf - radius && z <= -20;
             if (!inside)

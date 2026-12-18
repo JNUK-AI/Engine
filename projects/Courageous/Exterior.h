@@ -18,7 +18,8 @@ inline void hull(Geometry& g, const Portholes& ports)
     constexpr Station stations[] = {
         { -length / 2, .04f, .025f }, { -109, 3.4f, 2.05f }, { -91, 7.9f, 5.8f }, { -66, 11.9f, 10.65f },
         { -48, 12.25f, 12.8f }, { -25, 12.35f, beam / 2 }, { 42, 12.35f, beam / 2 }, { 65, 12.2f, 12.8f },
-        { 80, 11.9f, 11.f }, { 98, 9.2f, 7.7f }, { 110, 7.5f, 5.f }, { 118, 4.5f, 1.9f }, { length / 2, .04f, .02f }
+        { 80, 11.9f, 11.f }, { 98, 10.8f, 7.7f }, { hangarAft, 10.2f, 7.f },
+        { 110, 8.85f, 5.f }, { 116, 7.3f, 3.f }, { 118.5f, 6.1f, 1.4f }, { length / 2, 4.2f, .12f }
     };
     for (float side : { -1.f, 1.f }) {
         auto section = [&](Station s) {
@@ -30,6 +31,20 @@ inline void hull(Geometry& g, const Portholes& ports)
         std::array<Point, 8> a = section(stations[0]);
         for (size_t i = 1; i < std::size(stations); ++i) {
             std::array<Point, 8> b = section(stations[i]);
+            if (a[0].z >= hangarAft) {
+                // The exposed quarterdeck is a full deck below the hangar sill.
+                if (a[0].z == hangarAft)
+                    g.quad(grey, a[0], { 0, lower, hangarAft }, { 0, mess, hangarAft }, { a[0].x, mess, hangarAft });
+                a[0].y = mess;
+                b[0].y = mess;
+                Point inset(-side * .12f, 0, -.12f);
+                g.rail(a[0] + inset, b[0] + inset);
+                for (float z = a[0].z + 1; z < b[0].z; z += 2) {
+                    Point port = glm::mix(a[0], b[0], (z - a[0].z) / (b[0].z - a[0].z));
+                    port.y -= .77f;
+                    g.tube(dark, port - Point(side * .15f, 0, 0), port + Point(side * .15f, 0, 0), .135f, 12);
+                }
+            }
             if (b[0].z > ports.stations.front() && a[0].z < ports.stations.back()) {
                 ports.plate(g, grey, a[1], b[1], lower);
                 for (float z : ports.stations) {
@@ -50,10 +65,19 @@ inline void hull(Geometry& g, const Portholes& ports)
                 // openings. Only bridge the narrow gap at the outer shell here.
                 Point inset(-side * .5f, -.01f, 0);
                 g.quad(steel, a[0], b[0], b[0] + inset, a[0] + inset);
-            } else
+            } else if (a[0].z >= hangarAft)
+                g.quad({ steel, Finish::Deck }, a[0], b[0], { 0, mess, b[0].z }, { 0, mess, a[0].z });
+            else
                 g.quad(steel, a[0], b[0], { 0, lower - .31f, b[0].z }, { 0, lower - .31f, a[0].z });
             a = b;
         }
+        // Close the rounded counter down to the keel.
+        for (int j = 0; j < 6; ++j)
+            g.quad(j < 2 ? grey : j < 4 ? black
+                                        : rgb(0x8f3d34),
+                a[j], a[j + 1],
+                { 0, a[j + 1].y, a[j].z }, { 0, a[j].y, a[j].z });
+        g.triangle(rgb(0x8f3d34), a[6], a[7], { 0, a[6].y, a[6].z });
     }
 }
 
@@ -70,11 +94,58 @@ inline void mounting(Geometry& g, Point base, float side)
     g.tube(dark, base + Point(0, 1.52f, 0), base + Point(side * 3.48f, 2.32f, -2.24f), .16f, 12, .085f);
 }
 
+/// @brief Fit the stern below the open hangar.
+/// @details Bracket the gallery overhang, run access ladders up to the sill and place mooring
+/// fittings and the ensign staff on the lower quarterdeck.
+/// @param g Mesh receiving the exterior fittings.
+inline void quarterdeck(Geometry& g)
+{
+    constexpr float stern = length / 2;
+    g.rail({ -4.08f, mess, stern - .12f }, { 4.08f, mess, stern - .12f });
+    g.sign("COURAGEOUS", { 0, mess - .68f, stern + .025f }, .085f);
+    g.tube(steel, { 0, mess, stern - .6f }, { 0, mess + 5.2f, stern - .6f }, .095f, 10, .04f);
+    for (float side : { -1.f, 1.f }) {
+        g.tube(grey, { 0, mess + 2.2f, stern - .6f }, { side * .9f, mess, stern - 1.5f }, .04f);
+        for (float z : { 103.f, 110.f, 114.f }) {
+            float x = side * (7.8f - (z - 103) * .18f);
+            g.raised(steel, { x, mess, z }, { 1.05f, .16f, 1.7f });
+            for (float offset : { -.43f, .43f }) {
+                Point base(x, mess + .16f, z + offset);
+                g.tube(dark, base, base + Point(0, .58f, 0), .21f, 12);
+                g.tube(black, base + Point(0, .58f, 0), base + Point(0, .68f, 0), .28f, 12);
+            }
+        }
+        // Quarterdeck fairleads and the paired outboard platforms visible from astern.
+        Point platform(side * 7.05f, mess, 106);
+        g.tube(grey, platform - Point(0, 1.6f, 0), platform, 1.1f, 20, 2.1f);
+        g.tube(steel, platform, platform + Point(0, .16f, 0), 2.12f, 20);
+        mounting(g, platform + Point(0, .16f, 0), side);
+        for (float x : { 2.5f, 4.2f }) {
+            Point base(side * x, mess, 117.2f);
+            g.raised(steel, base, { 1.2f, .2f, .65f });
+            for (float offset : { -.38f, .38f })
+                g.tube(black, base + Point(offset, .2f, 0), base + Point(offset, .55f, 0), .15f, 10);
+        }
+        for (float z : { 94.f, 97.5f, 101.f })
+            g.tube(grey, { side * 10.1f, mess - .25f, z }, { side * 11.9f, lower - .15f, z }, .17f, 8);
+        float x = side * 6.2f;
+        for (float offset : { -.44f, .44f })
+            g.tube(grey, { x + offset, mess, hangarAft + 1.6f }, { x + offset, lower, hangarAft }, .09f);
+        for (int i = 1; i < 10; ++i) {
+            float t = i / 10.f;
+            g.box(steel, { x, std::lerp(mess, lower, t), hangarAft + 1.6f * (1 - t) }, { .9f, .07f, .23f });
+        }
+        for (float xPort : { 1.45f, 2.3f, 3.15f })
+            g.tube(dark, { side * xPort, mess - 1.22f, stern }, { side * xPort, mess - 1.22f, stern + .025f }, .135f, 12);
+    }
+}
+
 /// @brief Build the outboard fittings.
 /// @details Places gun platforms, davits and boats below the flight deck edge.
 /// @param g Mesh receiving the exterior details.
 inline void fittings(Geometry& g)
 {
+    quarterdeck(g);
     for (float side : { -1.f, 1.f }) {
         float x = side * 14.5f;
         for (float z : { -58.f, -50.f, -42.f, 70.f, 78.f, 86.f }) {
@@ -111,20 +182,28 @@ inline void fittings(Geometry& g)
 /// @param path Walking constraints for deck equipment.
 inline void forecastle(Geometry& g, Passage& path)
 {
-    float tip = forecastleHalf(-110);
-    float base = forecastleHalf(hangarFore);
-    g.quad({ steel, Finish::Plate }, { -tip, upper, -110 }, { tip, upper, -110 }, { base, upper, hangarFore }, { -base, upper, hangarFore });
-    g.rail({ -tip, upper, -110 }, { tip, upper, -110 });
+    constexpr float tip = -length / 2;
     for (float side : { -1.f, 1.f }) {
-        g.rail({ side * tip, upper, -110 }, { side * base, upper, hangarFore });
-        g.quad(grey, { side * tip, upper, -110 }, { side * base, upper, hangarFore }, { side * 11.9f, lower, hangarFore }, { side * 3, lower, -110 });
-        for (float z : { -78.f, -101.f }) {
-            float x = side * (forecastleHalf(z) - 2.35f);
+        Point previous(side * forecastleHalf(tip), upper, tip);
+        Point footPoint(side * .04f, lower, tip);
+        for (auto [z, width] : { std::pair(-109.f, 3.4f), std::pair(-91.f, 7.9f), std::pair(hangarFore, 11.9f) }) {
+            Point next(side * forecastleHalf(z), upper, z);
+            Point base(side * width, lower, z);
+            g.quad({ steel, Finish::Plate }, { 0, upper, previous.z }, previous, next, { 0, upper, z });
+            g.quad(grey, previous, next, base, footPoint);
+            g.rail(previous, next);
+            previous = next;
+            footPoint = base;
+        }
+        path.block(upper, side * 9, -72, .4f, .4f);
+        for (float z : { -77.f, -86.f }) {
+            float x = side * (forecastleHalf(z) - 1.5f);
             path.block(upper, x, z, 2.3f, 2.4f);
             mounting(g, { x, upper, z }, side);
         }
     }
-    g.quad(grey, { -tip, upper, -110 }, { tip, upper, -110 }, { 3, lower, -110 }, { -3, lower, -110 });
+    g.quad(grey, { -.2f, upper, tip }, { .2f, upper, tip }, { .04f, lower, tip }, { -.04f, lower, tip });
+    g.raised(white, { 0, upper, -103 }, { .24f, .02f, 33 });
 }
 
 /// @brief Glaze a row of bridge windows.
@@ -270,40 +349,67 @@ inline void island(Geometry& g, Passage& path)
     for (float z = -23.4f; z < -22.5f; z += .2f)
         g.box(grey, { 13, bridge + 1.071f, z }, { 1.85f, .004f, .009f });
     g.tube(brass, { 12.3f, bridge + 1.08f, -23.33f }, { 13.36f, bridge + 1.08f, -22.64f }, .023f);
-    // Flying control, tripod mast, yards, signal halyards and broad black-topped funnel.
-    g.box(grey, { 12, 7.35f, -25 }, { 5.4f, 2.8f, 8 });
-    g.box(dark, { 12, 7.74f, -25 }, { 5.53f, .87f, 8.13f });
-    for (float z = -29; z <= -21; z += 1)
-        g.box(pale, { 12, 7.74f, z }, { 5.61f, .97f, .08f });
-    g.box(pale, { 12, 8.72f, -25 }, { 6, .26f, 8.62f });
-    g.tube(steel, { 12, 3, -17 }, { 12, 23, -17 }, .39f, 12, .1f);
+    // The long casing and gallery carry a single broad uptake abaft the mast.
+    g.box({ grey, Finish::Plate }, { 12, 5, -9.9f }, { 5, 3.6f, 19.8f });
+    g.box(steel, { 12, 6.95f, -9.9f }, { 6.6f, .3f, 20.2f });
+    g.box(grey, { 12, 7.55f, -13.8f }, { 5.8f, .9f, 15 });
     for (float side : { -1.f, 1.f }) {
-        g.tube(grey, { 12 + side * 2.42f, 3, -12 }, { 12, 15, -17 }, .27f);
-        g.tube(dark, { 12 + side * 2.4f, 3, -10 }, { 12, 22, -17 }, .03f, 4);
-        for (float y : { 13.f, 17.f, 20.f }) {
-            float x = 12 + side * (26 - y) * .46f;
-            g.tube(steel, { 12, y, -17 }, { x, y, -17 }, .09f);
-            g.tube(dark, { x, y, -17 }, { 12, y + 2, -17 }, .024f, 4);
+        float x = 12 + side * 3.22f;
+        g.rail({ x, 7.1f, -20 }, { x, 7.1f, 0 });
+        for (float z = -19; z < 0; z += 1.5f)
+            for (float y : { 4.1f, 5.95f })
+                g.tube(dark, { 12 + side * 2.48f, y, z }, { 12 + side * 2.54f, y, z }, .21f, 12);
+    }
+    g.rail({ 8.78f, 7.1f, 0 }, { 15.22f, 7.1f, 0 });
+    // Projecting lookout and compact upper control house.
+    for (int i = 0; i < 16; ++i) {
+        auto rim = [](int j, float y) {
+            float angle = glm::pi<float>() * j / 16;
+            return Point(12 + 2.3f * std::cos(angle), y, -32 - 2.3f * std::sin(angle));
+        };
+        Point a = rim(i, 6.24f), b = rim(i + 1, 6.24f);
+        g.triangle(steel, { 12, 6.24f, -32 }, a, b);
+        g.quad(grey, a, b, rim(i + 1, 5.88f), rim(i, 5.88f));
+        g.triangle(steel, { 12, 5.88f, -32 }, rim(i + 1, 5.88f), rim(i, 5.88f));
+        g.tube(pale, rim(i, 7.2f), rim(i + 1, 7.2f), .05f);
+        g.tube(steel, rim(i, 6.22f), rim(i, 7.2f), .04f);
+    }
+    g.box(grey, { 12, 7, -26 }, { 5.6f, 1.8f, 10 });
+    g.box(steel, { 12, 8, -26 }, { 6, .22f, 10.4f });
+    g.box(grey, { 12, 9.7f, -28 }, { 4.2f, 3.2f, 4.6f });
+    for (float x : { 11.35f, 12.65f })
+        g.box(dark, { x, 10, -30.31f }, { .68f, 1, .06f });
+    g.box(pale, { 12, 11.4f, -28 }, { 4.55f, .2f, 4.9f });
+    g.tube(steel, { 12, 11.5f, -28 }, { 12, 31.5f, -28 }, .27f, 12, .065f);
+    for (float side : { -1.f, 1.f }) {
+        g.tube(grey, { 12 + side * 2.45f, 8, -22 }, { 12, 19, -28 }, .18f);
+        g.tube(dark, { 12 + side * 2.4f, 8, -31 }, { 12, 25, -28 }, .025f, 4);
+        for (float y : { 15.f, 19.f, 25.f, 29.f }) {
+            float x = 12 + side * (33 - y) * .3f;
+            g.tube(steel, { 12, y, -28 }, { x, y, -28 }, .07f);
+            g.tube(dark, { x, y, -28 }, { 12, y + 2, -28 }, .024f, 4);
         }
     }
-    g.tube(grey, { 12, 12.8f, -17 }, { 12, 14, -17 }, 2, 16);
-    g.tube(steel, { 12, 14, -17 }, { 12, 15.65f, -17 }, 1.17f, 16);
-    for (int i = 0; i < 24; ++i) {
+    g.tube(grey, { 12, 24.4f, -28 }, { 12, 25, -28 }, .9f, 16, 1.55f);
+    for (int i = 0; i < 32; ++i) {
+        float angle = glm::two_pi<float>() / 32;
         auto at = [&](int j, float y) {
-            float angle = j * glm::two_pi<float>() / 24;
-            return Point(12 + 2.38f * std::cos(angle), y, -5 + .1f * y + 5.28f * std::sin(angle));
+            return Point(12 + 2.85f * std::cos(j * angle), y, -13.8f + 6.55f * std::sin(j * angle));
         };
-        auto radial = [](int j) {
-            float angle = j * glm::two_pi<float>() / 24;
-            return Point(std::cos(angle) / 2.38f, 0, std::sin(angle) / 5.28f);
+        auto radial = [&](int j) {
+            return Point(std::cos(j * angle) / 2.85f, 0, std::sin(j * angle) / 6.55f);
         };
-        for (auto [bottom, top] : { std::pair(3.2f, 12.f), std::pair(12.f, 14.6f) })
-            g.curved({ top == 12 ? grey : black, Finish::Plate },
+        for (auto [bottom, top] : { std::pair(8.f, 14.f), std::pair(14.f, 14.85f) })
+            g.curved({ top == 14 ? grey : black, Finish::Plate },
                 { at(i, bottom), at(i + 1, bottom), at(i + 1, top), at(i, top) }, radial(i), radial(i + 1));
-        for (float y : { 4.f, 7.f, 10.f, 14.6f })
-            g.tube(steel, at(i, y), at(i + 1, y), .072f, 5);
-        g.triangle(black, at(i, 14.6f), at(i + 1, 14.6f), { 12, 14.3f, -3.54f });
+        for (float y : { 8.45f, 12.f, 14.85f })
+            g.tube(steel, at(i, y), at(i + 1, y), .065f, 5);
+        if (i % 2 == 0)
+            g.tube(steel, at(i, 8), at(i, 12), .055f);
+        g.triangle(black, at(i, 14.85f), at(i + 1, 14.85f), { 12, 14, -13.8f });
     }
+    for (int i = -2; i <= 2; ++i)
+        g.tube(steel, { 9.15f, 14.85f, -13.8f + i * 2 }, { 14.85f, 14.85f, -13.8f + i * 2 }, .07f);
 }
 
 /// @brief Surround the ship with sea and sky.

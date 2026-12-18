@@ -101,7 +101,7 @@ inline void aircraft(Geometry& g, Passage& path)
 {
     Geometry airframe;
     swordfish(airframe);
-    for (Point p : { Point(5, flight, 20), Point(.32f, upper, 6), Point(.32f, upper, 43), Point(.32f, upper, 78), Point(.32f, lower, -46), Point(.32f, lower, -14), Point(.32f, lower, 41) }) {
+    for (Point p : aircraftPositions) {
         g.append(airframe, p);
         path.block(p.y, p.x, p.z, 13.87f, 2.12f);
         path.block(p.y, p.x, p.z - .96f, 3.1f, 4.08f);

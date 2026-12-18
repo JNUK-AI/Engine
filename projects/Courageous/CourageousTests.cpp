@@ -59,6 +59,26 @@ protected:
         return { };
     }
 
+    /// @brief Test a segment against a registered ship assembly.
+    /// @details Tests triangle interiors in mesh coordinates, excluding segment endpoints.
+    /// @param key Registered mesh name.
+    /// @param from Start position in metres.
+    /// @param to End position in metres.
+    /// @return Whether any face crosses the segment.
+    bool crosses(const char* key, glm::vec3 from, glm::vec3 to) const
+    {
+        const std::vector<Vertex>& mesh = *registry.mesh(key);
+        for (size_t i = 0; i < mesh.size(); i += 3) {
+            glm::vec2 uv;
+            float distance;
+            if (glm::intersectRayTriangle(from, to - from, mesh[i].position, mesh[i + 1].position,
+                    mesh[i + 2].position, uv, distance)
+                && distance > 0 && distance < 1)
+                return true;
+        }
+        return false;
+    }
+
     /// @brief Check a sightline through the island.
     /// @details Intersects the finite segment with the mesh and checks the interpolated opacity at every
     /// crossing.
@@ -221,15 +241,80 @@ TEST_F(DeckWalk, DimensionsInMetres)
     EXPECT_NEAR(hull.x, 27.5844, .01);
     glm::vec3 deck = extent("Flight deck");
     EXPECT_NEAR(deck.x, 28.0416, .01);
-    EXPECT_NEAR(deck.z, 175.5648, .01);
+    EXPECT_NEAR(deck.z, 183.0648, .01);
     for (const char* name : { "Upper hangar", "Lower hangar" }) {
         glm::vec3 floor = extent(name);
         EXPECT_NEAR(floor.z, 167.64, .01);
         EXPECT_NEAR(floor.x, 15.24, .01);
     }
     glm::vec3 lift = extent("Aircraft lift");
-    EXPECT_NEAR(lift.x, 14.0208, .01);
+    EXPECT_NEAR(lift.x, 13.4, .01);
     EXPECT_NEAR(lift.z, 14.6304, .01);
+}
+
+/// @brief Verify both stepped lifts against the 1935 plan.
+/// @details Probe the flush surfaces in world coordinates. Each sample must belong to the platform
+/// or the surrounding boards exclusively, including the unequal bow and stern shoulders.
+TEST_F(DeckWalk, SteppedLiftWells)
+{
+    const Frame frame = extract(draft, { });
+    auto check = [&](float x, float z, bool platform) {
+        SCOPED_TRACE(testing::Message() << "X=" << x << ", Z=" << z);
+        int lifts = 0, boards = 0;
+        for (const Draw& draw : frame.draws) {
+            if (draw.surface.key != "Aircraft lift" && draw.surface.key != "Flight deck")
+                continue;
+            glm::vec3 origin(glm::inverse(draw.model) * glm::vec4(x, 1, z, 1));
+            const std::vector<Vertex>& mesh = *draw.surface.mesh;
+            for (size_t i = 0; i < mesh.size(); i += 3) {
+                glm::vec2 uv;
+                float distance;
+                if (glm::intersectRayTriangle(origin, glm::vec3(0, -1, 0), mesh[i].position,
+                        mesh[i + 1].position, mesh[i + 2].position, uv, distance)
+                    && std::abs(distance - 1) < .001f)
+                    ++(draw.surface.key == "Aircraft lift" ? lifts : boards);
+            }
+        }
+        EXPECT_EQ(lifts, int(platform));
+        EXPECT_EQ(boards, int(!platform));
+    };
+    for (float z : { -18.f, 84.8f }) {
+        for (float side : { -1.f, 1.f }) {
+            check(side * 2.17f, z - 7.2f, true);
+            check(side * 3.21f, z - 6, false);
+            check(side * 6.56f, z - 5, true);
+            check(side * 6.56f, z + 3.5f, true);
+            check(side * 5.21f, z + 4, false);
+            check(side * 3.91f, z + 7.2f, true);
+            check(side * 1.21f, z + 7.5f, false);
+        }
+    }
+}
+
+/// @brief Check the 1935 plan silhouette.
+/// @details Compare the centre and shoulders of the round-down, landing ring and masthead in metres.
+TEST_F(DeckWalk, CarrierProfile)
+{
+    const std::vector<Vertex>& deck = *registry.mesh("Flight deck");
+    float shoulder = 0;
+    bool ring = false;
+    for (const Vertex& vertex : deck) {
+        glm::vec3 p = vertex.position;
+        if (std::abs(p.x) > 13)
+            shoulder = std::min(shoulder, p.z);
+        if (p.y > .04f && p.y < .05f && std::abs(p.x) < .01f && std::abs(p.z - 60.5f) < .3f)
+            ring = true;
+    }
+    EXPECT_NEAR(shoulder, -70.8f, .6f);
+    EXPECT_TRUE(ring);
+    // The port shoulder stops the walker short of the centreline limit.
+    EXPECT_NEAR(walk(forward, 4800).z, -74.88f, .05f);
+    EXPECT_NEAR(walk(-port, 160).x, 0, .04f);
+    EXPECT_NEAR(walk(forward, 80).z, -75.2f, .04f);
+    const std::vector<Vertex>& island = *registry.mesh("Island");
+    glm::vec3 mast = std::ranges::max_element(island, { }, [](const Vertex& v) { return v.position.y; })->position;
+    EXPECT_NEAR(mast.y, 31.5f, .2f);
+    EXPECT_NEAR(mast.z, -28, .2f);
 }
 
 /// @brief Exercise the full vertical walking route.
@@ -419,7 +504,7 @@ TEST_F(DeckWalk, GalleryDoorsLeadToHangarAndForecastle)
     walk(forward, 800);
     EXPECT_NEAR(walk(port, 400).x, 0, .06);
     glm::vec3 bow = walk(forward, 5600);
-    EXPECT_NEAR(bow.z, -109.7, .04);
+    EXPECT_NEAR(bow.z, -119.54, .04);
     EXPECT_NEAR(bow.y, 1.65 - 5.18, .001);
 }
 
@@ -499,6 +584,61 @@ TEST_F(DeckWalk, SignsHaveCurvedAndDiagonalLetterEdges)
     float step = diagonal(.35f) - diagonal(-.65f);
     EXPECT_GT(step, .02f);
     EXPECT_NEAR(diagonal(1.35f) - diagonal(.35f), step, .001f);
+}
+
+/// @brief Check the raised hangar galleries and overhead framing.
+/// @details Probe both sides, clear wing bays, beam webs and the shallow peak of the stern girder.
+TEST_F(DeckWalk, HangarSection)
+{
+    for (const char* key : { "Upper gallery", "Lower gallery" }) {
+        bool upper = key == std::string_view("Upper gallery");
+        float level = upper ? -5.18f : -10.36f;
+        for (float side : { -1.f, 1.f }) {
+            float x = side * 6.85f;
+            auto gallery = [&](float z) { return crosses(key, { x, level + 2.4f, z }, { x, level + 3, z }); };
+            EXPECT_TRUE(gallery(90));
+            EXPECT_FALSE(gallery(upper ? 78 : 41));
+        }
+        auto web = [&](float x) { return crosses(key, { x, level + 4.69f, 88.5f }, { x, level + 4.69f, 89.5f }); };
+        EXPECT_TRUE(web(.2f));
+        EXPECT_FALSE(web(.5f));
+    }
+    EXPECT_TRUE(crosses("Flight deck", { 0, -1.8f, 103 }, { 0, -1.8f, 102 }));
+    EXPECT_TRUE(crosses("Flight deck", { 6, -3.f, 103 }, { 6, -3.f, 102 }));
+}
+
+/// @brief Check the open stern and the structure above it.
+/// @details Trace from astern through the lower hangar and its jambs, then probe the overhang
+/// truss and the lower quarterdeck independently of the hangar floors.
+TEST_F(DeckWalk, OpenSternAndCantilever)
+{
+    for (float x : { -6.f, .3f, 6.f }) {
+        for (const char* key : { "Lower gallery", "Courageous hull", "Flight deck" })
+            EXPECT_FALSE(crosses(key, { x, -8.71f, 121 }, { x, -8.71f, 95 })) << key << " X=" << x;
+    }
+    for (float side : { -1.f, 1.f }) {
+        float x = side * 9;
+        EXPECT_TRUE(crosses("Lower gallery", { x, -8, 103 }, { x, -8, 101 }));
+        EXPECT_TRUE(crosses("Flight deck", { x, -6, 105 }, { x, -.6f, 105 }));
+        EXPECT_TRUE(crosses("Flight deck", { side * 4, -1.1f, 108 }, { side * 4, -1.1f, 107 }));
+    }
+    EXPECT_FALSE(crosses("Courageous hull", { 1, -9, 112 }, { 1, -12, 112 }));
+    EXPECT_TRUE(crosses("Courageous hull", { 1, -12, 112 }, { 1, -13.5f, 112 }));
+}
+
+/// @brief Approach the open stern from inside the lower hangar.
+/// @details Bypass the aircraft via the starboard gallery and stop at the sill above the quarterdeck.
+TEST_F(DeckWalk, SternRailStopsWalker)
+{
+    walk(port, 240);
+    walk(forward, 1200);
+    walk(-port, 800);
+    walk(-forward, 3520);
+    walk(port, 400);
+    glm::vec3 stern = walk(-forward, 300);
+    EXPECT_NEAR(stern.x, 0, .05);
+    EXPECT_NEAR(stern.y, -8.71, .01);
+    EXPECT_NEAR(stern.z, 101.34, .04);
 }
 
 /// @brief Check diagonal brace attachments.
@@ -687,8 +827,8 @@ TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
     check("Bridge stair landing", { 8.2f, 3.2f, -20.02f }, up);
     check("Flight deck stair landing", { -10.14f, 0, 28.02f }, up);
     check("Stair side panel", { -8.85f, -2.566f, 25.08f }, starboard);
-    check("Catapult track end", { 4.56f, .026f, -34.5f }, aft);
-    check("Centreline under wing shadow", { .04f, .022f, 20.15f }, up);
+    check("Catapult track end", { 6.31f, .095f, -35.5f }, aft);
+    check("Centreline under wing shadow", { .04f, .036f, 20.15f }, up);
     check("Swordfish fuselage roundel", { 5.53f, 1.429f, 23.945f }, starboard, .03f);
     check("Swordfish wing roundel", { 10.15f, 3.75f, 19.48f }, up, .03f);
     check("Lower bunk frame", { -4.115f, -12.65f, -1.1f }, aft);
