@@ -62,7 +62,7 @@ constexpr float hangarStands[] = { -38, 68.25f };
 // stop short of the unfolded wings of each parked aircraft.
 constexpr Point aircraftPositions[] = {
     { 5, flight, 20 }, { 0, upper, 6 }, { 0, upper, 43 }, { 0, upper, 56.5f },
-    { 0, lower, -46 }, { 0, lower, -14 }, { 0, lower, 41 }
+    { 0, lower, -54 }, { 0, lower, 24 }, { 0, lower, 41 }
 };
 
 /// @brief Connect two deck landings with a straight stair.
@@ -122,10 +122,15 @@ constexpr Bounds liftSections[] = {
 constexpr float doorStation = hangarFore + .24f;
 
 constexpr Engine::SlidingDoor bowDoor { { 0, upper, doorStation }, 4, 3.96f, .12f, 12 };
-// The platforms stop 24 mm above the permanent hangar markings.
+// Both strokes share the flush upper sill. Only the lower deck has fixed markings.
 constexpr Engine::Lift aircraftLifts[] = {
-    { { 0, flight, liftStations[0] }, upper, liftSections, .024f },
-    { { 0, flight, liftStations[1] }, upper, liftSections, .024f }
+    { { 0, flight, liftStations[0] }, upper, liftSections },
+    { { 0, flight, liftStations[1] }, upper, liftSections }
+};
+
+constexpr Engine::Lift lowerLifts[] = {
+    { { 0, upper, liftStations[0] }, lower, liftSections, .024f },
+    { { 0, upper, liftStations[1] }, lower, liftSections, .024f }
 };
 
 /// @brief Measure the flying-off deck at a station.
@@ -164,25 +169,21 @@ struct WingPair {
 constexpr float entranceZ = -25;
 constexpr float leafWidth = 1.3f;
 
-/// @brief Track the hinged island door in ship coordinates.
-/// @details The same finite segment constrains the walker and the camera during travel.
-struct IslandDoor {
-    Point hinge { }; ///< Authored pivot in metres.
-    float yaw = 0; ///< Inward swing in degrees.
-    bool active = false; ///< True for a visible leaf in this session.
-
-    /// @brief Test the moving leaf and its fittings.
-    /// @details Project the walker centre onto the segment at the proposed angle.
-    /// @param eye Ship-relative eye position in metres.
-    /// @param degrees Inward swing from closed.
-    /// @return True if the sailor would touch the leaf.
-    bool blocks(Point eye, float degrees) const;
+constexpr int liftTicks = 300; ///< Five seconds between adjacent decks.
+constexpr Engine::Lift routes[][2] = {
+    { aircraftLifts[0], lowerLifts[0] },
+    { aircraftLifts[1], lowerLifts[1] }
 };
 
 /// @brief Constrain a walking camera to the ship.
 /// @details The project records solid footprints alongside visible fittings as it builds the ship.
 struct Passage : Engine::CollisionMap {
-    IslandDoor door; ///< Current island entrance pose.
+    Engine::LiftRoute hoists[2] {
+        { routes[0], liftTicks, size_t(arrangement() == Arrangement::Lifts) },
+        { routes[1], liftTicks, size_t(arrangement() == Arrangement::Lifts) }
+    }; ///< Forward and aft platforms and their current travel.
+    Engine::HingedDoor door { { }, leafWidth, .15f, 0, 90, 2.7f, 3.f, 40 }; ///< Island entrance.
+    bool entranceActive = false; ///< True while the authored door is visible.
     std::vector<WingPair> wings; ///< Current aircraft poses shared by walking and camera probes.
 
     /// @brief Attempt a short step with deck and stair clearance.

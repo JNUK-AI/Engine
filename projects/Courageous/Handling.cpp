@@ -15,7 +15,7 @@ static float foldAngle(int ticks)
 
 void Aircraft::block(Passage& path, Point p) const
 {
-    float level = std::abs(p.y - upper) < .04f ? upper : p.y;
+    float level = std::abs(p.y - lower) < .04f ? lower : p.y;
     path.wings.push_back({ p, foldAngle(fold) });
     // Reserve the swept disc even at idle so starting the engine is safe.
     path.block(level, p.x, p.z + propellerHub.z, 2 * propellerRadius, .2f);
@@ -65,8 +65,8 @@ int Handling::nearest(const Engine::World& world, Point eye) const
 
 void Handling::request(const Engine::World& world, int selected, int lift)
 {
-    float travel = world.apertures[lift + 1];
-    if (towing >= 0 || (travel != 0 && travel != 1))
+    float height = liftHeights[lift];
+    if (towing >= 0)
         return;
     for (int i = 0; i < int(planes.size()); ++i)
         if (planes[i].aboard == lift)
@@ -75,14 +75,14 @@ void Handling::request(const Engine::World& world, int selected, int lift)
         return;
     const Aircraft& plane = planes[selected];
     Point p = world.at(plane.body).transform.position;
-    if (plane.fold != Aircraft::duration || !plane.closing || std::abs(p.y - aircraftLifts[lift].height(travel)) > .04f)
+    if (plane.fold != Aircraft::duration || !plane.closing || std::abs(p.y - height) > .04f)
         return;
     if (plane.aboard == lift)
-        target = travel == 0 ? Point(0, flight, lift ? 65 : 0) : Point(0, upper, hangarStands[lift]);
+        target = height == flight ? Point(0, flight, lift ? 65 : 0) : Point(0, height == upper ? upper : lower, hangarStands[lift]);
     else {
         if (plane.aboard >= 0)
             return;
-        target = { 0, aircraftLifts[lift].height(travel), liftStations[lift] - 2.5f };
+        target = { 0, height, liftStations[lift] - 2.5f };
     }
     // Never take a shortcut across the other lift, which may move independently.
     float otherStation = liftStations[1 - lift];
@@ -108,7 +108,7 @@ void Handling::update(Engine::World& world, const Point* eye, unsigned actions)
     for (Aircraft& plane : planes) {
         Point& p = world.at(plane.body).transform.position;
         if (plane.aboard >= 0 && destination != plane.aboard)
-            p.y = aircraftLifts[plane.aboard].height(world.apertures[plane.aboard + 1]);
+            p.y = liftHeights[plane.aboard];
         world.at(plane.crew).enabled = p.y == flight;
         runEngine(world, plane, eye);
         int next = std::clamp(plane.fold + (plane.closing ? 1 : -1), 0, Aircraft::duration);

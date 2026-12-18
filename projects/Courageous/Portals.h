@@ -13,16 +13,11 @@ struct Portals {
     Passage path; ///< Static and moving obstacles for this walker.
     Sailor sailor; ///< Session camera and optional rating.
     Engine::Id entrance { 0 }; ///< Authored hinged door in this Play copy.
-    Engine::TravelDrive swing { 40 }; ///< Two thirds of a second per full swing.
-    bool opening = false; ///< Requested end of the door stroke.
     Engine::Id plant { 0 }; ///< Machinery sound source in the Play copy.
     std::array<Engine::Id, 2> doors { }; ///< Port and starboard leaf IDs in the runtime world.
     std::array<Engine::Id, 2> lifts { }; ///< Forward and aft lift instances.
     static constexpr int doorTicks = 180; ///< Ticks of full shutter travel.
-    static constexpr int liftTicks = 300; ///< Ticks of full platform travel.
-    std::array<Engine::TravelDrive, 3> drives { Engine::TravelDrive(doorTicks, arrangement() == Arrangement::Original || arrangement() == Arrangement::Bow),
-        Engine::TravelDrive(liftTicks, arrangement() == Arrangement::Lifts),
-        Engine::TravelDrive(liftTicks, arrangement() == Arrangement::Lifts) }; ///< Bow doors and two lifts at 60 Hz.
+    Engine::TravelDrive shutters { doorTicks, arrangement() == Arrangement::Original || arrangement() == Arrangement::Bow }; ///< Paired bow leaves.
 
     /// @brief Locate the authored ship and add the two sliding leaves.
     /// @details Match registry keys and station positions rather than labels. Leave unrelated projects alone.
@@ -34,13 +29,6 @@ struct Portals {
     /// @param world Live session.
     /// @return Camera ID or zero without a walker.
     Engine::Id walker(const Engine::World& world) const;
-
-    /// @brief Advance one mechanism if the occupied space is clear.
-    /// @details Carry an embarked walker. Hold a descending platform above a walker underneath.
-    /// @param index Zero for doors, one or two for forward or aft lift.
-    /// @param world Runtime poses and aperture state.
-    /// @param eye Borrowed walker position in metres, or null.
-    void advance(int index, Engine::World& world, Point* eye);
 
     /// @brief Match sound sources to completed motion before the view offset.
     /// @details Each lift has one drive. Both shutters share an end stop.

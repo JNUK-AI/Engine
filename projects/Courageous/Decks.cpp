@@ -14,7 +14,7 @@ void plating(Geometry& g, Colour colour, float level, Bounds area)
     }
     if (level == gallery)
         openings.push_back(machineryWell);
-    if (level == flight) {
+    if (level == flight || (level == upper && area.left == -hangarHalf)) {
         for (float z : liftStations) {
             for (Bounds section : liftSections)
                 openings.push_back({ section.left, section.right, z + section.minZ, z + section.maxZ });
@@ -27,10 +27,10 @@ void plating(Geometry& g, Colour colour, float level, Bounds area)
         Finish finish = bay ? treatment : level == flight || level == mess ? Finish::Deck
                                                                            : Finish::Plate;
         glm::vec2 uv = coordinates(finish, p, { 0, 1, 0 });
-        float tone = .94f + .045f * Texture::grain(index, 31);
+        float tone = .94f + .045f * Engine::Texture::grain(index, 31);
         if (level == flight) {
             // Break the repeat along neighbouring planks, including across well cutouts.
-            uv.y = uv.y * (1 + .18f * Texture::grain(index, 37)) + Texture::grain(index, 53);
+            uv.y = uv.y * (1 + .18f * Engine::Texture::grain(index, 37)) + Engine::Texture::grain(index, 53);
             float edge = glm::smoothstep(10.f, 14.f, std::abs(p.x));
             float tracks = 1 - glm::smoothstep(.1f, .95f, std::abs(std::abs(p.x) - 1.3f));
             tone -= .17f * edge + .13f * tracks;
@@ -52,7 +52,7 @@ void plating(Geometry& g, Colour colour, float level, Bounds area)
             g.patch({ top({ l, level, start }, treatment), top({ l, level, end }, treatment), top({ r, level, end }, treatment), top({ r, level, start }, treatment) });
         };
         float start = f;
-        if (bay && std::abs((l + r) / 2) < 6.7f) {
+        if (bay && level == lower && std::abs((l + r) / 2) < 6.7f) {
             for (float station : liftStations) {
                 for (float edge : { station - 7.3152f, station + 7.3152f }) {
                     panel(start, edge - .45f, std::abs((l + r) / 2) < 1 ? Finish::Worn : Finish::Chequer);
@@ -389,12 +389,10 @@ static void serviceGallery(Geometry& g, float level, float side)
     for (Point aircraft : aircraftPositions)
         if (aircraft.y == level)
             gaps.emplace_back(aircraft.z - 2.5f, aircraft.z + 5.5f);
-    if (level == upper)
-        for (float station : liftStations)
-            gaps.emplace_back(station - 5.5f, station + 4);
-    if (level == upper)
-        for (float stand : hangarStands)
-            gaps.emplace_back(stand - 2.5f, stand + 5.5f);
+    for (float station : liftStations)
+        gaps.emplace_back(station - 5.5f, station + 4.3f);
+    for (float stand : hangarStands)
+        gaps.emplace_back(stand - 2.5f, stand + 5.5f);
     std::ranges::sort(gaps);
     for (auto [fore, aft] : gaps) {
         section(fore);
@@ -473,9 +471,8 @@ void hangar(Geometry& g, Passage& path, float level)
     float mid = (hangarFore + hangarAft) / 2;
     float span = hangarAft - hangarFore;
     constexpr float height = 4.88f;
-    bool wells = level == upper;
     auto overWell = [&](float z) {
-        return wells && std::ranges::any_of(liftStations, [&](float station) { return std::abs(z - station) < liftLength / 2 + .25f; });
+        return std::ranges::any_of(liftStations, [&](float station) { return std::abs(z - station) < liftLength / 2 + .25f; });
     };
     if (arrangement() != Arrangement::Original && level == lower) {
         float z = hangarAft - .16f;
@@ -514,18 +511,28 @@ void hangar(Geometry& g, Passage& path, float level)
         serviceGallery(g, level, side);
         // Run the pipes above the aircraft and below the diagonal braces.
         for (float offset : { 0.f, .32f, .57f }) {
-            float pipe = side * (level == upper ? 6.84f + .7f * offset : 6.5f + .8f * offset);
+            float pipe = side * (6.84f + .7f * offset);
             float elevation = level + (std::abs(pipe) < 7 ? 4.115f : 3.92f);
             g.tube({ rgb(0xa3aaa8), Finish::Zinc }, { pipe, elevation, hangarFore }, { pipe, elevation, hangarAft }, .086f);
         }
-        g.raised({ pale, Finish::Stripe }, { side * 5.85f, level, mid }, { .085f, .018f, span });
+        float stripeStart = hangarFore;
+        auto stripe = [&](float end) {
+            g.raised({ pale, Finish::Stripe }, { side * 5.85f, level, (stripeStart + end) / 2 }, { .085f, .018f, end - stripeStart });
+        };
+        if (level == upper) {
+            for (float station : liftStations) {
+                stripe(station + liftSections[1].minZ);
+                stripeStart = station + liftSections[1].maxZ;
+            }
+        }
+        stripe(hangarAft);
         for (float z : ports.stations) {
             g.box(steel, { side * 7.4f, level + 2.35f, z }, { .19f, 4.7f, .22f }, 0, Caps::None);
             float seat = overWell(z) ? 7.f : 5.65f;
             if (overWell(z))
                 g.box(enamel, { side * seat, level + 4.69f, z }, { .34f, .36f, .24f });
             g.tube(steel, { side * 7.4f, level + 4.19f, z }, { side * seat, level + 4.7f, z }, .1f);
-            if ((level == upper && side < 0 && z == 13) || (level == lower && side > 0 && z == -11))
+            if ((level == upper && side < 0 && z == 13) || (level == lower && side > 0 && z == -7))
                 g.ceilingLamp({ side * 3.45f, level + height - .38f, z }, .6f, .22f);
             if (!overWell(z - 2))
                 pendant(g, { side * 3.45f, level + 4.4f, z - 2 });
@@ -564,11 +571,10 @@ void hangar(Geometry& g, Passage& path, float level)
     for (float x : { -4.6f, -1.6f, 1.6f, 4.6f }) {
         float start = hangarFore;
         auto rail = [&](float end) { g.box(steel, { x, level + 4.46f, (start + end) / 2 }, { .12f, .08f, end - start }); };
-        if (wells)
-            for (float station : liftStations) {
-                rail(station - liftLength / 2);
-                start = station + liftLength / 2;
-            }
+        for (float station : liftStations) {
+            rail(station - liftLength / 2);
+            start = station + liftLength / 2;
+        }
         rail(hangarAft);
     }
     if (level == lower) {

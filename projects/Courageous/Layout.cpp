@@ -26,29 +26,15 @@ float forecastleHalf(float z)
     return z < -91 ? .2f + 10.f * (z + length / 2) / (length / 2 - 91) : 11.6f + .056f * (z - hangarFore);
 }
 
-bool IslandDoor::blocks(Point eye, float degrees) const
-{
-    if (!active || std::abs(eye.y - eyes) > walkerShape.step)
-        return false;
-    float angle = glm::radians(degrees);
-    Point axis(std::sin(angle), 0, std::cos(angle));
-    Point delta = eye - hinge;
-    delta.y = 0;
-    Point nearest = axis * std::clamp(glm::dot(delta, axis), 0.f, leafWidth);
-    return glm::length(delta - nearest) < radius + .15f;
-}
-
 Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
 {
     float x = from.x + dx, z = from.z + dz;
     float y = from.y - eyes;
     Point proposed(x, from.y, z);
-    if (door.blocks(proposed, door.yaw) || bowDoor.blocks(proposed, openings.x, walkerShape))
+    if ((entranceActive && door.blocks(proposed, walkerShape)) || bowDoor.blocks(proposed, openings.x, walkerShape))
         return from;
-    for (int i = 0; i < 2; ++i) {
-        const Engine::Lift& lift = aircraftLifts[i];
-        float travel = openings[i + 1];
-        if (lift.riding(from, travel, walkerShape) || lift.blocks(proposed, travel, walkerShape))
+    for (const Engine::LiftRoute& hoist : hoists) {
+        if (hoist.riding(from, walkerShape) || hoist.blocks(proposed, walkerShape))
             return from;
     }
     for (const Stairs& stair : stairs) {
@@ -73,6 +59,12 @@ Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
         if (!inside || blocked(deck.level, x, z, radius)
             || std::ranges::any_of(wings, [&](const WingPair& wing) { return wing.blocks(proposed); }))
             return from;
+        if (deck.level == lower) {
+            for (int i : { 0, 1 }) {
+                if (hoists[i].fraction(1) == 1 && lowerLifts[i].contains(proposed))
+                    return { x, hoists[i].height() + eyes, z };
+            }
+        }
         return { x, deck.level + eyes, z };
     }
     return from;

@@ -1,7 +1,7 @@
 #include "Illumination.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <engine/Materials.h>
 
 namespace Courageous {
 Engine::Interior lighting(float level, Bounds bounds, bool workshop)
@@ -15,9 +15,6 @@ Engine::Interior lighting(float level, Bounds bounds, bool workshop)
     // Keep the ventilated upper hangar clear across the lift-to-aircraft sightline.
     room.extinction = level == upper && !workshop ? .0015f : .007f;
 
-    float width = bounds.right - bounds.left;
-    float diagonal = std::hypot(width, height);
-    float oppositeWall = (diagonal - width) / height, oppositeDeck = (diagonal - height) / width;
     constexpr Point tungsten(1, .61f, .32f), daylight(.73f, .87f, 1);
     bool bow = level == upper;
     bool open = !bow && arrangement() == Arrangement::Original;
@@ -64,53 +61,12 @@ Engine::Interior lighting(float level, Bounds bounds, bool workshop)
         float sky = !open || workshop ? 0.f : .18f / (1 + distance * distance * .12f + x * x * .045f);
         return tungsten * pool + daylight * sky;
     };
-    auto bake = [&](std::vector<Point>& output) {
-        output.reserve(6 * n * n);
-        std::array<std::array<Point, 4>, n> bounced { };
-        for (int j = 0; j < n; ++j) {
-            float z = std::lerp(bounds.minZ, bounds.maxZ, (j + .5f) / n);
-            std::array<Point, 4> energy { };
-            for (int k = 0; k < 8; ++k) {
-                float f = (k + .5f) / 8;
-                float x = std::lerp(bounds.left, bounds.right, f);
-                energy[0] += direct(bounds.left, height * f, z, 0) / 8.f;
-                energy[1] += direct(bounds.right, height * f, z, 1) / 8.f;
-                energy[2] += direct(x, 0, z, 2) / 8.f;
-                energy[3] += direct(x, height, z, 3) / 8.f;
-            }
-            for (int pass = 0; pass < 3; ++pass) {
-                for (int i = 0; i < 4; ++i)
-                    energy[i] *= i == 2 ? Point(.035f) : transfer ? Point(.77f)
-                                                                  : Point(.81f, .78f, .72f);
-                std::array<Point, 4> next;
-                for (int i = 0; i < 4; ++i) {
-                    float parallel = i < 2 ? oppositeWall : oppositeDeck;
-                    next[i] = parallel * energy[i ^ 1] + .5f * (1 - parallel) * (energy[i ^ 2] + energy[i ^ 3]);
-                    bounced[j][i] += next[i];
-                }
-                energy = next;
-            }
-        }
-        for (int face = 0; face < 6; ++face) {
-            for (int j = 0; j < n; ++j) {
-                for (int i = 0; i < n; ++i) {
-                    float u = (i + .5f) / n, v = (j + .5f) / n;
-                    float x = std::lerp(bounds.left, bounds.right, face < 2 ? float(face) : u);
-                    float y = height * (face == 2 ? 0.f : face == 3 ? 1.f
-                                                                    : v);
-                    int station = face < 2 ? i : face < 4 ? j
-                        : face == 4                       ? 0
-                                                          : n - 1;
-                    float z = std::lerp(bounds.minZ, bounds.maxZ, face >= 4 ? float(face - 4) : (station + .5f) / n);
-                    output.push_back(direct(x, y, z, face) + bounced[station][face < 4 ? face : 0]);
-                }
-            }
-        }
-    };
-    bake(room.faces);
+    Engine::LightBake bake { bounds, height, n, Point(.81f, .78f, .72f), Point(.035f), 3 };
+    room.faces = bake.bake(direct);
     if (bow && !workshop) {
         transfer = true;
-        bake(room.daylight);
+        bake.walls = Point(.77f);
+        room.daylight = bake.bake(direct);
         // Use the same XZ texel centres as the +Y lightmap. Reach full interior
         // shading four metres below the opening, clear of the bottom landing.
         room.ceilingBlend.resize(n * n);

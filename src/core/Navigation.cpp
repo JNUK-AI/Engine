@@ -177,4 +177,115 @@ void Lift::advance(TravelDrive& drive, glm::vec3* eye, WalkerShape shape) const
     }
     drive.advance();
 }
+
+LiftRoute::LiftRoute(std::span<const Lift> legs, int ticks, size_t start)
+    : m_legs(legs)
+    , m_ticks(ticks)
+    , m_leg(start ? start - 1 : 0)
+    , m_drive(ticks, start != 0)
+{
+    if (legs.empty() || start > legs.size())
+        throw std::invalid_argument("Invalid lift landing");
+    for (size_t i = 0; i < legs.size(); ++i) {
+        const Lift& leg = legs[i];
+        if (!std::isfinite(glm::length(leg.top)) || !std::isfinite(leg.bottom) || !std::isfinite(leg.offset)
+            || leg.bottom + leg.offset >= leg.top.y || leg.offset < 0 || leg.sections.empty()
+            || leg.sections.data() != legs.front().sections.data() || leg.sections.size() != legs.front().sections.size()
+            || (i && (legs[i - 1].offset != 0 || leg.top.y != legs[i - 1].bottom || leg.top.x != legs.front().top.x || leg.top.z != legs.front().top.z)))
+            throw std::invalid_argument("Expected connected downward legs sharing a platform");
+    }
+}
+
+void LiftRoute::request(bool down)
+{
+    if (arrived()) {
+        size_t stop = m_leg + (m_drive.fraction() == 1);
+        down = stop == 0 || (down && stop < m_legs.size());
+        m_leg = down ? stop : stop - 1;
+        m_drive = TravelDrive(m_ticks, !down);
+    }
+    m_drive.reverse();
+}
+
+float LiftRoute::advance(glm::vec3* eye, WalkerShape shape)
+{
+    float previous = m_drive.fraction();
+    m_legs[m_leg].advance(m_drive, eye, shape);
+    return m_drive.fraction() - previous;
+}
+
+float LiftRoute::height() const { return m_legs[m_leg].height(m_drive.fraction()); }
+
+bool LiftRoute::arrived() const { return m_drive.arrived(); }
+
+float LiftRoute::fraction(size_t leg) const
+{
+    if (leg >= m_legs.size())
+        throw std::out_of_range("Unknown lift leg");
+    return leg == m_leg ? m_drive.fraction() : float(leg < m_leg);
+}
+
+bool LiftRoute::riding(glm::vec3 eye, WalkerShape shape) const
+{
+    return m_legs[m_leg].riding(eye, m_drive.fraction(), shape);
+}
+
+bool LiftRoute::blocks(glm::vec3 eye, WalkerShape shape) const
+{
+    if (!m_legs.front().contains(eye, -shape.radius))
+        return false;
+    float feet = eye.y - shape.eyes;
+    for (size_t i = 0; i < m_legs.size(); ++i) {
+        if (std::abs(feet - m_legs[i].top.y) < shape.step)
+            return !arrived() || height() != m_legs[i].top.y;
+    }
+    return m_legs.back().blocks(eye, fraction(m_legs.size() - 1), shape);
+}
+
+HingedDoor::HingedDoor(glm::vec3 pivot, float width, float clearance, float closed, float swing, float enter, float leave, int ticks)
+    : hinge(pivot)
+    , m_width(width)
+    , m_clearance(clearance)
+    , m_closed(closed)
+    , m_swing(swing)
+    , m_enter(enter)
+    , m_leave(leave)
+    , m_drive(ticks)
+{
+    if (!(width > 0 && clearance >= 0 && enter > 0 && leave >= enter)
+        || !std::isfinite(width + clearance + leave) || !std::isfinite(closed + swing) || !std::isfinite(glm::length(pivot)))
+        throw std::invalid_argument("Invalid hinged door");
+}
+
+float HingedDoor::yaw() const { return m_closed + m_swing * m_drive.fraction(); }
+
+bool HingedDoor::blocks(glm::vec3 eye, WalkerShape shape) const
+{
+    return overlaps(eye, shape, yaw());
+}
+
+bool HingedDoor::overlaps(glm::vec3 eye, WalkerShape shape, float angle) const
+{
+    if (std::abs(eye.y - shape.eyes - hinge.y) > shape.step)
+        return false;
+    float radians = glm::radians(angle);
+    glm::vec2 axis(std::sin(radians), std::cos(radians));
+    glm::vec2 delta(eye.x - hinge.x, eye.z - hinge.z);
+    glm::vec2 nearest = axis * std::clamp(glm::dot(delta, axis), 0.f, m_width);
+    return glm::length(delta - nearest) < shape.radius + m_clearance;
+}
+
+void HingedDoor::advance(const glm::vec3* eye, WalkerShape shape)
+{
+    float angle = glm::radians(m_closed);
+    glm::vec3 centre = hinge + .5f * m_width * glm::vec3(std::sin(angle), 0, std::cos(angle));
+    bool near = eye && std::abs(eye->y - shape.eyes - hinge.y) < shape.step
+        && std::hypot(eye->x - centre.x, eye->z - centre.z) < (m_opening ? m_leave : m_enter);
+    if (near != m_opening) {
+        m_drive.reverse();
+        m_opening = near;
+    }
+    if (!eye || !overlaps(*eye, shape, m_closed + m_swing * m_drive.next()))
+        m_drive.advance();
+}
 }

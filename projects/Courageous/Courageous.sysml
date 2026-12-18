@@ -122,9 +122,29 @@ package CourageousDesign {
     }
     assert satisfy machineryFinishes by editor;
     assert satisfy machineryFinishes by player;
+    requirement <R10> aircraftLiftStops {
+        subject system : Walkthrough;
+        doc /* Both aircraft lifts shall serve the flight deck and both hangars.
+               Stop flush at the upper hangar. From there Shift with the lift key
+               shall descend to the lower hangar and the plain key shall rise.
+               Carry a walker and folded aircraft on either leg, allow reversal,
+               guard open wells and stop above a walker on the lower deck.
+               Keep the platform under continuous interior lighting while
+               crossing the upper hangar floor into the lower hangar. */
+    }
+    assert satisfy aircraftLiftStops by editor;
+    assert satisfy aircraftLiftStops by player;
+    verification def FlightDeck {
+        subject sut : Walkthrough;
+        objective { verify aircraftLiftStops; }
+        doc /* Compare consecutive surface brightness samples and picking
+               across the upper sill of both lift shafts. */
+    }
     verification def DeckWalk {
         subject sut : Walkthrough;
-        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; verify swordfishSortie; verify machineryFinishes; }
+        objective { verify sailorView; verify underway; verify driveSound; verify wingFold; verify flightCrew; verify swordfishProfile; verify swordfishRunUp; verify swordfishSortie; verify machineryFinishes; verify aircraftLiftStops; }
+        doc /* Probe the shafts, ride both lifts through three stops, reverse,
+               check clearance and tow a folded Swordfish in the lower hangar. */
         doc /* Sample each machine for reflective paint and metal response,
                including the concentric pump hub and rough foundations. */
         doc /* Cross both former port wells on level planking and walk through

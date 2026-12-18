@@ -471,8 +471,7 @@ void Sailor::update(Engine::World& world, Engine::Id camera, const Passage& path
     // A moving lift locks walking, but the camera can still travel inside its outline.
     int platform = -1;
     for (int i : { 0, 1 }) {
-        float travel = world.apertures[i + 1];
-        if (aircraftLifts[i].riding(view.position, travel, walkerShape))
+        if (path.hoists[i].riding(view.position, walkerShape))
             platform = i;
     }
     Point probe = view.position;

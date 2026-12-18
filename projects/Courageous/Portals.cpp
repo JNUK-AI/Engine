@@ -9,6 +9,13 @@ void Portals::bind(Engine::World& world)
 {
     Engine::Id hangar = 0, formation = 0;
     for (const auto& [id, entity] : world.entities()) {
+        // Older worlds mount the lower hangar light inside the forward shaft.
+        // Follow its relocated shade in Play without changing authored lighting.
+        if (entity.light && entity.transform.position == Point(3.45f, -5.96f, -11) && world.parent(id)) {
+            const Engine::Entity& parent = world.at(world.parent(id));
+            if (parent.surface && parent.surface->key == "Lower hangar")
+                world.at(id).transform.position.z = -7;
+        }
         if (!entity.surface)
             continue;
         if (entity.surface->key == "Swordfish" && world.visible(id))
@@ -36,8 +43,11 @@ void Portals::bind(Engine::World& world)
         world.reparent(doors[i], hangar);
         world.at(doors[i]).surface = leaf;
     }
-    for (int i = 0; i < 3; ++i)
-        world.apertures[i] = drives[i].fraction();
+    world.apertures.x = shutters.fraction();
+    for (int i : { 0, 1 }) {
+        handling.liftHeights[i] = path.hoists[i].height();
+        world.apertures[i + 1] = path.hoists[i].fraction(0);
+    }
 }
 
 Engine::Id Portals::walker(const Engine::World& world) const
@@ -46,22 +56,6 @@ Engine::Id Portals::walker(const Engine::World& world) const
         if (e.camera && world.visible(id) && std::ranges::any_of(e.scripts, [](const Engine::Script& s) { return s.key == "Deck walk"; }))
             return id;
     return 0;
-}
-
-void Portals::advance(int index, Engine::World& world, Point* eye)
-{
-    Engine::TravelDrive& drive = drives[index];
-    if (!index) {
-        bowDoor.advance(drive, eye, walkerShape);
-        for (int i = 0; i < 2; ++i)
-            world.at(doors[i]).transform.position = bowDoor.leaf(i ? 1.f : -1.f, drive.fraction());
-    } else {
-        int i = index - 1;
-        const Engine::Lift& lift = aircraftLifts[i];
-        lift.advance(drive, eye, walkerShape);
-        world.at(lifts[i]).transform.position.y = lift.height(drive.fraction());
-    }
-    world.apertures[index] = drive.fraction();
 }
 
 namespace {
@@ -133,6 +127,7 @@ void Portals::soundDrives(Engine::World& world, const Point* eye, Point travel, 
 {
     for (int index = 0; index < 3; ++index) {
         bool door = index == 0;
+        bool arrived = door ? shutters.arrived() : path.hoists[index - 1].arrived();
         float closest = 0;
         for (int part = 0; part < (door ? 2 : 1); ++part) {
             Engine::Id id = door ? doors[part] : lifts[index - 1];
@@ -147,7 +142,7 @@ void Portals::soundDrives(Engine::World& world, const Point* eye, Point travel, 
             float range = door ? 9.f : 12.f;
             float gain = 1 / (1 + glm::dot(offset, offset) / (range * range));
             closest = std::max(closest, gain);
-            if (drives[index].arrived()) {
+            if (arrived) {
                 source.ambience.reset();
                 continue;
             }
@@ -158,7 +153,7 @@ void Portals::soundDrives(Engine::World& world, const Point* eye, Point travel, 
             float level = gain * (.16f + .84f * speed) * (door ? .65f : 1.f);
             source.ambience = Engine::AmbientLayer { motors[door ? part : index + 1], { level, .35f + .65f * gain, rate } };
         }
-        if (closest > 0 && drives[index].arrived()) {
+        if (closest > 0 && arrived) {
             static const Recording latch = stopSound(true);
             static const Recording landing = stopSound(false);
             world.sounds.push_back({ time, door ? latch : landing, closest });
@@ -209,7 +204,7 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     Engine::Id camera = walker(world);
     bool launch = tick.controls.fast && (tick.controls.actions & 8);
     bool ready = world.contains(lifts[0]) && world.contains(lifts[1])
-        && std::ranges::all_of(drives, [](const Engine::TravelDrive& drive) { return drive.arrived(); });
+        && shutters.arrived() && path.hoists[0].arrived() && path.hoists[1].arrived();
     if (camera && handling.sortie(world, camera, launch && ready)) {
         if (sailor.figure.body)
             world.at(sailor.figure.body).enabled = false;
@@ -220,35 +215,39 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     if (camera)
         sailor.begin(world, camera, tick.input.y < 0);
     Point* eye = camera ? &world.at(camera).transform.position : nullptr;
-    IslandDoor& door = path.door;
-    door.active = world.contains(entrance) && world.visible(entrance);
-    if (door.active) {
+    path.entranceActive = world.contains(entrance) && world.visible(entrance);
+    if (path.entranceActive) {
         Engine::Transform& pose = world.at(entrance).transform;
-        door.hinge = pose.position;
-        // Hysteresis prevents repeated reversals while walking along the wall.
-        bool near = eye && std::abs(eye->y - eyes) < walkerShape.step
-            && std::hypot(eye->x - door.hinge.x, eye->z - entranceZ) < (opening ? 3.f : 2.7f);
-        if (near != opening) {
-            swing.reverse();
-            opening = near;
-        }
-        if (!eye || !door.blocks(*eye, 90 * swing.next()))
-            swing.advance();
-        pose.rotation.y = door.yaw = 90 * swing.fraction();
+        path.door.hinge = pose.position;
+        path.door.advance(eye, walkerShape);
+        pose.rotation.y = path.door.yaw();
     }
-    Point previous = world.apertures;
-    for (int i = 0; bound && i < 3; ++i) {
-        if (i && (!world.contains(lifts[i - 1]) || handling.destination == i - 1))
-            continue;
-        if (tick.controls.actions & (1u << i))
-            drives[i].reverse();
-        advance(i, world, eye);
+    Point travel(0);
+    if (bound) {
+        if (tick.controls.actions & 1)
+            shutters.reverse();
+        float previous = shutters.fraction();
+        bowDoor.advance(shutters, eye, walkerShape);
+        world.apertures.x = shutters.fraction();
+        travel.x = shutters.fraction() - previous;
+        for (int i : { 0, 1 }) {
+            world.at(doors[i]).transform.position = bowDoor.leaf(i ? 1.f : -1.f, shutters.fraction());
+            if (!world.contains(lifts[i]) || handling.destination == i)
+                continue;
+            Engine::LiftRoute& hoist = path.hoists[i];
+            if (tick.controls.actions & (2u << i))
+                hoist.request(tick.controls.fast);
+            travel[i + 1] = hoist.advance(eye, walkerShape);
+            handling.liftHeights[i] = hoist.height();
+            world.at(lifts[i]).transform.position.y = hoist.height();
+            world.apertures[i + 1] = hoist.fraction(0);
+        }
     }
     unsigned actions = tick.controls.actions;
     if (launch)
         actions &= ~8u;
     for (int i : { 0, 1 })
-        if (!world.contains(lifts[i]) || !drives[i + 1].arrived())
+        if (!world.contains(lifts[i]) || !path.hoists[i].arrived())
             actions &= ~(16u << i);
     handling.update(world, eye, actions);
     // Resolve walking against the same poses that this tick will render.
@@ -266,7 +265,7 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
             world.ambientMix.brightness *= exposure;
         }
     }
-    soundDrives(world, eye, world.apertures - previous, tick.time);
+    soundDrives(world, eye, travel, tick.time);
     if (world.contains(plant)) {
         Engine::Entity& source = world.at(plant);
         if (eye && world.visible(plant)) {

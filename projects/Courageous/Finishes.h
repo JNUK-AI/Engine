@@ -1,5 +1,6 @@
 #pragma once
 #include "Layout.h"
+#include <engine/Materials.h>
 
 namespace Courageous {
 /// @brief Select a ship finish independently of the underlying paint colour.
@@ -45,12 +46,6 @@ enum class Finish : unsigned {
 glm::vec2 coordinates(Finish finish, Point p, Point n);
 
 namespace Texture {
-    /// @brief Generate repeatable, decorrelated grain.
-    /// @details Unsigned arithmetic wraps identically across the supported compilers.
-    /// @param x Horizontal lattice position.
-    /// @param y Vertical lattice position.
-    /// @return Signed intensity in [-1,1].
-    float grain(unsigned x, unsigned y);
 
     /// @brief Supply the machinery spaces with a below-deck reflection environment.
     /// @details Shares the ship's layer numbering through the plant room panorama.

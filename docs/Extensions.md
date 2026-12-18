@@ -35,7 +35,9 @@ stool.tube(wood, { 0, .4f, 0 }, { 0, .44f, 0 }, .22f, 32);
 registry.addMesh("Stool", stool.release());
 ```
 
-`append` copies the source. `release` transfers the assembled vertices and empties the builder. To project textures onto primitives, supply a paint type with the same constructor and vertex method as `MeshPaint`. [Courageous geometry](../projects/Courageous/Geometry.cpp) shows how to extend the builder with project-specific fittings.
+`append` copies the source. `release` transfers the assembled vertices and empties the builder. To project textures onto primitives, supply a paint type with the same constructor and vertex method as `MeshPaint`.
+
+For planar text, [Lettering.h](../include/engine/Lettering.h) supplies `Engine::Lettering::capital` for uppercase letters and arrows. A custom `Glyph` takes an advance width and straight or quadratic contours with a cap height of 100 units. Call `fill` to receive each trapezoid’s left and right X coordinates at the bottom and top, its two heights and an ink flag. Emit only ink for cutouts or both colours for a single flat sign. [Courageous geometry](../projects/Courageous/Geometry.cpp) shows how to extend the builder with project-specific fittings.
 
 ## Animate a route and a release
 
@@ -65,10 +67,24 @@ Keep one [FollowCamera and Biped](../include/engine/Character.h) per walker in a
 - Give `StairFlight` two landing centres and the distance from the stair centreline to each rail centre. Set `railRadius` to include the rail thickness along the flight and around both ends. The default of zero leaves the approaches open. Use `treadCount()` and sample `height((i + 0.5f) / count)` for each zero-based tread index. The default maximum rise is 0.2 m. When `step` returns an empty optional, continue testing other surfaces. An unchanged eye position means the stair blocked the step.
 - Pair each `SlidingDoor` or `Lift` with a separate `TravelDrive` in the world system. Reverse on a control edge. Call the mechanism’s `advance` once per tick with the physical eye position before applying any camera offset. Read the drive fraction to position the door leaves or platform. Use that same fraction for passage and shaft checks.
 - Keep lift footprint storage alive for the lifetime of every lift copy. The [carrier layout](../projects/Courageous/Layout.h) uses static rectangles shared by rendering, walking and lighting. Each moving lift can carry one walker. The project handles other cargo and traffic.
+- Use `HingedDoor` for a proximity-operated leaf. Set its hinge at floor height. Zero yaw points along +Z and a positive swing turns towards +X. Call `advance` with the walker’s eye position each tick, use `yaw()` in degrees for the mesh and query `blocks` before accepting a step. A larger closing radius keeps the door open while the walker crosses the threshold.
+- For multiple landings, give `LiftRoute` a persistent array of connected `Lift` legs from highest to lowest, all sharing the same footprint storage. Only the last leg can have a bottom offset. The starting landing defaults to zero at the top. At an intermediate stop, `request(true)` goes down one floor and `request(false)` goes up one. Either request reverses motion in transit. At an endpoint either request heads back towards the other stops. Call `advance` once per tick, then use `height()` to place the platform and `fraction(i)` to animate each opening.
 
 ## Material detail
 
-Pass a shared immutable [`DetailMaps`](../include/engine/World.h) as the third argument of `addMesh`. Each `DetailLayer` contains two square images of `size × size` RGBA bytes in row order starting at UV (0, 0). The renderer repeats each image, filters its mipmaps independently and uses up to 4× anisotropic filtering where available.
+Use [Materials.h](../include/engine/Materials.h) to generate a tile from a function of normalized UV coordinates. For example, this produces a seamless rough surface with fine relief.
+
+```cpp
+Engine::DetailLayer plaster = Engine::Texture::bake(256, [](float u, float v) {
+    float grain = Engine::Texture::noise(u, v, 32, 32);
+    Engine::Texture::Sample finish;
+    finish.colour = glm::vec3(1.f + .08f * grain);
+    finish.height = .4f * grain;
+    return finish;
+});
+```
+
+The baker samples texel centres, computes slopes from neighbouring heights in texels across the seams and packs both images. Pass a shared immutable [`DetailMaps`](../include/engine/World.h) as the third argument of `addMesh`. Each `DetailLayer` contains two square images of `size × size` RGBA bytes in row order starting at UV (0, 0). The renderer repeats each image, filters its mipmaps independently and uses up to 4× anisotropic filtering where available.
 
 | Image | RGB | Alpha |
 |---|---|---|
@@ -81,7 +97,9 @@ Set `DetailMaps::skyLayer` to a one-based, fully unlit sky layer to show a solar
 
 For outdoor reflections, set `DetailMaps::environment` to a one-based equirectangular colour layer. Encode linear radiance as RGB divided by 128. Longitude starts at −X and increases through −Z to +X at the centre, with +Y at the top (V = 1). Set bit `n − 1` of `reflectiveLayers` to opt in finish `n` among the first 32 layers. A zero mask preserves studio reflections. Surface roughness filters the panorama and fades screen-space reflections. Local interior boxes take precedence.
 
-Optionally supply up to eight world-space `Interior` boxes in `DetailMaps::interiors`. The first containing box replaces the studio environment for the library’s lit surfaces. Supply six square linear RGB faces per box, ordered −X, +X, −Y, +Y, −Z, +Z. Their increasing horizontal and vertical axes are ZY, XZ and XY respectively. Use the same resolution from 1 to 4096 for every box and nonnegative extinction in inverse metres. For moving openings, optionally populate `Interior::daylight` with one vector per face texel in the same order. Each component stores the gain for a separate source of cool daylight. World systems set `World::apertures` to three normalized opening fractions. Behaviours receive the result in `Step::apertures` and frame extraction snapshots it. These runtime values are excluded from project files. The boxes stay fixed as meshes move. For overhead openings, supply an optional `Interior::ceilingBlend` array with one value per +Y face texel, in the same XZ order. Each value from zero to one specifies the fraction of room height over which exterior lighting fades into the interior as a surface descends. Zero or an empty map retains a hard boundary. The [Courageous bake](../projects/Courageous/Illumination.cpp) illustrates the layout.
+Optionally supply up to eight world-space `Interior` boxes in `DetailMaps::interiors`. The first containing box replaces the studio environment for the library’s lit surfaces. Supply six square linear RGB faces per box, ordered −X, +X, −Y, +Y, −Z, +Z. Their increasing horizontal and vertical axes are ZY, XZ and XY respectively. Use the same resolution from 1 to 4096 for every box and nonnegative extinction in inverse metres. For moving openings, optionally populate `Interior::daylight` with one vector per face texel in the same order. Each component stores the gain for a separate source of cool daylight. World systems set `World::apertures` to three normalized opening fractions. Behaviours receive the result in `Step::apertures` and frame extraction snapshots it. These runtime values are excluded from project files. The boxes stay fixed as meshes move. For overhead openings, supply an optional `Interior::ceilingBlend` array with one value per +Y face texel, in the same XZ order. Each value from zero to one specifies the fraction of room height over which exterior lighting fades into the interior as a surface descends. Zero or an empty map retains a hard boundary. For vertically stacked rooms, set the upper box’s `blendBelow` to the one-based index of a later, lower box to interpolate across the gap in their shared footprint.
+
+Use `Engine::LightBake` to build these faces. Supply the XZ bounds, ceiling height above the floor, face resolution, wall and floor reflectance and bounce count. Call `bake` with a function of X, height above the floor, Z and the zero-based face index. Return linear RGB for `faces` or three independent gains for `daylight`. Zero bounces samples only the direct field. Each additional pass approximates diffuse exchange between the side walls, ceiling and floor at each Z position. The [Courageous bake](../projects/Courageous/Illumination.cpp) illustrates the layout.
 
 The registry rejects nonfinite coordinates, inconsistent or missing layer indices and incomplete images. Use `Registry::surface` to resolve the mesh and its maps or `Registry::setMesh` to change geometry while keeping the material controls. A saved project needs only the existing mesh key. The [carrier extension](../projects/Courageous/Finishes.cpp) builds its tiles in memory.
 

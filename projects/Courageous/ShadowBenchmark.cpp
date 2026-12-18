@@ -1,4 +1,5 @@
 #include "FrameProbe.h"
+#include "Layout.h"
 #include <algorithm>
 #include <array>
 #include <engine/Desktop.h>
@@ -72,6 +73,47 @@ TEST(FlightDeck, MovingCubeShadowBudget)
     std::ranges::sort(moving);
     std::cout << "Median stationary " << stationary[3] << " ms, moving " << moving[3] << " ms.\n";
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+/// @brief Check the platform stays indoors as it passes through the upper sill.
+/// @details Track a patch of plate through the deck thickness with both shafts
+/// open. Isolate the platforms so moving shadows cannot mask a lighting jump.
+TEST(FlightDeck, LowerLiftLighting)
+{
+    using namespace Engine;
+    Desktop desktop("Lower lift lighting", true);
+    Registry registry;
+    extendProject(registry);
+    Renderer renderer;
+    Frame frame = extract(loadProject(COURAGEOUS_WORLD, registry), { });
+    std::erase_if(frame.draws, [](const Draw& draw) { return draw.surface.key != "Aircraft lift"; });
+    ASSERT_EQ(frame.draws.size(), 2u);
+    frame.lights.clear();
+    frame.apertures = glm::vec3(1);
+    for (Draw& lift : frame.draws) {
+        float z = lift.model[3].z;
+        SCOPED_TRACE(z);
+        int previous = -1;
+        // Sample every 60 Hz tick through the sill using the five-second stroke.
+        TravelDrive drive(300);
+        drive.reverse();
+        for (int tick = 0; tick <= 55; ++tick) {
+            float y = Courageous::lowerLifts[z < 0 ? 0 : 1].height(drive.fraction());
+            drive.advance();
+            lift.model[3].y = y;
+            frame.view = View { { 1, y + 1.65f, z }, { 1, y, z }, { 0, 0, -1 } };
+            renderer.render(frame, 65, 65);
+            ASSERT_EQ(renderer.pick(32, 32), lift.id);
+            int total = 0;
+            for (int x = 28; x <= 36; ++x)
+                total += renderer.pixel(x, 32).g;
+            int current = total / 9;
+            if (previous >= 0) {
+                EXPECT_NEAR(current, previous, 6) << y;
+            }
+            previous = current;
+        }
+    }
 }
 
 /// @brief Keep the shaded bow reflection below the outdoor deck brightness.

@@ -35,46 +35,6 @@ glm::vec2 coordinates(Finish finish, Point p, Point n)
 namespace Texture {
     constexpr int size = 512; ///< Texels along each side of a tile.
 
-    float grain(unsigned x, unsigned y)
-    {
-        unsigned h = x * 0x9e3779b1u + y * 0x85ebca77u;
-        h = (h ^ (h >> 16)) * 0x7feb352du;
-        h = (h ^ (h >> 15)) * 0x846ca68bu;
-        return float(h ^ (h >> 16)) * (2.f / 4294967296.f) - 1;
-    }
-
-    /// @brief Sample a seamless field of smooth value noise.
-    /// @details Wrap the lattice before interpolation to match value and slope at tile boundaries.
-    /// @param u Horizontal coordinate in tiles.
-    /// @param v Vertical coordinate in tiles.
-    /// @param columns Horizontal cell count.
-    /// @param rows Vertical cell count.
-    /// @return Signed intensity in [-1,1].
-    static float noise(float u, float v, int columns, int rows)
-    {
-        float x = u * columns, y = v * rows;
-        int i = int(std::floor(x)), j = int(std::floor(y));
-        float a = glm::smoothstep(0.f, 1.f, x - i);
-        float b = glm::smoothstep(0.f, 1.f, y - j);
-        int left = (i % columns + columns) % columns, right = (left + 1) % columns;
-        auto row = [&](int k) {
-            unsigned r = (k % rows + rows) % rows;
-            return std::lerp(grain(left, r), grain(right, r), a);
-        };
-        return std::lerp(row(j), row(j + 1), b);
-    }
-
-    /// @brief Describe local colour, reflectance and relief before filtering.
-    /// @details Height is measured in texels for differentiation. The other components
-    /// multiply the underlying finish or specify a metal fraction.
-    struct Sample {
-        Point colour; ///< Display RGB multipliers.
-        float roughness; ///< Fraction of the assembly roughness.
-        float height; ///< Relief above the surrounding surface in texels.
-        float metal { 0 }; ///< Blend towards a fully metallic finish.
-        float visibility { 1 }; ///< Ambient light reaching the surface.
-    };
-
     /// @brief Synthesize the material at one texel centre.
     /// @details Combine broad weathering with fine grain. Joint depths and rivet heads
     /// affect highlights as well as colour.
@@ -82,7 +42,7 @@ namespace Texture {
     /// @param u Horizontal coordinate within one repeat.
     /// @param v Vertical coordinate within one repeat.
     /// @return Display tint multipliers, surface response and local height.
-    static Sample sample(Finish finish, float u, float v)
+    static Engine::Texture::Sample sample(Finish finish, float u, float v)
     {
         if (finish == Finish::PlantRoom) {
             // Off-screen reflections see dark deck plates, a painted dado,
@@ -106,12 +66,12 @@ namespace Texture {
         }
         if (finish == Finish::OutsidePaint || finish == Finish::OutsidePlate || finish == Finish::FlightBoards) {
             bool boards = finish == Finish::FlightBoards;
-            Sample base = sample(boards ? Finish::Deck : finish == Finish::OutsidePlate ? Finish::Plate
-                                                                                        : Finish::Paint,
+            Engine::Texture::Sample base = sample(boards ? Finish::Deck : finish == Finish::OutsidePlate ? Finish::Plate
+                                                                                                         : Finish::Paint,
                 u, v);
             // Keep the existing seams and fasteners. Damp grain and rain tracks
             // darken the substrate and smooth only the exposed high points.
-            float film = .65f * noise(u, v, boards ? 5 : 9, 4) + .35f * noise(u, v, boards ? 32 : 67, 9);
+            float film = .65f * Engine::Texture::noise(u, v, boards ? 5 : 9, 4) + .35f * Engine::Texture::noise(u, v, boards ? 32 : 67, 9);
             float wet = glm::smoothstep(-.36f, .34f, film) * base.visibility;
             base.colour *= 1.f - (boards ? .31f : .095f) * wet;
             base.roughness = std::lerp(boards ? .74f : .61f, boards ? .26f : .29f, wet);
@@ -119,13 +79,13 @@ namespace Texture {
             base.metal = 0;
             return base;
         }
-        float grit = grain(unsigned(u * size), unsigned(v * size));
-        float broad = noise(u, v, 5, 7);
-        float wear = .5f * broad + .3f * noise(u, v, 19, 23) + .2f * noise(u, v, 73, 71);
+        float grit = Engine::Texture::grain(unsigned(u * size), unsigned(v * size));
+        float broad = Engine::Texture::noise(u, v, 5, 7);
+        float wear = .5f * broad + .3f * Engine::Texture::noise(u, v, 19, 23) + .2f * Engine::Texture::noise(u, v, 73, 71);
         if (finish == Finish::MachineEnamel)
             return { Point(1 + .08f * wear + .02f * grit), .37f + .1f * wear, .07f * wear + .02f * grit };
         if (finish == Finish::MachinedSteel) {
-            float brush = noise(u, v, 8, 212);
+            float brush = Engine::Texture::noise(u, v, 8, 212);
             return { Point(1 + .09f * brush + .06f * wear), .31f + .11f * brush, .055f * brush, .84f };
         }
         if (finish == Finish::PolishedBrass)
@@ -152,7 +112,7 @@ namespace Texture {
             }
             Point paint(.81f, .83f, .8f);
             if (finish == Finish::UpperWing || finish == Finish::WingCamouflage)
-                paint = glm::mix(Point(.29f, .34f, .38f), Point(.4f, .44f, .35f), glm::smoothstep(-.04f, .04f, noise(u, v, 6, 3) + .13f * broad));
+                paint = glm::mix(Point(.29f, .34f, .38f), Point(.4f, .44f, .35f), glm::smoothstep(-.04f, .04f, Engine::Texture::noise(u, v, 6, 3) + .13f * broad));
             if (roundelRadius < 1 && finish != Finish::WingCamouflage && finish != Finish::WingUnderside) {
                 bool top = finish == Finish::UpperWing;
                 paint = roundelRadius < (top ? .39f : .22f) ? Point(.72f, .11f, .09f)
@@ -167,23 +127,23 @@ namespace Texture {
             // Shear the smaller clouds across the broad weather front. The low
             // cloud bank dissolves in haze and the top meets a plain zenith.
             float x = u + .021f * broad + .035f * v;
-            float y = v + .024f * noise(u, v, 11, 6);
-            float cloud = .54f * noise(x, y, 18, 5) + .32f * noise(x, y, 43, 13)
-                + .19f * noise(x, y, 94, 24) + .135f * noise(x, y, 178, 48) + .085f * noise(x, y, 245, 96);
+            float y = v + .024f * Engine::Texture::noise(u, v, 11, 6);
+            float cloud = .54f * Engine::Texture::noise(x, y, 18, 5) + .32f * Engine::Texture::noise(x, y, 43, 13)
+                + .19f * Engine::Texture::noise(x, y, 94, 24) + .135f * Engine::Texture::noise(x, y, 178, 48) + .085f * Engine::Texture::noise(x, y, 245, 96);
             float cover = glm::smoothstep(-.12f, .29f, cloud);
             float fade = glm::smoothstep(0.f, .12f, v) * (1 - glm::smoothstep(.76f, 1.f, v));
             Point base = glm::mix(Point(.79f, .89f, .98f), Point(.63f, .81f, .98f), v);
             Point light = glm::mix(Point(.92f, .95f, .99f), Point(1.35f, 1.17f, 1.05f),
-                glm::smoothstep(-.22f, .52f, cloud + .35f * noise(x, y + .035f, 43, 13)));
+                glm::smoothstep(-.22f, .52f, cloud + .35f * Engine::Texture::noise(x, y + .035f, 43, 13)));
             return { glm::mix(Point(1), glm::mix(base, light, cover), fade), 1, 0 };
         }
         if (finish == Finish::Sea) {
             // Cross two wind directions and break the crests into streaks.
-            float x = u + .018f * noise(u, v, 12, 9);
-            float y = v + .023f * broad + .006f * noise(u, v, 24, 15);
-            float swell = noise(x, y, 11, 27);
-            float chop = noise(x, y + .007f * swell, 27, 66);
-            float ripples = noise(u + .004f * chop, v, 86, 153);
+            float x = u + .018f * Engine::Texture::noise(u, v, 12, 9);
+            float y = v + .023f * broad + .006f * Engine::Texture::noise(u, v, 24, 15);
+            float swell = Engine::Texture::noise(x, y, 11, 27);
+            float chop = Engine::Texture::noise(x, y + .007f * swell, 27, 66);
+            float ripples = Engine::Texture::noise(u + .004f * chop, v, 86, 153);
             float crest = glm::smoothstep(.86f, 1.4f, swell + .45f * chop + .23f * ripples);
             return { Point(1 + .16f * swell + .09f * chop + .75f * crest), .29f + .5f * crest,
                 2.6f * swell + .78f * chop + .19f * ripples + .024f * grit };
@@ -193,13 +153,13 @@ namespace Texture {
             int count = deck ? 16 : 8;
             float board = std::floor(u * count);
             float across = u * count - board;
-            float along = glm::fract(v + .5f * grain(unsigned(board), 7));
+            float along = glm::fract(v + .5f * Engine::Texture::grain(unsigned(board), 7));
             float edge = std::min(across, 1 - across) * size / count;
             float end = std::min(along, 1 - along) * size;
             float gap = 1 - glm::smoothstep(0.f, deck ? 1.35f : 1.05f, deck ? std::min(edge, end) : edge);
-            float bend = u + .006f * broad + .002f * noise(u, v, 15, 8);
-            float fibre = noise(bend, v, 107, 9) + .65f * noise(bend, v, 221, 25);
-            float age = .6f * grain(unsigned(board), 11) + .6f * noise(u, v, 11, 3);
+            float bend = u + .006f * broad + .002f * Engine::Texture::noise(u, v, 15, 8);
+            float fibre = Engine::Texture::noise(bend, v, 107, 9) + .65f * Engine::Texture::noise(bend, v, 221, 25);
+            float age = .6f * Engine::Texture::grain(unsigned(board), 11) + .6f * Engine::Texture::noise(u, v, 11, 3);
             float plug = deck ? 1 - glm::smoothstep(1.f, 2.f, glm::length(glm::vec2(edge - 6, end - 5))) : 0;
             float tone = 1 + .065f * age + .13f * fibre + .19f * wear + .065f * grit - .67f * gap - .44f * plug;
             return { Point(tone) + Point(.03f, 0, -.035f) * age, (deck ? .91f : .65f) + .2f * wear,
@@ -230,12 +190,12 @@ namespace Texture {
             float bolt = std::min(glm::length(glm::vec2(x - 5, std::remainder(y, 16.f))),
                 glm::length(glm::vec2(y - 5, std::remainder(x, 16.f))));
             float head = 1 - glm::smoothstep(.5f, 2.5f, bolt);
-            float streak = noise(u, v, 126, 8);
+            float streak = Engine::Texture::noise(u, v, 126, 8);
             float stain = glm::smoothstep(.15f, .88f, streak - wear) * std::exp(-.034f * std::min(x, y));
             float shade = .98f + .16f * wear + .05f * streak + .055f * grit - .45f * seam - .14f * head;
             if (finish == Finish::Enamel) {
                 float chip = glm::smoothstep(.32f, .54f, wear + .16f * grit + .24f * seam) * glm::smoothstep(.0f, .21f, seam + head);
-                float brush = noise(u, v, 8, 212);
+                float brush = Engine::Texture::noise(u, v, 8, 212);
                 Point paint = Point(shade + .025f * brush) - Point(.12f, .18f, .23f) * stain;
                 return { glm::mix(paint, Point(.39f, .19f, .103f), chip), .51f + .085f * wear,
                     .18f * wear + .04f * brush - .5f * seam + .92f * head - .2f * chip, 0, 1 - .4f * seam - .17f * head };
@@ -253,36 +213,6 @@ namespace Texture {
                 .32f + .5f * tarnish, .18f * wear + .035f * grit, .9f - .35f * tarnish };
         }
         return { Point(.99f + .17f * wear + .06f * grit), .68f + .28f * wear, .24f * wear + .055f * grit, .08f };
-    }
-
-    /// @brief Bake a tile and its matching normal slopes.
-    /// @details Central differences wrap on both axes so the lighting repeats seamlessly.
-    /// @param finish Ship material to generate.
-    /// @return Packed layer ready for registration.
-    static Engine::DetailLayer bake(Finish finish)
-    {
-        Engine::DetailLayer layer;
-        std::vector<float> height(size * size);
-        layer.colour.reserve(height.size());
-        layer.response.reserve(height.size());
-        auto byte = [](float value) { return std::uint8_t(std::clamp(value + .5f, 0.f, 255.f)); };
-        for (int y = 0; y < size; ++y) {
-            for (int x = 0; x < size; ++x) {
-                Sample s = sample(finish, (x + .5f) / size, (y + .5f) / size);
-                height[y * size + x] = s.height;
-                layer.colour.emplace_back(byte(s.colour.r * 128), byte(s.colour.g * 128), byte(s.colour.b * 128), byte(s.roughness * 255));
-                layer.response.emplace_back(128, 128, byte(s.metal * 255), byte(s.visibility * 255));
-            }
-        }
-        auto h = [&](int x, int y) { return height[((y + size) % size) * size + (x + size) % size]; };
-        for (int y = 0; y < size; ++y) {
-            for (int x = 0; x < size; ++x) {
-                glm::u8vec4& response = layer.response[y * size + x];
-                response.r = byte(128 + 64 * (h(x - 1, y) - h(x + 1, y)));
-                response.g = byte(128 + 64 * (h(x, y - 1) - h(x, y + 1)));
-            }
-        }
-        return layer;
     }
 
     std::shared_ptr<const Engine::DetailMaps> machineryLibrary()
@@ -307,7 +237,7 @@ namespace Texture {
             auto result = std::make_shared<Engine::DetailMaps>();
             result->size = size;
             for (unsigned i = 1; i <= unsigned(Finish::Panorama); ++i)
-                result->layers.push_back(bake(Finish(i)));
+                result->layers.push_back(Engine::Texture::bake(size, [i](float u, float v) { return sample(Finish(i), u, v); }));
             result->environment = unsigned(Finish::Panorama);
             result->skyLayer = unsigned(Finish::Sky);
             result->waterLayer = unsigned(Finish::Sea);
@@ -318,6 +248,9 @@ namespace Texture {
                 result->interiors.push_back(lighting(level, { -hangarHalf, hangarHalf, hangarFore, 52 }));
                 result->interiors.push_back(lighting(level, { -hangarHalf, hangarHalf, 52, hangarAft }));
             }
+            // The open lift shafts cross the 30 cm slab between corresponding fire bays.
+            result->interiors[0].blendBelow = 3;
+            result->interiors[1].blendBelow = 4;
             for (float level : { upper, lower }) {
                 result->interiors.push_back(lighting(level, { -12, -hangarHalf, hangarFore, hangarAft }, true));
                 result->interiors.push_back(lighting(level, { hangarHalf, 12, hangarFore, hangarAft }, true));

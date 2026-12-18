@@ -1,7 +1,7 @@
 #include "Geometry.h"
-#include "Lettering.h"
 #include <array>
 #include <cmath>
+#include <engine/Lettering.h>
 #include <glm/gtc/constants.hpp>
 #include <initializer_list>
 
@@ -101,17 +101,17 @@ void Geometry::sign(std::string_view text, Point centre, float unit, Point right
     tile(dark, -half, cap, half, height);
 
     constexpr float gap = 15;
-    std::vector<Lettering::Glyph> letters;
+    std::vector<Engine::Lettering::Glyph> letters;
     letters.reserve(text.size());
     float width = 0;
     for (char c : text) {
-        letters.push_back(Lettering::capital(c));
+        letters.push_back(Engine::Lettering::capital(c));
         width += letters.back().width + gap;
     }
     float scale = 2 * (half - unit) / (width - gap);
     float x = unit - half;
     float start = -half;
-    for (const Lettering::Glyph& letter : letters) {
+    for (const Engine::Lettering::Glyph& letter : letters) {
         tile(dark, start, -cap, x, cap);
         letter.fill([&](glm::vec2 left, glm::vec2 end, float bottom, float top, bool ink) {
             float low = (bottom - 50) * cap / 50, high = (top - 50) * cap / 50;

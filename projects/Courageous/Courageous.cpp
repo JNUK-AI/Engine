@@ -141,7 +141,7 @@ void extendProject(Registry& registry)
     accommodation(mesh, path, crewPorts);
     mesh.publish(registry, "Ship accommodation");
     machinery(mesh, path);
-    registry.addMesh("Machinery spaces", mesh.release(), Texture::machineryLibrary());
+    registry.addMesh("Machinery spaces", mesh.release(), Courageous::Texture::machineryLibrary());
     fittings(mesh);
     forecastle(mesh, path);
     mesh.publishExterior(registry, "Flying-off deck");

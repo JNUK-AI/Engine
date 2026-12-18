@@ -32,9 +32,10 @@ protected:
     /// @details Apply the mask only on the first tick, keeping the walker stationary.
     /// @param mask Number key bits or zero for no action.
     /// @param ticks Positive number of fixed steps including the press.
-    void press(unsigned mask, int ticks)
+    /// @param shift Hold Shift on the action tick.
+    void press(unsigned mask, int ticks, bool shift = false)
     {
-        session.step({ }, Controls { .actions = mask });
+        session.step({ }, Controls { .fast = shift, .actions = mask });
         for (int i = 1; i < ticks; ++i)
             session.step({ });
     }
@@ -393,7 +394,8 @@ TEST_F(DeckWalk, RoundPipeNormalsFollowTheRadius)
 /// Shallow rays check the sides of the shade as well as the backing directly overhead.
 TEST_F(DeckWalk, InteriorLightsHaveVisibleDiffusersAndSolidShades)
 {
-    const Frame frame = extract(draft, { });
+    press(0, 1);
+    const Frame frame = extract(session.world(), { });
     ASSERT_EQ(frame.lights.size(), 8u);
     for (const PointLight& lamp : frame.lights) {
         glm::vec3 p = lamp.position;
@@ -962,6 +964,7 @@ TEST_F(DeckWalk, GalleryDoorsLeadToHangarAndForecastle)
     walk(-port, 350); // Keep inboard of the island stairs.
     walk(forward, 800);
     EXPECT_NEAR(walk(port, 350).x, 0, .06);
+    press(2, 300); // Dock the forward platform to cross the upper well.
     glm::vec3 bow = walk(forward, 5600);
     EXPECT_NEAR(bow.z, -119.54, .04);
     EXPECT_NEAR(bow.y, 1.65 - 5.18, .001);
@@ -1543,7 +1546,7 @@ TEST_F(DeckWalk, PortalConfiguration)
     EXPECT_EQ(leaves, 2);
     EXPECT_TRUE(crosses("Lower gallery", { 1, -8, 101 }, { 1, -8, 102 }));
     for (Id id : { 4, 5 })
-        EXPECT_NEAR(session.world().at(id).transform.position.y, lowered ? -5.156f : 0.f, .001f);
+        EXPECT_NEAR(session.world().at(id).transform.position.y, lowered ? -5.18f : 0.f, .001f);
     const Interior& room = registry.surface("Upper hangar").details->interiors.front();
     int n = room.resolution;
     int index = 3 * n * n + int(n * 48.f / 118) * n + n / 2;
@@ -1666,25 +1669,81 @@ TEST_F(DeckWalk, DoorObstruction)
     EXPECT_FLOAT_EQ(session.world().apertures.x, 1);
 }
 
+/// @brief Ride both stepped lifts through both hangars and back.
+/// @details Check the opening, independent lower stroke, reversal and landing audio.
+TEST_F(DeckWalk, ThreeLiftStops)
+{
+    for (int i : { 0, 1 }) {
+        float z = i ? 84.8f : -18.f;
+        unsigned key = 2u << i;
+        for (const char* mesh : { "Upper hangar", "Lower gallery", "Upper gallery" }) {
+            for (float x : { 1.1f, 5.85f, 6.5f })
+                EXPECT_FALSE(crosses(mesh, { x, -10.25f, z }, { x, -.1f, z })) << mesh << x;
+        }
+        EXPECT_TRUE(crosses("Upper hangar", { 5, -6, z - 6 }, { 5, -4, z - 6 }));
+        session.stop();
+        draft.at(1).transform.position = { 0, 1.65f, z };
+        session.play(draft, registry);
+        session.pause(true);
+        const World& live = session.world();
+        press(key, 300);
+        EXPECT_NEAR(live.at(1).transform.position.y, -3.53f, .001f);
+        press(key, 150, true);
+        EXPECT_NEAR(live.at(1).transform.position.y, -6.108f, .001f);
+        EXPECT_TRUE(live.at(4 + i).ambience);
+        EXPECT_FLOAT_EQ(live.apertures[i + 1], 1);
+        press(key, 150);
+        EXPECT_NEAR(live.at(1).transform.position.y, -3.53f, .001f);
+        press(key, 300, true);
+        EXPECT_NEAR(live.at(1).transform.position.y, -8.686f, .001f);
+        EXPECT_NEAR(live.at(4 + i).transform.position.y, -10.336f, .001f);
+        EXPECT_FALSE(live.at(4 + i).ambience);
+        EXPECT_EQ(live.sounds.size(), 1u);
+        EXPECT_NEAR(walk(forward, 320).y, -8.71f, .001f);
+        EXPECT_NEAR(walk(-forward, 320).y, -8.686f, .001f);
+        press(key, 300);
+        EXPECT_NEAR(live.at(1).transform.position.y, -3.53f, .001f);
+        press(key, 300);
+        EXPECT_NEAR(live.at(1).transform.position.y, 1.65f, .001f);
+    }
+}
+
+/// @brief Guard the intermediate landing from either direction.
+/// @details Entry is possible only with the platform stopped at the upper hangar.
+TEST_F(DeckWalk, UpperLiftOpening)
+{
+    session.stop();
+    draft.at(1).transform.position = { 0, -3.53f, -8 };
+    session.play(draft, registry);
+    session.pause(true);
+    EXPECT_GT(walk(forward, 180).z, -10.5f);
+    press(2, 300);
+    press(2, 300, true);
+    EXPECT_GT(walk(forward, 180).z, -10.5f);
+    press(2, 300);
+    EXPECT_LT(walk(forward, 180).z, -13);
+}
+
 /// @brief Hold a descending lift above a walker until the footprint clears.
 /// @details Walking out allows automatic completion. The vacated opening stops a flight-deck approach.
 TEST_F(DeckWalk, LiftClearance)
 {
     session.stop();
-    draft.at(1).transform.position = { 0, -3.53f, -18 };
+    draft.at(1).transform.position = { 0, -8.71f, -18 };
     session.play(draft, registry);
     session.pause(true);
-    session.step({ }, Controls { .actions = 2 });
+    press(2, 300);
+    press(2, 1, true);
     walk({ }, 330);
-    float stalled = session.world().apertures.y;
+    float stalled = (-5.18f - session.world().at(4).transform.position.y) / 5.156f;
     EXPECT_GT(stalled, .45f);
     EXPECT_LT(stalled, .6f);
     EXPECT_FALSE(session.world().at(4).ambience);
     EXPECT_TRUE(session.world().sounds.empty());
-    EXPECT_NEAR(walk({ 0, 0, 1 }, 340).y, -3.53f, .001f);
+    EXPECT_NEAR(walk({ 0, 0, 1 }, 340).y, -8.71f, .001f);
     EXPECT_TRUE(session.world().at(4).ambience);
     walk({ }, 180);
-    EXPECT_FLOAT_EQ(session.world().apertures.y, 1);
+    EXPECT_NEAR(session.world().at(4).transform.position.y, -10.336f, .001f);
     session.stop();
     draft.at(1).transform.position = { 0, 1.65f, -8 };
     session.play(draft, registry);
@@ -2133,7 +2192,7 @@ TEST_F(DeckWalk, SwordfishTransfer)
     press(2, 150);
     EXPECT_FLOAT_EQ(position().y, live.at(4).transform.position.y);
     press(16, 150);
-    EXPECT_NEAR(position().y, -5.156f, .001f);
+    EXPECT_NEAR(position().y, -5.18f, .001f);
     EXPECT_NEAR(position().z, -20.5f, .01f);
     press(16, 700);
     EXPECT_NEAR(position().z, -38, .01f);
@@ -2183,6 +2242,14 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
                                                                  : 6.7f);
         }
     }
+    press(4, 300, true);
+    EXPECT_NEAR(live.at(body).transform.position.y, -10.336f, .001f);
+    press(32, 500);
+    EXPECT_NEAR(live.at(body).transform.position.z, 68.25f, .001f);
+    EXPECT_NEAR(live.at(body).transform.position.y, -10.36f, .001f);
+    press(32, 500);
+    EXPECT_NEAR(live.at(body).transform.position.z, 82.3f, .001f);
+    press(4, 300);
     press(4, 150);
     EXPECT_NEAR(live.at(1).transform.position.y, live.at(body).transform.position.y + 1.65f, .001f);
     press(0, 150);

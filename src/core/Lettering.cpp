@@ -1,8 +1,9 @@
-#include "Lettering.h"
 #include <algorithm>
 #include <cmath>
+#include <engine/Lettering.h>
+#include <stdexcept>
 
-namespace Courageous::Lettering {
+namespace Engine::Lettering {
 float Edge::at(float y) const
 {
     return std::lerp(low.x, high.x, (y - low.y) / (high.y - low.y));
@@ -11,6 +12,8 @@ float Edge::at(float y) const
 Glyph::Glyph(float extent, std::initializer_list<Knot> outside, std::initializer_list<Knot> inside, std::initializer_list<Knot> second)
     : width(extent)
 {
+    if (!(extent > 0 && std::isfinite(extent)))
+        throw std::invalid_argument("Expected a positive glyph width");
     for (std::initializer_list<Lettering::Knot> path : { outside, inside, second }) {
         if (path.size())
             contour(path);
@@ -20,6 +23,10 @@ Glyph::Glyph(float extent, std::initializer_list<Knot> outside, std::initializer
 
 void Glyph::contour(std::initializer_list<Knot> path)
 {
+    for (Knot knot : path) {
+        if (!std::isfinite(knot.x) || !std::isfinite(knot.y) || !std::isfinite(knot.endX) || !std::isfinite(knot.endY))
+            throw std::invalid_argument("Nonfinite outline coordinate");
+    }
     glm::vec2 start(path.begin()->x, path.begin()->y);
     glm::vec2 pen = start;
     auto line = [&](glm::vec2 point) {

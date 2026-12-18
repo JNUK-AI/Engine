@@ -19,6 +19,7 @@ target_compile_options(engine_options INTERFACE -Wall -Wextra -Wpedantic -Wshado
 add_library(engine_core STATIC
     src/core/World.cpp src/core/Simulation.cpp src/core/Mesh.cpp
     src/core/Project.cpp src/core/Frame.cpp
+    src/core/Lettering.cpp src/core/Materials.cpp
     src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp)
 target_compile_features(engine_core PUBLIC cxx_std_23)
 target_include_directories(engine_core PUBLIC include)
@@ -74,7 +75,7 @@ add_dependencies(engine_core check-source)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
-    add_executable(core_tests tests/CoreTests.cpp tests/DataTests.cpp)
+    add_executable(core_tests tests/CoreTests.cpp tests/DataTests.cpp tests/ComponentTests.cpp)
     target_link_libraries(core_tests PRIVATE engine_core GTest::gtest_main engine_options)
     gtest_discover_tests(core_tests DISCOVERY_MODE PRE_TEST)
     option(ENGINE_BUILD_DEMO_TESTS "Include regression tests for bundled demonstrations" ON)

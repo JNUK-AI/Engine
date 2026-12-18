@@ -227,4 +227,125 @@ struct Lift {
     /// @param shape Walking clearance.
     void advance(TravelDrive& drive, glm::vec3* eye, WalkerShape shape) const;
 };
+
+/// @brief Drive a vertical platform through consecutive storeys.
+/// @details Legs run from highest to lowest. Keep the leg array and footprint
+/// storage alive and immutable for the lifetime of the route and its copies.
+class LiftRoute {
+public:
+    /// @brief Start at a landing with the motor stopped.
+    /// @details Throws invalid_argument for empty, disconnected or misaligned
+    /// legs, nonpositive duration or invalid starting index. Only the final
+    /// landing may have an offset.
+    /// @param legs Contiguous downward legs sharing the same platform.
+    /// @param ticks Duration of each leg in fixed updates.
+    /// @param start Zero-based landing index from the top.
+    LiftRoute(std::span<const Lift> legs, int ticks, size_t start = 0);
+
+    /// @brief Select an adjacent landing or reverse a moving drive.
+    /// @details At either end the only possible direction is selected.
+    /// @param down Prefer the lower landing at an intermediate stop.
+    void request(bool down);
+
+    /// @brief Attempt one fixed update.
+    /// @details Reuses the active leg's passenger and obstruction checks.
+    /// @param eye Borrowed mutable rider position in metres, or null.
+    /// @param shape Walker dimensions.
+    /// @return Signed change in active leg fraction, positive down and zero when stalled.
+    float advance(glm::vec3* eye, WalkerShape shape);
+
+    /// @brief Read the current platform height.
+    /// @details Includes the final landing offset.
+    /// @return Elevation in metres.
+    float height() const;
+
+    /// @brief Check the requested stop.
+    /// @details A stalled drive is still in transit.
+    /// @return True at rest at a landing.
+    bool arrived() const;
+
+    /// @brief Read one leg's downward travel.
+    /// @details Completed legs stay extended while lower legs move.
+    /// Throws out_of_range for an invalid leg.
+    /// @param leg Zero-based leg index from the top.
+    /// @return Fraction from zero to one.
+    float fraction(size_t leg) const;
+
+    /// @brief Identify passengers during travel.
+    /// @details Docked passengers can step off.
+    /// @param eye Walker eye position in metres.
+    /// @param shape Walker dimensions.
+    /// @return True when horizontal movement should be suspended.
+    bool riding(glm::vec3 eye, WalkerShape shape) const;
+
+    /// @brief Protect every exposed well along the route.
+    /// @details The bottom floor stays accessible when headroom permits.
+    /// @param eye Proposed walker eye position in metres.
+    /// @param shape Walker dimensions.
+    /// @return True when the proposed step would enter a blocked region.
+    bool blocks(glm::vec3 eye, WalkerShape shape) const;
+
+private:
+    std::span<const Lift> m_legs; ///< Borrowed route geometry.
+    int m_ticks; ///< Duration of each stroke.
+    size_t m_leg; ///< Current stroke index.
+    TravelDrive m_drive; ///< Reversible travel on the selected leg.
+};
+
+/// @brief Operate a vertical door with a proximity sensor.
+/// @details Uses degrees around +Y from +Z and measures approach from the
+/// closed leaf centre. Contact with a proposed pose suspends travel.
+class HingedDoor {
+public:
+    /// @brief Configure a closed door.
+    /// @details Throws invalid_argument for invalid dimensions, nonfinite poses,
+    /// reversed sensor distances or nonpositive duration.
+    /// @param pivot Floor-level hinge in metres.
+    /// @param width Leaf length in metres.
+    /// @param clearance Extra radius around the leaf in metres.
+    /// @param closed Closed yaw in degrees.
+    /// @param swing Signed rotation to fully open in degrees.
+    /// @param enter Opening distance in metres.
+    /// @param leave Closing distance in metres, at least enter.
+    /// @param ticks Duration of a full swing in fixed updates.
+    HingedDoor(glm::vec3 pivot, float width, float clearance, float closed, float swing, float enter, float leave, int ticks);
+
+    glm::vec3 hinge; ///< Current floor-level pivot in metres.
+
+    /// @brief Read the visible leaf angle.
+    /// @details Interpolates with the reversible drive.
+    /// @return Current yaw in degrees.
+    float yaw() const;
+
+    /// @brief Test the current door against a walker.
+    /// @details Includes the hinge and tip, restricted to the threshold level.
+    /// @param eye Proposed eye position in metres.
+    /// @param shape Walker dimensions.
+    /// @return True on overlap.
+    bool blocks(glm::vec3 eye, WalkerShape shape) const;
+
+    /// @brief Update proximity and attempt a single swing increment.
+    /// @details The leaf closes automatically after the walker leaves.
+    /// @param eye Borrowed eye position in metres or null for no walker.
+    /// @param shape Walker dimensions.
+    void advance(const glm::vec3* eye, WalkerShape shape);
+
+private:
+    /// @brief Check clearance at an arbitrary angle.
+    /// @details Projects the horizontal walker centre onto the finite leaf.
+    /// @param eye Eye position in metres.
+    /// @param shape Walker dimensions.
+    /// @param angle Yaw in degrees.
+    /// @return True on overlap.
+    bool overlaps(glm::vec3 eye, WalkerShape shape, float angle) const;
+
+    float m_width; ///< Leaf length from the hinge in metres.
+    float m_clearance; ///< Collision margin around the leaf in metres.
+    float m_closed; ///< Initial yaw in degrees.
+    float m_swing; ///< Signed angular travel in degrees.
+    float m_enter; ///< Opening radius in metres.
+    float m_leave; ///< Closing radius in metres.
+    TravelDrive m_drive; ///< Current swing.
+    bool m_opening = false; ///< Requested end of travel.
+};
 }

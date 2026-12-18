@@ -241,6 +241,11 @@ package EngineDesign {
                Reject vertex tint, unlit weights or opacity outside the unit interval.
                Modules shall be able to compose triangles, patches, boxes, smooth lofts and tapered
                tubes into reusable translated assemblies with project-defined vertex paint.
+               Provide vector lettering with proportional capitals, arrows and custom
+               contours. Fill ink and background without overlapping their interiors.
+               Bake repeating detail layers from material samples with periodic noise
+               and wrapped height gradients. Generate six interior lightmaps from
+               a project light field and configurable diffuse reflections.
                Registered meshes may share detail maps. Reject malformed maps,
                nonfinite texture coordinates and inconsistent or missing layers. */
     }
@@ -381,7 +386,11 @@ package EngineDesign {
                in place, alternate small steps while keeping the supporting
                shoe fixed, then settle both feet without translating the walker.
                Projects shall compose floor obstacles, stair flights, sliding doors
-               and passenger lifts. Walking queries shall account for finite rail
+               and passenger lifts. A hinged door shall respond to proximity with
+               distinct opening and closing distances and pause before contact.
+               A multi-stop lift shall move one leg per request, reverse in transit,
+               protect intermediate wells and preserve rider clearance at each stop.
+               Walking queries shall account for finite rail
                thickness on stairs and at landing entries and detect contact
                between a circular walker and a convex obstacle outline.
                Reversible drives shall pause at obstructions
@@ -520,7 +529,9 @@ package EngineDesign {
                Check stationary turns, planted toe and heel, settling, rapid turns, decay after saturation, diagonal transitions, reversals, stance stability, approach strides, follow pitch under limited headroom, sightlines above rising treads and successive stance heights on ascent and descent, floor and stair clearance,
                rail ends and unobstructed exits on rotated stairs, convex edge and corner
                contact in either winding order, blocked and reversed motion, passenger height and shaft access.
-               Create and remove entities in a world system and count callbacks
+               Exercise door hysteresis and obstruction, a multi-level lift with
+               unequal intervals, intermediate starts, reversal, clearance and
+               disconnected legs. Create and remove entities in a world system and count callbacks
                in the same tick. Check that parameter edits preserve callback
                state and a fresh session resets system state. Check delivery of pending six-bit actions and aperture updates. */
         objective { verify worldSystems; }
@@ -542,7 +553,9 @@ package EngineDesign {
     verification def Modules {
         subject sut : Engine;
         doc /* Compose and reuse primitive assemblies, check normals and tint,
-               and reject malformed loft profiles.
+               and reject malformed loft profiles. Measure glyph coverage and counters,
+               noise repetition, wrapped relief, packed channels, face orientation
+               and diffuse bounce. Reject invalid bake dimensions.
                Resolve a registered mesh with and without detail maps. Reject invalid
                vertex colours, opacity, map sizes, coordinates and layer indices,
                duplicate keys and missing keys. Retry after failed registration.

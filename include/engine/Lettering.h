@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace Courageous::Lettering {
+namespace Engine::Lettering {
 /// @brief Describe a point on a sign outline.
 /// @details The first knot anchors the path. Later knots encode straight or quadratic segments in a 100-unit
 /// cap height.
@@ -35,7 +35,7 @@ struct Edge {
 class Glyph {
 public:
     /// @brief Prepare a glyph for scan conversion.
-    /// @details Closes each supplied contour and orders the heights at which the sweep changes.
+    /// @details Closes each supplied contour and orders the sweep heights. Throws invalid_argument for invalid widths or nonfinite coordinates.
     /// @param extent Width in glyph units.
     /// @param outside Outer silhouette, empty for a space.
     /// @param inside Optional first interior contour.
@@ -86,7 +86,7 @@ private:
     std::vector<float> m_levels { 100 }; ///< Strip boundaries including the cap height.
 };
 
-/// @brief Construct a condensed shipboard character.
+/// @brief Construct a condensed character.
 /// @details The outlines use a cap height of 100 units. Unsupported characters reserve a blank advance.
 /// @param letter Capital letter or direction symbol.
 /// @return Glyph ready to tile with a paint callback.

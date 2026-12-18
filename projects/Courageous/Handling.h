@@ -45,6 +45,7 @@ struct Handling {
     /// @return True while the flight owns the camera and deck.
     bool sortie(Engine::World& world, Engine::Id camera, bool launch);
 
+    glm::vec2 liftHeights { 0 }; ///< Current platform elevations in ship metres.
     int towing = -1; ///< Aircraft index in transit or -1 when idle.
     int destination = -1; ///< Locked lift index during loading or unloading, otherwise -1.
     Point target { 0 }; ///< Tow endpoint in ship metres.
