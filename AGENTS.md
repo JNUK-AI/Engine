@@ -4,6 +4,12 @@ Engine is an extensible C++23 graphics engine for Linux. Keep the default editor
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) for ownership and dependencies. Use the [README](README.md) for setup and controls. Run the commands below from the Engine root.
 
+## Prevent recurring defects in Engine
+
+Apply this rule to existing fixes as well as new work. When investigating a defect, audit related workarounds and replace them with a reusable prevention rule in Engine. Reproduce the example, identify the underlying failure, and check other affected locations or projects. Do not key corrective behaviour to coordinates, bounding boxes, feature IDs, names or a combination of tags chosen just to single out one case. Moving a patch into a configuration table or into Engine does not generalise it.
+
+Use geometry, topology, measurements and explicit source semantics. Keep project data, regional profiles, genuinely authored content and source selection in the project. Preserve genuine survey features and report ambiguous cases for review. Add synthetic Engine regression tests away from the reported location, including a case that must remain unchanged, and retain project controls at known locations. Verify the wider impact and report any remaining exceptions.
+
 ## Change workflow
 
 1. **Start with SysML.** Identify the affected requirement in [Engine.sysml](model/Engine.sysml). For new or changed behaviour, update the model, allocation and verification objective first. For a bug covered by an existing requirement, use that requirement to define the regression.
