@@ -1,0 +1,305 @@
+"""Offline geometry checks using local X east, Z south and elevations in metres."""
+
+from collections import Counter
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+import shapely as sh
+
+from engine_geography import corners, grade_roads, road_slopes
+
+
+class GeometryAudit:
+    """Collect repairs, review items and blocking errors for one survey import."""
+
+    def __init__(self, path=None):
+        self.path = Path(path) if path is not None else None
+        self.findings = []
+        self.metrics = {}
+        self.trunks = set()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, traceback):
+        """Publish a complete report on both successful and rejected imports."""
+        if self.path is None:
+            return
+        counts = Counter(f["status"] for f in self.findings)
+        report = dict(
+            status="failed" if kind else "complete",
+            coordinates="metres from north-west, X east and Z south",
+            counts=dict(counts),
+            metrics=self.metrics,
+            findings=self.findings,
+        )
+        if kind:
+            report["failure"] = str(error)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".json.part")
+        temp.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+        temp.replace(self.path)
+        self.write_review(self.path.with_suffix(".csv"))
+        print(
+            f"Geometry {report['status']} | {counts['repaired']} repaired | "
+            f"{counts['review']} for review | {counts['error']} errors | {self.path}"
+        )
+
+    def write_review(self, path):
+        """Export only outstanding findings, largest measurement first per issue."""
+        fields = [
+            "status",
+            "issue",
+            "x",
+            "z",
+            "source",
+            "cells",
+            "before",
+            "after",
+            "newly_steep",
+            "area_m2",
+            "height_m",
+            "gap_m",
+            "action",
+        ]
+        outstanding = [f for f in self.findings if f["status"] != "repaired"]
+
+        def priority(f):
+            magnitude = max(
+                f.get(k, 0) for k in ("after", "area_m2", "gap_m", "height_m")
+            )
+            return f["status"], f["issue"], -magnitude
+
+        temp = path.with_suffix(".csv.part")
+        with temp.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fields, extrasaction="ignore")
+            writer.writeheader()
+            for f in sorted(outstanding, key=priority):
+                row = dict(f)
+                if "sources" in row:
+                    row["source"] = " / ".join(row["sources"])
+                writer.writerow(row)
+        temp.replace(path)
+
+    def record(self, status, issue, point, action, **details):
+        """Attach a local position and concrete action to each decision."""
+        x, z = point
+        self.findings.append(
+            dict(
+                status=status,
+                issue=issue,
+                x=round(float(x), 3),
+                z=round(float(z), 3),
+                action=action,
+                **details,
+            )
+        )
+
+    def outline(self, polygon, source):
+        """Repair invalid rings while retaining all polygon components."""
+        if polygon.is_valid and not polygon.is_empty:
+            return polygon
+        if polygon.is_empty:
+            raise ValueError(f"Empty building outline {source}")
+        repaired = sh.make_valid(polygon)
+        point = polygon.representative_point().coords[0]
+        if repaired.is_empty or not repaired.is_valid or repaired.area == 0:
+            self.record(
+                "error",
+                "building.invalid",
+                point,
+                "Check collapsed source outline.",
+                source=source,
+            )
+            raise ValueError(f"Unusable building outline {source}")
+        self.record(
+            "repaired",
+            "building.invalid",
+            point,
+            "Rebuilt polygon topology.",
+            source=source,
+            reason=sh.is_valid_reason(polygon),
+        )
+        return repaired
+
+    def buildings(self, solids, *, tolerance=0.25):
+        """Check intersecting lower solids, ignoring shared walls and tiny slivers."""
+        shapes = [shape for _, shape in solids]
+        index = sh.STRtree(shapes)
+        self.metrics["building_solids"] = len(shapes)
+        for i, (source, shape) in enumerate(solids):
+            for j in sorted(index.query(shape, predicate="intersects")):
+                if j <= i:
+                    continue
+                overlap = shape & shapes[j]
+                if overlap.area > tolerance:
+                    self.record(
+                        "review",
+                        "building.overlap",
+                        overlap.representative_point().coords[0],
+                        "Check the two footprints and vertical separation before trimming.",
+                        sources=[source, solids[j][0]],
+                        area_m2=round(overlap.area, 3),
+                    )
+
+    def foundations(self, walls, ground, *, tolerance=0.10):
+        """Compare lower wall bases with the final terrain triangles every half metre."""
+        if not walls:
+            return
+        boundaries = [shape.boundary for _, shape, _ in walls]
+        points, owners = sh.get_coordinates(
+            sh.segmentize(boundaries, 0.5), return_index=True
+        )
+        x, z = points.T
+        i, j = np.floor(points).astype(int).T
+        u, v = x - i, z - j
+        a, b, c, d = corners(ground, i, j)
+        elevation = np.where(
+            u > v, (1 - u) * a + (u - v) * b + v * c, (1 - v) * a + (v - u) * d + u * c
+        )
+        gaps = np.array([bottom for _, _, bottom in walls])[owners] - elevation
+        worst = {}
+        for idx in np.flatnonzero(gaps > tolerance + 1e-6):
+            owner = owners[idx]
+            if owner not in worst or gaps[idx] > gaps[worst[owner]]:
+                worst[owner] = idx
+        for owner, idx in worst.items():
+            self.record(
+                "review",
+                "building.unsupported",
+                points[idx],
+                "Verify foundation depth or an intentional opening.",
+                source=walls[owner][0],
+                gap_m=round(float(gaps[idx]), 3),
+            )
+
+    def routes(self, clearance, obstacles):
+        """Reject remaining wall conflicts before replacing project files."""
+        count, hits = clearance.obstructions(obstacles)
+        self.metrics["route_samples"] = count
+        if len(hits):
+            for x, z in dict.fromkeys((int(x), int(z)) for x, z in hits):
+                self.record(
+                    "error",
+                    "road.obstructed",
+                    (x + 0.5, z + 0.5),
+                    "Verify the passage or cut the blocking wall.",
+                )
+            raise ValueError(f"Building blocks {len(hits)} route samples")
+        return count
+
+    def trees(self, candidates, ground, surface, blocked, *, max_height=34):
+        """Discard impossible inferred trunks and flag unusually tall returns."""
+        if (
+            blocked.shape != ground.shape
+            or surface.shape != ground.shape
+            or blocked.dtype != np.bool_
+        ):
+            raise ValueError(
+                "Expected matching elevations and boolean trunk exclusions"
+            )
+        for x, z in candidates:
+            point = x + 0.5, z + 0.5
+            if not (0 <= x < ground.shape[1] and 0 <= z < ground.shape[0]):
+                self.record(
+                    "repaired",
+                    "tree.outside",
+                    point,
+                    "Removed out-of-bounds candidate.",
+                )
+                continue
+            height = float(surface[z, x] - ground[z, x])
+            if blocked[z, x]:
+                self.record(
+                    "repaired",
+                    "tree.obstructed",
+                    point,
+                    "Removed trunk on excluded ground.",
+                )
+            elif not np.isfinite(height) or height <= 0:
+                self.record(
+                    "repaired", "tree.invalid", point, "Removed invalid height return."
+                )
+            elif (x, z) in self.trunks:
+                self.record(
+                    "repaired", "tree.duplicate", point, "Removed duplicate trunk."
+                )
+            else:
+                self.trunks.add((x, z))
+                if height > max_height:
+                    self.record(
+                        "review",
+                        "tree.tall",
+                        point,
+                        "Check for canopy, roof or mast returns.",
+                        height_m=round(height, 3),
+                    )
+                yield x, z
+        self.metrics["retained_trees"] = len(self.trunks)
+
+    def grade(self, ground, ways, blocked, road_mask, *, limit=0.30, references=()):
+        """Grade once and classify corrected and persistent slopes in ten-metre groups."""
+        if (
+            road_mask.shape != ground.shape
+            or road_mask.dtype != np.bool_
+            or not np.isfinite(ground).all()
+        ):
+            raise ValueError("Expected finite terrain and a matching road mask")
+        references = list(references)
+        if references:
+            index = sh.STRtree([line for line, _ in references])
+        x, z, before, initial = grade_roads(
+            ground, ways, blocked, road_mask=road_mask, limit=limit
+        )
+        _, _, after = road_slopes(ground, road_mask)
+        self.metrics.update(
+            road_cells=len(x),
+            slope_limit=limit,
+            steep_before=int((before > limit).sum()),
+            steep_initial_fit=int((initial > limit).sum()),
+            newly_steep_initial_fit=int(((before <= limit) & (initial > limit)).sum()),
+            steep_resolved_by_refinement=int(
+                ((initial > limit) & (after <= limit)).sum()
+            ),
+            steep_after=int((after > limit).sum()),
+            newly_steep=int(((before <= limit) & (after > limit)).sum()),
+        )
+        for status, selection, values, action in (
+            (
+                "repaired",
+                (before > limit) & (after <= limit),
+                before,
+                "Applied centreline grading with terrain edge checks.",
+            ),
+            (
+                "review",
+                after > limit,
+                after,
+                "Check slope, retaining walls and separate levels against the survey.",
+            ),
+        ):
+            groups = {}
+            for i in np.flatnonzero(selection):
+                groups.setdefault((x[i] // 10, z[i] // 10), []).append(i)
+            for indices in groups.values():
+                i = max(indices, key=values.__getitem__)
+                point = (x[i] + 0.5, z[i] + 0.5)
+                source = "terrain"
+                if references:
+                    nearest = index.query_nearest(sh.Point(point))
+                    source = references[min(nearest)][1]
+                self.record(
+                    status,
+                    "road.steep",
+                    point,
+                    source=source,
+                    newly_steep=int(
+                        ((before[indices] <= limit) & (after[indices] > limit)).sum()
+                    ),
+                    action=action,
+                    cells=len(indices),
+                    before=round(float(before[i]), 4),
+                    after=round(float(after[i]), 4),
+                )

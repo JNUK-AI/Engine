@@ -119,3 +119,13 @@ TEST(FeatureImport, BuildingsAndVegetation)
         GTEST_SKIP() << "Install the optional feature import dependencies";
     EXPECT_EQ(status, 0);
 }
+
+/// @brief Check geometry repair and reporting during offline import.
+/// @details Exit code 77 indicates missing optional geographic packages.
+TEST(GeometryValidation, RepairsAndReview)
+{
+    int status = run(PYTHON_PATH, "-B", VALIDATION_FIXTURE);
+    if (status == 77)
+        GTEST_SKIP() << "Install the optional geometry dependencies";
+    EXPECT_EQ(status, 0);
+}

@@ -130,10 +130,20 @@ Use the modules in `tools/` with aligned ground and surface elevations in metres
 - [Roofs](tools/engine_roofs.py) accepts flat, gabled or unspecified shape hints. Each fitted section carries a ridge centre, cross-slope axis, half span, slope and eave elevation. The fitter can partition wings and stepped terraces. Pass the groups of fitted parts to `mapped_rows` to reconcile shared walls before writing project records.
 - [Vegetation](tools/engine_vegetation.py) samples woodland peaks in eight-metre patches. Additional candidates come from five-metre patches, pass local canopy and project eligibility checks, then compete for space in descending height order. The project supplies eligibility and evidence callbacks on column and row arrays. Hedges use a metre exclusion grid and a half-metre eligibility mask.
 
+## Geometry validation
+
+Wrap an import in `with GeometryAudit(path) as audit` from [engine_validation](tools/engine_validation.py). Pass a JSON path. The context writes a sibling CSV containing errors and review items in descending measurement order within each issue. Exceptions propagate after the report records the failure. Stage project outputs until all checks pass. [Synthetic examples](tests/test_geometry.py) exercise each stage.
+
+1. Use `outline` before clipping source polygons. GEOS repairs invalid topology and the audit rejects collapsed shapes. Pass labelled lower solids to `buildings` for a spatially indexed overlap check. Shared edges and overlaps up to 0.25 m² are ignored by default. Call `routes` on the half-metre obstruction mask after resolving clearance. Remaining blocked route samples stop the import.
+2. Filter inferred trunks through `trees` with a boolean metre exclusion mask. The audit remembers accepted positions across batches. A height above 34 m prompts review by default.
+3. Call `grade` once in place of direct grading. It measures the steepest of four metre edges per selected cell before and after correction, using the rounded centimetre terrain and corner averages. The default threshold is 0.30 m per metre. Each 10 m square can have one repaired group and one review group. Measurements refer to the worst original or remaining cell respectively. The nearest reference line is a locator and may differ from the contributing way at junctions.
+4. Call `foundations` on lower walls after grading. It samples boundaries at intervals of at most 0.5 m against the terrain diagonal. The default review tolerance is 0.10 m. Intentional openings and overlapping structures need project interpretation.
+
 ## Verification map
 
 | Requirements | Where to look |
 |---|---|
+| R34 | [Geometry validation](tools/engine_validation.py) and [repair and rejection tests](tests/test_geometry.py) |
 | R33 | [Offline feature preparation](#offline-feature-preparation) and [synthetic feature tests](tests/test_features.py) |
 | R32 | [Offline terrain preparation](tools/engine_geography.py) and [synthetic survey tests](tests/test_terrain.py) |
 | R30–R31 | [Contact impulses and mechanical wear](src/core/Vehicle.cpp), [fixed obstacle normals](src/core/Navigation.cpp) and [vehicle tests](tests/CoreTests.cpp) |

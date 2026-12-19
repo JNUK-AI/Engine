@@ -499,6 +499,19 @@ package EngineDesign {
                Repair shall restore baseline performance. */
     }
 
+    requirement <R34> geometryValidation {
+        subject system : Engine;
+        doc /* During offline preparation for playback, measure metre road
+               slopes before and after grading. No selected cell shall cross
+               from at or below the review limit to above it on the stored
+               centimetre grid. Preserve constant longitudinal grades and
+               protected samples. Repair invalid polygon topology
+               and reject obstructed or duplicate inferred trees. Report
+               persistent steep cells, overlapping solids and uncertain tree
+               heights with coordinates separately from completed repairs.
+               Block publication on unresolved route obstructions. */
+    }
+
     requirement <R33> featureImport {
         subject system : Engine;
         doc /* Prepare offline building and vegetation geometry for playback.
@@ -586,6 +599,7 @@ package EngineDesign {
     assert satisfy vehicleMotion by player;
     assert satisfy fourWheelDynamics by player;
     assert satisfy vehicleImpact by player;
+    assert satisfy geometryValidation by player;
     assert satisfy featureImport by player;
     assert satisfy terrainImport by player;
     assert satisfy mechanicalDamage by player;
@@ -600,6 +614,12 @@ package EngineDesign {
     assert satisfy interaction by editor;
     assert satisfy standalone by player;
 
+    verification def GeometryValidation {
+        subject sut : Engine;
+        doc /* Check grade preservation, protected edges, automatic repair, review locations, rejection and
+               recovery on synthetic terrain, walls, routes and trees. */
+        objective { verify geometryValidation; }
+    }
     verification def FeatureImport {
         subject sut : Engine;
         doc /* Check synthetic overlaps, passages, height fallback, roof
