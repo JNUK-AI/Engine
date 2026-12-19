@@ -10,7 +10,7 @@ import shapely as sh
 
 from engine_roads import validate_sections
 from engine_buildings import Building, polygons
-from engine_bridges import fit_deck, bridge_masks, check_joins
+from engine_bridges import fit_deck, bridge_masks, check_joins, fit_underpasses
 from engine_geography import corners, grade_roads, road_slopes, reconcile_walls
 
 
@@ -395,6 +395,10 @@ class GeometryAudit:
                 original = ground.copy()
             ways = list(ways)
             surveyed = road_mask.sum()
+            if sections is not None and len(sections) != len(ways):
+                raise ValueError("Expected one matching road section per way")
+            blocked = blocked.copy()
+            fit_underpasses(self, ground, ways, blocked, decks, sections)
             blocked, road_mask, joins = bridge_masks(
                 ground, surface, ways, blocked, road_mask, decks
             )

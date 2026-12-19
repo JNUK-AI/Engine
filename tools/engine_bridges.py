@@ -137,6 +137,106 @@ def approach(ground, surface, deck, i):
     return None
 
 
+def fit_underpasses(audit, ground, ways, blocked, decks, sections):
+    """Restore skew crossings from the lower road outside adjacent deck shadows."""
+    index = sh.STRtree([line for line, _ in ways])
+    shadows = {}
+    for deck in decks:
+        span = sh.LineString(deck.points)
+        footprint = span.buffer(deck.width / 2, cap_style="flat")
+        for k in index.query(span, predicate="crosses"):
+            line, _ = ways[k]
+            for part in sh.get_parts(line & footprint):
+                if part.length == 0 or not part.intersects(span):
+                    continue
+                a, b = sorted(
+                    line.project(sh.Point(p)) for p in (part.coords[0], part.coords[-1])
+                )
+                shadows.setdefault(k, []).append((a, b, min(deck.heights), deck.source))
+
+    runs = 0
+    for k, spans in shadows.items():
+        line, width = ways[k]
+        # Four metres beyond each portal keeps the anchors off the bank.
+        merged = []
+        for start, end, height, source in sorted(spans):
+            if merged and start <= merged[-1][1] + 8:
+                a, b, h, label = merged.pop()
+                start, end, height, source = a, max(b, end), min(h, height), label
+            merged.append((start, end, height, source))
+        for start, end, height, source in merged:
+            mid = line.interpolate((start + end) / 2)
+            a, b = start - 4, end + 4
+            # Avoid extrapolating past a junction or through a long tunnel.
+            if a < 1 or b > line.length - 1 or b - a > 50:
+                audit.record(
+                    "review",
+                    "bridge.underpass",
+                    mid.coords[0],
+                    "Check lower road beyond both deck edges.",
+                    source=source,
+                )
+                continue
+            stations = np.array([a, b])[:, None] + [-1, 0, 1]
+            points = sh.line_interpolate_point(line, stations)
+            x, z = np.floor(sh.get_coordinates(points)).astype(int).T
+            if (
+                (x < 0).any()
+                or (z < 0).any()
+                or (x >= ground.shape[1]).any()
+                or (z >= len(ground)).any()
+            ):
+                audit.record(
+                    "review",
+                    "bridge.underpass",
+                    mid.coords[0],
+                    "Check lower approach beyond the survey boundary.",
+                    source=source,
+                )
+                continue
+            samples = ground[z, x].reshape(2, 3)
+            anchors = np.median(samples, axis=1)
+            if (
+                blocked[z, x].any()
+                or height - max(anchors) < 2
+                or np.ptp(anchors) > 0.25 * (b - a)
+                or np.ptp(samples, axis=1).max() > 0.6
+            ):
+                audit.record(
+                    "review",
+                    "bridge.underpass",
+                    mid.coords[0],
+                    "Check deck separation and lower approach heights.",
+                    source=source,
+                )
+                continue
+            radius = width / 2 + 1.5
+            reach = int(np.ceil((b - a) / 2 + radius))
+            z, x = np.mgrid[
+                max(0, int(mid.y) - reach) : min(len(ground), int(mid.y) + reach + 1),
+                max(0, int(mid.x) - reach) : min(
+                    ground.shape[1], int(mid.x) + reach + 1
+                ),
+            ]
+            points = sh.points(x + 0.5, z + 0.5)
+            along = sh.line_locate_point(line, points)
+            across = sh.distance(line, points)
+            inside = (along > a) & (along < b) & (across < radius) & ~blocked[z, x]
+            cells = z[inside], x[inside]
+            target = np.interp(along[inside], [a, b], anchors)
+            # Give these samples exclusively to the lower road. Otherwise the
+            # upper approach grading radius reaches into skew crossings.
+            if sections is not None:
+                target -= sections[k].profile.camber * np.minimum(
+                    across[inside], width / 2
+                )
+            fade = np.clip(np.minimum(along[inside] - a, b - along[inside]) / 2, 0, 1)
+            ground[cells] += fade * (target - ground[cells])
+            blocked[cells] = True
+            runs += 1
+    audit.metrics["underpass_runs"] = runs
+
+
 def bridge_masks(ground, surface, ways, blocked, mask, decks):
     """Reserve deck interiors except crossing routes and survey-backed joins."""
     blocked, mask = blocked.copy(), mask.copy()

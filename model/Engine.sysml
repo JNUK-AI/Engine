@@ -522,7 +522,8 @@ package EngineDesign {
                and all hard exclusions. Correct abrupt banks at road edges only where
                neighbouring road samples support the centreline profile.
                Check deck grades independently of bare earth,
-               retain crossing roads below decks and restore connected
+               rebuild lower crossings from reliable approach heights across
+               adjacent spans and restore connected
                approaches only with survey support. Report unresolved
                deck grades and approach steps. Partition overlapping wall strips
                and minor flat roof intrusions without losing exterior coverage.

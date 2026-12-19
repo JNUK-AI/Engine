@@ -98,6 +98,57 @@ class GeometryTests(unittest.TestCase):
             ["road.grade", "road.crossfall", "road.curvature"],
         )
 
+    def test_skew_underpass(self):
+        z, x = np.indices((60, 55))
+        slope = 4 + z * 0.06
+        ground = slope.copy()
+        ground[22:35, 23:28] += 1.2
+        ground[22:35, 23] += 4
+        surface = ground * 0 + 14
+        audit = GeometryAudit()
+        spans = [
+            audit.deck(
+                sh.LineString([(8, start), (43, start + 6)]),
+                width,
+                ground,
+                surface,
+                "span",
+            )
+            for start, width in ((22, 9), (30, 4))
+        ]
+        blocked = np.zeros_like(x, bool)
+        blocked[27, 28] = True
+        ways = [(sh.LineString([(25.5, 1), (25.5, 59)]), 5)]
+        audit.grade(
+            ground, ways, blocked, abs(x - 25) <= 2, decks=spans, surface=surface
+        )
+        np.testing.assert_allclose(ground[23:35, 23:28], slope[23:35, 23:28], atol=0.1)
+        self.assertEqual(ground[27, 28], slope[27, 28])
+        self.assertEqual(audit.metrics["underpass_runs"], 1)
+
+    def test_underpass_outside_survey(self):
+        ground = np.full((32, 40), 6.0)
+        audit = GeometryAudit()
+        surface = ground + 5
+        span = audit.deck(sh.LineString([(4, 6), (36, 6)]), 8, ground, surface, "edge")
+        line = sh.LineString([(20, -10), (20, 30)])
+        mask = np.zeros_like(ground, bool)
+        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
+        self.assertEqual(audit.metrics["underpass_runs"], 0)
+        self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
+
+    def test_uncertain_underpass(self):
+        ground = np.full((40, 40), 6.0)
+        audit = GeometryAudit()
+        surface = ground + 1
+        span = audit.deck(sh.LineString([(4, 20), (36, 20)]), 8, ground, surface, "low")
+        line = sh.LineString([(20, 2), (20, 37)])
+        mask = np.zeros_like(ground, bool)
+        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
+        self.assertEqual(audit.metrics["underpass_runs"], 0)
+        self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
+        np.testing.assert_equal(ground, 6)
+
     def test_wall_and_building_joins(self):
         def fitted(name, poly, top, strip=False):
             fit = ((0, 0), (1, 0), 1, 0, top)
