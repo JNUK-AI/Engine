@@ -21,6 +21,87 @@ from engine_buildings import RouteClearance
 
 
 class GeometryTests(unittest.TestCase):
+    def test_confirmed_footbridge_steps(self):
+        ground = np.zeros((20, 20))
+        surface = ground + 8
+        ground[5, [2, 12]] = 7
+        surface[5, [2, 12]] = 7
+        audit = GeometryAudit()
+        deck = audit.deck(sh.LineString([(2, 5), (12, 5)]), 2, ground, surface, "steps")
+        np.testing.assert_equal(deck.heights[[0, -1]], [7, 7])
+        self.assertEqual(sum(f["issue"] == "bridge.steep" for f in audit.findings), 2)
+
+    def test_uncertain_approach(self):
+        ground = np.zeros((20, 35))
+        surface = ground + 4
+        audit = GeometryAudit()
+        deck = audit.deck(
+            sh.LineString([(10, 10), (30, 10)]), 4, ground, surface, "high"
+        )
+        blocked = np.zeros_like(ground, bool)
+        route = sh.LineString([(1, 10), (10, 10)])
+        audit.grade(
+            ground, [(route, 4)], blocked, ~blocked, decks=[deck], surface=surface
+        )
+        self.assertFalse(ground.any())
+        self.assertTrue(
+            any(
+                f["issue"] == "bridge.join" and f["status"] == "review"
+                for f in audit.findings
+            )
+        )
+
+    def test_deck_and_underpass(self):
+        z, x = np.indices((41, 51))
+        surface = 12 + (x - 10) * 0.04
+        ground = surface.copy()
+        ground[:, 8:43] = 10
+        ground[:, 20:31] = 5
+        audit = GeometryAudit()
+        deck = audit.deck(
+            sh.LineString([(10.5, 20.5), (40.5, 20.5)]), 8, ground, surface, "span"
+        )
+        np.testing.assert_allclose(
+            deck.heights, 12 + (deck.points[:, 0] - 10.5) * 0.04, atol=0.09
+        )
+        mask = (abs(z - 20) <= 3) & ((x <= 14) | (x >= 36))
+        mask |= abs(x - 25) <= 2
+        ways = [
+            (sh.LineString(coords), width)
+            for coords, width in (
+                ([(0, 20.5), (10.5, 20.5)], 8),
+                ([(40.5, 20.5), (50, 20.5)], 8),
+                ([(25.5, 0), (25.5, 40)], 5),
+            )
+        ]
+        blocked = np.zeros_like(mask)
+        blocked[17, 9] = True
+        audit.grade(ground, ways, blocked, mask, decks=[deck], surface=surface)
+        self.assertAlmostEqual(ground[20, 10], 12, delta=0.15)
+        self.assertEqual(ground[17, 9], 10)
+        self.assertEqual(ground[20, 25], 5)
+        self.assertEqual(ground[20, 16], 10)
+        self.assertEqual(audit.metrics["road_cells"], mask.sum() - 8 * 7)
+        self.assertEqual(audit.metrics["newly_steep"], 0)
+
+    def test_deck_rejection_and_review(self):
+        ground = np.zeros((30, 30))
+        audit = GeometryAudit()
+        with self.assertRaises(ValueError):
+            audit.deck(sh.LineString([(2, 2), (2, 2)]), 4, ground, ground, "bad")
+        surface = np.indices(ground.shape)[1] * 0.4 + 6
+        deck = audit.deck(
+            sh.LineString([(2, 5), (26, 5)]), 4, ground, surface, "incline"
+        )
+        self.assertTrue(
+            any(
+                f["issue"] == "bridge.steep" and f["status"] == "review"
+                for f in audit.findings
+            )
+        )
+        self.assertAlmostEqual(deck.heights[7] - deck.heights[4], 2.4)
+        np.testing.assert_allclose(np.diff(deck.heights), 0.8)
+
     def test_protected_bank_on_incline(self):
         z, x = np.indices((24, 50))
         road = (z >= 7) & (z <= 14)

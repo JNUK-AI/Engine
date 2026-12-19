@@ -505,7 +505,10 @@ package EngineDesign {
                slopes before and after grading. No selected cell shall cross
                from at or below the review limit to above it on the stored
                centimetre grid. Preserve constant longitudinal grades and
-               protected samples. Repair invalid polygon topology
+               protected samples. Check deck grades independently of bare earth,
+               retain crossing roads below decks and restore connected
+               approaches only with survey support. Report unresolved
+               deck grades and approach steps. Repair invalid polygon topology
                and reject obstructed or duplicate inferred trees. Report
                persistent steep cells, overlapping solids and uncertain tree
                heights with coordinates separately from completed repairs.
@@ -616,7 +619,7 @@ package EngineDesign {
 
     verification def GeometryValidation {
         subject sut : Engine;
-        doc /* Check grade preservation, protected edges, automatic repair, review locations, rejection and
+        doc /* Check crossing levels, deck joins, grade preservation, protected edges, automatic repair, review locations, rejection and
                recovery on synthetic terrain, walls, routes and trees. */
         objective { verify geometryValidation; }
     }

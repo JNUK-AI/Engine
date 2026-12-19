@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import shapely as sh
 
+from engine_bridges import fit_deck, bridge_masks, check_joins
 from engine_geography import corners, grade_roads, road_slopes
 
 
@@ -239,7 +240,22 @@ class GeometryAudit:
                 yield x, z
         self.metrics["retained_trees"] = len(self.trunks)
 
-    def grade(self, ground, ways, blocked, road_mask, *, limit=0.30, references=()):
+    def deck(self, line, width, ground, surface, source, *, limit=0.30):
+        """Fit and audit an elevated surface independently of lower roads."""
+        return fit_deck(line, width, ground, surface, source, self, limit)
+
+    def grade(
+        self,
+        ground,
+        ways,
+        blocked,
+        road_mask,
+        *,
+        limit=0.30,
+        references=(),
+        decks=(),
+        surface=None,
+    ):
         """Grade once and classify corrected and persistent slopes in ten-metre groups."""
         if (
             road_mask.shape != ground.shape
@@ -250,9 +266,36 @@ class GeometryAudit:
         references = list(references)
         if references:
             index = sh.STRtree([line for line, _ in references])
+        original = None
+        if decks:
+            if (
+                surface is None
+                or surface.shape != ground.shape
+                or blocked.shape != ground.shape
+                or blocked.dtype != np.bool_
+            ):
+                raise ValueError("Expected matching survey and protection grids")
+            if (
+                ground.ndim != 2
+                or ground.dtype.kind != "f"
+                or not np.isfinite(limit)
+                or limit <= 0
+            ):
+                raise ValueError(
+                    "Expected floating-point ground and a positive slope limit"
+                )
+            original = ground.copy()
+            ways = list(ways)
+            surveyed = road_mask.sum()
+            blocked, road_mask, joins = bridge_masks(
+                ground, surface, ways, blocked, road_mask, decks
+            )
+            self.metrics["deck_only_cells"] = int(surveyed - road_mask.sum())
         x, z, before, initial = grade_roads(
-            ground, ways, blocked, road_mask=road_mask, limit=limit
+            ground, ways, blocked, road_mask=road_mask, limit=limit, original=original
         )
+        if decks:
+            check_joins(self, joins, original, ground)
         _, _, after = road_slopes(ground, road_mask)
         self.metrics.update(
             road_cells=len(x),

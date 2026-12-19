@@ -59,7 +59,7 @@ def road_profile(ground, line):
     return stations, np.nanmedian(estimates, axis=0)
 
 
-def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30):
+def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=None):
     """Constrain crossfall in a floating-point elevation grid in place.
 
     Supply (Shapely linestring, width in metres) pairs in local east/south
@@ -70,6 +70,8 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30):
     buffers. Blocked cells remain fixed even when inside a road. Return
     column indices, row indices, survey slopes and initial fit slopes in
     mask order so the auditor can compare both stages with the final grid.
+    If bridge joins were restored, supply the independent pre-repair grid
+    as original so that the same safety check covers both corrections.
     """
     if ground.ndim != 2 or ground.dtype.kind != "f":
         raise ValueError("Expected a floating-point terrain grid")
@@ -81,6 +83,10 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30):
         road_mask.shape != ground.shape or road_mask.dtype != np.bool_
     ):
         raise ValueError("Expected a matching boolean carriageway mask")
+    if original is not None and (
+        original.shape != ground.shape or np.shares_memory(original, ground)
+    ):
+        raise ValueError("Expected a separate matching pre-repair grid")
     infer = road_mask is None
     if infer:
         road_mask = np.zeros_like(blocked)
@@ -130,7 +136,8 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30):
     # Leave ordinary camber intact, retaining at most 8 cm of a large outlier.
     # A cliff or separate level is poor evidence for reshaping terrain.
     confidence = np.clip((5 - np.abs(delta)) / 1.5, 0, 1)
-    original = ground.copy()
+    if original is None:
+        original = ground.copy()
     ground[active] += (
         influence[active] * confidence * (delta - np.clip(delta, -0.08, 0.08))
     )
