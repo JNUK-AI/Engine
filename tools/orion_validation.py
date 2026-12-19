@@ -14,6 +14,41 @@ from orion_bridges import fit_deck, bridge_masks, check_joins, fit_underpasses
 from orion_geography import corners, grade_roads, road_slopes, reconcile_walls
 
 
+def connected_crown(x, z, ground, surface, blocked):
+    """Check a canopy edge without mixing returns from opposite sides of a cliff."""
+    if not (5 <= x < ground.shape[1] - 5 and 5 <= z < len(ground) - 5):
+        return False
+    patch = np.s_[z - 5 : z + 6, x - 5 : x + 6]
+    terrain = ground[patch]
+    canopy = surface[patch]
+    top = canopy[5, 5]
+    base = terrain[5, 5]
+    same_level = (abs(terrain - base) <= 3) & (abs(canopy - top) <= 6)
+    eligible = same_level & ~blocked[patch] & (canopy - terrain >= (top - base) * 0.8)
+    summit = eligible & (abs(canopy - top) <= 3)
+    # Require a two-by-two patch containing the peak, not a thin rail or pole.
+    if not any(summit[j : j + 2, i : i + 2].all() for j in (4, 5) for i in (4, 5)):
+        return False
+    connected = {(5, 5)}
+    todo = [(5, 5)]
+    while todo:
+        j, i = todo.pop()
+        for cell in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)):
+            if (
+                0 <= cell[0] < 11
+                and 0 <= cell[1] < 11
+                and eligible[cell]
+                and cell not in connected
+            ):
+                connected.add(cell)
+                todo.append(cell)
+    if len(connected) < 20:
+        return False
+    # A flat roof with a single spike has little variation away from the extremes.
+    low, high = np.percentile([canopy[p] for p in connected], [10, 90])
+    return bool(high - low >= 1)
+
+
 class GeometryAudit:
     """Collect repairs, confirmations, review items and errors for one survey import."""
 
@@ -333,7 +368,7 @@ class GeometryAudit:
                         patch = np.s_[z - 3 : z + 4, x - 3 : x + 4]
                         terrain = ground[patch]
                         canopy = surface[patch]
-                        confirmed = bool(
+                        supported = bool(
                             np.ptp(terrain) < 10
                             and np.ptp(canopy[2:5, 2:5]) >= 0.5
                             and abs(surface[z, x] - np.median(canopy[2:5, 2:5])) <= 3
@@ -341,6 +376,12 @@ class GeometryAudit:
                                 (canopy - terrain >= height * 0.8) & ~blocked[patch]
                             )
                             >= 20
+                        )
+                        confirmed = bool(
+                            (
+                                supported
+                                or connected_crown(x, z, ground, surface, blocked)
+                            )
                             and evidence_at(np.array([x]), np.array([z]))[0]
                         )
                     self.record(

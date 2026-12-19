@@ -527,7 +527,10 @@ package OrionDesign {
                stored road surface. Report the worst excess of each supplied limit
                per clipped stretch. Refine isolated errors on unprotected road
                samples without introducing new violations. Retain sustained
-               survey grades and distinguish corroboration from repair. */
+               survey grades and distinguish corroboration from repair.
+               Fit neighbouring constraints together within the same 20 cm
+               movement budget. Confirm noisy inclines only with a sustained
+               matching survey trend. */
     }
 
     requirement <R38> geometryGrades {
@@ -575,7 +578,9 @@ package OrionDesign {
         doc /* Reject obstructed or duplicate inferred trees. Report uncertain
                crown heights at the corresponding survey coordinates. Retain
                tall crowns with independent vegetation and local canopy
-               support as corroborated observations, separate from repairs. */
+               support as corroborated observations, separate from repairs.
+               At a canopy edge require contiguous returns on the same
+               terrain level and a supported summit. */
     }
 
     requirement <R33> featureImport {
@@ -713,7 +718,7 @@ package OrionDesign {
     }
     verification def GeometryProfiles {
         subject sut : Orion;
-        doc /* Check bounded corrections, protected hills and steady grades. */
+        doc /* Check coupled corrections, protected hills and noisy grades. */
         objective { verify geometryProfiles; }
     }
     verification def GeometryGrades {
@@ -748,7 +753,7 @@ package OrionDesign {
     }
     verification def GeometryTrees {
         subject sut : Orion;
-        doc /* Check independent canopy evidence, repeated, unsupported and
+        doc /* Check connected canopy edges, repeated, unsupported and
                unusually tall crown samples. */
         objective { verify geometryTrees; }
     }

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 import numpy as np
 import shapely as sh
-from orion_geography import corners, road_slopes
+from orion_geography import corners, road_slopes, edge_stencil, project_edges
 
 
 @dataclass(frozen=True)
@@ -297,6 +297,27 @@ def sample_stretches(ways, sections, mask):
             )
 
 
+def spread(weights, free, *, crossfall=False):
+    """Distribute one measurement over a triangular kernel on free road samples."""
+    response = {}
+    for (z, x), weight in weights.items():
+        # Crossfall is edge minus centre. Prefer moving the shoulder.
+        if crossfall and weight < 0:
+            weight *= 0.1
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                cell = z + dz, x + dx
+                if (
+                    0 <= cell[0] < len(free)
+                    and 0 <= cell[1] < free.shape[1]
+                    and free[cell]
+                ):
+                    response[cell] = response.get(cell, 0) + weight * (2 - abs(dx)) * (
+                        2 - abs(dz)
+                    )
+    return response
+
+
 def refine_stretch(stretch, values, survey, ground, original, free):
     """Project short outliers onto the profile limits using bounded corrections."""
     constraints = []
@@ -318,21 +339,7 @@ def refine_stretch(stretch, values, survey, ground, original, free):
         weights = stretch.weights(metric, k, ground.shape)
         weights = {p: w for p, w in weights.items() if free[p] and abs(w) > 1e-8}
         if weights:
-            # Spread the correction over neighbouring free samples to avoid
-            # punching isolated peaks into the metre grid between stations.
-            response = {}
-            for (z, x), w in weights.items():
-                for dz in (-1, 0, 1):
-                    for dx in (-1, 0, 1):
-                        p = z + dz, x + dx
-                        if (
-                            0 <= p[0] < len(free)
-                            and 0 <= p[1] < free.shape[1]
-                            and free[p]
-                        ):
-                            response[p] = response.get(p, 0) + w * (2 - abs(dx)) * (
-                                2 - abs(dz)
-                            )
+            response = spread(weights, free)
             gain = sum(w * response[p] for p, w in weights.items())
             constraints.append((weights, response, gain, values[metric, k], bound))
             if abs(survey[0, k]) >= stretch.limits[0, 0] and np.all(
@@ -361,6 +368,150 @@ def refine_stretch(stretch, values, survey, ground, original, free):
     return delta
 
 
+def edge_allowance(ground, region, original, limit, caps):
+    """Share the original metre-edge budget between all refinement passes."""
+    x, z, slopes = road_slopes(ground, region)
+    bounds = np.minimum(
+        np.maximum(slopes + 0.05, road_slopes(original, region)[2]),
+        np.maximum(limit, slopes),
+    )
+    for i, cell in enumerate(zip(z, x)):
+        bounds[i] = min(bounds[i], caps.setdefault(cell, bounds[i]))
+    return x, z, bounds
+
+
+def residual_targets(stretches, measured, original, free):
+    """Select attainable bends and banks without targeting the longitudinal grade."""
+    goals = []
+    for s, values in zip(stretches, measured):
+        if not (abs(values[1:]) > s.limits[1:] + 1e-6).any():
+            continue
+        survey = s.measure(original)
+        for metric, k in np.argwhere(abs(values) > s.limits + 1e-6):
+            if metric == 0:
+                continue
+            value = values[metric, k]
+            bound = s.limits[metric, 0]
+            nearby = slice(max(0, k - 1), k + 2)
+            if metric == 1:
+                if np.all(survey[metric, nearby] * np.sign(value) > 0.75 * bound):
+                    continue
+            else:
+                # A coherent plane across both sides may be real banking.
+                side = survey[metric, nearby]
+                opposite = survey[5 - metric, nearby]
+                if np.all(
+                    (side * np.sign(value) > 0.75 * bound)
+                    & (opposite * np.sign(value) < -0.75 * bound)
+                ) and np.all(abs(side + opposite) < 0.04):
+                    continue
+            weights = {
+                p: w
+                for p, w in s.weights(metric, k, free.shape).items()
+                if free[p] and abs(w) > 1e-8
+            }
+            if not weights:
+                continue
+            margin = 0.01 * sum(abs(w) for w in weights.values())
+            if abs(value) - bound > sum(abs(w) * 0.20 for w in weights.values()):
+                continue
+            response = spread(weights, free, crossfall=metric >= 2)
+            gain = sum(w * response[p] for p, w in weights.items())
+            if gain > 1e-10:
+                goals.append(
+                    (value, max(0.85 * bound, bound - margin), weights, response, gain)
+                )
+    return goals
+
+
+def neighbouring_limits(stretches, measured, region, cells):
+    """Protect overlapping roads and limit incidental changes in grade."""
+    guards = []
+    # Track other measurements sharing any sample of the correction.
+    for s, values in zip(stretches, measured):
+        x, z = np.floor(s.points).astype(int).T
+        near = region[z.clip(0, len(region) - 1), x.clip(0, region.shape[1] - 1)].any(
+            axis=0
+        )
+        for metric, k in np.argwhere(s.valid & near):
+            weights = {
+                p: w
+                for p, w in s.weights(metric, k, region.shape).items()
+                if p in cells and abs(w) > 1e-8
+            }
+            if not weights:
+                continue
+            value = values[metric, k]
+            bound = max(
+                abs(value),
+                s.limits[metric, 0] - 0.005 * sum(abs(w) for w in weights.values()),
+            )
+            square = sum(w * w for w in weights.values())
+            if metric == 0:
+                guards.append(
+                    (
+                        0,
+                        0.006 if abs(value) >= s.limits[0, 0] else 0.023,
+                        weights,
+                        weights,
+                        square,
+                    )
+                )
+            guards.append((value, bound, weights, weights, square))
+    return guards
+
+
+def retry_profiles(
+    stretches, measured, ground, original, free, prior, mask, limit, caps
+):
+    """Alternate profile and edge projections, then let the rounded checks decide."""
+    goals = residual_targets(stretches, measured, original, free)
+    if not goals:
+        return {}
+    cells = {p for _, _, _, response, _ in goals for p in response}
+    region = np.zeros_like(mask)
+    for z, x in cells:
+        region[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = True
+    constraints = goals + neighbouring_limits(stretches, measured, region, cells)
+    # The compact edge stencil needs a full neighbourhood. Clamped boundary
+    # cells are still checked by apply_corrections before accepting changes.
+    region &= mask
+    region[[0, -1], :] = False
+    region[:, [0, -1]] = False
+    x, z, allowance = edge_allowance(ground, region, original, limit, caps)
+    ids, edges = edge_stencil(z * ground.shape[1] + x, ground.shape[1])
+    points = list(zip(*np.divmod(ids, ground.shape[1])))
+    values = np.array([ground[p] for p in points], float)
+    start = np.array([prior.get(p, ground[p]) for p in points])
+    active = [i for i, p in enumerate(points) if p in cells]
+    lower, upper = values.copy(), values.copy()
+    lower[active] = start[active] - 0.20
+    upper[active] = start[active] + 0.20
+    moves = {}
+    # Start with smooth corrections, then project directly onto each
+    # constraint to resolve conflicts where the smoothing kernels overlap.
+    for step in range(48):
+        for value, bound, weights, response, gain in constraints:
+            score = value + sum(w * moves.get(p, 0) for p, w in weights.items())
+            excess = score - max(-bound, min(score, bound))
+            if abs(excess) < 1e-7:
+                continue
+            if step >= 4:
+                response = weights
+                gain = sum(w * w for w in weights.values())
+            for p, w in response.items():
+                offset = float(prior.get(p, ground[p]) - ground[p])
+                moves[p] = min(
+                    offset + 0.2, max(offset - 0.2, moves.get(p, 0) - w * excess / gain)
+                )
+        for i in active:
+            values[i] = ground[points[i]] + moves.get(points[i], 0)
+        project_edges(values, edges, lower, upper, np.tile(allowance, 4), 4)
+        for i in active:
+            moves[points[i]] = values[i] - ground[points[i]]
+    return {p: [d] for p, d in moves.items() if abs(d) > 0.0001}
+
+
 def validate_sections(
     audit, ground, ways, sections, mask, *, original=None, blocked=None, limit=0.30
 ):
@@ -387,9 +538,26 @@ def validate_sections(
                 )
                 for p, d in delta.items():
                     proposals.setdefault(p, []).append(d)
+        caps = {}
+        prior = {p: ground[p] for p in proposals}
         if proposals:
             measured = apply_corrections(
-                ground, original, mask, limit, stretches, initial, proposals
+                ground, original, mask, limit, stretches, initial, proposals, caps
+            )
+        retry = retry_profiles(
+            stretches, measured, ground, original, free, prior, mask, limit, caps
+        )
+        if retry:
+            measured = apply_corrections(
+                ground,
+                original,
+                mask,
+                limit,
+                stretches,
+                measured,
+                retry,
+                caps,
+                protect_grade=True,
             )
     for s, old, new in zip(stretches, initial, measured):
         for metric, issue in enumerate(("grade", "curvature", "crossfall")):
@@ -445,31 +613,61 @@ def supported_grade(stretch, values, original, blocked):
         nearby = slice(max(0, k - 2), k + 3)
         measured = surveyed[nearby] * same
         fitted = values[0, nearby] * same
-        # Look for three consecutive intervals containing this station.
+        # A longer baseline can corroborate a steady hill despite noisy
+        # individual returns. Require a full window with no sign reversal.
         supported = np.minimum(fitted, measured) >= limit * 0.65
         if (
-            not any(supported[i : i + 3].all() for i in range(len(supported) - 2))
-            or abs(values[0, k] - surveyed[k]) > 0.025
-            or surveyed[k] * same < limit - 0.005
+            len(measured) == 5
+            and supported.all()
+            and measured.mean() >= limit - 0.005
+            and abs(measured.mean() - fitted.mean()) <= 0.015
+            and abs(measured - fitted).max() <= 0.05
         ):
+            continue
+        for i in range(len(supported) - 2):
+            window = slice(i, i + 3)
+            if not supported[window].all():
+                continue
+            if (
+                abs(values[0, k] - surveyed[k]) <= 0.025
+                and surveyed[k] * same >= limit - 0.005
+            ):
+                break
+            trend = measured[window]
+            if (
+                trend.mean() >= limit
+                and abs(trend.mean() - fitted[window].mean()) <= 0.015
+                and abs(trend - fitted[window]).max() <= 0.05
+            ):
+                break
+        else:
             return False
     return True
 
 
-def apply_corrections(ground, original, mask, limit, stretches, initial, proposals):
+def apply_corrections(
+    ground,
+    original,
+    mask,
+    limit,
+    stretches,
+    initial,
+    proposals,
+    caps=None,
+    *,
+    protect_grade=False
+):
     """Roll back edits that introduce or worsen a violation on any overlapping way."""
+    if caps is None:
+        caps = {}
     before = {cell: ground[cell] for cell in proposals}
     region = np.zeros_like(mask)
     for z, x in proposals:
         region[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = True
     region &= mask
-    x, z, slopes = road_slopes(ground, region)
+    x, z, allowance = edge_allowance(ground, region, original, limit, caps)
     for cell, changes in proposals.items():
         ground[cell] += np.mean(changes)
-    allowance = np.minimum(
-        np.maximum(slopes + 0.05, road_slopes(original, region)[2]),
-        np.maximum(limit, slopes),
-    )
     while True:
         measured = [s.measure(ground) for s in stretches]
         bad = road_slopes(ground, region)[2] > allowance + 1e-6
@@ -486,6 +684,10 @@ def apply_corrections(ground, original, mask, limit, stretches, initial, proposa
                     (abs(old[0]) > s.limits[0, 0] + 1e-6)
                     & ((raw - new[0]) * (new[0] - old[0]) >= 0)
                 )
+            if protect_grade:
+                # Allow for rounding after the solver’s grade constraints.
+                tolerance = np.where(abs(old[0]) >= s.limits[0, 0], 0.01, 0.025)
+                worse[0] |= abs(new[0] - old[0]) > tolerance
             for metric, k in np.argwhere(worse):
                 revert.update(s.weights(metric, k, ground.shape))
         affected = revert.intersection(proposals)

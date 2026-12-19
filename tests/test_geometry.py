@@ -33,7 +33,8 @@ class GeometryValidation(unittest.TestCase):
             report = json.loads(path.read_text())
             self.assertEqual(report["status"], "complete")
             self.assertEqual(
-                [f["status"] for f in report["findings"]], ["repaired", "confirmed", "review"]
+                [f["status"] for f in report["findings"]],
+                ["repaired", "confirmed", "review"],
             )
             with path.with_suffix(".csv").open() as stream:
                 (row,) = csv.DictReader(stream)
@@ -115,6 +116,64 @@ class GeometrySections(unittest.TestCase):
 
 
 class GeometryProfiles(unittest.TestCase):
+    def test_localised_bank(self):
+        from orion_roads import RoadProfile, resolve_section, validate_sections
+
+        z, x = np.indices((25, 55))
+        line = sh.LineString([(1.5, 12.5), (52.5, 12.5)])
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.15, 0.10, 0.015), {}, "bank"
+        )
+        mask = abs(z - 12) <= 3
+        for planar in (False, True):
+            grid = 10 + x * 0.08 + (0.12 * (z - 12) if planar else (z >= 14) * 0.31)
+            original = grid.copy()
+            audit = GeometryAudit()
+            validate_sections(
+                audit,
+                grid,
+                [(line, 6)],
+                [section],
+                mask,
+                original=original,
+                blocked=~mask,
+            )
+            finding = next(f for f in audit.findings if f["issue"] == "road.crossfall")
+            if planar:
+                np.testing.assert_equal(grid, original)
+                self.assertEqual(finding["status"], "review")
+            else:
+                self.assertEqual(finding["status"], "repaired")
+                self.assertLessEqual(abs(grid - original).max(), 0.20001)
+                np.testing.assert_equal(grid[~mask], original[~mask])
+
+    def test_survey_trend(self):
+        from orion_roads import RoadProfile, resolve_section, validate_sections
+
+        z, x = np.indices((25, 55))
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.15, 0.10, 0.015), {}, "hill"
+        )
+        mask = abs(z - 12) <= 3
+        grid = 10 + x * 0.17
+        for noise in (0.18, 2.0):
+            original = grid.copy()
+            original[:, 18:21] += noise
+            audit = GeometryAudit()
+            validate_sections(
+                audit,
+                grid,
+                [(sh.LineString([(1.5, 12.5), (52.5, 12.5)]), 6)],
+                [section],
+                mask,
+                original=original,
+                blocked=~mask,
+            )
+            self.assertEqual(
+                audit.findings[0]["status"], "confirmed" if noise < 1 else "review"
+            )
+            np.testing.assert_equal(grid, 10 + x * 0.17)
+
     def test_refine_profile(self):
         from orion_roads import RoadProfile, resolve_section, validate_sections
 
@@ -181,6 +240,22 @@ class GeometryProfiles(unittest.TestCase):
             blocked=blocked,
         )
         np.testing.assert_equal(grid[12:], original[12:])
+
+    def test_shared_edge_budget(self):
+        from orion_roads import apply_corrections
+
+        ground = np.zeros((12, 12))
+        mask = np.ones_like(ground, bool)
+        original = ground.copy()
+        caps = {}
+        # Each rise is safe on its own but their combined edge exceeds 5%.
+        for cell in ((5, 5), (6, 5)):
+            apply_corrections(
+                ground, original, mask, 0.30, [], [], {cell: [0.14]}, caps
+            )
+        self.assertEqual(ground[5, 5], 0.14)
+        self.assertEqual(ground[6, 5], 0)
+        self.assertLessEqual(road_slopes(ground, mask)[2].max(), 0.05)
 
     def test_neighbour_rollback(self):
         from orion_roads import (
@@ -636,6 +711,26 @@ class GeometryBuildings(unittest.TestCase):
 
 
 class GeometryTrees(unittest.TestCase):
+    def test_connected_crown_on_bank(self):
+        z, x = np.indices((19, 19))
+        g = np.where(x > 9, 15.0, 0.0)
+        surface = 36.0 - 0.4 * abs(z - 9) - 0.5 * abs(x - 9)
+        for split, green in [(False, True), (True, True), (False, False)]:
+            blocked = ((x == 7) | (z == 7) | (z == 11)) & split
+            audit = GeometryAudit()
+            self.assertEqual(
+                list(
+                    audit.trees(
+                        [(9, 9)], g, surface, blocked, evidence_at=lambda a, b: [green]
+                    )
+                ),
+                [(9, 9)],
+            )
+            self.assertEqual(
+                audit.findings[0]["status"],
+                "confirmed" if green and not split else "review",
+            )
+
     def test_canopy_evidence(self):
         ground = np.zeros((16, 16))
         surface = ground.copy()
