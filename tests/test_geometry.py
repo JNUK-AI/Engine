@@ -61,6 +61,36 @@ class GeometryValidation(unittest.TestCase):
 
 
 class GeometrySections(unittest.TestCase):
+    def test_junction_caps(self):
+        from orion_roads import junction_ends, road_surface
+
+        node = (10, 10)
+        branch = sh.LineString([(10, 0), node])
+        through = sh.LineString([(0, 10), node, (20, 10)])
+        left, right = [sh.LineString([end, node]) for end in ((0, 10), (20, 10))]
+        for line in (branch, branch.reverse(), sh.LineString([(8, 0), node])):
+            for roads in ([(through, 4)], [(left, 4), (right, 4)]):
+                ends = junction_ends([(line, 6), *roads])
+                self.assertEqual(ends, [{node}, *[set() for _ in roads]])
+                surface = road_surface(line, 6, ends[0]) | through.buffer(2)
+                self.assertFalse(surface.contains(sh.Point(10, 12.5)))
+                self.assertTrue(surface.contains(sh.Point(10, 7)))
+                self.assertTrue(surface.contains(sh.Point(10, -2)))
+
+        # A bend, a geometric crossing without a shared vertex and a
+        # shallow join cannot guarantee support across the full branch.
+        for other in (
+            left,
+            sh.LineString([(0, 10), (20, 10)]),
+            sh.LineString([(8, 0), node, (12, 20)]),
+        ):
+            self.assertFalse(junction_ends([(branch, 6), (other, 4)])[0])
+        self.assertFalse(junction_ends([(branch, 4), (through, 6)])[0])
+        continuation = sh.LineString([node, (11, 20)])
+        self.assertFalse(
+            junction_ends([(branch, 6), (through, 4), (continuation, 6)])[0]
+        )
+
     def test_crossing_approach_ends(self):
         from orion_roads import crossing_ends, road_surface
 

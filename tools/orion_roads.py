@@ -75,8 +75,69 @@ def crossing_ends(roads, spans):
     )
 
 
+def junction_ends(roads):
+    """Return flat ends per ground road where the whole cut lies in a through road.
+
+    Index exact shared vertices, including interior vertices and split ways.
+    A geometric crossing on another level supplies no connecting arms.
+    """
+    roads = list(roads)
+    arms = {}
+    for index, (line, width) in enumerate(roads):
+        points = list(line.coords)
+        for a, b in zip(points, points[1:]):
+            if a == b:
+                continue
+            for node, neighbour in ((a, b), (b, a)):
+                delta = np.subtract(neighbour, node)
+                length = np.linalg.norm(delta)
+                arms.setdefault(node, []).append((index, delta / length, length, width))
+
+    ends = [set() for _ in roads]
+    for index, (line, width) in enumerate(roads):
+        if line.is_closed:
+            continue
+        for end, adjacent in ((0, 1), (-1, -2)):
+            node = line.coords[end]
+            incident = arms.get(node, ())
+            if len(incident) < 3:
+                continue
+            tangent = np.subtract(line.coords[adjacent], node)
+            length = np.linalg.norm(tangent)
+            if not length:
+                continue
+            tangent /= length
+            normal = tangent[::-1] * [-1, 1]
+            # A forward continuation means this may be a split through
+            # road. Retain its join even if a narrower street crosses it.
+            if any(
+                direction @ tangent < -abs(direction @ normal)
+                for owner, direction, _, _ in incident
+                if owner != index
+            ):
+                continue
+            sides = set()
+            for owner, direction, reach, other_width in incident:
+                if owner == index or other_width >= width:
+                    continue
+                # Project each half of the proposed flat end onto the arm.
+                # Its outer corner must fall within the arm's length and
+                # half-width. Prefer transverse arms over continuations.
+                across = direction @ normal
+                along = abs(direction @ tangent)
+                if (
+                    abs(across) > along
+                    and width * abs(across) / 2 <= reach
+                    and width * along <= other_width
+                ):
+                    sides.add(np.sign(across))
+            if len(sides) == 2:
+                ends[index].add(node)
+    return ends
+
+
 def road_surface(line, width, ends):
-    """Stop asphalt at crossing decks without clipping ordinary junctions."""
+    """Stop asphalt at supported junctions and decks. Round the remaining ends."""
     joined = [line.coords[i] in ends for i in (0, -1)]
     if not any(joined):
         return line.buffer(width / 2)

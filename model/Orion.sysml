@@ -518,7 +518,9 @@ package OrionDesign {
         doc /* Respect explicit lane widths and report conflicting dimensions.
                Infer missing shared deck and approach widths from connectivity and
                supplied profiles. End approach surfaces at decks over crossing
-               roads. */
+               roads. At a shared junction stop a wider side road at the
+               through centreline when opposing arms cover its full end.
+               Preserve round ends at unconnected roads and unsupported joins. */
     }
 
     requirement <R37> geometryProfiles {
@@ -717,7 +719,7 @@ package OrionDesign {
     verification def GeometrySections {
         subject sut : Orion;
         doc /* Check mapped widths, shared approaches and asphalt extents at
-               crossings. */
+               crossings, split through roads, bends and dead ends. */
         objective { verify geometrySections; }
     }
     verification def GeometryProfiles {
