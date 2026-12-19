@@ -147,6 +147,7 @@ Wrap an import in `with GeometryAudit(path) as audit` from [engine_validation](t
 
 | Requirements | Where to look |
 |---|---|
+| R35 | [Finite deck support for walkers and tyres](include/engine/Navigation.h) and [approach and joint tests](tests/CoreTests.cpp) |
 | R34 | [Geometry validation](tools/engine_validation.py) and [repair and rejection tests](tests/test_geometry.py) |
 | R33 | [Offline feature preparation](#offline-feature-preparation) and [synthetic feature tests](tests/test_features.py) |
 | R32 | [Offline terrain preparation](tools/engine_geography.py) and [synthetic survey tests](tests/test_terrain.py) |

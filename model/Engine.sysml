@@ -499,6 +499,13 @@ package EngineDesign {
                Repair shall restore baseline performance. */
     }
 
+    requirement <R35> deckSupport {
+        subject system : Engine;
+        doc /* For walkers and tyres, interpolate finite deck elevations only
+               between end planes and inside the supplied edge clearance.
+               Support the outside wedge of consecutive spans meeting at
+               one elevation. Reject unreachable levels and open gaps. */
+    }
     requirement <R34> geometryValidation {
         subject system : Engine;
         doc /* During offline preparation for playback, measure metre road
@@ -612,6 +619,7 @@ package EngineDesign {
     assert satisfy vehicleMotion by player;
     assert satisfy fourWheelDynamics by player;
     assert satisfy vehicleImpact by player;
+    assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
     assert satisfy featureImport by player;
     assert satisfy terrainImport by player;
@@ -627,6 +635,11 @@ package EngineDesign {
     assert satisfy interaction by editor;
     assert satisfy standalone by player;
 
+    verification def DeckSupport {
+        subject sut : Engine;
+        doc /* Probe both approaches, bends, separated levels and disconnected spans. */
+        objective { verify deckSupport; }
+    }
     verification def GeometryValidation {
         subject sut : Engine;
         doc /* Check overlapping caps, wall conflicts, width limits, bank corrections, crossing levels, deck joins, grade preservation, protected edges, automatic repair, review locations, rejection and

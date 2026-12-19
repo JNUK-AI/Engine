@@ -1266,6 +1266,33 @@ TEST(PayloadMotion, MotionRelease)
     EXPECT_FALSE(mesh.release()->empty());
 }
 
+/// @brief Reject invisible deck extensions in either direction.
+/// @details Probe a sloped deck, both end planes, lateral clearance and a lower road.
+TEST(DeckSupport, FiniteSurface)
+{
+    std::array spans { DeckSpan { { 0, 0 }, { 6, 8 }, 8, 10, 6 } };
+    EXPECT_FALSE(deckSupport(spans, { -.3f, -.4f }, 8, 1, .2f));
+    EXPECT_FALSE(deckSupport(spans, { 6.3f, 8.4f }, 10, 1, .2f));
+    EXPECT_FALSE(deckSupport(spans, { 3, 4 }, 3, 1, .2f));
+    EXPECT_FALSE(deckSupport(spans, { 5.32f, 2.26f }, 9, 1, .2f));
+    EXPECT_EQ(deckSupport(spans, { 0, 0 }, 8, 1, .2f), 8);
+    EXPECT_EQ(deckSupport(spans, { 3, 4 }, 9, 1, .2f), 9);
+    EXPECT_EQ(deckSupport(spans, { 6, 8 }, 10, 1, .2f), 10);
+}
+
+/// @brief Support only connected deck joints.
+/// @details Check the outside of a bend, then separate the spans vertically and horizontally.
+TEST(DeckSupport, SharedBend)
+{
+    std::array spans { DeckSpan { { 0, 0 }, { 5, 0 }, 4, 5, 4 }, DeckSpan { { 5, 0 }, { 5, 6 }, 5, 6, 4 } };
+    EXPECT_EQ(deckSupport(spans, { 5.5f, -.5f }, 5, 1, 0), 5);
+    spans[1].startHeight = 6;
+    EXPECT_FALSE(deckSupport(spans, { 5.5f, -.5f }, 5, 1, 0));
+    spans[1].startHeight = 5;
+    spans[1].a.y = .5f;
+    EXPECT_FALSE(deckSupport(spans, { 5.5f, -.5f }, 5, 1, 0));
+}
+
 /// @brief Sweep through walls and posts and resolve the remaining motion.
 /// @details Test high-speed contact, tangent travel, escape, corner constraints
 /// and gaps above and below a walker.

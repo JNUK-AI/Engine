@@ -5,6 +5,41 @@
 #include <stdexcept>
 
 namespace Engine {
+std::optional<float> deckSupport(std::span<const DeckSpan> spans, glm::vec2 position, float current, float tolerance, float inset)
+{
+    std::optional<float> result;
+    float nearest = std::numeric_limits<float>::infinity();
+    for (size_t i = 0; i < spans.size(); ++i) {
+        const DeckSpan& span = spans[i];
+        glm::vec2 axis = span.b - span.a;
+        float lengthSquared = glm::dot(axis, axis);
+        float along = glm::dot(position - span.a, axis);
+        if (lengthSquared <= 0 || along < 0)
+            continue;
+        float radius = span.width * .5f - inset;
+        if (along > lengthSquared) {
+            // A rounded cap would lift tyres before reaching the deck.
+            // Only fill the wedge between two adjoining end planes.
+            if (i + 1 == spans.size())
+                continue;
+            const DeckSpan& next = spans[i + 1];
+            if (next.a != span.b || next.startHeight != span.endHeight || glm::dot(position - next.a, next.b - next.a) >= 0)
+                continue;
+            radius = std::min(radius, next.width * .5f - inset);
+            along = lengthSquared;
+        }
+        float t = along / lengthSquared;
+        glm::vec2 offset = position - (span.a + t * axis);
+        float squared = glm::dot(offset, offset);
+        float height = std::lerp(span.startHeight, span.endHeight, t);
+        if (radius > 0 && squared < nearest && squared < radius * radius && std::abs(current - height) < tolerance) {
+            nearest = squared;
+            result = height;
+        }
+    }
+    return result;
+}
+
 glm::vec2 VehicleMotion::advance(float& yaw, float throttle, float turn, bool brake, float grip, float grade)
 {
     constexpr float dt = float(Step::seconds);

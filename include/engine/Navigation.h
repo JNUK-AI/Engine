@@ -35,6 +35,28 @@ struct WalkerShape {
     float clearance; ///< Required free height under a descending lift.
 };
 
+/// @brief Describe a finite sloping deck with flat ends.
+/// @details Endpoints are in world XZ metres, elevations are Y metres.
+struct DeckSpan {
+    glm::vec2 a; ///< Start of the centreline.
+    glm::vec2 b; ///< End of the centreline.
+    float startHeight; ///< Elevation at a.
+    float endHeight; ///< Elevation at b.
+    float width; ///< Full running width in metres.
+};
+
+/// @brief Find reachable support on an ordered set of deck spans.
+/// @details Use the nearest projected centreline inside the width and
+/// elevation limits. Consecutive spans sharing an endpoint and elevation
+/// support the outer corner of a bend. Ignore zero-length spans.
+/// @param spans Borrowed spans in traversal order for this query.
+/// @param position Probe centre in world XZ metres.
+/// @param current Previous support elevation in metres.
+/// @param tolerance Exclusive vertical reach in metres.
+/// @param inset Required clearance from either side in metres.
+/// @return Deck elevation in metres, or no value outside reachable decks.
+std::optional<float> deckSupport(std::span<const DeckSpan> spans, glm::vec2 position, float current, float tolerance, float inset);
+
 /// @brief Represent a vertical barrier with rounded ends.
 /// @details Endpoints share world XZ metres. Equal endpoints define a post.
 struct WalkerBarrier {
