@@ -530,7 +530,11 @@ package OrionDesign {
                survey grades and distinguish corroboration from repair.
                Fit neighbouring constraints together within the same 20 cm
                movement budget. Confirm noisy inclines only with a sustained
-               matching survey trend. */
+               matching survey trend. Where both surfaces exceed the limit
+               throughout a run of at least three stations, allow up to
+               40 cm of accumulated rise disagreement and require consistent
+               direction and comparable slopes. Wider fits must share the
+               original movement and incidental grade limits. */
     }
 
     requirement <R38> geometryGrades {
@@ -718,7 +722,8 @@ package OrionDesign {
     }
     verification def GeometryProfiles {
         subject sut : Orion;
-        doc /* Check coupled corrections, protected hills and noisy grades. */
+        doc /* Check coupled corrections, wider road support, protected hills,
+               noisy grades and accumulated drift on climbs and descents. */
         objective { verify geometryProfiles; }
     }
     verification def GeometryGrades {

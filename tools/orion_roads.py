@@ -380,7 +380,7 @@ def edge_allowance(ground, region, original, limit, caps):
     return x, z, bounds
 
 
-def residual_targets(stretches, measured, original, free):
+def residual_targets(stretches, measured, original, free, focus):
     """Select attainable bends and banks without targeting the longitudinal grade."""
     goals = []
     for s, values in zip(stretches, measured):
@@ -388,7 +388,7 @@ def residual_targets(stretches, measured, original, free):
             continue
         survey = s.measure(original)
         for metric, k in np.argwhere(abs(values) > s.limits + 1e-6):
-            if metric == 0:
+            if metric == 0 or (focus and metric not in focus):
                 continue
             value = values[metric, k]
             bound = s.limits[metric, 0]
@@ -424,11 +424,12 @@ def residual_targets(stretches, measured, original, free):
     return goals
 
 
-def neighbouring_limits(stretches, measured, region, cells):
+def neighbouring_limits(stretches, measured, region, cells, baseline, focus):
     """Protect overlapping roads and limit incidental changes in grade."""
     guards = []
+    grade_budget = 0.024 if focus else 0.023
     # Track other measurements sharing any sample of the correction.
-    for s, values in zip(stretches, measured):
+    for s, values, base in zip(stretches, measured, baseline):
         x, z = np.floor(s.points).astype(int).T
         near = region[z.clip(0, len(region) - 1), x.clip(0, region.shape[1] - 1)].any(
             axis=0
@@ -450,8 +451,8 @@ def neighbouring_limits(stretches, measured, region, cells):
             if metric == 0:
                 guards.append(
                     (
-                        0,
-                        0.006 if abs(value) >= s.limits[0, 0] else 0.023,
+                        value - base[0, k],
+                        0.006 if abs(base[0, k]) >= s.limits[0, 0] else grade_budget,
                         weights,
                         weights,
                         square,
@@ -462,17 +463,32 @@ def neighbouring_limits(stretches, measured, region, cells):
 
 
 def retry_profiles(
-    stretches, measured, ground, original, free, prior, mask, limit, caps
+    stretches,
+    measured,
+    ground,
+    original,
+    free,
+    prior,
+    mask,
+    limit,
+    caps,
+    baseline,
+    focus,
 ):
     """Alternate profile and edge projections, then let the rounded checks decide."""
-    goals = residual_targets(stretches, measured, original, free)
+    goals = residual_targets(stretches, measured, original, free, focus)
     if not goals:
         return {}
     cells = {p for _, _, _, response, _ in goals for p in response}
+    # For residuals let a second ring of road samples absorb edge constraints.
+    if focus:
+        cells = set(spread(dict.fromkeys(cells, 1), free))
     region = np.zeros_like(mask)
     for z, x in cells:
         region[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = True
-    constraints = goals + neighbouring_limits(stretches, measured, region, cells)
+    constraints = goals + neighbouring_limits(
+        stretches, measured, region, cells, baseline, focus
+    )
     # The compact edge stencil needs a full neighbourhood. Clamped boundary
     # cells are still checked by apply_corrections before accepting changes.
     region &= mask
@@ -490,7 +506,12 @@ def retry_profiles(
     moves = {}
     # Start with smooth corrections, then project directly onto each
     # constraint to resolve conflicts where the smoothing kernels overlap.
-    for step in range(48):
+    # The final check always uses the original edge limits on stored samples.
+    # A rounded corner has 2.5 mm increments. Recover one increment
+    # for a three-station bend and two for a two-point crossfall.
+    reserve = 0.0025 * len(focus)
+    edge_bounds = np.tile(allowance + reserve, 4)
+    for step in range(120 if focus else 48):
         for value, bound, weights, response, gain in constraints:
             score = value + sum(w * moves.get(p, 0) for p, w in weights.items())
             excess = score - max(-bound, min(score, bound))
@@ -506,7 +527,7 @@ def retry_profiles(
                 )
         for i in active:
             values[i] = ground[points[i]] + moves.get(points[i], 0)
-        project_edges(values, edges, lower, upper, np.tile(allowance, 4), 4)
+        project_edges(values, edges, lower, upper, edge_bounds, 4)
         for i in active:
             moves[points[i]] = values[i] - ground[points[i]]
     return {p: [d] for p, d in moves.items() if abs(d) > 0.0001}
@@ -544,10 +565,27 @@ def validate_sections(
             measured = apply_corrections(
                 ground, original, mask, limit, stretches, initial, proposals, caps
             )
-        retry = retry_profiles(
-            stretches, measured, ground, original, free, prior, mask, limit, caps
-        )
-        if retry:
+        baseline = measured
+        # Fit jointly first, then separate bends from competing shoulder targets.
+        # All passes share the same sample, edge and grade budgets.
+        for focus in ((), (1,), (2, 3)):
+            retry = retry_profiles(
+                stretches,
+                measured,
+                ground,
+                original,
+                free,
+                prior,
+                mask,
+                limit,
+                caps,
+                baseline,
+                focus,
+            )
+            if not retry:
+                continue
+            for p in retry:
+                prior.setdefault(p, ground[p])
             measured = apply_corrections(
                 ground,
                 original,
@@ -557,7 +595,7 @@ def validate_sections(
                 measured,
                 retry,
                 caps,
-                protect_grade=True,
+                grade_baseline=baseline,
             )
     for s, old, new in zip(stretches, initial, measured):
         for metric, issue in enumerate(("grade", "curvature", "crossfall")):
@@ -605,10 +643,31 @@ def supported_grade(stretch, values, original, blocked):
     """Require sustained matching slopes at every excessive station."""
     surveyed = stretch.measure(original)[0]
     limit = stretch.limits[0, 0]
-    for k in np.flatnonzero(abs(values[0]) > limit + 1e-6):
+    excessive = np.flatnonzero(abs(values[0]) > limit + 1e-6)
+    supported_runs = set()
+    for run in np.split(excessive, np.flatnonzero(np.diff(excessive) > 1) + 1):
+        if len(run) < 3:
+            continue
+        # Compare accumulated rise between station centres by trapezoidal
+        # integration. Each end can differ by the 20 cm fitting budget.
+        sign = np.sign(values[0, run[0]])
+        fitted = values[0, run] * sign
+        survey = surveyed[run] * sign
+        error = fitted - survey
+        drift = np.cumsum((error[1:] + error[:-1]) * stretch.step / 2)
+        if (
+            np.all(survey >= limit)
+            and np.all(fitted >= limit)
+            and np.all(abs(error) <= survey / 3)
+            and np.ptp(np.r_[0, drift]) <= 0.40
+        ):
+            supported_runs.update(run)
+    for k in excessive:
         x, z = np.floor(stretch.points[k, 1]).astype(int)
         if blocked[z, x]:
             return False
+        if k in supported_runs:
+            continue
         same = np.sign(values[0, k])
         nearby = slice(max(0, k - 2), k + 3)
         measured = surveyed[nearby] * same
@@ -655,7 +714,7 @@ def apply_corrections(
     proposals,
     caps=None,
     *,
-    protect_grade=False
+    grade_baseline=None
 ):
     """Roll back edits that introduce or worsen a violation on any overlapping way."""
     if caps is None:
@@ -674,7 +733,7 @@ def apply_corrections(
         revert = set()
         for i, j in zip(x[bad], z[bad]):
             revert.update((j + dz, i + dx) for dz in (-1, 0, 1) for dx in (-1, 0, 1))
-        for s, old, new in zip(stretches, initial, measured):
+        for index, (s, old, new) in enumerate(zip(stretches, initial, measured)):
             worse = abs(new) > np.maximum(abs(old), s.limits) + 1e-6
             # On an existing steep climb allow a return toward the surveyed
             # gradient, without overshooting it or creating a fresh excess.
@@ -684,10 +743,11 @@ def apply_corrections(
                     (abs(old[0]) > s.limits[0, 0] + 1e-6)
                     & ((raw - new[0]) * (new[0] - old[0]) >= 0)
                 )
-            if protect_grade:
+            if grade_baseline is not None:
+                reference = grade_baseline[index][0]
                 # Allow for rounding after the solver’s grade constraints.
-                tolerance = np.where(abs(old[0]) >= s.limits[0, 0], 0.01, 0.025)
-                worse[0] |= abs(new[0] - old[0]) > tolerance
+                tolerance = np.where(abs(reference) >= s.limits[0, 0], 0.01, 0.025)
+                worse[0] |= abs(new[0] - reference) > tolerance
             for metric, k in np.argwhere(worse):
                 revert.update(s.weights(metric, k, ground.shape))
         affected = revert.intersection(proposals)

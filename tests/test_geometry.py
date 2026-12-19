@@ -116,6 +116,66 @@ class GeometrySections(unittest.TestCase):
 
 
 class GeometryProfiles(unittest.TestCase):
+    def test_sustained_excess(self):
+        from orion_roads import RoadProfile, resolve_section, validate_sections
+
+        z, x = np.indices((25, 55))
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.18, 0.10, 0.015), {}, "slope"
+        )
+        mask = abs(z - 12) <= 3
+        for direction in (-1, 1):
+            for length, trend, status in (
+                (12, 0.27, "confirmed"),
+                (9, 0.27, "review"),
+                (24, 0.27, "review"),
+                (12, -0.27, "review"),
+                (12, 0.16, "review"),
+            ):
+                with self.subTest(direction=direction, length=length, trend=trend):
+                    grid = 10 + direction * x * 0.21
+                    line = sh.LineString([(1.5, 12.5), (1.5 + length, 12.5)])
+                    audit = GeometryAudit()
+                    validate_sections(
+                        audit,
+                        grid,
+                        [(line, 6)],
+                        [section],
+                        mask,
+                        original=10 + direction * x * trend,
+                        blocked=~mask,
+                    )
+                    self.assertEqual(audit.findings[0]["status"], status)
+                    np.testing.assert_equal(grid, 10 + direction * x * 0.21)
+
+    def test_wider_support(self):
+        from orion_roads import RoadProfile, resolve_section, validate_sections
+
+        z, x = np.indices((25, 55))
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.15, 0.10, 0.015), {}, "ridge"
+        )
+        line = sh.LineString([(1.5, 12.5), (52.5, 12.5)])
+        mask = abs(z - 12) <= 3
+        slope = 10 + 0.08 * x
+        ridge = slope + 0.5 * ((x >= 17) & (x < 22) & (z >= 12) & mask)
+        for locked in (False, True):
+            grid = ridge.copy()
+            audit = GeometryAudit()
+            validate_sections(
+                audit,
+                grid,
+                [(line, 6)],
+                [section],
+                mask,
+                original=slope,
+                blocked=~mask | locked,
+            )
+            bend = next(f for f in audit.findings if f["issue"] == "road.curvature")
+            self.assertEqual(bend["status"], "review" if locked else "repaired")
+            self.assertLessEqual(abs(grid - ridge).max(), 0.20001)
+            np.testing.assert_equal(grid[~mask | locked], ridge[~mask | locked])
+
     def test_localised_bank(self):
         from orion_roads import RoadProfile, resolve_section, validate_sections
 
@@ -240,6 +300,42 @@ class GeometryProfiles(unittest.TestCase):
             blocked=blocked,
         )
         np.testing.assert_equal(grid[12:], original[12:])
+
+    def test_shared_grade_budget(self):
+        from orion_roads import (
+            RoadProfile,
+            apply_corrections,
+            resolve_section,
+            sample_stretches,
+        )
+
+        z, x = np.indices((21, 40))
+        ground = x * 0.2
+        mask = abs(z - 10) <= 3
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.15, 0.10, 0.02), {}, "climb"
+        )
+        line = sh.LineString([(2.5, 10.5), (8.5, 10.5)])
+        stretches = list(sample_stretches([(line, 6)], [section], mask))
+        baseline = [stretches[0].measure(ground)]
+        measured = baseline
+        original = ground.copy()
+        caps = {}
+        # A small reduction in slope is safe once, but not twice.
+        for _ in range(2):
+            proposals = {(j, i): [-0.04] for j in range(9, 12) for i in range(7, 10)}
+            measured = apply_corrections(
+                ground,
+                original,
+                mask,
+                0.30,
+                stretches,
+                measured,
+                proposals,
+                caps,
+                grade_baseline=baseline,
+            )
+            np.testing.assert_allclose(measured[0][0], 0.2 - 0.04 / 6)
 
     def test_shared_edge_budget(self):
         from orion_roads import apply_corrections
