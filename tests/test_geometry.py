@@ -21,6 +21,33 @@ from engine_buildings import RouteClearance
 
 
 class GeometryTests(unittest.TestCase):
+    def test_protected_review_count(self):
+        grid = np.indices((15, 20))[1] * 0.36
+        blocked = np.zeros_like(grid, bool)
+        blocked[4, 4] = True
+        mask = np.zeros_like(blocked)
+        mask[5, 3:8] = True
+        audit = GeometryAudit()
+        audit.grade(grid, [], blocked, mask)
+        self.assertEqual(audit.findings[0]["cells"], 5)
+        self.assertEqual(audit.findings[0]["touching_protected"], 3)
+
+    def test_banks_beside_climbing_road(self):
+        z, x = np.indices((31, 60))
+        mask = abs(z - 15) <= 3
+        line = sh.LineString([(0, 15.5), (60, 15.5)])
+        for sign in (-1, 1):
+            profile = 40 + sign * x * 0.12
+            original = profile + sign * (z >= 18) * 7
+            blocked = z >= 20
+            grid = original.copy()
+            audit = GeometryAudit()
+            audit.grade(grid, [(line, 7)], blocked, mask)
+            np.testing.assert_allclose(grid[18, 4:-4], profile[18, 4:-4], atol=0.15)
+            np.testing.assert_array_equal(grid[blocked], original[blocked])
+            np.testing.assert_allclose(grid[15], profile[15], atol=0.01)
+            self.assertEqual(audit.metrics["newly_steep"], 0)
+
     def test_confirmed_footbridge_steps(self):
         ground = np.zeros((20, 20))
         surface = ground + 8

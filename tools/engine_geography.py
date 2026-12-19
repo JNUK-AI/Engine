@@ -132,7 +132,10 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=N
                 influence[cells] = np.maximum(influence[cells], fade)
 
     active = weights > 0
-    delta = total[active] / weights[active] - ground[active]
+    # Reuse the accumulator for the blended centreline profile.
+    total[active] /= weights[active]
+    total[~active] = np.nan
+    delta = total[active] - ground[active]
     # Leave ordinary camber intact, retaining at most 8 cm of a large outlier.
     # A cliff or separate level is poor evidence for reshaping terrain.
     confidence = np.clip((5 - np.abs(delta)) / 1.5, 0, 1)
@@ -144,8 +147,8 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=N
 
     # Do not grant additional movement to uncertain or separate levels.
     active[active] = confidence == 1
-    del total, weights, influence
-    return constrain_edges(ground, original, road_mask, active, limit)
+    del weights, influence
+    return constrain_edges(ground, original, road_mask, active, limit, total)
 
 
 def corners(ground, x, z):
@@ -214,7 +217,43 @@ def project_edges(values, edges, lower, upper, bounds, iterations):
         values[:] = np.clip(values + 0.65 * step / count.clip(1), lower, upper)
 
 
-def constrain_edges(ground, original, mask, adjustable, limit):
+def supported_banks(original, profile, mask, cells):
+    """Find bank returns continuing off the road beside a supported profile."""
+    z, x = cells
+    residual = original[cells] - profile[cells]
+    # Only reconsider large discrepancies on the narrow strip of samples
+    # feeding the road triangles. NaNs mark protected or ungraded terrain.
+    candidates = np.flatnonzero((abs(residual) > 3.5) & (abs(residual) < 12))
+    result = np.zeros(len(x), bool)
+    if not len(candidates):
+        return result
+    a, b = z[candidates], x[candidates]
+    reference = profile[a, b]
+    direction = np.sign(residual[candidates])
+    support = np.zeros(len(a), int)
+    outside = np.zeros(len(a), int)
+    for dz in range(-5, 6):
+        for dx in range(-5, 6):
+            if dx * dx + dz * dz > 25 or (dx == 0 and dz == 0):
+                continue
+            i, j = a + dz, b + dx
+            valid = (i >= 0) & (i < mask.shape[0]) & (j >= 0) & (j < mask.shape[1])
+            i, j = i[valid], j[valid]
+            target = profile[i, j]
+            support[valid] += (
+                mask[i, j]
+                & (abs(original[i, j] - target) < 0.35)
+                & (abs(target - reference[valid]) < 0.60)
+            )
+            if max(abs(dx), abs(dz)) <= 2:
+                outside[valid] += ~mask[i, j] & (
+                    direction[valid] * (original[i, j] - reference[valid]) > 3.5
+                )
+    result[candidates] = (outside >= 2) & (support >= 5)
+    return result
+
+
+def constrain_edges(ground, original, mask, adjustable, limit, profile):
     """Refine only around residual steep road cells, then check the stored surface."""
     x, z, before = road_slopes(original, mask)
     _, _, after = road_slopes(ground, mask)
@@ -251,6 +290,8 @@ def constrain_edges(ground, original, mask, adjustable, limit):
     stable = steady_slope(original, cells[1], cells[0]) & (
         abs(surveyed - proposal) < 0.1
     )
+    banks = supported_banks(original, profile, mask, cells) & ~stable
+    proposal[banks] = profile[cells][banks]
     proposal[stable] = surveyed[stable]
     # Allow a partial or full reversal, with at most 40 cm of extra travel
     # on reliable samples. Fixed samples have identical lower and upper bounds.
@@ -266,7 +307,8 @@ def constrain_edges(ground, original, mask, adjustable, limit):
     safe = (raw <= limit) | (fitted <= limit)
     original_bound = np.where(safe, limit, raw)
     target = np.where(np.minimum(raw, fitted) > 0.8, original_bound, limit)
-    project_edges(values, edges, lower, upper, target, 50)
+    # Narrow junctions can need several passes along shared edges.
+    project_edges(values, edges, lower, upper, target, 200)
     # Where fixed banks conflict, prioritise keeping previously usable
     # edges and avoid making the initial profile's remaining cliffs worse.
     project_edges(values, edges, lower, upper, original_bound, 60)

@@ -60,6 +60,7 @@ class GeometryAudit:
             "before",
             "after",
             "newly_steep",
+            "touching_protected",
             "area_m2",
             "height_m",
             "gap_m",
@@ -309,6 +310,15 @@ class GeometryAudit:
             steep_after=int((after > limit).sum()),
             newly_steep=int(((before <= limit) & (after > limit)).sum()),
         )
+        # Each metre triangle pair depends on the surrounding 3 by 3 samples.
+        review = np.flatnonzero(after > limit)
+        touches = np.zeros(len(x), bool)
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                rows = (z[review] + dz).clip(0, ground.shape[0] - 1)
+                cols = (x[review] + dx).clip(0, ground.shape[1] - 1)
+                touches[review] |= blocked[rows, cols]
+        self.metrics["steep_touching_protected"] = int(touches.sum())
         for status, selection, values, action in (
             (
                 "repaired",
@@ -341,7 +351,14 @@ class GeometryAudit:
                     newly_steep=int(
                         ((before[indices] <= limit) & (after[indices] > limit)).sum()
                     ),
-                    action=action,
+                    action=(
+                        "Check the road width and protected terrain at the road edge."
+                        if touches[indices].any()
+                        else action
+                    ),
+                    touching_protected=(
+                        int(touches[indices].sum()) if status == "review" else None
+                    ),
                     cells=len(indices),
                     before=round(float(before[i]), 4),
                     after=round(float(after[i]), 4),
