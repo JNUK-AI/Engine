@@ -1,5 +1,5 @@
 #include "Shaders.h"
-#include <engine/Renderer.h>
+#include <orion/Renderer.h>
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace Engine {
+namespace Orion {
 namespace {
     /// @brief Detect native zero-to-one clip depth for this context.
     /// @details Available in OpenGL 4.5 or through ARB_clip_control.

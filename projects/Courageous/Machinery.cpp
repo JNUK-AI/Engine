@@ -41,7 +41,7 @@ static std::shared_ptr<const std::vector<float>> propulsionLoop()
     return samples;
 }
 
-Engine::AmbientLayer engineSound(Point eye)
+Orion::AmbientLayer engineSound(Point eye)
 {
     static const std::shared_ptr<const std::vector<float>> loop = propulsionLoop();
     float depth = std::clamp((eyes - eye.y) / -machineryFloor, 0.f, 1.f);

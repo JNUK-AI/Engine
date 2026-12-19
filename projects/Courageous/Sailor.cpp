@@ -291,7 +291,7 @@ namespace {
     }
 }
 
-Sailor Sailor::build(Engine::Registry& registry)
+Sailor Sailor::build(Orion::Registry& registry)
 {
     Geometry mesh;
     jumper(mesh);
@@ -326,7 +326,7 @@ Sailor Sailor::build(Engine::Registry& registry)
     mesh.append(shoe, { 0, sailor.figure.hip.y - sailor.figure.ankleHeight, 0 });
     mesh.publish(registry, "Deck shoe");
     auto uniform = [&](const char* key) {
-        Engine::Surface part = registry.surface(key);
+        Orion::Surface part = registry.surface(key);
         part.color = Point(1);
         part.roughness = .82f;
         return part;
@@ -342,7 +342,7 @@ Sailor Sailor::build(Engine::Registry& registry)
     return sailor;
 }
 
-void Sailor::begin(Engine::World& world, Engine::Id camera, bool pressed)
+void Sailor::begin(Orion::World& world, Orion::Id camera, bool pressed)
 {
     perspective.begin(world.at(camera).transform, pressed);
     start = world.at(camera).transform.position;
@@ -370,7 +370,7 @@ namespace {
     /// @param sole Contact in ship metres.
     /// @param support Nearby stair or null on an uninterrupted deck.
     /// @return Material struck by the shoe.
-    Footing footing(Point sole, const Engine::StairFlight* support)
+    Footing footing(Point sole, const Orion::StairFlight* support)
     {
         if (support && sole.y > std::min(support->start.y, support->end.y) + .001f
             && sole.y < std::max(support->start.y, support->end.y) - .001f)
@@ -378,7 +378,7 @@ namespace {
         if (std::abs(sole.y - mess) < .001f)
             return Footing::Wood;
         if (std::abs(sole.y - flight) < .001f) {
-            for (const Engine::Lift& lift : aircraftLifts) {
+            for (const Orion::Lift& lift : aircraftLifts) {
                 if (lift.contains(sole))
                     return Footing::Plate;
             }
@@ -448,11 +448,11 @@ namespace {
     }
 }
 
-void Sailor::update(Engine::World& world, Engine::Id camera, const Passage& path, double time)
+void Sailor::update(Orion::World& world, Orion::Id camera, const Passage& path, double time)
 {
-    Engine::Transform& view = world.at(camera).transform;
+    Orion::Transform& view = world.at(camera).transform;
     Point delta = view.position - start;
-    const Engine::StairFlight* support = nullptr;
+    const Orion::StairFlight* support = nullptr;
     for (const Stairs& stair : stairs) {
         if (stair.route.supports(view.position - Point(0, eyes, 0), 2 * figure.stepLength)) {
             support = &stair.route;
@@ -467,7 +467,7 @@ void Sailor::update(Engine::World& world, Engine::Id camera, const Passage& path
         world.sounds.push_back({ time, footstep(footing(*figure.footfall, support), steps++) });
     if (!perspective.following())
         return;
-    Point back = Engine::FollowCamera::backward(view);
+    Point back = Orion::FollowCamera::backward(view);
     // A moving lift locks walking, but the camera can still travel inside its outline.
     int platform = -1;
     for (int i : { 0, 1 }) {

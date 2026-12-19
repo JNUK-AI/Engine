@@ -60,11 +60,11 @@ Shadow submissions fell 78.05%, exceeding the 75% target. The repeat median was 
 
 All 92 checks passed in [headless dev](../build/shadow-profile.dIGyfG/headless.xml), [Courageous release](../build/shadow-profile.dIGyfG/release.xml) and [Clang sanitizer](../build/shadow-profile.dIGyfG/sanitize.xml) builds. ASan, LSan and UBSan ran outside the tracer with the Gallium preload. All [12 raster cases](../build/shadow-profile.dIGyfG/gl33.xml) passed with Mesa limited to OpenGL 3.3 and GLSL 330. With desktop hosts disabled, the [23 demo checks](../build/shadow-profile.dIGyfG/no-hosts.xml) passed without the graphics benchmark. The Courageous player smoke test, source checks, format check and Doxygen build passed.
 
-## Engine and demonstration coverage
+## Orion and demonstration coverage
 
-The [trace check](../cmake/Trace.cmake) initially reported an unassigned `DeckWalk` suite when the ship requirement was removed. All 18 remaining requirements now map to independent Engine suites. With a temporary copy of the model, assigning `DeckWalk` to R08 failed both [Engine traceability](../build/demo-separation/collision-engine.log) and [demo isolation](../build/demo-separation/collision-demo.log). Removing the R08 allocation also [failed traceability](../build/demo-separation/orphan.log).
+The [trace check](../cmake/Trace.cmake) initially reported an unassigned `DeckWalk` suite when the ship requirement was removed. All 18 remaining requirements now map to independent Orion suites. With a temporary copy of the model, assigning `DeckWalk` to R08 failed both [Orion traceability](../build/demo-separation/collision-engine.log) and [demo isolation](../build/demo-separation/collision-demo.log). Removing the R08 allocation also [failed traceability](../build/demo-separation/orphan.log).
 
-A fresh dev build with `-DENGINE_BUILD_DEMO_TESTS=OFF` compiled no Courageous sources and [passed 67 checks](../build/demo-separation/only.xml). The same [67 Engine checks](../build/demo-separation/engine.xml) passed with `ctest --preset headless -LE demo`. The [demo run](../build/demo-separation/demo.xml) passed all 22 [walkthrough cases](../projects/Courageous/CourageousTests.cpp) and `Demo.SuiteIsolation`.
+A fresh dev build with `-DORION_BUILD_DEMO_TESTS=OFF` compiled no Courageous sources and [passed 67 checks](../build/demo-separation/only.xml). The same [67 Orion checks](../build/demo-separation/engine.xml) passed with `ctest --preset headless -LE demo`. The [demo run](../build/demo-separation/demo.xml) passed all 22 [walkthrough cases](../projects/Courageous/CourageousTests.cpp) and `Demo.SuiteIsolation`.
 
 All 90 checks passed in [headless dev](../build/demo-separation/headless.xml), [Courageous release](../build/demo-separation/release.xml) and [Clang sanitizer](../build/demo-separation/sanitize.xml) runs. The player smoke test, format check and Doxygen build passed. Rendering used Mesa llvmpipe. No physical GPU was available. ASan, LSan and UBSan ran outside the process tracer with the Gallium preload.
 
@@ -110,7 +110,7 @@ All 20 DeckWalk cases passed in the original combined test executable. All 80 ch
 
 ## Ship lettering
 
-The [DeckWalk test](../projects/Courageous/CourageousTests.cpp) initially measured no horizontal change between successive samples on the C in COURAGEOUS and the A in AFT. The new [letter outlines](../include/engine/Lettering.h) passed the curve and slope checks. Two depth probes initially hit pipes 13.3 cm ahead of the nameplate and now hit the lettering surface first. A separate [geometry check](../build/lettering-audit.log) found no gaps or overlaps in 9,350 horizontal slices through all 115 boards. Captures show the [nameplate](../build/courageous/views/type-final-name.png), [direction arrows](../build/courageous/views/type-final-bow.png) and [walking view of a berth](../build/courageous/views/berth-letters-play.png).
+The [DeckWalk test](../projects/Courageous/CourageousTests.cpp) initially measured no horizontal change between successive samples on the C in COURAGEOUS and the A in AFT. The new [letter outlines](../include/orion/Lettering.h) passed the curve and slope checks. Two depth probes initially hit pipes 13.3 cm ahead of the nameplate and now hit the lettering surface first. A separate [geometry check](../build/lettering-audit.log) found no gaps or overlaps in 9,350 horizontal slices through all 115 boards. Captures show the [nameplate](../build/courageous/views/type-final-name.png), [direction arrows](../build/courageous/views/type-final-bow.png) and [walking view of a berth](../build/courageous/views/berth-letters-play.png).
 
 All 19 DeckWalk cases passed in the original combined test executable. All 79 checks passed with [`ctest --preset headless`](../build/courageous-lettering-headless.xml), [`ctest --test-dir build/courageous`](../build/courageous-lettering-release.xml) and [`ctest --preset sanitize`](../build/courageous-lettering-san.xml). Graphics used Mesa llvmpipe. The ASan, LSan and UBSan run used the Gallium preload outside the sandbox tracer. The Courageous player smoke test and `cmake --build --preset dev --target check-format api` passed. No physical GPU run was made.
 
@@ -148,9 +148,9 @@ A separate diagnostic rendered 142 views at 640 × 360 with normal and reversed 
 
 After adding camera capture to the player and editor, [67 dev checks passed](../build/mouse-headless.xml) with `ctest --preset headless` on Mesa llvmpipe. This includes three new checks across DeckWalk and R18. The SDL test supplied focus and motion events to a hidden window and checked relative mode and camera rotation. The Courageous hosts rebuilt, the player smoke run passed and the dev format and API checks passed. This run did not exercise a physical pointer or desktop compositor. The sanitizer results below predate automatic capture.
 
-## HMS Courageous and Engine controls
+## HMS Courageous and Orion controls
 
-The [carrier project](../projects/Courageous/README.md) added nine [DeckWalk](../projects/Courageous/CourageousTests.cpp) cases and four Engine regressions. All three runs below passed 61 executable cases and three design checks without skips. They used SDL offscreen and Mesa llvmpipe. No physical GPU or interactive desktop input run was made for these changes.
+The [carrier project](../projects/Courageous/README.md) added nine [DeckWalk](../projects/Courageous/CourageousTests.cpp) cases and four Orion regressions. All three runs below passed 61 executable cases and three design checks without skips. They used SDL offscreen and Mesa llvmpipe. No physical GPU or interactive desktop input run was made for these changes.
 
 | Build | Local JUnit record |
 |---|---|
@@ -160,7 +160,7 @@ The [carrier project](../projects/Courageous/README.md) added nine [DeckWalk](..
 
 The first sanitizer attempt stopped during test discovery under the sandbox tracer. The recorded rerun used the Gallium preload described below outside that tracer. Format and Doxygen checks passed. The extended player also presented three frames of the carrier project. A separate hidden editor session stepped the camera down the port stairs and returned PNG captures. Tests measure the mesh dimensions against the chosen model inputs. Historical accuracy depends on the sources listed in the project guide.
 
-To repeat the extended release check, build the full preset from the Engine root.
+To repeat the extended release check, build the full preset from the Orion root.
 
 ```sh
 cmake --preset courageous
@@ -234,7 +234,7 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 
 [Core tests](../tests/CoreTests.cpp), [data tests](../tests/DataTests.cpp), [graphics tests](../tests/GraphicsTests.cpp), [process tests](../tests/HostTests.cpp), [model tests](../tests/ControlTests.cpp) and [stdio integration](../tests/Mcp.cmake) are the executable specifications.
 
-The [trace check](../cmake/Trace.cmake) ignores comments and checks the one-to-one mapping between Engine requirements, allocations, verification objectives and active Engine GoogleTest suites. It also checks the declared quantity types, unit references, history bounds and clock limits against the assumptions exercised above. Changing those assumptions requires reviewing both the declarations and the corresponding behavioural tests. The check is specific to this model's textual conventions.
+The [trace check](../cmake/Trace.cmake) ignores comments and checks the one-to-one mapping between Orion requirements, allocations, verification objectives and active Orion GoogleTest suites. It also checks the declared quantity types, unit references, history bounds and clock limits against the assumptions exercised above. Changing those assumptions requires reviewing both the declarations and the corresponding behavioural tests. The check is specific to this model's textual conventions.
 
 ## Client interoperability
 
@@ -279,7 +279,7 @@ SDL_VIDEODRIVER=offscreen \
 
 Use `.sysml.txt` for modified copies of the model used to test [Trace.cmake](../cmake/Trace.cmake). It reads plain text. VS Code's SysML file watcher picked up two `.sysml` copies under `build/` and reported 220 issues against the original model. [Renaming the copies](../build/model-validation/rename.log) cleared all 220 in the same language server session. Both negative fixtures still triggered the expected trace failures.
 
-The [SysML v2 model](../model/Engine.sysml) uses requirement usages and verification objectives following the [Systems Modeling release example](https://github.com/Systems-Modeling/SysML-v2-Release/blob/master/sysml/src/training/34.%20Verification/Verification%20Case%20Definition%20Example.sysml). The local [sysml2 CLI](https://github.com/iancleary/sysml2) checks syntax and a bounded requirements profile. If the CLI is absent, CMake still registers traceability and executable tests. To restore the model checks on a clean checkout, install the tool locally and configure again.
+The [SysML v2 model](../model/Orion.sysml) uses requirement usages and verification objectives following the [Systems Modeling release example](https://github.com/Systems-Modeling/SysML-v2-Release/blob/master/sysml/src/training/34.%20Verification/Verification%20Case%20Definition%20Example.sysml). The local [sysml2 CLI](https://github.com/iancleary/sysml2) checks syntax and a bounded requirements profile. If the CLI is absent, CMake still registers traceability and executable tests. To restore the model checks on a clean checkout, install the tool locally and configure again.
 
 ```sh
 cargo install sysml2 --version 0.3.1 --locked --root "$PWD/build/model-tools"

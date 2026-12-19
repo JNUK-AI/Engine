@@ -1,9 +1,9 @@
 #pragma once
-#include <engine/Navigation.h>
-#include <engine/World.h>
 #include <functional>
+#include <orion/Navigation.h>
+#include <orion/World.h>
 
-namespace Engine {
+namespace Orion {
 namespace Texture {
     /// @brief Generate repeatable, decorrelated grain.
     /// @details Unsigned arithmetic wraps identically across the supported compilers.

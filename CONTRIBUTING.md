@@ -1,4 +1,4 @@
-# Contributing to Engine
+# Contributing to Orion
 
 Follow [the engine workflow](AGENTS.md) when changing the model, implementation or tests.
 
@@ -13,7 +13,7 @@ ctest --preset headless
 cmake --build --preset dev --target check-format api
 ```
 
-Use `ctest --preset headless -LE demo` for Engine checks alone or `-L demo` for demonstration checks. Configure with `-DENGINE_BUILD_DEMO_TESTS=OFF` to omit the demonstration targets.
+Use `ctest --preset headless -LE demo` for Orion checks alone or `-L demo` for demonstration checks. Configure with `-DORION_BUILD_DEMO_TESTS=OFF` to omit the demonstration targets.
 
 Top-level builds run `check-source` automatically. The [checker](cmake/CheckSource.py) reads Doxygen XML and reports incomplete documentation and ambiguous `auto` declarations across first-party projects, examples and tests. Run it separately with `cmake --build --preset dev --target check-source`. The `api` target writes the reference to `build/api/html/index.html`.
 

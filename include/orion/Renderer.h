@@ -1,7 +1,7 @@
 #pragma once
-#include <engine/Frame.h>
+#include <orion/Frame.h>
 
-namespace Engine {
+namespace Orion {
 /// @brief Render frames to an offscreen OpenGL 3.3 target.
 /// @details The owning context must be current for construction, all operations and destruction.
 class Renderer {

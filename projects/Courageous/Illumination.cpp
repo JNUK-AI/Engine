@@ -1,14 +1,14 @@
 #include "Illumination.h"
 #include <algorithm>
 #include <cmath>
-#include <engine/Materials.h>
+#include <orion/Materials.h>
 
 namespace Courageous {
-Engine::Interior lighting(float level, Bounds bounds, bool workshop)
+Orion::Interior lighting(float level, Bounds bounds, bool workshop)
 {
     constexpr int n = 256;
     constexpr float height = 4.88f;
-    Engine::Interior room;
+    Orion::Interior room;
     room.low = { bounds.left, level - .002f, bounds.minZ };
     room.high = { bounds.right, level + height + .002f, bounds.maxZ };
     room.resolution = n;
@@ -61,7 +61,7 @@ Engine::Interior lighting(float level, Bounds bounds, bool workshop)
         float sky = !open || workshop ? 0.f : .18f / (1 + distance * distance * .12f + x * x * .045f);
         return tungsten * pool + daylight * sky;
     };
-    Engine::LightBake bake { bounds, height, n, Point(.81f, .78f, .72f), Point(.035f), 3 };
+    Orion::LightBake bake { bounds, height, n, Point(.81f, .78f, .72f), Point(.035f), 3 };
     room.faces = bake.bake(direct);
     if (bow && !workshop) {
         transfer = true;
@@ -74,7 +74,7 @@ Engine::Interior lighting(float level, Bounds bounds, bool workshop)
             float z = std::lerp(bounds.minZ, bounds.maxZ, (j + .5f) / n);
             for (int i = 0; i < n; ++i) {
                 float x = std::lerp(bounds.left, bounds.right, (i + .5f) / n);
-                for (const Engine::Lift& lift : aircraftLifts)
+                for (const Orion::Lift& lift : aircraftLifts)
                     if (lift.contains({ x, 0, z }))
                         room.ceilingBlend[j * n + i] = 4 / height;
             }

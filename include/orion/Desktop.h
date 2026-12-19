@@ -1,11 +1,11 @@
 #pragma once
 #include <SDL.h>
-#include <engine/Simulation.h>
 #include <mutex>
 #include <optional>
+#include <orion/Simulation.h>
 #include <span>
 
-namespace Engine {
+namespace Orion {
 /// @brief Stream a continuous ambient loop.
 /// @details The audio thread owns the cursor and filter history for one device.
 class AmbientPlayer {

@@ -1,14 +1,14 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
-#include <engine/MeshBuilder.h>
-#include <engine/Project.h>
 #include <fstream>
 #include <glm/gtc/constants.hpp>
+#include <orion/MeshBuilder.h>
+#include <orion/Project.h>
 #include <sstream>
 #include <stdexcept>
 
-namespace Engine {
+namespace Orion {
 namespace {
     /// @brief Represent a mesh position or direction.
     /// @details Primitive generators and OBJ decoding use the same three-component object space.

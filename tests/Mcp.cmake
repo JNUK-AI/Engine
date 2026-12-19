@@ -5,10 +5,10 @@ set(input "${project}.requests")
 file(WRITE "${input}" [=[
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"integration","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"engine_capture","arguments":{}}}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"engine_edit","arguments":{"edits":[{"op":"create","name":"From MCP","mesh":"Cube","color":[1,0,0]}]}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"engine_capture","arguments":{}}}
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"engine_save","arguments":{}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"orion_capture","arguments":{}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"orion_edit","arguments":{"edits":[{"op":"create","name":"From MCP","mesh":"Cube","color":[1,0,0]}]}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"orion_capture","arguments":{}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"orion_save","arguments":{}}}
 {"jsonrpc":"2.0","id":6,"method":"ping"}
 ]=])
 execute_process(COMMAND "${EDITOR}" --mcp-headless "${project}"

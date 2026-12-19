@@ -12,10 +12,10 @@ namespace {
     /// After touchdown use two port turns to taxi to the original stand.
     /// @param clock Elapsed sortie time.
     /// @return Aircraft state in ship coordinates.
-    Engine::FlightSample circuit(const Engine::Sequence& clock)
+    Orion::FlightSample circuit(const Orion::Sequence& clock)
     {
         constexpr float pi = std::numbers::pi_v<float>;
-        constexpr Engine::FlightLeg legs[] = {
+        constexpr Orion::FlightLeg legs[] = {
             { 3, 0 },
             { .duration = 8, .speed = 25, .shift = -6, .distance = 18 },
             { 3, 25 },
@@ -32,7 +32,7 @@ namespace {
         // Finish at the exact authored pose rather than accumulating turn roundoff.
         if (clock.seconds() >= 97)
             return { aircraftPositions[0] };
-        Engine::FlightSample sample = Engine::sampleFlight(aircraftPositions[0], legs, clock.seconds());
+        Orion::FlightSample sample = Orion::sampleFlight(aircraftPositions[0], legs, clock.seconds());
         sample.climb(clock.seconds(), 10, 18, 24);
         sample.climb(clock.seconds(), 21, 30, -24);
         sample.climb(clock.seconds(), 34, 41, 18);
@@ -47,7 +47,7 @@ namespace {
     /// port of the island while lowering the view towards the rack.
     /// @param clock Elapsed sortie time.
     /// @return Camera offsets in metres and blend towards ship axes.
-    Engine::TrackingShot shot(const Engine::Sequence& clock)
+    Orion::TrackingShot shot(const Orion::Sequence& clock)
     {
         float drop = clock.ramp(27, 31) - clock.ramp(34, 37);
         float final = clock.ramp(43, 49) - clock.ramp(55, 60);
@@ -58,7 +58,7 @@ namespace {
     }
 }
 
-bool Handling::sortie(Engine::World& world, Engine::Id camera, bool launch)
+bool Handling::sortie(Orion::World& world, Orion::Id camera, bool launch)
 {
     if (!sequence.seconds()) {
         if (!launch || planes.empty() || towing >= 0 || world.apertures.y != 0 || world.apertures.z != 0 || !world.contains(ocean))
@@ -73,21 +73,21 @@ bool Handling::sortie(Engine::World& world, Engine::Id camera, bool launch)
     }
     sequence.advance();
     Aircraft& plane = planes.front();
-    Engine::FlightSample sample = circuit(sequence);
+    Orion::FlightSample sample = circuit(sequence);
     world.at(plane.body).transform = sample.pose();
     if (sequence.crossed(release))
         payload.release(world, plane.store, sample.velocity);
     if (sequence.seconds() >= release && sequence.seconds() < rearm) {
         auto height = [&](Point p) {
             // The downwind leg stays entirely inside the full-amplitude wave grid.
-            return Engine::waterHeight(world.matrix(ocean), *world.at(ocean).surface, p, water, .92f);
+            return Orion::waterHeight(world.matrix(ocean), *world.at(ocean).surface, p, water, .92f);
         };
         payload.update(world, sequence.seconds() - release, height, world.at(spray), { 0, 0, 8 });
     }
     if (sequence.crossed(rearm))
         world.reparent(plane.store, plane.body);
     if (sequence.seconds() >= rearm) {
-        Engine::Entity& store = world.at(plane.store);
+        Orion::Entity& store = world.at(plane.store);
         store.enabled = true;
         store.transform = { };
         // Start level, then match the rack inclination as the tail clears.
@@ -95,7 +95,7 @@ bool Handling::sortie(Engine::World& world, Engine::Id camera, bool launch)
         store.transform.position = torpedoMount - Point(0, .49f * remaining, 0);
         store.transform.rotation.x = -glm::degrees(std::atan(.115f)) * remaining;
     }
-    Engine::Entity& view = world.at(camera);
+    Orion::Entity& view = world.at(camera);
     if (sequence.crossed(102)) {
         sequence.reset();
         view.transform = walking;

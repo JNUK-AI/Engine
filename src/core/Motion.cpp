@@ -1,12 +1,12 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include <algorithm>
 #include <cmath>
-#include <engine/Motion.h>
-#include <engine/Simulation.h>
 #include <glm/gtx/euler_angles.hpp>
+#include <orion/Motion.h>
+#include <orion/Simulation.h>
 #include <stdexcept>
 
-namespace Engine {
+namespace Orion {
 void Sequence::advance() { ++m_ticks; }
 void Sequence::reset() { m_ticks = 0; }
 float Sequence::seconds() const { return float(double(m_ticks) * Step::seconds); }

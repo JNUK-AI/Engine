@@ -1,6 +1,6 @@
 #pragma once
 #include "Finishes.h"
-#include <engine/MeshBuilder.h>
+#include <orion/MeshBuilder.h>
 #include <string_view>
 
 namespace Courageous {
@@ -36,7 +36,7 @@ struct Paint {
     /// @param projection Face direction for texture mapping.
     /// @param unlit Fraction of lighting bypassed.
     /// @return Complete triangle vertex.
-    Engine::Vertex vertex(glm::vec3 position, glm::vec3 normal, glm::vec3 projection, float unlit) const;
+    Orion::Vertex vertex(glm::vec3 position, glm::vec3 normal, glm::vec3 projection, float unlit) const;
 };
 
 extern const Paint enamel;
@@ -51,24 +51,24 @@ constexpr Colour white = rgb(0xfff5d6);
 extern const Paint timber;
 constexpr Colour teal = rgb(0x386568);
 
-using Engine::Caps;
+using Orion::Caps;
 
 /// @brief Build a coloured triangle list in metres.
 /// @details An assembly collects its fittings in one buffer before publishing an immutable registry mesh.
-class Geometry : public Engine::MeshBuilder<Paint> {
+class Geometry : public Orion::MeshBuilder<Paint> {
 public:
     /// @brief Transfer the assembly to the mesh registry.
     /// @details Moves the vertex buffer into shared storage and clears the builder for reuse. Registry
     /// validation can throw.
     /// @param registry Destination for the immutable mesh.
     /// @param key Unique project mesh name.
-    void publish(Engine::Registry& registry, std::string key);
+    void publish(Orion::Registry& registry, std::string key);
 
     /// @brief Apply weather-exposed finishes before publishing an exterior assembly.
     /// @details Keep original UV projections, geometry, fabric, glass and unlit markings.
     /// @param registry Destination mesh registry. Duplicate keys fail registration.
     /// @param key Stable assembly name.
-    void publishExterior(Engine::Registry& registry, std::string key);
+    void publishExterior(Orion::Registry& registry, std::string key);
 
     /// @brief Build a translucent pane with a diagonal highlight.
     /// @details Adjacent strips vary tint and opacity across one surface without overlapping decals.

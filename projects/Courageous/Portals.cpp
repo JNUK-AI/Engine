@@ -5,14 +5,14 @@
 #include <numbers>
 
 namespace Courageous {
-void Portals::bind(Engine::World& world)
+void Portals::bind(Orion::World& world)
 {
-    Engine::Id hangar = 0, formation = 0;
+    Orion::Id hangar = 0, formation = 0;
     for (const auto& [id, entity] : world.entities()) {
         // Older worlds mount the lower hangar light inside the forward shaft.
         // Follow its relocated shade in Play without changing authored lighting.
         if (entity.light && entity.transform.position == Point(3.45f, -5.96f, -11) && world.parent(id)) {
-            const Engine::Entity& parent = world.at(world.parent(id));
+            const Orion::Entity& parent = world.at(world.parent(id));
             if (parent.surface && parent.surface->key == "Lower hangar")
                 world.at(id).transform.position.z = -7;
         }
@@ -50,10 +50,10 @@ void Portals::bind(Engine::World& world)
     }
 }
 
-Engine::Id Portals::walker(const Engine::World& world) const
+Orion::Id Portals::walker(const Orion::World& world) const
 {
     for (const auto& [id, e] : world.entities())
-        if (e.camera && world.visible(id) && std::ranges::any_of(e.scripts, [](const Engine::Script& s) { return s.key == "Deck walk"; }))
+        if (e.camera && world.visible(id) && std::ranges::any_of(e.scripts, [](const Orion::Script& s) { return s.key == "Deck walk"; }))
             return id;
     return 0;
 }
@@ -123,17 +123,17 @@ namespace {
     }
 }
 
-void Portals::soundDrives(Engine::World& world, const Point* eye, Point travel, double time) const
+void Portals::soundDrives(Orion::World& world, const Point* eye, Point travel, double time) const
 {
     for (int index = 0; index < 3; ++index) {
         bool door = index == 0;
         bool arrived = door ? shutters.arrived() : path.hoists[index - 1].arrived();
         float closest = 0;
         for (int part = 0; part < (door ? 2 : 1); ++part) {
-            Engine::Id id = door ? doors[part] : lifts[index - 1];
+            Orion::Id id = door ? doors[part] : lifts[index - 1];
             if (!world.contains(id))
                 continue;
-            Engine::Entity& source = world.at(id);
+            Orion::Entity& source = world.at(id);
             if (!eye || !travel[index] || !world.visible(id)) {
                 source.ambience.reset();
                 continue;
@@ -151,7 +151,7 @@ void Portals::soundDrives(Engine::World& world, const Point* eye, Point travel, 
             float rate = .54f + .48f * speed + (travel[index] < 0 ? .06f : 0.f);
             static const Recording motors[] = { motor(true, false), motor(true, true), motor(false, false), motor(false, true) };
             float level = gain * (.16f + .84f * speed) * (door ? .65f : 1.f);
-            source.ambience = Engine::AmbientLayer { motors[door ? part : index + 1], { level, .35f + .65f * gain, rate } };
+            source.ambience = Orion::AmbientLayer { motors[door ? part : index + 1], { level, .35f + .65f * gain, rate } };
         }
         if (closest > 0 && arrived) {
             static const Recording latch = stopSound(true);
@@ -196,12 +196,12 @@ static float seaExposure(Point eye, Point openings)
     return glm::mix(inside, deck, glm::smoothstep(upper, flight, level));
 }
 
-void Portals::operator()(Engine::World& world, const Engine::Step& tick)
+void Portals::operator()(Orion::World& world, const Orion::Step& tick)
 {
     if (tick.time == 0)
         bind(world);
     bool bound = world.contains(doors[0]) && world.contains(doors[1]);
-    Engine::Id camera = walker(world);
+    Orion::Id camera = walker(world);
     bool launch = tick.controls.fast && (tick.controls.actions & 8);
     bool ready = world.contains(lifts[0]) && world.contains(lifts[1])
         && shutters.arrived() && path.hoists[0].arrived() && path.hoists[1].arrived();
@@ -217,7 +217,7 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     Point* eye = camera ? &world.at(camera).transform.position : nullptr;
     path.entranceActive = world.contains(entrance) && world.visible(entrance);
     if (path.entranceActive) {
-        Engine::Transform& pose = world.at(entrance).transform;
+        Orion::Transform& pose = world.at(entrance).transform;
         path.door.hinge = pose.position;
         path.door.advance(eye, walkerShape);
         pose.rotation.y = path.door.yaw();
@@ -234,7 +234,7 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
             world.at(doors[i]).transform.position = bowDoor.leaf(i ? 1.f : -1.f, shutters.fraction());
             if (!world.contains(lifts[i]) || handling.destination == i)
                 continue;
-            Engine::LiftRoute& hoist = path.hoists[i];
+            Orion::LiftRoute& hoist = path.hoists[i];
             if (tick.controls.actions & (2u << i))
                 hoist.request(tick.controls.fast);
             travel[i + 1] = hoist.advance(eye, walkerShape);
@@ -254,7 +254,7 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     size_t fixed = path.solids.size();
     for (const Aircraft& plane : handling.planes)
         plane.block(path, world.at(plane.body).transform.position);
-    Engine::Step movement = tick;
+    Orion::Step movement = tick;
     movement.apertures = world.apertures;
     if (camera) {
         movement.controls.look.x = sailor.perspective.turn(tick.controls.look.x, 180);
@@ -267,7 +267,7 @@ void Portals::operator()(Engine::World& world, const Engine::Step& tick)
     }
     soundDrives(world, eye, travel, tick.time);
     if (world.contains(plant)) {
-        Engine::Entity& source = world.at(plant);
+        Orion::Entity& source = world.at(plant);
         if (eye && world.visible(plant)) {
             Point local(glm::inverse(world.matrix(plant)) * glm::vec4(*eye, 1));
             source.ambience = engineSound(local);

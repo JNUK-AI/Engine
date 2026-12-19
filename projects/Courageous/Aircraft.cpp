@@ -99,7 +99,7 @@ bool WingPair::blocks(Point eye) const
         return points;
     }();
 
-    return Engine::intersectsConvexOutline(outline, local, radius);
+    return Orion::intersectsConvexOutline(outline, local, radius);
 }
 
 /// @brief Fit one split root rib and its rear hinge.
@@ -150,7 +150,7 @@ static void flyingSurface(Geometry& g, float side, Point centre, float span, Fin
         Section left = sectionAt(x - .0005f, span, finish), right = sectionAt(x + .0005f, span, finish);
         n.x = -side * ((right.rise - left.rise + height * (right.scale - left.scale)) * n.y + (chord(right) - chord(left)) * n.z) / .001f;
         float uv = chord(rib) - (finish == Finish::UpperWing ? upperSweep * std::max(0.f, x - wingRoot - ribGap) : 0);
-        return Engine::Vertex { p, glm::normalize(n), tail ? grey : Point(1), 0, 1, { x / 7, .5f + uv / 2.5f }, unsigned(skin) };
+        return Orion::Vertex { p, glm::normalize(n), tail ? grey : Point(1), 0, 1, { x / 7, .5f + uv / 2.5f }, unsigned(skin) };
     };
     if (outer)
         rootFittings(g, *outer, side, centre);
@@ -245,7 +245,7 @@ static void propeller(Geometry& g, float sweep)
                 float angle = a + sweep * (t - .5f) - .04f;
                 float coverage = glm::smoothstep(0.f, .24f, std::min(t, 1 - t));
                 float opacity = coverage * std::min(.97f, .28f / (sweep * r));
-                return Engine::Vertex { { r * std::sin(angle), r * std::cos(angle), 0 }, -axis, tint, 0, opacity };
+                return Orion::Vertex { { r * std::sin(angle), r * std::cos(angle), 0 }, -axis, tint, 0, opacity };
             };
             for (int j = 0; j < 12; ++j) {
                 float inner = .15f;
@@ -268,13 +268,13 @@ static void propeller(Geometry& g, float sweep)
             Point position = hub + ray * r + tangent * (.04f * r) + chord * (width * std::cos(angle)) + normal * (depth * std::sin(angle));
             Point outward = glm::normalize(chord * (depth * std::cos(angle)) + normal * (width * std::sin(angle)));
             Colour colour = r >= 1.52f ? rgb(0xf4bd36) : black;
-            return Engine::Vertex { position, outward, colour, 0, 1, { r, j / 10.f }, unsigned(Finish::OutsidePaint) };
+            return Orion::Vertex { position, outward, colour, 0, 1, { r, j / 10.f }, unsigned(Finish::OutsidePaint) };
         };
         float r = .1f, w = .045f;
         for (glm::vec2 step : { glm::vec2(.48f, .115f), { 1, .122f }, { 1.52f, .076f }, { 1.65f, .043f }, { propellerRadius, .01f } }) {
             for (int j = 0; j < 10; ++j) {
-                Engine::Vertex first = blade(r, w, j), second = blade(r, w, j + 1);
-                Engine::Vertex third = blade(step.x, step.y, j + 1), fourth = blade(step.x, step.y, j);
+                Orion::Vertex first = blade(r, w, j), second = blade(r, w, j + 1);
+                Orion::Vertex third = blade(step.x, step.y, j + 1), fourth = blade(step.x, step.y, j);
                 third.tint = fourth.tint = first.tint;
                 g.patch({ first, second, third, fourth });
                 if (step.x == 1.66f)
@@ -373,7 +373,7 @@ static void airframeSkin(Geometry& g)
     }
     rearGun(g);
     auto glass = [](float x, float y, float z) {
-        return Engine::Vertex { { x, y, z }, glm::normalize(Point(0, .16f, -.41f)), rgb(0xaad4de), 0, .32f };
+        return Orion::Vertex { { x, y, z }, glm::normalize(Point(0, .16f, -.41f)), rgb(0xaad4de), 0, .32f };
     };
     g.patch({ glass(-.41f, 2.55f, .29f), glass(.41f, 2.55f, .29f), glass(.26f, 2.96f, .45f), glass(-.26f, 2.96f, .45f) });
     for (float side : { -1.f, 1.f }) {
@@ -416,7 +416,7 @@ static void centreSectionSupports(Geometry& body, float side)
 /// @details The crown opens out as it collapses. Each jet has a separate droplet.
 /// @param g Empty mesh returned with the torpedo centred at its mount.
 /// @param registry Destination for the splash mesh.
-static void practiceStore(Geometry& g, Engine::Registry& registry)
+static void practiceStore(Geometry& g, Orion::Registry& registry)
 {
     Geometry spray;
     spray.splash(rgb(0xd1ebed), rgb(0xf5ffff));
@@ -503,7 +503,7 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
     }
 }
 
-void aircraft(Engine::Registry& registry)
+void aircraft(Orion::Registry& registry)
 {
     Geometry body, formation, crew, rotor, store;
     practiceStore(store, registry);

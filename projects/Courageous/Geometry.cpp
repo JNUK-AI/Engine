@@ -1,9 +1,9 @@
 #include "Geometry.h"
 #include <array>
 #include <cmath>
-#include <engine/Lettering.h>
 #include <glm/gtc/constants.hpp>
 #include <initializer_list>
+#include <orion/Lettering.h>
 
 namespace Courageous {
 const Paint enamel { rgb(0xeae5dc), Finish::Enamel };
@@ -16,19 +16,19 @@ Paint::Paint(Colour colour, Finish material)
 {
 }
 
-Engine::Vertex Paint::vertex(glm::vec3 position, glm::vec3 normal, glm::vec3 projection, float unlit) const
+Orion::Vertex Paint::vertex(glm::vec3 position, glm::vec3 normal, glm::vec3 projection, float unlit) const
 {
     return { position, normal, tint, unlit, 1, coordinates(finish, position, projection), unlit > 0 ? 0u : unsigned(finish) };
 }
 
-void Geometry::publish(Engine::Registry& registry, std::string key)
+void Geometry::publish(Orion::Registry& registry, std::string key)
 {
     registry.addMesh(std::move(key), release(), Texture::library());
 }
 
-void Geometry::publishExterior(Engine::Registry& registry, std::string key)
+void Geometry::publishExterior(Orion::Registry& registry, std::string key)
 {
-    for (Engine::Vertex& vertex : m_vertices) {
+    for (Orion::Vertex& vertex : m_vertices) {
         if (vertex.detail == unsigned(Finish::Paint))
             vertex.detail = unsigned(Finish::OutsidePaint);
         else if (vertex.detail == unsigned(Finish::Plate))
@@ -46,14 +46,14 @@ void Geometry::pane(Point corner, Point across, float height, float offset)
     auto edge = [&](float bottom, float top, float shine) {
         Colour highlight = rgb(0xeafaff);
         float opacity = .26f + shine * .18f;
-        return std::array<Engine::Vertex, 2> { {
+        return std::array<Orion::Vertex, 2> { {
             { corner + across * bottom, normal, glm::mix(rgb(0x38677a), highlight, shine), shine, opacity },
             { corner + across * top + up, normal, glm::mix(rgb(0x6495aa), highlight, shine), shine, opacity + .08f },
         } };
     };
-    std::array<Engine::Vertex, 2> left = edge(0, 0, 0);
+    std::array<Orion::Vertex, 2> left = edge(0, 0, 0);
     auto strip = [&](float bottom, float top, float shine) {
-        std::array<Engine::Vertex, 2> right = edge(bottom, top, shine);
+        std::array<Orion::Vertex, 2> right = edge(bottom, top, shine);
         m_vertices.insert(m_vertices.end(), { left[0], right[0], right[1], right[1], left[1], left[0] });
         left = right;
     };
@@ -101,17 +101,17 @@ void Geometry::sign(std::string_view text, Point centre, float unit, Point right
     tile(dark, -half, cap, half, height);
 
     constexpr float gap = 15;
-    std::vector<Engine::Lettering::Glyph> letters;
+    std::vector<Orion::Lettering::Glyph> letters;
     letters.reserve(text.size());
     float width = 0;
     for (char c : text) {
-        letters.push_back(Engine::Lettering::capital(c));
+        letters.push_back(Orion::Lettering::capital(c));
         width += letters.back().width + gap;
     }
     float scale = 2 * (half - unit) / (width - gap);
     float x = unit - half;
     float start = -half;
-    for (const Engine::Lettering::Glyph& letter : letters) {
+    for (const Orion::Lettering::Glyph& letter : letters) {
         tile(dark, start, -cap, x, cap);
         letter.fill([&](glm::vec2 left, glm::vec2 end, float bottom, float top, bool ink) {
             float low = (bottom - 50) * cap / 50, high = (top - 50) * cap / 50;

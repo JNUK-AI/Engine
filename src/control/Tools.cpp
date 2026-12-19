@@ -1,10 +1,10 @@
 #include "Tools.h"
 #include <algorithm>
 #include <cmath>
-#include <engine/Project.h>
+#include <orion/Project.h>
 #include <stdexcept>
 
-namespace Engine::Tools {
+namespace Orion::Tools {
 namespace {
     /// @brief Require a valid operation precondition.
     /// @details Throws std::invalid_argument with a client-facing diagnostic if the check fails.
@@ -342,28 +342,28 @@ Json summary(const ControlTarget& target, bool canSave)
 
 Json execute(ControlTarget& target, const std::string& name, const Json& args, bool canSave)
 {
-    if (name == "engine_inspect")
+    if (name == "orion_inspect")
         return inspect(target, args);
-    if (name == "engine_capture") {
+    if (name == "orion_capture") {
         require(bool(target.capture), "This host has no renderer");
         Frame frame = target.simulation.active() ? extract(current(target), View()) : extract(current(target), target.view, false);
         return { { "image", target.capture(frame) } };
     }
-    if (name == "engine_preview") {
+    if (name == "orion_preview") {
         preview(target, args);
         return Json::object();
     }
     require(!target.simulation.active(), "Stop preview before editing, navigating or saving");
-    if (name == "engine_edit")
+    if (name == "orion_edit")
         return transaction(target, args);
-    if (name == "engine_view")
+    if (name == "orion_view")
         return setView(target, args);
-    if (name == "engine_history") {
+    if (name == "orion_history") {
         bool redo = args.at("action") == "redo";
         require(redo ? target.document.redo() : target.document.undo(), "No available history in that direction");
         if (!target.document.draft().contains(target.selected))
             target.selected = 0;
-    } else if (name == "engine_save") {
+    } else if (name == "orion_save") {
         require(canSave, "Save requires the original .world path passed at launch");
         saveProject(target.file, target.document.draft());
         target.document.markSaved();

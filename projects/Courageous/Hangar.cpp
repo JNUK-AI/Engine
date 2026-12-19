@@ -56,7 +56,7 @@ void stands(Geometry& g, float level)
         for (int i = 0; i < 36; ++i) {
             auto edge = [&](int k) {
                 float a = k * glm::two_pi<float>() / 36;
-                return p + Point(.88f * std::cos(a), 0, 1.3f * std::sin(a)) * (1 + .2f * Engine::Texture::grain(k % 36, 13));
+                return p + Point(.88f * std::cos(a), 0, 1.3f * std::sin(a)) * (1 + .2f * Orion::Texture::grain(k % 36, 13));
             };
             g.triangle({ rgb(0x292723), Finish::Oil }, p, edge(i + 1), edge(i));
         }

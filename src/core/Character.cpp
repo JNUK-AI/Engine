@@ -1,11 +1,11 @@
 #include <algorithm>
 #include <cmath>
-#include <engine/Character.h>
-#include <engine/Navigation.h>
 #include <glm/gtc/constants.hpp>
+#include <orion/Character.h>
+#include <orion/Navigation.h>
 #include <stdexcept>
 
-namespace Engine {
+namespace Orion {
 glm::vec3 WalkingMotion::displacement(Transform& pose, const Step& tick) const
 {
     pose.rotation.x = std::clamp(pose.rotation.x + tick.controls.look.y, -pitchLimit, pitchLimit);

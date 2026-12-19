@@ -1,8 +1,8 @@
 #include <chrono>
-#include <engine/Desktop.h>
-#include <engine/Project.h>
-#include <engine/Renderer.h>
 #include <iostream>
+#include <orion/Desktop.h>
+#include <orion/Project.h>
+#include <orion/Renderer.h>
 
 /// @brief Run a project in the standalone player.
 /// @details Loads the registered project and presents its simulated view. Smoke mode exits after three
@@ -12,7 +12,7 @@
 /// @return Zero on success, one on failure or two for invalid usage.
 int main(int argc, char** argv)
 try {
-    using namespace Engine;
+    using namespace Orion;
     std::span<char*> arguments(argv + 1, argc - 1);
     std::optional<int> samples = Desktop::takeSamples(arguments);
     bool smoke = arguments.size() == 2 && std::string_view(arguments.front()) == "--smoke";
@@ -24,7 +24,7 @@ try {
     registerProject(registry);
     Simulation simulation;
     simulation.play(loadProject(arguments.back(), registry), registry);
-    Desktop desktop("Engine Player", smoke);
+    Desktop desktop("Orion Player", smoke);
     Renderer renderer;
     renderer.setSamples(*samples);
 

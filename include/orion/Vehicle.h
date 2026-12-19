@@ -2,7 +2,7 @@
 #include <array>
 #include <glm/glm.hpp>
 
-namespace Engine {
+namespace Orion {
 /// @brief Describe the ground directly below one tyre.
 /// @details Samples share a world height datum. Zero grip gives no tyre force.
 struct TyreContact {
@@ -52,7 +52,7 @@ public:
     /// @brief Advance the chassis and tyres by one fixed tick.
     /// @details Uses four substeps. Throws invalid_argument before mutation
     /// on nonfinite inputs or negative contact coefficients.
-    /// @param yaw In/out Engine heading in degrees, zero facing negative Z.
+    /// @param yaw In/out Orion heading in degrees, zero facing negative Z.
     /// @param throttle Signed drive request from -1 to 1.
     /// @param turn Steering request from -1 to 1, positive right.
     /// @param brake Apply the service brake instead of driving.

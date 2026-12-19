@@ -4,7 +4,7 @@
 
 /// @brief Exercise the SDL graphics driver in isolation.
 /// @details Creates a hidden OpenGL context, reports its renderer and tears it down for comparison with
-/// Engine.
+/// Orion.
 /// @return Zero on success or one, two or three for video, window or context failure respectively.
 int main()
 {

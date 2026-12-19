@@ -14,7 +14,7 @@ import numpy as np
 import shapely as sh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from engine_buildings import (
+from orion_buildings import (
     RouteClearance,
     additional_outlines,
     cap_triangles,
@@ -22,8 +22,8 @@ from engine_buildings import (
     fit_building,
     wall_edges,
 )
-from engine_roofs import profile, sections, mapped_rows, layout
-from engine_vegetation import additional_crowns, woodland_crowns, hedge_points
+from orion_roofs import profile, sections, mapped_rows, layout
+from orion_vegetation import additional_crowns, woodland_crowns, hedge_points
 
 
 class BuildingTests(unittest.TestCase):

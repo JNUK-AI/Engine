@@ -1,7 +1,7 @@
 #pragma once
 
 /// GLSL sources are built into the library so hosts can start in any directory.
-namespace Engine::Shader {
+namespace Orion::Shader {
 /// Fullscreen triangle with world-space near and far endpoints for grid intersection.
 extern const char backgroundVertex[];
 

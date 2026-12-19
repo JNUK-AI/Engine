@@ -139,12 +139,12 @@ void automate(int frame, ImVec2 center)
 }
 
 /// @brief Write optional smoke-test screenshots.
-/// @details Reads selected frames before presentation and writes top-down PPM files under ENGINE_CAPTURE_DIR.
+/// @details Reads selected frames before presentation and writes top-down PPM files under ORION_CAPTURE_DIR.
 /// @param size Drawable dimensions in pixels.
 /// @param frame Replay frame used for selection and naming.
 void capture(glm::ivec2 size, int frame)
 {
-    char* directory = std::getenv("ENGINE_CAPTURE_DIR");
+    char* directory = std::getenv("ORION_CAPTURE_DIR");
     if (!directory || (frame != 2 && frame != 4 && frame != 10))
         return;
     std::vector<unsigned char> pixels(size.x * size.y * 3);
@@ -200,7 +200,7 @@ try {
     }
     Registry registry;
     registerProject(registry);
-    Desktop desktop(controlled ? "Engine | MCP" : "Engine", smoke || hidden);
+    Desktop desktop(controlled ? "Orion | MCP" : "Orion", smoke || hidden);
     Interface interface(desktop);
     Editor editor(registry, *samples);
     if (arguments.size() > (controlled ? 1u : 0u)) {

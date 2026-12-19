@@ -2,17 +2,17 @@
 #include "Layout.h"
 #include <algorithm>
 #include <array>
-#include <engine/Desktop.h>
-#include <engine/Project.h>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <orion/Desktop.h>
+#include <orion/Project.h>
 
 /// @brief Look for local surface detail at walking distance.
 /// @details Sample along the boards, between portholes and across a mess table. Isolate each
 /// assembly without lamps so shadows or a change of paint at a fitting cannot supply the contrast.
 TEST(FlightDeck, DetailAcrossUnbrokenSurfaces)
 {
-    using namespace Engine;
+    using namespace Orion;
     Desktop desktop("Surface detail", true);
     Registry registry;
     extendProject(registry);
@@ -42,7 +42,7 @@ TEST(FlightDeck, DetailAcrossUnbrokenSurfaces)
 /// median times for comparison on the same device. Only primitive counts determine the budget.
 TEST(FlightDeck, MovingCubeShadowBudget)
 {
-    using namespace Engine;
+    using namespace Orion;
     Desktop desktop("Moving cube benchmark", true);
     Registry registry;
     extendProject(registry);
@@ -80,7 +80,7 @@ TEST(FlightDeck, MovingCubeShadowBudget)
 /// open. Isolate the platforms so moving shadows cannot mask a lighting jump.
 TEST(FlightDeck, LowerLiftLighting)
 {
-    using namespace Engine;
+    using namespace Orion;
     Desktop desktop("Lower lift lighting", true);
     Registry registry;
     extendProject(registry);
@@ -120,7 +120,7 @@ TEST(FlightDeck, LowerLiftLighting)
 /// @details Ride the forward lift halfway down and compare the same bow-facing strip before and during descent.
 TEST(FlightDeck, BowReflectionDuringDescent)
 {
-    using namespace Engine;
+    using namespace Orion;
     Desktop desktop("Bow reflection", true);
     Registry registry;
     extendProject(registry);
@@ -154,7 +154,7 @@ TEST(FlightDeck, BowReflectionDuringDescent)
 /// @details Compare strips of sky and reflected daylight at standing height inside the open bay.
 TEST(FlightDeck, OpenSternReflection)
 {
-    using namespace Engine;
+    using namespace Orion;
     Desktop desktop("Open stern", true);
     Registry registry;
     extendProject(registry);

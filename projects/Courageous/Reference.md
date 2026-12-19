@@ -4,7 +4,7 @@
 
 ## Open in the editor
 
-After [configuring the ship preset](README.md#quick-start), run these commands from the Engine root.
+After [configuring the ship preset](README.md#quick-start), run these commands from the Orion root.
 
 ```sh
 cmake --build --preset courageous --target editor
@@ -180,17 +180,17 @@ The eight working light sources sit at the mouths of [ceiling fittings](Geometry
 
 The [interior bake](Illumination.cpp) generates four fire bays and four gallery volumes once per process. It estimates three diffuse bounces between the deck, overhead and side walls at each longitudinal station. Lamp rows and daylight apertures are approximations. The bow opening reflects the shaded flying-off deck beneath the overhang, with less diffuse daylight than an open lift shaft. The model uses warm and cool RGB values and extinction of 0.0015 inverse metres in the upper fire bays and 0.007 elsewhere. Three additional lightmap channels store independent daylight contributions for the doors and two lifts. A ceiling map follows the stepped lift outlines and blends sunlight and reflections into hangar lighting over the first four metres below each opening. As a lift passes through the 30 cm upper deck, the renderer blends the light and reflections from the two hangars. Each frame mixes the daylight channels by current travel for diffuse fill, box reflections, screen-space hit lighting and haze. This approximates intermediate openings without rebaking geometry. Other moving objects do not alter the baked bounce. Screen-space reflections use visible solid tints with the local box as fallback. The oil films, tread wear, corrosion, recessed padeyes and haze are visual approximations.
 
-The [ship layout](Layout.h) supplies landing heights, platform footprints and the island entrance dimensions to Engine’s [lift routes and hinged door](../../include/engine/Navigation.h). [Portals](Portals.cpp) handles controls, aircraft restrictions and sound. [Finishes](Finishes.cpp) supplies surface recipes and [Illumination](Illumination.cpp) supplies lamp and daylight fields to Engine’s [material and lightmap bakers](../../include/engine/Materials.h).
+The [ship layout](Layout.h) supplies landing heights, platform footprints and the island entrance dimensions to Orion’s [lift routes and hinged door](../../include/orion/Navigation.h). [Portals](Portals.cpp) handles controls, aircraft restrictions and sound. [Finishes](Finishes.cpp) supplies surface recipes and [Illumination](Illumination.cpp) supplies lamp and daylight fields to Orion’s [material and lightmap bakers](../../include/orion/Materials.h).
 
-The [sign lettering](../../include/engine/Lettering.h) uses original, proportionally spaced capitals and arrows. The outlines, including the curved strokes, share a single plane with the background of each board. The type is illustrative and needs no installed fonts.
+The [sign lettering](../../include/orion/Lettering.h) uses original, proportionally spaced capitals and arrows. The outlines, including the curved strokes, share a single plane with the background of each board. The type is illustrative and needs no installed fonts.
 
-The [world file](Courageous.world) assembles the camera, registered meshes and eight lights. The [geometry helpers](Geometry.cpp) group triangles by assembly. [Decks](Decks.cpp), [exterior](Exterior.cpp) and [aircraft](Aircraft.cpp) supply the shapes and collision footprints. The [porthole rows](Portholes.cpp) align the glazing with openings in the walls and hull. The ship uses +X to starboard, −Z forward, Y = 0 at flight deck level. The walker has a 1.65 m eye height and a nominal 0.30 m radius. The [ship layout](Layout.h) uses [Engine navigation](../../include/engine/Navigation.h) for stair slopes, door clearance, lift travel and obstacle checks. Each stair uses a continuous walking slope over individual visible treads. Large obstacles have simplified footprints. Small fittings are decorative.
+The [world file](Courageous.world) assembles the camera, registered meshes and eight lights. The [geometry helpers](Geometry.cpp) group triangles by assembly. [Decks](Decks.cpp), [exterior](Exterior.cpp) and [aircraft](Aircraft.cpp) supply the shapes and collision footprints. The [porthole rows](Portholes.cpp) align the glazing with openings in the walls and hull. The ship uses +X to starboard, −Z forward, Y = 0 at flight deck level. The walker has a 1.65 m eye height and a nominal 0.30 m radius. The [ship layout](Layout.h) uses [Orion navigation](../../include/orion/Navigation.h) for stair slopes, door clearance, lift travel and obstacle checks. Each stair uses a continuous walking slope over individual visible treads. Large obstacles have simplified footprints. Small fittings are decorative.
 
 Navigation uses the fixed ship layout in the extension. Moving or hiding a mesh in the editor does not move its collision boundary. Keep the root camera and ship assemblies aligned and change the layout in source when moving structures. Rebuild the courageous preset after changes.
 
 ## Demonstration checks
 
-The [DeckWalk tests](CourageousTests.cpp) cover this demonstration's dimensions, walking routes, fittings, glazing, lighting and sightlines. They run in the separate `courageous_tests` executable. Keep ship-specific checks here and use the Engine SysML model for reusable capabilities. From the Engine root with the default dev configuration, run
+The [DeckWalk tests](CourageousTests.cpp) cover this demonstration's dimensions, walking routes, fittings, glazing, lighting and sightlines. They run in the separate `courageous_tests` executable. Keep ship-specific checks here and use the Orion SysML model for reusable capabilities. From the Orion root with the default dev configuration, run
 
 ```sh
 cmake --build --preset dev --target courageous_tests

@@ -1,18 +1,18 @@
-# Working on Engine
+# Working on Orion
 
-Engine is an extensible C++23 graphics engine for Linux. Keep the default editor empty. Put project-specific content and behaviours in projects or extensions so the editor and player remain reusable.
+Orion is an extensible C++23 graphics engine for Linux. Keep the default editor empty. Put project-specific content and behaviours in projects or extensions so the editor and player remain reusable.
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for ownership and dependencies. Use the [README](README.md) for setup and controls. Run the commands below from the Engine root.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for ownership and dependencies. Use the [README](README.md) for setup and controls. Run the commands below from the Orion root.
 
-## Prevent recurring defects in Engine
+## Prevent recurring defects in Orion
 
-Apply this rule to existing fixes as well as new work. When investigating a defect, audit related workarounds and replace them with a reusable prevention rule in Engine. Reproduce the example, identify the underlying failure, and check other affected locations or projects. Do not key corrective behaviour to coordinates, bounding boxes, feature IDs, names or a combination of tags chosen just to single out one case. Moving a patch into a configuration table or into Engine does not generalise it.
+Apply this rule to existing fixes as well as new work. When investigating a defect, audit related workarounds and replace them with a reusable prevention rule in Orion. Reproduce the example, identify the underlying failure, and check other affected locations or projects. Do not key corrective behaviour to coordinates, bounding boxes, feature IDs, names or a combination of tags chosen just to single out one case. Moving a patch into a configuration table or into Orion does not generalise it.
 
-Use geometry, topology, measurements and explicit source semantics. Keep project data, regional profiles, genuinely authored content and source selection in the project. Preserve genuine survey features and report ambiguous cases for review. Add synthetic Engine regression tests away from the reported location, including a case that must remain unchanged, and retain project controls at known locations. Verify the wider impact and report any remaining exceptions.
+Use geometry, topology, measurements and explicit source semantics. Keep project data, regional profiles, genuinely authored content and source selection in the project. Preserve genuine survey features and report ambiguous cases for review. Add synthetic Orion regression tests away from the reported location, including a case that must remain unchanged, and retain project controls at known locations. Verify the wider impact and report any remaining exceptions.
 
 ## Change workflow
 
-1. **Start with SysML.** Identify the affected requirement in [Engine.sysml](model/Engine.sysml). For new or changed behaviour, update the model, allocation and verification objective first. For a bug covered by an existing requirement, use that requirement to define the regression.
+1. **Start with SysML.** Identify the affected requirement in [Orion.sysml](model/Orion.sysml). For new or changed behaviour, update the model, allocation and verification objective first. For a bug covered by an existing requirement, use that requirement to define the regression.
 2. **Write the failing test.** Put it in the GoogleTest suite named by the model's `verification def`. Run it and check that it fails for the intended reason. Include a failure case when changing input validation or state transitions.
 3. **Implement and refactor.** Make the smallest coherent change that passes the test. Keep the public contract, editor, player and model tools consistent wherever they expose the same behaviour.
 4. **Verify and report.** Run the focused cases and the relevant broader checks. Report the requirements touched, commands run, failures and remaining gaps. Distinguish software rendering, physical GPU runs and sanitizer results.
@@ -25,12 +25,12 @@ When committing, follow [the commit convention](CONTRIBUTING.md). Use a Conventi
 
 ## Code and ownership
 
-- Reusable objects and behaviours belong in Engine. Projects and extensions should compose these objects or inherit from them. Keep project-specific assets, configuration and rules in the project or extension.
+- Reusable objects and behaviours belong in Orion. Projects and extensions should compose these objects or inherit from them. Keep project-specific assets, configuration and rules in the project or extension.
 - Put C++ implementations in `.cpp` files wherever possible. Keep declarations and their documentation in headers, along with definitions that callers need at compile time, such as templates and `constexpr` functions.
 - Compile as C++23 with extensions disabled. Follow the WebKit style in [.clang-format](.clang-format). Use descriptive names, small functions, RAII and explicit ownership. Explain non-obvious decisions inline.
 - Document every type and function, including private methods and helpers, at its declaration or inline definition. Write a Doxygen `@brief` summary and `@details` description, `@tparam` for each template parameter, `@param` for each argument and `@return` for every returned value. Include units, lifetimes, error handling and side effects where relevant.
 - Write explicit types unless the initializer makes the type obvious (for example `new T`, `std::make_unique<T>()` or `get<T>()`), the type is an iterator, or the language requires deduction, as for structured bindings and lambda closure types.
-- Keep SDL, OpenGL, ImGui and MCP details out of `engine_core`. Keep editor-only dependencies out of the player. Use the [registry](include/engine/Simulation.h) for meshes, behaviours and world systems.
+- Keep SDL, OpenGL, ImGui and MCP details out of `orion_core`. Keep editor-only dependencies out of the player. Use the [registry](include/orion/Simulation.h) for meshes, behaviours and world systems.
 - Use stable entity IDs across frames. Reacquire references after structural changes, undo, redo or project replacement. Keep authored state separate from the disposable Play copy.
 - Preserve existing `.world` files and linked assets. Use temporary projects for tests. Treat registry keys, parameter names and file fields as compatibility contracts. Test round trips and failed loads when changing persistence.
 - Edit source files and CMake inputs. Keep generated builds, fetched libraries, test reports and generated API pages under `build/`. Preserve unrelated work.

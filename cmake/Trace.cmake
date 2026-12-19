@@ -6,7 +6,7 @@ string(REGEX REPLACE "(doc[ \r\n\t]+)?/[*]([^*]|[*]+[^*/])*[*]+/|//[^\n]*" " " m
 string(REGEX REPLACE "[ \r\n\t]+" " " model "${model}")
 
 # A demo checks its own suite names separately. Its executable is never an
-# input to the Engine requirement-to-suite mapping.
+# input to the Orion requirement-to-suite mapping.
 if(DEFINED DEMO_TESTS)
     set(programs "${DEMO_TESTS}")
 else()
@@ -35,7 +35,7 @@ if(DEFINED DEMO_TESTS)
     endif()
     foreach(suite IN LISTS compiled)
         if(model MATCHES " verification def ${suite} [{]")
-            message(FATAL_ERROR "Demo suite ${suite} is also an Engine verification definition")
+            message(FATAL_ERROR "Demo suite ${suite} is also an Orion verification definition")
         endif()
     endforeach()
     return()

@@ -1,13 +1,13 @@
 #include <SDL_opengl.h>
 #include <algorithm>
 #include <cmath>
-#include <engine/Desktop.h>
-#include <engine/Renderer.h>
 #include <iostream>
+#include <orion/Desktop.h>
+#include <orion/Renderer.h>
 #include <stdexcept>
 #include <string_view>
 
-namespace Engine {
+namespace Orion {
 std::optional<int> Desktop::takeSamples(std::span<char*>& arguments)
 {
     if (arguments.empty() || std::string_view(arguments.front()) != "--msaa")

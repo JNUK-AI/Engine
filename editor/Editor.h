@@ -1,14 +1,14 @@
 #pragma once
 #include "ModelChannel.h"
-#include <engine/Desktop.h>
-#include <engine/Document.h>
-#include <engine/Renderer.h>
 #include <imgui.h>
+#include <orion/Desktop.h>
+#include <orion/Document.h>
+#include <orion/Renderer.h>
 
 #include <ImGuizmo.h>
 
 namespace Studio {
-using namespace Engine;
+using namespace Orion;
 namespace fs = std::filesystem;
 
 /// @brief Coordinate authoring, Play and the desktop interface.

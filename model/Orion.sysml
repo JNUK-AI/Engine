@@ -1,4 +1,4 @@
-package EngineDesign {
+package OrionDesign {
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -209,7 +209,7 @@ package EngineDesign {
         action controlPreview;
         action captureView;
     }
-    part def Engine {
+    part def Orion {
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
@@ -221,21 +221,21 @@ package EngineDesign {
         part desktop : Host;
         part control : ModelControl[0..1];
     }
-    part editor : Engine;
-    part player : Engine;
+    part editor : Orion;
+    part player : Orion;
 
     requirement <R01> hierarchy {
-        subject system : Engine;
+        subject system : Orion;
         doc /* An empty world shall support stable nonzero IDs, acyclic local-space
                parenting, inherited visibility, subtree removal and independent duplication. */
     }
     requirement <R02> edits {
-        subject system : Engine;
+        subject system : Orion;
         doc /* A gesture shall create at most one undo record. A new change after
                undo shall clear redo. Retain up to 64 changes and track saved state. */
     }
     requirement <R03> modules {
-        subject system : Engine;
+        subject system : Orion;
         doc /* External C++ modules shall register named meshes and parameterised
                behaviours without editing engine code. Reject duplicate keys.
                Reject vertex tint, unlit weights or opacity outside the unit interval.
@@ -250,31 +250,31 @@ package EngineDesign {
                nonfinite texture coordinates and inconsistent or missing layers. */
     }
     requirement <R04> simulation {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Play shall isolate authoring data, evaluate inputs at 60 Hz with at most
                eight ticks per frame, support pause and single step and discard on stop.
                Share accumulated look displacement across the next frame with ticks.
                Pausing shall clear pending displacement. */
     }
     requirement <R05> assets {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Import finite OBJ positions and convex faces with valid positive or
                relative indices. Reject malformed geometry before GPU allocation. */
     }
     requirement <R06> persistence {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Versioned project files shall preserve hierarchy, components and mesh
                references. Load into a candidate. Failed validation shall leave the
                active world intact. Publish saves by same-directory rename. */
     }
     requirement <R07> extraction {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Extract visible model matrices, camera, surfaces and point lights
                and apply runtime camera orientation offsets in world axes without moving the eye.
                Snapshot runtime aperture fractions independently of the graphics API. Supply a fallback view. */
     }
     requirement <R08> raster {
-        subject system : Engine;
+        subject system : Orion;
         doc /* The desktop OpenGL backend shall resize its target, shade triangles,
                depth test and return the nearest visible entity ID or zero at a pixel.
                Resolve opaque surfaces separated by 8 mm along the view
@@ -356,14 +356,14 @@ package EngineDesign {
                Lighting shall preserve picking identity. */
     }
     requirement <R09> interaction {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Start empty. Support create, select, transform, configure components,
                navigate, undo, save and preview from an interactive desktop editor.
                Allow sample selection at launch and in the View menu. Apply it
                to the viewport and model captures without modifying the project. */
     }
     requirement <R10> standalone {
-        subject system : Engine;
+        subject system : Orion;
         doc /* A player shall open an authored file and use the same modules,
                fixed-step simulation and renderer without loading editor UI.
                Both hosts shall play optional ambient loops during Play, pause them with simulation and tolerate unavailable audio.
@@ -379,7 +379,7 @@ package EngineDesign {
     }
 
     requirement <R11> worldSystems {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Each play session shall own its system state. World systems may create and
                erase entities before each fixed tick. New behaviours shall run that tick.
                Removed entities shall receive no subsequent updates. Deliver seven
@@ -389,20 +389,20 @@ package EngineDesign {
     }
 
     requirement <R20> flightMotion {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Provide fixed-step animation cues, eased transitions, continuous straight
                and banked flight legs with climb rates and level tracking cameras. */
     }
 
     requirement <R21> payloadMotion {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Released objects shall preserve their world pose, inherit velocity and fall
                independently under gravity. Water entry shall trigger one drifting splash
                on a moving wave surface. */
     }
 
     requirement <R22> bipedMotion {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Provide heading-relative walking and articulated biped motion. Report the
                landing position once per completed jointed step. Jointed bipeds shall bend
                elbows and knees and step according to resolved displacement, keeping the
@@ -421,7 +421,7 @@ package EngineDesign {
     }
 
     requirement <R23> cameraFollow {
-        subject system : Engine;
+        subject system : Orion;
         doc /* A switchable follow camera shall preserve the walker pose when obstructed.
                Limit follow distance for headroom and rising stairs behind the walker
                without changing the requested pitch. Support rate-limited follow yaw with
@@ -430,7 +430,7 @@ package EngineDesign {
     }
 
     requirement <R24> surfaceClearance {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Projects shall compose floor obstacles and stair flights. Walking queries
                shall account for finite rail thickness on stairs and at landing entries
                and detect contact between a circular walker and a convex obstacle outline.
@@ -438,7 +438,7 @@ package EngineDesign {
     }
 
     requirement <R25> doorAndLift {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Projects shall compose sliding doors and passenger lifts. A hinged door
                shall respond to proximity with distinct opening and closing distances and
                pause before contact. A multi-stop lift shall move one leg per request,
@@ -448,14 +448,14 @@ package EngineDesign {
     }
 
     requirement <R26> walkerDynamics {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Sweep a circular walker against finite walls and posts within body height.
                Stop at the first contact and slide along it. Integrate unsupported descent
                under gravity in fixed ticks and stop on the supporting floor. */
     }
 
     requirement <R27> walkerJump {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Accept one positive finite launch speed per grounded interval.
                Integrate ascent and descent at 9.81 metres per second squared.
                Stop ascent at a supplied clearance limit, reject airborne
@@ -463,7 +463,7 @@ package EngineDesign {
     }
 
     requirement <R28> vehicleMotion {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Integrate signed speed and a steering angle at 60 Hz using a
                bicycle model. Bound forward and reverse speed, brake to rest
                before reversing, centre released steering and account for
@@ -472,7 +472,7 @@ package EngineDesign {
     }
 
     requirement <R29> fourWheelDynamics {
-        subject system : Engine;
+        subject system : Orion;
         doc /* At 60 Hz resolve four nonnegative tyre loads from independent
                road heights and damped suspension. Transfer load under braking
                and cornering. Limit combined longitudinal and lateral force by
@@ -483,7 +483,7 @@ package EngineDesign {
     }
 
     requirement <R30> vehicleImpact {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Resolve closing planar contacts against fixed surfaces or another
                car. Apply normal restitution and limited tangential friction
                at the contact, conserving pair momentum. Off-centre forces
@@ -492,7 +492,7 @@ package EngineDesign {
     }
 
     requirement <R31> mechanicalDamage {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Accumulate bounded drivetrain, steering and brake wear from
                dissipated impact energy above a low-speed threshold. Reduce
                propulsion, steering authority and braking as damage increases.
@@ -500,21 +500,21 @@ package EngineDesign {
     }
 
     requirement <R35> deckSupport {
-        subject system : Engine;
+        subject system : Orion;
         doc /* For walkers and tyres, interpolate finite deck elevations only
                between end planes and inside the supplied edge clearance.
                Support the outside wedge of consecutive spans meeting at
                one elevation. Reject unreachable levels and open gaps. */
     }
     requirement <R34> geometryValidation {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Record repairs, confirmed observations, review items and errors
                with local coordinates in JSON. Export unresolved findings separately in CSV. Reject imports
                with blocked routes. */
     }
 
     requirement <R36> geometrySections {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Respect explicit lane widths and report conflicting dimensions.
                Infer missing shared deck and approach widths from connectivity and
                supplied profiles. End approach surfaces at decks over crossing
@@ -522,7 +522,7 @@ package EngineDesign {
     }
 
     requirement <R37> geometryProfiles {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Measure longitudinal grade, crossfall and vertical curvature on the
                stored road surface. Report the worst excess of each supplied limit
                per clipped stretch. Refine isolated errors on unprotected road
@@ -531,7 +531,7 @@ package EngineDesign {
     }
 
     requirement <R38> geometryGrades {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Compare metre edges before grading and after centimetre rounding.
                Preserve steady grades, protected samples and previously compliant
                cells. Correct abrupt banks only with neighbouring road support.
@@ -539,7 +539,7 @@ package EngineDesign {
     }
 
     requirement <R39> geometryWalls {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Reconcile steep road edges with mapped widths and lower footprints.
                Restrict wall adjustments to one metre from a wall and towards a
                supported road profile. Preserve foundations, building interiors and
@@ -547,7 +547,7 @@ package EngineDesign {
     }
 
     requirement <R40> geometryDecks {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Check deck grades independently of bare earth. Restore connected
                approaches only with survey support. Reject railing returns
                only when a continuous lower surface supports the deck. Report
@@ -555,7 +555,7 @@ package EngineDesign {
     }
 
     requirement <R41> geometryUnderpasses {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Reconstruct lower carriageways across adjacent spans from consistent
                approaches. Preserve steady slopes and protected samples. Report
                crossings without reliable anchors. Follow a unique aligned
@@ -563,7 +563,7 @@ package EngineDesign {
     }
 
     requirement <R42> geometryBuildings {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Repair invalid polygons and partition overlapping wall strips and
                minor flat roof intrusions without losing exterior coverage.
                Preserve passages. Report ambiguous overlaps and unsupported
@@ -571,7 +571,7 @@ package EngineDesign {
     }
 
     requirement <R43> geometryTrees {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Reject obstructed or duplicate inferred trees. Report uncertain
                crown heights at the corresponding survey coordinates. Retain
                tall crowns with independent vegetation and local canopy
@@ -579,7 +579,7 @@ package EngineDesign {
     }
 
     requirement <R33> featureImport {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Prepare offline building and vegetation geometry for playback.
                Reconcile duplicate outlines and route clearance, keep covered
                passages open beneath continuous roofs, and fit pitched, flat,
@@ -590,7 +590,7 @@ package EngineDesign {
     }
 
     requirement <R32> terrainImport {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Provide optional offline preparation of project terrain for playback.
                Mosaic aligned north-up metre rasters into a requested extent,
                rejecting incompatible grids and missing coverage. Fit road
@@ -604,36 +604,37 @@ package EngineDesign {
     }
 
     requirement <R12> modelProtocol {
-        subject system : Engine;
-        doc /* Opt-in stdio JSON-RPC shall negotiate MCP, advertise schemas, ignore
+        subject system : Orion;
+        doc /* Opt-in stdio JSON-RPC shall identify the server as orion,
+               negotiate MCP, advertise schemas, ignore
                notifications and recover after bad input. Only known tools may execute. */
     }
     requirement <R13> modelEditing {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Inspect the current document and registered components. Stage up to 64
                edits as one undoable transaction. Dry runs, invalid, busy and stale
                requests shall leave authoring data and history unchanged. */
     }
     requirement <R14> modelPreview {
-        subject system : Engine;
+        subject system : Orion;
         doc /* The model may select and frame a view, drive the same preview with bounded
                fixed steps, movement, look, fast input and seven one-shot actions, inspect runtime state and
                stop without altering the draft. Edits during preview shall fail. */
     }
     requirement <R15> modelHost {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Serve calls on the host thread. Return a rendered PNG via MCP and
                restrict persistence to an explicit launch project. No model-supplied
                file path, command or executable code shall be accepted as an operation. */
     }
     requirement <R16> clientLaunch {
-        subject system : Engine;
+        subject system : Orion;
         doc /* The optional local launcher shall supply a client with a session-only
                stdio configuration for its sibling editor and at most one .world path.
                It shall not install a global server configuration. */
     }
     requirement <R18> mouseLook {
-        subject system : Engine;
+        subject system : Orion;
         doc /* Both desktop hosts shall capture the mouse for a requesting active
                camera during focused Play. Motion shall turn the view without a
                button. Release on pause, stop or loss of focus and discard stale
@@ -641,7 +642,7 @@ package EngineDesign {
                during focused Play, ignoring auto-repeat. Leave other projects and authoring navigation unchanged. */
     }
     requirement <R19> sourceChecks {
-        subject system : Engine;
+        subject system : Orion;
         doc /* The top-level build shall check first-party C++ sources and report
                violations by file and line. Named types and functions shall have
                a Doxygen summary, details and documentation of each template
@@ -694,77 +695,77 @@ package EngineDesign {
     assert satisfy standalone by player;
 
     verification def DeckSupport {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Probe both approaches, bends, separated levels and disconnected spans. */
         objective { verify deckSupport; }
     }
     verification def GeometryValidation {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
     }
     verification def GeometrySections {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check mapped widths, shared approaches and asphalt extents at
                crossings. */
         objective { verify geometrySections; }
     }
     verification def GeometryProfiles {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check bounded corrections, protected hills and steady grades. */
         objective { verify geometryProfiles; }
     }
     verification def GeometryGrades {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check climbs, descents, bank support, perimeter rounding and
                protected cells. */
         objective { verify geometryGrades; }
     }
     verification def GeometryWalls {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Vary road width, wall height and exclusions beside a sloping road.
                */
         objective { verify geometryWalls; }
     }
     verification def GeometryDecks {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check rail returns, steps, uncertain joins, malformed spans and
                sustained deck inclines. */
         objective { verify geometryDecks; }
     }
     verification def GeometryUnderpasses {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check split and branching roads, skew spans, lower road isolation,
                insufficient separation and survey edges. */
         objective { verify geometryUnderpasses; }
     }
     verification def GeometryBuildings {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check polygon repair, cap coverage, passage protection, overlaps and
                foundation gaps. */
         objective { verify geometryBuildings; }
     }
     verification def GeometryTrees {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check independent canopy evidence, repeated, unsupported and
                unusually tall crown samples. */
         objective { verify geometryTrees; }
     }
     verification def FeatureImport {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check synthetic overlaps, passages, height fallback, roof
                geometry, crown selection, spacing and hedge exclusions. */
         objective { verify featureImport; }
     }
     verification def TerrainImport {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check synthetic cropped tiles, registration, gaps, slope,
                lane sections, crossfall, curvature, isolated height errors, exclusions and junctions. */
         objective { verify terrainImport; }
     }
     verification def SourceChecks {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Build isolated fixtures with missing and incomplete contracts
                and ambiguous type deduction. Check diagnostics, permitted
                initializers and repair on a subsequent build. Ignore examples
@@ -772,7 +773,7 @@ package EngineDesign {
         objective { verify sourceChecks; }
     }
     verification def MouseLook {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check button-free motion and its consumption once per frame.
                Check all seven numbered actions, auto-repeat and lost focus.
                Exercise pause, resume, stop and focus transitions. Check that
@@ -780,28 +781,28 @@ package EngineDesign {
         objective { verify mouseLook; }
     }
     verification def ModelLaunch {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check that the launcher selects its sibling editor, quotes paths
                correctly and rejects multiple projects or a file without the
                .world extension. */
         objective { verify clientLaunch; }
     }
     verification def ModelProtocol {
-        subject sut : Engine;
-        doc /* Exercise MCP negotiation and tool discovery. Send malformed,
+        subject sut : Orion;
+        doc /* Verify the orion server name, MCP negotiation and tool discovery. Send malformed,
                oversized and deeply nested messages, then check that the session
                still answers valid requests. */
         objective { verify modelProtocol; }
     }
     verification def ModelEditing {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Undo 64 edits in one step and reject a 65th edit in the same batch.
                Check the complete candidate before publishing. Dry runs, busy
                or stale requests and invalid edits preserve the draft and history. */
         objective { verify modelEditing; }
     }
     verification def ModelPreview {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Select an entity and set the view. Check movement in world metres
                under a rotated and scaled parent. Resume the paused copy with
                Play and check that Stop leaves the authored transform intact.
@@ -809,7 +810,7 @@ package EngineDesign {
         objective { verify modelPreview; }
     }
     verification def ModelHost {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Compare rendered PNG captures before and after creating a mesh.
                Save to the launch project and reload it. Reject saves when the
                client supplies a path, the launch path is absent or the editor
@@ -817,98 +818,98 @@ package EngineDesign {
         objective { verify modelHost; }
     }
     verification def WorldSystems {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check registration order, same-tick creation and removal, parameter edits,
                session reset, seven action edges and aperture updates. */
         objective { verify worldSystems; }
     }
     verification def FlightMotion {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check cue boundaries, restart, transitions, path tangency, climb rates,
                banking and tracking offsets. */
         objective { verify flightMotion; }
     }
     verification def PayloadMotion {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check rejected releases, independent payloads, wave contact, splash drift
                and expiry. */
         objective { verify payloadMotion; }
     }
     verification def BipedMotion {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check heading, joint angles, footfall events, planted feet, running
                cadence, turns, diagonal transitions, stair approaches and single or double
                tread contacts. */
         objective { verify bipedMotion; }
     }
     verification def CameraFollow {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check headroom, stair sightlines, pitch preservation, bounded yaw, reversal
                and decay. */
         objective { verify cameraFollow; }
     }
     verification def SurfaceClearance {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check rotated stairs, rail endpoints, lateral exits and convex edges and
                corners in either winding order. */
         objective { verify surfaceClearance; }
     }
     verification def DoorAndLift {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check door hysteresis and obstruction, reversal, unequal lift intervals,
                intermediate starts, passenger clearance, shaft protection and disconnected
                legs. */
         objective { verify doorAndLift; }
     }
     verification def FourWheelDynamics {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check static load, single-wheel disturbance and recovery,
                braking distance, cornering, mixed grip, reset and invalid input. */
         objective { verify fourWheelDynamics; }
     }
     verification def VehicleMotion {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check acceleration, braking, coasting, reverse, steering
                direction, traction, incline and reset. */
         objective { verify vehicleMotion; }
     }
     verification def WalkerJump {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check invalid launches, apex, head contact, landing and recovery. */
         objective { verify walkerJump; }
     }
     verification def WalkerDynamics {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check thin wall crossings, sliding, corners, posts, overhead clearance,
                free fall, landing and reset. */
         objective { verify walkerDynamics; }
     }
     verification def VehicleImpact {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check rebound, grazing, rotation, momentum and invalid contacts. */
         objective { verify vehicleImpact; }
     }
     verification def MechanicalDamage {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check repeated hits, low-speed contacts, degradation and repair. */
         objective { verify mechanicalDamage; }
     }
     verification def Hierarchy {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Compose parent and child transforms, test inherited visibility
                and reject cycles. Delete the original branch and check that
                its duplicate retains its own children and components. */
         objective { verify hierarchy; }
     }
     verification def Edits {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Group successive changes into one commit, undo to the saved state
                and check the history limit. Confirm that a new edit after undo
                clears the redo history. */
         objective { verify edits; }
     }
     verification def Modules {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Compose and reuse primitive assemblies, check normals and tint,
                and reject malformed loft profiles. Measure glyph coverage and counters,
                noise repetition, wrapped relief, packed channels, face orientation
@@ -921,7 +922,7 @@ package EngineDesign {
         objective { verify modules; }
     }
     verification def SimulationChecks {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Compare tick counts across display rates and after a stall.
                Check independent attachment state, disabled subtrees, paused
                stepping and resumption without resetting the runtime world
@@ -930,28 +931,28 @@ package EngineDesign {
         objective { verify simulation; }
     }
     verification def Assets {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Import convex OBJ faces in either winding with positive or relative
                indices. Reject malformed, concave, nonplanar and degenerate faces
                and check that generated normals have unit length. */
         objective { verify assets; }
     }
     verification def Persistence {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Save and reload hierarchies, components and shared mesh links.
                Check that a failed load preserves the live world and an invalid
                save preserves the existing file. */
         objective { verify persistence; }
     }
     verification def Extraction {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Inspect the frame for inherited transforms, visible lights and
                camera selection. Check view rotation independently of camera pose. Disable the parent and check that its subtree
                disappears and the fallback view returns. Check aperture snapshot isolation. */
         objective { verify extraction; }
     }
     verification def Raster {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Check that interior illumination changes colour within its bounds while preserving IDs. Vary daylight weights across frames.
                Track a dark receiver while moving past a narrow daylight band
                and bound the change in consecutive pixel values.
@@ -1001,7 +1002,7 @@ package EngineDesign {
         objective { verify raster; }
     }
     verification def Interaction {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Start empty and drive the editor through creation, preview,
                picking, dragging, undo, redo, save and focus. Check the saved
                transform and run the project in the player. Check sample
@@ -1009,7 +1010,7 @@ package EngineDesign {
         objective { verify interaction; }
     }
     verification def Standalone {
-        subject sut : Engine;
+        subject sut : Orion;
         doc /* Run the player on a saved project with a registered behaviour.
                Check ambient playback and pause with a dummy device.
                Check combined levels, limiting and continued playback after hiding a source.

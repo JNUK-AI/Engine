@@ -17,9 +17,9 @@ import numpy as np
 import shapely as sh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from engine_geography import road_slopes
-from engine_validation import GeometryAudit
-from engine_buildings import Building, RouteClearance
+from orion_geography import road_slopes
+from orion_validation import GeometryAudit
+from orion_buildings import Building, RouteClearance
 
 
 class GeometryValidation(unittest.TestCase):
@@ -61,7 +61,7 @@ class GeometryValidation(unittest.TestCase):
 
 class GeometrySections(unittest.TestCase):
     def test_crossing_approach_ends(self):
-        from engine_roads import crossing_ends, road_surface
+        from orion_roads import crossing_ends, road_surface
 
         deck = sh.LineString([(3, 8), (15, 8)])
         approach = sh.LineString([(24, 8), (15, 8)])
@@ -74,7 +74,7 @@ class GeometrySections(unittest.TestCase):
         self.assertTrue(road_surface(lower, 4, ends).contains(sh.Point(9, 8)))
 
     def test_shared_deck_profiles(self):
-        from engine_roads import RoadProfile, shared_deck_ends, shared_profile
+        from orion_roads import RoadProfile, shared_deck_ends, shared_profile
 
         policy = RoadProfile(3, 2, 0.02, 0.1, 0.06, 0.02)
         tags = {"highway": "secondary", "lanes": "1", "foot": "yes", "bridge": "yes"}
@@ -103,7 +103,7 @@ class GeometrySections(unittest.TestCase):
         )
 
     def test_lane_dimensions(self):
-        from engine_roads import RoadProfile, resolve_section
+        from orion_roads import RoadProfile, resolve_section
 
         audit = GeometryAudit()
         policy = RoadProfile(3.5, 2, 0.025, 0.10, 0.06, 0.02)
@@ -116,7 +116,7 @@ class GeometrySections(unittest.TestCase):
 
 class GeometryProfiles(unittest.TestCase):
     def test_refine_profile(self):
-        from engine_roads import RoadProfile, resolve_section, validate_sections
+        from orion_roads import RoadProfile, resolve_section, validate_sections
 
         z, x = np.indices((25, 64))
         slope = 10.0 + x * 0.14
@@ -160,7 +160,7 @@ class GeometryProfiles(unittest.TestCase):
         self.assertEqual(audit.findings[0]["status"], "confirmed")
 
     def test_shared_wall_support(self):
-        from engine_roads import RoadProfile, resolve_section, validate_sections
+        from orion_roads import RoadProfile, resolve_section, validate_sections
 
         z, x = np.indices((21, 40))
         mask = abs(z - 10) <= 3
@@ -183,7 +183,7 @@ class GeometryProfiles(unittest.TestCase):
         np.testing.assert_equal(grid[12:], original[12:])
 
     def test_neighbour_rollback(self):
-        from engine_roads import (
+        from orion_roads import (
             apply_corrections,
             sample_stretches,
             RoadProfile,
@@ -210,7 +210,7 @@ class GeometryProfiles(unittest.TestCase):
         self.assertEqual(np.count_nonzero(ground), 1)
 
     def test_profile_limits(self):
-        from engine_roads import RoadProfile, resolve_section
+        from orion_roads import RoadProfile, resolve_section
 
         audit = GeometryAudit()
         policy = RoadProfile(3.5, 2, 0.025, 0.10, 0.06, 0.02)

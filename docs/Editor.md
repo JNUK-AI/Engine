@@ -1,6 +1,6 @@
 # Editor and player
 
-[Build Engine](../README.md#quick-start) and run these commands from the repository root. Both programs open the same saved world.
+[Build Orion](../README.md#quick-start) and run these commands from the repository root. Both programs open the same saved world.
 
 ```sh
 ./build/release/editor Test.world
@@ -38,6 +38,6 @@ The editor and player default to **4× MSAA**. Choose **View → MSAA** in the e
 
 ## Linked assets
 
-Drop an OBJ file into the editor or press **Ctrl+I**. Engine reads positions and convex polygon faces and generates flat normals. It ignores UVs, external materials and supplied normals. Asset paths are relative to the world file, so keep the same directory structure when moving a project.
+Drop an OBJ file into the editor or press **Ctrl+I**. Orion reads positions and convex polygon faces and generates flat normals. It ignores UVs, external materials and supplied normals. Asset paths are relative to the world file, so keep the same directory structure when moving a project.
 
 For procedural surfaces, see [material detail](Extensions.md#material-detail).

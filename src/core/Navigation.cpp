@@ -1,10 +1,10 @@
 #include <algorithm>
 #include <cmath>
-#include <engine/Navigation.h>
-#include <engine/Simulation.h>
+#include <orion/Navigation.h>
+#include <orion/Simulation.h>
 #include <stdexcept>
 
-namespace Engine {
+namespace Orion {
 std::optional<float> deckSupport(std::span<const DeckSpan> spans, glm::vec2 position, float current, float tolerance, float inset)
 {
     std::optional<float> result;

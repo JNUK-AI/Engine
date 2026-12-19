@@ -1,6 +1,6 @@
 #include "Shaders.h"
 
-namespace Engine::Shader {
+namespace Orion::Shader {
 const char backgroundVertex[] = R"glsl(#version 330 core
 uniform mat4 inverseVP;
 out vec4 nearPoint;

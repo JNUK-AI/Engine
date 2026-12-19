@@ -1,6 +1,6 @@
-# Engine design
+# Orion design
 
-[Engine.sysml](../model/Engine.sysml) is the design baseline. A project is one editable World and its referenced assets. No world content belongs to an executable. The editor and player are separate consumers of the public C++ libraries.
+[Orion.sysml](../model/Orion.sysml) is the design baseline. A project is one editable World and its referenced assets. No world content belongs to an executable. The editor and player are separate consumers of the public C++ libraries.
 
 ## Dependencies and ownership
 
@@ -39,13 +39,13 @@ A batch first changes a candidate World. The project validator then checks every
 
 ## Verification plan
 
-Use the verification definition names as Engine test suite names. Start with core invariants and negative fixtures, then add real GL pixel checks, a headless editor interaction test and a player process test. Keep the model check separate from executable evidence. Run the same graphics tests on Mesa software rendering and the selected desktop device. Use a second compiler and memory instrumentation. Apply WebKit formatting to project C++ and check Doxygen warnings.
+Use the verification definition names as Orion test suite names. Start with core invariants and negative fixtures, then add real GL pixel checks, a headless editor interaction test and a player process test. Keep the model check separate from executable evidence. Run the same graphics tests on Mesa software rendering and the selected desktop device. Use a second compiler and memory instrumentation. Apply WebKit formatting to project C++ and check Doxygen warnings.
 
-The SysML model describes reusable Engine capabilities. Verify those capabilities with independent fixtures. Keep project-specific geometry, content and behaviour checks with the demonstration that owns them. The separate `Demo.SuiteIsolation` check rejects any demonstration suite that shares an Engine verification definition's name.
+The SysML model describes reusable Orion capabilities. Verify those capabilities with independent fixtures. Keep project-specific geometry, content and behaviour checks with the demonstration that owns them. The separate `Demo.SuiteIsolation` check rejects any demonstration suite that shares an Orion verification definition's name.
 
 ## Decisions and limits
 
 * OpenGL 3.3 core with SDL2 keeps context creation small and allows software testing. No device index is assumed. Frame extraction is the boundary for a future backend.
 * GLM supplies coordinate math. System yaml-cpp provides inspectable project files. Dear ImGui and ImGuizmo provide docking, controls and transform manipulation. The UI has no dependency path into the player.
 * Bounded full snapshots simplify rollback. Track memory before replacing them with incremental commands. A bounded fixed step prevents a long stall from causing an unbounded catch-up loop.
-* The first extension contract is source-level C++ built into both hosts. It makes no binary compatibility promise. Next candidates are independent project libraries, typed asset IDs, glTF and texture streaming, then profiling-driven rendering changes. For each change to Engine behaviour, identify the model requirement and write a failing verification case before implementation.
+* The first extension contract is source-level C++ built into both hosts. It makes no binary compatibility promise. Next candidates are independent project libraries, typed asset IDs, glTF and texture streaming, then profiling-driven rendering changes. For each change to Orion behaviour, identify the model requirement and write a failing verification case before implementation.

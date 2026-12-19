@@ -1,6 +1,6 @@
-# Engine
+# Orion
 
-Engine is a C++23 3D engine for Linux. Build a scene in the editor, add custom behaviour in C++ and run the same `.world` file in the standalone player.
+Orion is a C++23 3D engine for Linux. Build a scene in the editor, add custom behaviour in C++ and run the same `.world` file in the standalone player.
 
 You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed-the-libraries) in your own application with CMake.
 
@@ -9,13 +9,13 @@ You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed
 - **Build** interactive scenes with reusable cameras, character movement, stairs, doors and lifts.
 - **Automate** editing, simulation and image capture through an optional [local MCP server](docs/ModelControl.md).
 
-[![Engine editor showing HMS Courageous from the port quarter, sailors on the flight deck and a Swordfish with wings spread on the aft lift](docs/images/editor.png)](projects/Courageous/README.md)
+[![Orion editor showing HMS Courageous from the port quarter, sailors on the flight deck and a Swordfish with wings spread on the aft lift](docs/images/editor.png)](projects/Courageous/README.md)
 
 [Explore HMS Courageous](projects/Courageous/README.md) · Optional walkthrough with working aircraft lifts and two hangar decks.
 
 ## Optional offline geography tools
 
-Projects can import [engine_geography](tools/engine_geography.py) from the tools directory to assemble one-metre elevation rasters and grade road corridors. See [the input conventions](ARCHITECTURE.md#offline-terrain-preparation) and [synthetic examples](tests/test_terrain.py). [Building, roof and vegetation tools](ARCHITECTURE.md#offline-feature-preparation) share those coordinate conventions. [Feature fixtures](tests/test_features.py) show how to supply outlines, roof hints and vegetation masks. The editor and player have no geographic package dependencies. [Geometry validation](ARCHITECTURE.md#geometry-validation) records repairs, survey confirmations and unresolved issues in JSON. The companion CSV lists just the outstanding issues. The TerrainImport, FeatureImport and Geometry-prefixed integration tests skip when their optional dependencies are absent. To run them after a dev build using the same Python interpreter as CMake, run
+Projects can import [orion_geography](tools/orion_geography.py) from the tools directory to assemble one-metre elevation rasters and grade road corridors. See [the input conventions](ARCHITECTURE.md#offline-terrain-preparation) and [synthetic examples](tests/test_terrain.py). [Building, roof and vegetation tools](ARCHITECTURE.md#offline-feature-preparation) share those coordinate conventions. [Feature fixtures](tests/test_features.py) show how to supply outlines, roof hints and vegetation masks. The editor and player have no geographic package dependencies. [Geometry validation](ARCHITECTURE.md#geometry-validation) records repairs, survey confirmations and unresolved issues in JSON. The companion CSV lists just the outstanding issues. The TerrainImport, FeatureImport and Geometry-prefixed integration tests skip when their optional dependencies are absent. To run them after a dev build using the same Python interpreter as CMake, run
 
 ```sh
 python3 -m pip install --target build/geo numpy rasterio "shapely>=2.1"
@@ -48,3 +48,7 @@ cmake --build --preset release --target editor player
 ```
 
 [Controls](docs/Editor.md) · [C++ extensions](docs/Extensions.md) · [Architecture](ARCHITECTURE.md) · [Contributing and tests](CONTRIBUTING.md) · [MIT license](LICENSE)
+
+## Why Orion?
+
+Orion takes its name from [HMS *Orion*](https://www.rmg.co.uk/collections/objects/rmgc-object-12836), the Royal Navy battleship launched in 1910. Look up at Orion’s Belt and you see three stars as part of a human figure. That act of perception inspired the name. Orion gives shape to data as a virtual world people can see, hear, move through and change.

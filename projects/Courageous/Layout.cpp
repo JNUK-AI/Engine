@@ -33,7 +33,7 @@ Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
     Point proposed(x, from.y, z);
     if ((entranceActive && door.blocks(proposed, walkerShape)) || bowDoor.blocks(proposed, openings.x, walkerShape))
         return from;
-    for (const Engine::LiftRoute& hoist : hoists) {
+    for (const Orion::LiftRoute& hoist : hoists) {
         if (hoist.riding(from, walkerShape) || hoist.blocks(proposed, walkerShape))
             return from;
     }
@@ -70,9 +70,9 @@ Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
     return from;
 }
 
-void Passage::operator()(Engine::Entity& entity, [[maybe_unused]] const Engine::Parameters& parameters, const Engine::Step& tick) const
+void Passage::operator()(Orion::Entity& entity, [[maybe_unused]] const Orion::Parameters& parameters, const Orion::Step& tick) const
 {
-    Engine::Transform& pose = entity.transform;
+    Orion::Transform& pose = entity.transform;
     if (tick.time == 0 && arrangement() != Arrangement::Original) {
         pose.position = { -4.5f, upper + eyes, -2 };
         pose.rotation = { 1, -148, 0 };
@@ -84,7 +84,7 @@ void Passage::operator()(Engine::Entity& entity, [[maybe_unused]] const Engine::
             pose.rotation = { 7, -18, 0 };
         }
     }
-    Engine::WalkingMotion motion { 1.5f, 4.f };
+    Orion::WalkingMotion motion { 1.5f, 4.f };
     if (tick.controls.fast) {
         // Shorten the last stride before the first riser in either direction.
         for (const Stairs& stair : stairs) {

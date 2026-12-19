@@ -27,10 +27,10 @@ void plating(Geometry& g, Colour colour, float level, Bounds area)
         Finish finish = bay ? treatment : level == flight || level == mess ? Finish::Deck
                                                                            : Finish::Plate;
         glm::vec2 uv = coordinates(finish, p, { 0, 1, 0 });
-        float tone = .94f + .045f * Engine::Texture::grain(index, 31);
+        float tone = .94f + .045f * Orion::Texture::grain(index, 31);
         if (level == flight) {
             // Break the repeat along neighbouring planks, including across well cutouts.
-            uv.y = uv.y * (1 + .18f * Engine::Texture::grain(index, 37)) + Engine::Texture::grain(index, 53);
+            uv.y = uv.y * (1 + .18f * Orion::Texture::grain(index, 37)) + Orion::Texture::grain(index, 53);
             float edge = glm::smoothstep(10.f, 14.f, std::abs(p.x));
             float tracks = 1 - glm::smoothstep(.1f, .95f, std::abs(std::abs(p.x) - 1.3f));
             tone -= .17f * edge + .13f * tracks;
@@ -39,7 +39,7 @@ void plating(Geometry& g, Colour colour, float level, Bounds area)
             float distance = std::min(p.x - area.left, area.right - p.x);
             tone *= .74f + .26f * glm::smoothstep(0.f, 1.5f, distance);
         }
-        return Engine::Vertex { p, { 0, 1, 0 }, colour * tone, 0, 1, uv, unsigned(finish) };
+        return Orion::Vertex { p, { 0, 1, 0 }, colour * tone, 0, 1, uv, unsigned(finish) };
     };
     auto slab = [&](float l, float r, float f, float a) {
         if (r <= l || a <= f)

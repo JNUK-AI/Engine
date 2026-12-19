@@ -49,16 +49,16 @@ namespace {
     }
 }
 
-void Handling::runEngine(Engine::World& world, Aircraft& plane, const Point* eye, float throttle) const
+void Handling::runEngine(Orion::World& world, Aircraft& plane, const Point* eye, float throttle) const
 {
-    Engine::Entity& body = world.at(plane.body);
-    Engine::Entity& rotor = world.at(plane.propeller);
-    float dt = float(Engine::Step::seconds);
+    Orion::Entity& body = world.at(plane.body);
+    Orion::Entity& rotor = world.at(plane.propeller);
+    float dt = float(Orion::Step::seconds);
     if (throttle > 0) {
         plane.running = 0;
         plane.rate += std::clamp(throttle - plane.rate, -.56f * dt, .56f * dt);
     } else if (body.transform.position.y == flight && plane.aboard < 0 && !plane.closing && plane.fold == 0) {
-        plane.running += Engine::Step::seconds;
+        plane.running += Orion::Step::seconds;
         // Catch, settle at idle, then open the throttle and ease back between checks.
         float t = float(std::fmod(plane.running, 18.));
         float load = glm::smoothstep(4.f, 7.5f, t) - glm::smoothstep(12.f, 15.f, t);
@@ -75,7 +75,7 @@ void Handling::runEngine(Engine::World& world, Aircraft& plane, const Point* eye
         rotorIndex = 6;
     else if (plane.rate >= .42f)
         rotorIndex = 5;
-    const Engine::Surface& exposure = parts[rotorIndex];
+    const Orion::Surface& exposure = parts[rotorIndex];
     if (rotor.surface->mesh != exposure.mesh) {
         rotor.surface->key = exposure.key;
         rotor.surface->mesh = exposure.mesh;
@@ -94,7 +94,7 @@ void Handling::runEngine(Engine::World& world, Aircraft& plane, const Point* eye
     float power = plane.rate / 1.8f;
     float brightness = .2f + .8f * range * deck;
     float speed = std::max(.25f, plane.rate);
-    body.ambience = Engine::AmbientLayer { radial, { gain * (.36f + .56f * power), brightness, speed } };
-    rotor.ambience = Engine::AmbientLayer { blades, { gain * (.07f + .84f * power * power), brightness, speed } };
+    body.ambience = Orion::AmbientLayer { radial, { gain * (.36f + .56f * power), brightness, speed } };
+    rotor.ambience = Orion::AmbientLayer { blades, { gain * (.07f + .84f * power * power), brightness, speed } };
 }
 }

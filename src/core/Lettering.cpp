@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <cmath>
-#include <engine/Lettering.h>
+#include <orion/Lettering.h>
 #include <stdexcept>
 
-namespace Engine::Lettering {
+namespace Orion::Lettering {
 float Edge::at(float y) const
 {
     return std::lerp(low.x, high.x, (y - low.y) / (high.y - low.y));

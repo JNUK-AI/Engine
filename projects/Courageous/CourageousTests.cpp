@@ -3,15 +3,15 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
-#include <engine/Character.h>
-#include <engine/Frame.h>
-#include <engine/Project.h>
 #include <glm/gtx/intersect.hpp>
 #include <gtest/gtest.h>
+#include <orion/Character.h>
+#include <orion/Frame.h>
+#include <orion/Project.h>
 
 /// @file
 /// @brief Check the carrier layout, sightlines and first-person walking routes.
-using namespace Engine;
+using namespace Orion;
 
 namespace {
 /// @brief Exercise the walkable carrier in a paused simulation.

@@ -1,11 +1,11 @@
-# Extending Engine
+# Extending Orion
 
 ## Add a module to the standard hosts
 
-[Pulse.cpp](../examples/Pulse.cpp) implements the optional `Engine::extendProject(Registry&)` entry point. It adds a scale behaviour with two editable parameters. The default build includes [Spin, Move and Bob](../extensions/Project.cpp). A separate build directory keeps these binaries independent.
+[Pulse.cpp](../examples/Pulse.cpp) implements the optional `Orion::extendProject(Registry&)` entry point. It adds a scale behaviour with two editable parameters. The default build includes [Spin, Move and Bob](../extensions/Project.cpp). A separate build directory keeps these binaries independent.
 
 ```sh
-cmake --preset dev -B build/pulse -DENGINE_EXTENSION="$PWD/examples/Pulse.cpp"
+cmake --preset dev -B build/pulse -DORION_EXTENSION="$PWD/examples/Pulse.cpp"
 cmake --build build/pulse --parallel 4 --target editor player
 ./build/pulse/editor
 ```
@@ -22,10 +22,10 @@ Choose unique, stable keys and avoid the editor creation labels Empty, Camera an
 
 ## Compose a mesh
 
-Include [MeshBuilder.h](../include/engine/MeshBuilder.h) and build a mesh in metres inside `extendProject`. This example makes a stool with a round seat and four legs.
+Include [MeshBuilder.h](../include/orion/MeshBuilder.h) and build a mesh in metres inside `extendProject`. This example makes a stool with a round seat and four legs.
 
 ```cpp
-Engine::MeshBuilder<> stool, leg;
+Orion::MeshBuilder<> stool, leg;
 glm::vec3 wood(.6f, .4f, .2f);
 leg.box(wood, { 0, .2f, 0 }, { .04f, .4f, .04f });
 for (float x : { -.12f, .12f })
@@ -37,11 +37,11 @@ registry.addMesh("Stool", stool.release());
 
 `append` copies the source. `release` transfers the assembled vertices and empties the builder. To project textures onto primitives, supply a paint type with the same constructor and vertex method as `MeshPaint`.
 
-For planar text, [Lettering.h](../include/engine/Lettering.h) supplies `Engine::Lettering::capital` for uppercase letters and arrows. A custom `Glyph` takes an advance width and straight or quadratic contours with a cap height of 100 units. Call `fill` to receive each trapezoid’s left and right X coordinates at the bottom and top, its two heights and an ink flag. Emit only ink for cutouts or both colours for a single flat sign. [Courageous geometry](../projects/Courageous/Geometry.cpp) shows how to extend the builder with project-specific fittings.
+For planar text, [Lettering.h](../include/orion/Lettering.h) supplies `Orion::Lettering::capital` for uppercase letters and arrows. A custom `Glyph` takes an advance width and straight or quadratic contours with a cap height of 100 units. Call `fill` to receive each trapezoid’s left and right X coordinates at the bottom and top, its two heights and an ink flag. Emit only ink for cutouts or both colours for a single flat sign. [Courageous geometry](../projects/Courageous/Geometry.cpp) shows how to extend the builder with project-specific fittings.
 
 ## Animate a route and a release
 
-Keep an [Engine::Sequence](../include/engine/Motion.h) in the world system and call `advance()` once per active fixed step. Use `crossed(seconds)` for a one-time cue and `ramp(start, end)` for a smooth transition. Call `reset()` to replay from the start.
+Keep an [Orion::Sequence](../include/orion/Motion.h) in the world system and call `advance()` once per active fixed step. Use `crossed(seconds)` for a one-time cue and `ramp(start, end)` for a smooth transition. Call `reset()` to replay from the start.
 
 Pass a span of `FlightLeg` values to `sampleFlight`. The path starts at rest facing −Z. Each straight leg reaches its requested speed with constant acceleration. A turn keeps the entry speed and takes a signed angle in degrees. Add altitude changes with `FlightSample::climb` before calling `pose()` so the velocity includes the climb rate. Set pitch independently. Apply a `TrackingShot` to a root camera using a world-space sample. Save the camera pose and lens before the shot if the project needs to restore them.
 
@@ -51,7 +51,7 @@ The [Courageous flight](../projects/Courageous/Sortie.cpp) uses a deck-relative 
 
 ## Compose a walking character
 
-Keep one [FollowCamera and Biped](../include/engine/Character.h) per walker in a world system. Create the figure once with body, arm and leg surfaces. Model the body relative to the feet and each limb relative to its joint. For articulated motion, pass upper arms and thighs as the limbs to `create`, then call `articulate` with forearm, shin and shoe surfaces. Place their origins at the elbow, knee and ankle respectively. Match the segment lengths to the meshes and place the sole at local Y equal to `-ankleHeight`. For stairs, pass the active `StairFlight` to `pose` while approaching, crossing and leaving the flight. Use `supports` with enough approach distance for the next footfall. Each foot then follows its own tread while the eye follows the incline. Keep the level stride until the step onto the first tread. Normal strides resume at the exit landing even while the trailing shoe still needs stair clearance. Without a flight, both feet share a horizontal support plane. Reacquire the camera by ID after creating entities.
+Keep one [FollowCamera and Biped](../include/orion/Character.h) per walker in a world system. Create the figure once with body, arm and leg surfaces. Model the body relative to the feet and each limb relative to its joint. For articulated motion, pass upper arms and thighs as the limbs to `create`, then call `articulate` with forearm, shin and shoe surfaces. Place their origins at the elbow, knee and ankle respectively. Match the segment lengths to the meshes and place the sole at local Y equal to `-ankleHeight`. For stairs, pass the active `StairFlight` to `pose` while approaching, crossing and leaving the flight. Use `supports` with enough approach distance for the next footfall. Each foot then follows its own tread while the eye follows the incline. Keep the level stride until the step onto the first tread. Normal strides resume at the exit landing even while the trailing shoe still needs stair clearance. Without a flight, both feet share a horizontal support plane. Reacquire the camera by ID after creating entities.
 
 1. Call `FollowCamera::begin` with the root transform and current toggle state to restore eye level.
 2. For rate-limited steering, pass horizontal look through `FollowCamera::turn` once per fixed tick. Supply the maximum degrees per second. Each tick discards input beyond the limit. Set `turnHalfLife` in seconds for exponential smoothing of the capped turn rate. The default of zero keeps direct control. Use `WalkingMotion::displacement` to apply look and compute a step. Resolve collisions and apply the resulting translation.
@@ -60,9 +60,9 @@ Keep one [FollowCamera and Biped](../include/engine/Character.h) per walker in a
 
 ## Compose a walkable structure
 
-[Navigation.h](../include/engine/Navigation.h) uses metres, Y up and eye positions in world coordinates. Define a `WalkerShape` for eye height, horizontal radius, maximum step and required headroom. The collision queries assume short steps. Subdivide long moves to avoid skipping obstacles.
+[Navigation.h](../include/orion/Navigation.h) uses metres, Y up and eye positions in world coordinates. Define a `WalkerShape` for eye height, horizontal radius, maximum step and required headroom. The collision queries assume short steps. Subdivide long moves to avoid skipping obstacles.
 
-- For independent suspension, keep a [FourWheelCar](../include/engine/Vehicle.h) per vehicle. Sample ground elevation, friction and rolling resistance at front left, front right, rear left and rear right, in that order. Call `advance` once at 60 Hz. The first call fits the body to the samples. World yaw is in degrees. Wheel angles, roll and pitch are in radians. Check the proposed translation and yaw before committing a pose. Use `stop()` for unsupported travel. Reset by value on relocation and copy the `damage` field across if wear should persist.
+- For independent suspension, keep a [FourWheelCar](../include/orion/Vehicle.h) per vehicle. Sample ground elevation, friction and rolling resistance at front left, front right, rear left and rear right, in that order. Call `advance` once at 60 Hz. The first call fits the body to the samples. World yaw is in degrees. Wheel angles, roll and pitch are in radians. Check the proposed translation and yaw before committing a pose. Use `stop()` for unsupported travel. Reset by value on relocation and copy the `damage` field across if wear should persist.
 - For an impact, pass `FourWheelCar::impact` the heading, the world XZ offset from the centre to the contact and the unit contact normal towards the first car. A second car needs its own heading and offset to the same contact. Both cars receive impulses in that call. Fixed barriers have infinite effective mass. Use `barrierNormal` to find a normal for overlapping circular probes. Handle coincident axes separately because they have no unique normal.
 - Normal closing speeds above 1.2 m/s cause wear. Impact energy and contact location set the increase in each component. At full wear the model retains 25% propulsion, 38% steering lock and 45% service braking force. Assign `car.damage = { }` to repair without altering suspension or motion.
 - The four-wheel model uses a 1200 kg chassis with a 2.5 m wheelbase, 1.56 m track and 0.314 m rolling radius. Four substeps integrate vertical and angular velocities, tyre slip forces and planar travel. Positive pitch raises the nose and positive roll raises the right side. Keep the shell and wheels as siblings under a yaw-only frame so chassis motion does not move the contact patches. Wheel rotation follows contact speed. The model has no drivetrain, unsprung mass, deformation or vertical collision response.
@@ -79,19 +79,19 @@ Keep one [FollowCamera and Biped](../include/engine/Character.h) per walker in a
 
 ## Material detail
 
-Use [Materials.h](../include/engine/Materials.h) to generate a tile from a function of normalized UV coordinates. For example, this produces a seamless rough surface with fine relief.
+Use [Materials.h](../include/orion/Materials.h) to generate a tile from a function of normalized UV coordinates. For example, this produces a seamless rough surface with fine relief.
 
 ```cpp
-Engine::DetailLayer plaster = Engine::Texture::bake(256, [](float u, float v) {
-    float grain = Engine::Texture::noise(u, v, 32, 32);
-    Engine::Texture::Sample finish;
+Orion::DetailLayer plaster = Orion::Texture::bake(256, [](float u, float v) {
+    float grain = Orion::Texture::noise(u, v, 32, 32);
+    Orion::Texture::Sample finish;
     finish.colour = glm::vec3(1.f + .08f * grain);
     finish.height = .4f * grain;
     return finish;
 });
 ```
 
-The baker samples texel centres, computes slopes from neighbouring heights in texels across the seams and packs both images. Pass a shared immutable [`DetailMaps`](../include/engine/World.h) as the third argument of `addMesh`. Each `DetailLayer` contains two square images of `size × size` RGBA bytes in row order starting at UV (0, 0). The renderer repeats each image, filters its mipmaps independently and uses up to 4× anisotropic filtering where available.
+The baker samples texel centres, computes slopes from neighbouring heights in texels across the seams and packs both images. Pass a shared immutable [`DetailMaps`](../include/orion/World.h) as the third argument of `addMesh`. Each `DetailLayer` contains two square images of `size × size` RGBA bytes in row order starting at UV (0, 0). The renderer repeats each image, filters its mipmaps independently and uses up to 4× anisotropic filtering where available.
 
 | Image | RGB | Alpha |
 |---|---|---|
@@ -122,7 +122,7 @@ For outdoor reflections, set `DetailMaps::environment` to a one-based equirectan
 
 Optionally supply up to eight world-space `Interior` boxes in `DetailMaps::interiors`. The first containing box replaces the studio environment for the library’s lit surfaces. Supply six square linear RGB faces per box, ordered −X, +X, −Y, +Y, −Z, +Z. Their increasing horizontal and vertical axes are ZY, XZ and XY respectively. Use the same resolution from 1 to 4096 for every box and nonnegative extinction in inverse metres. For moving openings, optionally populate `Interior::daylight` with one vector per face texel in the same order. Each component stores the gain for a separate source of cool daylight. World systems set `World::apertures` to three normalized opening fractions. Behaviours receive the result in `Step::apertures` and frame extraction snapshots it. These runtime values are excluded from project files. The boxes stay fixed as meshes move. For overhead openings, supply an optional `Interior::ceilingBlend` array with one value per +Y face texel, in the same XZ order. Each value from zero to one specifies the fraction of room height over which exterior lighting fades into the interior as a surface descends. Zero or an empty map retains a hard boundary. For vertically stacked rooms, set the upper box’s `blendBelow` to the one-based index of a later, lower box to interpolate across the gap in their shared footprint.
 
-Use `Engine::LightBake` to build these faces. Supply the XZ bounds, ceiling height above the floor, face resolution, wall and floor reflectance and bounce count. Call `bake` with a function of X, height above the floor, Z and the zero-based face index. Return linear RGB for `faces` or three independent gains for `daylight`. Zero bounces samples only the direct field. Each additional pass approximates diffuse exchange between the side walls, ceiling and floor at each Z position. The [Courageous bake](../projects/Courageous/Illumination.cpp) illustrates the layout.
+Use `Orion::LightBake` to build these faces. Supply the XZ bounds, ceiling height above the floor, face resolution, wall and floor reflectance and bounce count. Call `bake` with a function of X, height above the floor, Z and the zero-based face index. Return linear RGB for `faces` or three independent gains for `daylight`. Zero bounces samples only the direct field. Each additional pass approximates diffuse exchange between the side walls, ceiling and floor at each Z position. The [Courageous bake](../projects/Courageous/Illumination.cpp) illustrates the layout.
 
 The registry rejects nonfinite coordinates, inconsistent or missing layer indices and incomplete images. Use `Registry::surface` to resolve the mesh and its maps or `Registry::setMesh` to change geometry while keeping the material controls. A saved project needs only the existing mesh key. The [carrier extension](../projects/Courageous/Finishes.cpp) builds its tiles in memory.
 
@@ -168,13 +168,13 @@ Keep the loop shared and update `World::ambientMix` each tick to change its soun
 
 ## Embed the libraries
 
-From another CMake project, add Engine as a subdirectory. The host applications default to off in this configuration.
+From another CMake project, add Orion as a subdirectory. The host applications default to off in this configuration.
 
 ```cmake
-add_subdirectory(path/to/Engine engine)
-target_link_libraries(my_application PRIVATE Engine::Graphics)
+add_subdirectory(path/to/Orion orion)
+target_link_libraries(my_application PRIVATE Orion::Graphics)
 ```
 
-Link `Engine::Core` for data and simulation alone. `Engine::Graphics` brings in the core and OpenGL. The application supplies a current OpenGL 3.3 core context and owns its event loop. Construct `Engine::Renderer` after creating the context and destroy it before tearing that context down. Call `render(extract(world, view), width, height)`, then call `present(width, height)` and swap the host window. The renderer changes GL state, so a host with other passes must set the state for each pass.
+Link `Orion::Core` for data and simulation alone. `Orion::Graphics` brings in the core and OpenGL. The application supplies a current OpenGL 3.3 core context and owns its event loop. Construct `Orion::Renderer` after creating the context and destroy it before tearing that context down. Call `render(extract(world, view), width, height)`, then call `present(width, height)` and swap the host window. The renderer changes GL state, so a host with other passes must set the state for each pass.
 
-The [standalone player](../player/Main.cpp) demonstrates the full loop. An alternative renderer can consume the same [Frame](../include/engine/Frame.h) without including SDL, editor UI or GL headers.
+The [standalone player](../player/Main.cpp) demonstrates the full loop. An alternative renderer can consume the same [Frame](../include/orion/Frame.h) without including SDL, editor UI or GL headers.

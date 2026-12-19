@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <cmath>
-#include <engine/Simulation.h>
 #include <numbers>
+#include <orion/Simulation.h>
 
-namespace Engine {
+namespace Orion {
 // Optional project module. Its key and fields appear in the editor automatically.
 void extendProject(Registry& registry)
 {

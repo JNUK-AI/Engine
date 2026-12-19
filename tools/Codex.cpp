@@ -15,13 +15,13 @@ try {
     bool check = argc > 1 && std::string_view(argv[1]) == "--check";
     int index = check ? 2 : 1;
     if (argc > index + 1) {
-        std::cerr << "Usage: engine-codex [--check] [project.world]\n";
+        std::cerr << "Usage: orion-codex [--check] [project.world]\n";
         return 2;
     }
     std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe");
     std::array<std::string, 2> flags = Launcher::settings(self, argc > index ? argv[index] : "");
     if (check)
-        execlp("codex", "codex", "-c", flags[0].c_str(), "-c", flags[1].c_str(), "mcp", "get", "engine", nullptr);
+        execlp("codex", "codex", "-c", flags[0].c_str(), "-c", flags[1].c_str(), "mcp", "get", "orion", nullptr);
     else
         execlp("codex", "codex", "-c", flags[0].c_str(), "-c", flags[1].c_str(), nullptr);
     std::cerr << "Cannot launch codex: " << std::strerror(errno) << '\n';

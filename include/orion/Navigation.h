@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-namespace Engine {
+namespace Orion {
 /// @brief Integrate a compact vehicle with a kinematic bicycle model.
 /// @details One state per car, with a 2.5 m wheelbase. Reset on teleport.
 /// The caller resolves swept contact and clears speed on impact.

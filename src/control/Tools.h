@@ -1,9 +1,9 @@
 #pragma once
-#include <engine/Control.h>
 #include <nlohmann/json.hpp>
+#include <orion/Control.h>
 
-/// Internal implementation of Engine's fixed, discoverable MCP methods.
-namespace Engine::Tools {
+/// Internal implementation of Orion's fixed, discoverable MCP methods.
+namespace Orion::Tools {
 /// @brief Represent an internal JSON message.
 /// @details The adapter keeps the JSON library private by exchanging UTF-8 lines with the host.
 using Json = nlohmann::json;

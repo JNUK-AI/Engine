@@ -1,13 +1,13 @@
 #include <cmath>
-#include <engine/MeshBuilder.h>
+#include <orion/MeshBuilder.h>
 
-namespace Engine {
+namespace Orion {
 MeshPaint::MeshPaint(glm::vec3 colour)
     : tint(colour)
 {
 }
 
-Engine::Vertex MeshPaint::vertex(glm::vec3 position, glm::vec3 normal, [[maybe_unused]] glm::vec3 projection, float unlit) const
+Orion::Vertex MeshPaint::vertex(glm::vec3 position, glm::vec3 normal, [[maybe_unused]] glm::vec3 projection, float unlit) const
 {
     return { position, normal, tint, unlit };
 }

@@ -1,5 +1,5 @@
 #pragma once
-#include <engine/Simulation.h>
+#include <orion/Simulation.h>
 
 namespace Courageous {
 class Geometry;
@@ -18,5 +18,5 @@ void cockpits(Geometry& body, Geometry& crew);
 /// @details Keep the original mesh key and UVs. Translate the outer panels to
 /// their hinge origins only after generating the complete editor mesh.
 /// @param registry Project mesh registry receiving immutable triangle lists.
-void aircraft(Engine::Registry& registry);
+void aircraft(Orion::Registry& registry);
 }

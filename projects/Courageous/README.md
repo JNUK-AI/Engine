@@ -6,7 +6,7 @@ Walk a Royal Navy aircraft carrier from the bridge to the boiler rooms. Ride the
 
 ## Quick start
 
-Install [Engine’s build dependencies](../../README.md#dependencies). From the repository root, build the player with the ship extension and open the walkthrough.
+Install [Orion’s build dependencies](../../README.md#dependencies). From the repository root, build the player with the ship extension and open the walkthrough.
 
 ```sh
 cmake --preset courageous

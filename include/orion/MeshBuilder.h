@@ -1,12 +1,12 @@
 #pragma once
 #include <array>
-#include <engine/World.h>
 #include <glm/gtc/constants.hpp>
 #include <initializer_list>
+#include <orion/World.h>
 #include <stdexcept>
 #include <utility>
 
-namespace Engine {
+namespace Orion {
 /// @brief Choose the horizontal faces of a box.
 /// @details Omit caps where adjacent parts already close the assembly to avoid coincident surfaces.
 enum class Caps {
@@ -33,7 +33,7 @@ struct MeshPaint {
     /// @param projection Face direction for texture mapping.
     /// @param unlit Fraction of lighting bypassed.
     /// @return Complete triangle vertex.
-    Engine::Vertex vertex(glm::vec3 position, glm::vec3 normal, [[maybe_unused]] glm::vec3 projection, float unlit) const;
+    Orion::Vertex vertex(glm::vec3 position, glm::vec3 normal, [[maybe_unused]] glm::vec3 projection, float unlit) const;
 };
 
 /// @brief Specify a horizontal elliptical section.
@@ -77,7 +77,7 @@ public:
     {
         if (this == &source)
             throw std::invalid_argument("Cannot append a builder to itself");
-        for (Engine::Vertex vertex : source.m_vertices) {
+        for (Orion::Vertex vertex : source.m_vertices) {
             vertex.position += offset;
             m_vertices.push_back(vertex);
         }
@@ -130,7 +130,7 @@ public:
     /// @brief Append a quadrilateral with individual corner attributes.
     /// @details Both triangles share the first-to-third diagonal.
     /// @param vertices Corners in perimeter order.
-    void patch(std::array<Engine::Vertex, 4> vertices)
+    void patch(std::array<Orion::Vertex, 4> vertices)
     {
         for (int i : { 0, 1, 2, 2, 3, 0 })
             m_vertices.push_back(vertices[i]);

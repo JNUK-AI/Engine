@@ -1,6 +1,6 @@
 #pragma once
-#include <engine/Control.h>
-#include <engine/Renderer.h>
+#include <orion/Control.h>
+#include <orion/Renderer.h>
 
 namespace Studio {
 /// @brief Capture a scene as a base64 PNG.
@@ -9,7 +9,7 @@ namespace Studio {
 /// @param renderer Active renderer whose target will be redrawn.
 /// @param frame Scene and camera to capture.
 /// @return Encoded PNG bytes without a data URL prefix.
-std::string capturePng(Engine::Renderer& renderer, const Engine::Frame& frame);
+std::string capturePng(Orion::Renderer& renderer, const Orion::Frame& frame);
 
 /// @brief Transport one model session over standard I/O.
 /// @details Buffers partial lines and replies so the visible editor can poll between frames.
@@ -18,7 +18,7 @@ public:
     /// @brief Attach the protocol session to the editor.
     /// @details Ignores broken-pipe signals so a disconnected client cannot terminate the host.
     /// @param target Live bindings that must outlast the channel.
-    explicit ModelChannel(Engine::ControlTarget target);
+    explicit ModelChannel(Orion::ControlTarget target);
 
     /// @brief Service at most one request.
     /// @details Drains queued output first and skips oversized input through its next delimiter.
@@ -38,7 +38,7 @@ private:
     /// @param waitMs Poll timeout in milliseconds per write attempt.
     /// @return True when complete or retryable, false on write failure.
     bool flush(int waitMs);
-    Engine::ModelControl m_server; ///< Client protocol session.
+    Orion::ModelControl m_server; ///< Client protocol session.
     std::string m_input; ///< Partial input and queued records.
     std::string m_output; ///< Serialized reply awaiting transmission.
     size_t m_written { 0 }; ///< Bytes already written from the reply.

@@ -22,7 +22,7 @@ namespace {
         {
             float c = std::cos(glm::radians(degrees)), s = std::sin(glm::radians(degrees));
             glm::mat3 yaw(c, 0, -s, 0, 1, 0, s, 0, c);
-            for (Engine::Vertex& v : m_vertices) {
+            for (Orion::Vertex& v : m_vertices) {
                 v.position = yaw * v.position;
                 v.normal = yaw * v.normal;
             }

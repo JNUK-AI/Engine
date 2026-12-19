@@ -11,5 +11,5 @@ namespace Courageous {
 /// @param bounds Floor rectangle, split at the stowed curtain.
 /// @param workshop Use the single gallery lamp row and omit end portals.
 /// @return Linear HDR box lightmaps in ship coordinates.
-Engine::Interior lighting(float level, Bounds bounds, bool workshop = false);
+Orion::Interior lighting(float level, Bounds bounds, bool workshop = false);
 }

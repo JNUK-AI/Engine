@@ -10,7 +10,7 @@
 #include <vector>
 
 /// Public model, authoring, simulation and graphics interfaces.
-namespace Engine {
+namespace Orion {
 /// @brief Identify an entity within a world.
 /// @details Zero denotes the hierarchy root or a pixel with no entity.
 using Id = std::uint32_t;

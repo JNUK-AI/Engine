@@ -1,9 +1,9 @@
 #include "Editor.h"
 #include <chrono>
-#include <engine/Project.h>
 #include <imgui_internal.h>
 #include <iostream>
 #include <misc/cpp/imgui_stdlib.h>
+#include <orion/Project.h>
 #include <utility>
 
 namespace Studio {
@@ -302,7 +302,7 @@ void Editor::menu()
 {
     bool active = m_simulation.active();
     if (UI::BeginMainMenuBar()) {
-        UI::TextColored(accent, "  ENGINE  ");
+        UI::TextColored(accent, "  ORION  ");
         if (UI::BeginMenu("File")) {
             if (UI::MenuItem("New", "Ctrl+N", false, !active))
                 request(Action::New);

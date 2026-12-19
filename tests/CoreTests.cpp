@@ -1,17 +1,17 @@
 #include <algorithm>
 #include <array>
-#include <engine/Character.h>
-#include <engine/Document.h>
-#include <engine/MeshBuilder.h>
-#include <engine/Motion.h>
-#include <engine/Navigation.h>
-#include <engine/Simulation.h>
-#include <engine/Vehicle.h>
 #include <gtest/gtest.h>
+#include <orion/Character.h>
+#include <orion/Document.h>
+#include <orion/MeshBuilder.h>
+#include <orion/Motion.h>
+#include <orion/Navigation.h>
+#include <orion/Simulation.h>
+#include <orion/Vehicle.h>
 
 /// @file
 /// @brief Verifies graph identity, edit transactions and extension dispatch.
-using namespace Engine;
+using namespace Orion;
 
 /// @brief Check the initial world and hierarchy.
 /// @details Builds parent links and exercises transform composition from an empty world.

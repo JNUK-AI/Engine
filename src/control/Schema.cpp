@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <stdexcept>
 
-namespace Engine::Tools {
+namespace Orion::Tools {
 namespace {
     /// @brief Describe a closed JSON object.
     /// @details Rejects keys outside the supplied property map.
@@ -92,18 +92,18 @@ namespace {
                                { "mesh", nullable(key) }, { "color", rgb }, { "metallic", unit }, { "roughness", unit },
                                { "camera", nullable(lens) }, { "light", nullable(lamp) }, { "behaviours", array(script, 0, 32) } },
             { "op" });
-        return Json::array({ tool("engine_inspect", "Read the live world, selection, view, revision, registered mesh keys and behaviour defaults. Returns up to 32 entities after the given ID. Inspect before editing.",
+        return Json::array({ tool("orion_inspect", "Read the live world, selection, view, revision, registered mesh keys and behaviour defaults. Returns up to 32 entities after the given ID. Inspect before editing.",
                                  object({ { "after", reference }, { "limit", range(1, 32, "integer") } }), true),
-            tool("engine_edit", "Stage one undoable batch. Create needs name. Other ops need id. Delete/duplicate affect entire subtrees and take only op and id. Parent 0 unparents. XYZ local metres, Euler rotation and vertical FOV in degrees, +Y up. RGB, metallic and roughness 0..1. Light intensity is relative. Set mesh, camera or light to null to remove. Behaviours replace the list. Use dryRun to validate and expectedRevision to guard concurrent edits.",
+            tool("orion_edit", "Stage one undoable batch. Create needs name. Other ops need id. Delete/duplicate affect entire subtrees and take only op and id. Parent 0 unparents. XYZ local metres, Euler rotation and vertical FOV in degrees, +Y up. RGB, metallic and roughness 0..1. Light intensity is relative. Set mesh, camera or light to null to remove. Behaviours replace the list. Use dryRun to validate and expectedRevision to guard concurrent edits.",
                 object({ { "edits", array(edit, 1, 64) }, { "dryRun", boolean }, { "expectedRevision", revision } }, { "edits" })),
-            tool("engine_history", "Undo or redo a whole authoring gesture. History is shared with the user.",
+            tool("orion_history", "Undo or redo a whole authoring gesture. History is shared with the user.",
                 object({ { "action", choice({ "undo", "redo" }) }, { "expectedRevision", revision } }, { "action" })),
-            tool("engine_view", "Set the editor camera eye and/or target in world metres, or select an ID (0 clears). Use focus with a selection to aim at its world origin.",
+            tool("orion_view", "Set the editor camera eye and/or target in world metres, or select an ID (0 clears). Use focus with a selection to aim at its world origin.",
                 object({ { "eye", vec }, { "target", vec }, { "select", reference }, { "focus", boolean } })),
-            tool("engine_preview", "Play starts a new preview or resumes a paused one. Stop discards it. Step starts or pauses preview and advances exactly 1..300 ticks at 60 Hz. Only step accepts ticks, movement (XYZ length at most one), look (degrees right and up per tick) fast (accelerated travel) and actions (one-shot bit mask of keys 1 through 7 on the first tick). Behaviours interpret input. Inspect to read the result.",
+            tool("orion_preview", "Play starts a new preview or resumes a paused one. Stop discards it. Step starts or pauses preview and advances exactly 1..300 ticks at 60 Hz. Only step accepts ticks, movement (XYZ length at most one), look (degrees right and up per tick) fast (accelerated travel) and actions (one-shot bit mask of keys 1 through 7 on the first tick). Behaviours interpret input. Inspect to read the result.",
                 object({ { "action", choice({ "play", "pause", "resume", "step", "stop" }) }, { "ticks", range(1, 300, "integer") }, { "movement", array(range(-1, 1), 3, 3) }, { "look", array(range(-180, 180), 2, 2) }, { "fast", boolean }, { "actions", range(0, 127, "integer") } }, { "action" })),
-            tool("engine_capture", "Render the active view as a PNG without editor UI. Uses the runtime camera during Play.", object(Json::object()), true),
-            tool("engine_save", "Save the authored document to the project explicitly bound at launch. Only use when the user wants to persist the changes.",
+            tool("orion_capture", "Render the active view as a PNG without editor UI. Uses the runtime camera during Play.", object(Json::object()), true),
+            tool("orion_save", "Save the authored document to the project explicitly bound at launch. Only use when the user wants to persist the changes.",
                 object({ { "expectedRevision", revision } })) });
     }
 }

@@ -1,5 +1,5 @@
 package CourageousDesign {
-    doc /* Project allocation of EngineDesign::worldSystems (R11). */
+    doc /* Project allocation of OrionDesign::worldSystems (R11). */
     part def Walkthrough;
     part editor : Walkthrough;
     part player : Walkthrough;

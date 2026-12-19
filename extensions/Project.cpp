@@ -1,8 +1,8 @@
 #include <cmath>
-#include <engine/Simulation.h>
 #include <numbers>
+#include <orion/Simulation.h>
 
-namespace Engine {
+namespace Orion {
 // Example project code. The editor discovers these behaviours at startup.
 void registerProject(Registry& registry)
 {
@@ -20,7 +20,7 @@ void registerProject(Registry& registry)
             origin = y;
         y = *origin + fields.at("Height") * float(std::sin(2 * std::numbers::pi * step.time * fields.at("Frequency")));
     });
-#ifdef ENGINE_HAS_EXTENSION
+#ifdef ORION_HAS_EXTENSION
     extendProject(registry);
 #endif
 }

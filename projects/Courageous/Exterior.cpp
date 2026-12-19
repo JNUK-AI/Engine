@@ -541,7 +541,7 @@ void atlantic(Geometry& g)
     // A deep blue floor below the keel keeps the editor grid and background
     // out of the transmitted colour while letting the submerged hull show.
     auto deep = [](float x, float z) {
-        return Engine::Vertex { { x, water - 14, z }, { 0, 1, 0 }, rgb(0x052634), 1 };
+        return Orion::Vertex { { x, water - 14, z }, { 0, 1, 0 }, rgb(0x052634), 1 };
     };
     g.patch({ deep(-horizon, -horizon), deep(-horizon, horizon), deep(horizon, horizon), deep(horizon, -horizon) });
     auto sea = [&](float x, float z) {
@@ -560,7 +560,7 @@ void atlantic(Geometry& g)
         Colour tint = glm::mix(rgb(0x103e50), rgb(0xd9efed), foam);
         Point p(x, water + .36f * wash, z);
         float opacity = glm::mix(.76f + .2f * foam, .999f, glm::smoothstep(95.f, 260.f, range));
-        return Engine::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0xc5d1d3), haze),
+        return Orion::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0xc5d1d3), haze),
             glm::mix(.08f, 1.f, haze), opacity, coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
     };
     // Extend each boundary segment independently. Sharing the endpoints avoids
@@ -581,7 +581,7 @@ void atlantic(Geometry& g)
         if (v < u)
             v += 1;
         auto sky = [](glm::vec2 dir, float longitude, float y, float r, Colour tint, float elevation) {
-            return Engine::Vertex { { r * dir.x, y, r * dir.y }, { 0, 1, 0 }, tint, 1, 1, { longitude, elevation }, unsigned(Finish::Sky) };
+            return Orion::Vertex { { r * dir.x, y, r * dir.y }, { 0, 1, 0 }, tint, 1, 1, { longitude, elevation }, unsigned(Finish::Sky) };
         };
         auto band = [&](float y, float r, Colour tint, float elevation, float top, float upperRadius, Colour upperTint, float upperV) {
             g.patch({ sky(left, u, y, r, tint, elevation), sky(right, v, y, r, tint, elevation),

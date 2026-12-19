@@ -1,6 +1,6 @@
 #pragma once
-#include <engine/Character.h>
-#include <engine/Navigation.h>
+#include <orion/Character.h>
+#include <orion/Navigation.h>
 #include <vector>
 
 namespace Courageous {
@@ -48,7 +48,7 @@ constexpr float water = -17;
 constexpr float seaTile = 256; ///< Width and length of the repeating swell field in metres.
 constexpr float eyes = 1.65f;
 constexpr float radius = .3f;
-constexpr Engine::WalkerShape walkerShape { eyes, radius, .09f, 2.35f };
+constexpr Orion::WalkerShape walkerShape { eyes, radius, .09f, 2.35f };
 constexpr float handrailRadius = .037f;
 constexpr float stairHalf = 1.15f;
 constexpr float run = 6;
@@ -68,7 +68,7 @@ constexpr Point aircraftPositions[] = {
 /// @brief Connect two deck landings with a straight stair.
 /// @details The aft station and common run determine the stairwell used by both mesh generation and walking.
 struct Stairs {
-    Engine::StairFlight route; ///< Shared incline for treads and walking.
+    Orion::StairFlight route; ///< Shared incline for treads and walking.
     const char* destination; ///< Static text for the stair sign.
     const char* origin; ///< Return sign at the lower landing, empty at the bridge.
 };
@@ -85,7 +85,7 @@ struct Stairs {
 /// @return Signed stair flight with both landing labels.
 constexpr Stairs companionway(float x, float aft, float aftLevel, float foreLevel, const char* name, const char* back, float halfWidth = stairHalf)
 {
-    Engine::StairFlight route { { x, aftLevel, aft }, { x, foreLevel, aft - run }, halfWidth };
+    Orion::StairFlight route { { x, aftLevel, aft }, { x, foreLevel, aft - run }, halfWidth };
     if (aftLevel == flight || foreLevel == flight)
         route.railRadius = handrailRadius;
     return { route, name, back };
@@ -106,10 +106,10 @@ constexpr Stairs stairs[] = {
     bridgeStair
 };
 
-/// @brief Describe ship rectangles using Engine footprints.
+/// @brief Describe ship rectangles using Orion footprints.
 /// @details Minimum Z faces forward and maximum Z faces aft.
-using Bounds = Engine::Footprint;
-using Engine::Platform;
+using Bounds = Orion::Footprint;
+using Orion::Platform;
 
 // Local metres from the bounding-box centre. On the 1935 plan both lifts
 // have a short narrow bow extension and a longer, wider stern extension.
@@ -121,14 +121,14 @@ constexpr Bounds liftSections[] = {
 
 constexpr float doorStation = hangarFore + .24f;
 
-constexpr Engine::SlidingDoor bowDoor { { 0, upper, doorStation }, 4, 3.96f, .12f, 12 };
+constexpr Orion::SlidingDoor bowDoor { { 0, upper, doorStation }, 4, 3.96f, .12f, 12 };
 // Both strokes share the flush upper sill. Only the lower deck has fixed markings.
-constexpr Engine::Lift aircraftLifts[] = {
+constexpr Orion::Lift aircraftLifts[] = {
     { { 0, flight, liftStations[0] }, upper, liftSections },
     { { 0, flight, liftStations[1] }, upper, liftSections }
 };
 
-constexpr Engine::Lift lowerLifts[] = {
+constexpr Orion::Lift lowerLifts[] = {
     { { 0, upper, liftStations[0] }, lower, liftSections, .024f },
     { { 0, upper, liftStations[1] }, lower, liftSections, .024f }
 };
@@ -170,19 +170,19 @@ constexpr float entranceZ = -25;
 constexpr float leafWidth = 1.3f;
 
 constexpr int liftTicks = 300; ///< Five seconds between adjacent decks.
-constexpr Engine::Lift routes[][2] = {
+constexpr Orion::Lift routes[][2] = {
     { aircraftLifts[0], lowerLifts[0] },
     { aircraftLifts[1], lowerLifts[1] }
 };
 
 /// @brief Constrain a walking camera to the ship.
 /// @details The project records solid footprints alongside visible fittings as it builds the ship.
-struct Passage : Engine::CollisionMap {
-    Engine::LiftRoute hoists[2] {
+struct Passage : Orion::CollisionMap {
+    Orion::LiftRoute hoists[2] {
         { routes[0], liftTicks, size_t(arrangement() == Arrangement::Lifts) },
         { routes[1], liftTicks, size_t(arrangement() == Arrangement::Lifts) }
     }; ///< Forward and aft platforms and their current travel.
-    Engine::HingedDoor door { { }, leafWidth, .15f, 0, 90, 2.7f, 3.f, 40 }; ///< Island entrance.
+    Orion::HingedDoor door { { }, leafWidth, .15f, 0, 90, 2.7f, 3.f, 40 }; ///< Island entrance.
     bool entranceActive = false; ///< True while the authored door is visible.
     std::vector<WingPair> wings; ///< Current aircraft poses shared by walking and camera probes.
 
@@ -202,6 +202,6 @@ struct Passage : Engine::CollisionMap {
     /// @param entity Runtime camera whose pose is updated.
     /// @param parameters Unused settings required by the behaviour interface.
     /// @param tick Movement, look and speed inputs for this update.
-    void operator()(Engine::Entity& entity, [[maybe_unused]] const Engine::Parameters& parameters, const Engine::Step& tick) const;
+    void operator()(Orion::Entity& entity, [[maybe_unused]] const Orion::Parameters& parameters, const Orion::Step& tick) const;
 };
 }

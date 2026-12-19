@@ -64,7 +64,7 @@ namespace {
     /// std::runtime_error.
     /// @param renderer Renderer containing a capture-sized colour texture.
     /// @return RGBA rows including one filter byte per row.
-    Bytes scanlines(Engine::Renderer& renderer)
+    Bytes scanlines(Orion::Renderer& renderer)
     {
         constexpr size_t stride = width * 4;
         Bytes pixels(stride * height);
@@ -80,7 +80,7 @@ namespace {
     }
 }
 
-std::string capturePng(Engine::Renderer& renderer, const Engine::Frame& frame)
+std::string capturePng(Orion::Renderer& renderer, const Orion::Frame& frame)
 {
     renderer.render(frame, width, height);
     Bytes rows = scanlines(renderer);

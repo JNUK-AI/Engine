@@ -1,10 +1,10 @@
 #pragma once
-#include <engine/Document.h>
-#include <engine/Frame.h>
-#include <engine/Simulation.h>
+#include <orion/Document.h>
+#include <orion/Frame.h>
+#include <orion/Simulation.h>
 #include <string_view>
 
-namespace Engine {
+namespace Orion {
 /// @brief Connect model control to live host state.
 /// @details The registry and all referenced editor objects must outlive the ModelControl session.
 struct ControlTarget {

@@ -8,17 +8,17 @@ foreach(directory IN ITEMS include src editor player extensions examples tools p
         list(APPEND patterns "${CMAKE_CURRENT_SOURCE_DIR}/${directory}/*.${extension}")
     endforeach()
 endforeach()
-file(GLOB_RECURSE engine_sources CONFIGURE_DEPENDS ${patterns})
+file(GLOB_RECURSE orion_sources CONFIGURE_DEPENDS ${patterns})
 
 # A manifest also invalidates the stamp on a deletion or an added file with an old timestamp.
 set(manifest "${CMAKE_CURRENT_BINARY_DIR}/source-files.txt")
-file(GENERATE OUTPUT "${manifest}" CONTENT "$<JOIN:${engine_sources},\n>\n")
+file(GENERATE OUTPUT "${manifest}" CONTENT "$<JOIN:${orion_sources},\n>\n")
 set(checker "${CMAKE_CURRENT_LIST_DIR}/CheckSource.py")
 set(stamp "${CMAKE_CURRENT_BINARY_DIR}/source-checked.stamp")
 add_custom_command(OUTPUT "${stamp}"
     COMMAND "${Python3_EXECUTABLE}" "${checker}" "${DOXYGEN}" "${manifest}"
     COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
-    DEPENDS "${checker}" "${CMAKE_CURRENT_LIST_DIR}/../Doxyfile" "${manifest}" ${engine_sources}
+    DEPENDS "${checker}" "${CMAKE_CURRENT_LIST_DIR}/../Doxyfile" "${manifest}" ${orion_sources}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Checking Doxygen contracts and C++ type deduction"
     VERBATIM)

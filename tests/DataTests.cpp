@@ -1,13 +1,13 @@
-#include <engine/Frame.h>
-#include <engine/Project.h>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <orion/Frame.h>
+#include <orion/Project.h>
 #include <sstream>
 #include <unistd.h>
 
 /// @file
 /// @brief Exercises the data contracts shared by the player and editor.
-using namespace Engine;
+using namespace Orion;
 
 /// @brief Import a convex OBJ face.
 /// @details Checks triangulation and relative vertex indexing in memory.
@@ -80,7 +80,7 @@ TEST(Assets, PrimitivesContainFiniteNonzeroNormals)
 /// @details Each test owns a temporary project directory and an independent registry.
 class Persistence : public testing::Test {
 protected:
-    std::filesystem::path root = std::filesystem::temp_directory_path() / ("engine-tests-" + std::to_string(getpid())); ///< Isolated test directory.
+    std::filesystem::path root = std::filesystem::temp_directory_path() / ("orion-tests-" + std::to_string(getpid())); ///< Isolated test directory.
     std::filesystem::path file = root / "test.world"; ///< Default project destination.
     Registry registry; ///< Definitions used during reload.
 

@@ -1,7 +1,7 @@
 #pragma once
 #define GL_GLEXT_PROTOTYPES
 #include <SDL_opengl.h>
-#include <engine/Renderer.h>
+#include <orion/Renderer.h>
 
 /// @brief Measure drawing work in a test's current OpenGL context.
 /// @details Owns one primitive query. The context must outlive the probe.
@@ -40,7 +40,7 @@ public:
     /// @param width Target width in pixels.
     /// @param height Target height in pixels.
     /// @return Triangle count and elapsed milliseconds.
-    Sample measure(Engine::Renderer& renderer, const Engine::Frame& frame, int width, int height) const;
+    Sample measure(Orion::Renderer& renderer, const Orion::Frame& frame, int width, int height) const;
 
 private:
     GLuint m_query { 0 }; ///< Context-local primitive query.

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 import numpy as np
 import shapely as sh
-from engine_geography import corners, road_slopes
+from orion_geography import corners, road_slopes
 
 
 @dataclass(frozen=True)

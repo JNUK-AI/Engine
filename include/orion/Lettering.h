@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace Engine::Lettering {
+namespace Orion::Lettering {
 /// @brief Describe a point on a sign outline.
 /// @details The first knot anchors the path. Later knots encode straight or quadratic segments in a 100-unit
 /// cap height.

@@ -1,13 +1,13 @@
 #include "FrameProbe.h"
-#include <engine/Desktop.h>
-#include <engine/Renderer.h>
-#include <engine/Simulation.h>
 #include <gtest/gtest.h>
 #include <limits>
+#include <orion/Desktop.h>
+#include <orion/Renderer.h>
+#include <orion/Simulation.h>
 
 /// @file
 /// @brief Checks real OpenGL buffers. Run hidden with the desktop or SDL offscreen.
-using namespace Engine;
+using namespace Orion;
 
 /// @brief Resolve partial colour coverage and the nearest integer ID independently.
 /// @details A red triangle ends at the centre of a pixel above a blue triangle.

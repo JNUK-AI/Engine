@@ -1,8 +1,8 @@
 #pragma once
-#include <engine/Simulation.h>
 #include <istream>
+#include <orion/Simulation.h>
 
-namespace Engine {
+namespace Orion {
 /// @brief Parse a Wavefront OBJ triangle mesh.
 /// @details Accepts planar convex faces in either winding, ignores normal and UV channels and throws
 /// std::runtime_error for invalid geometry.

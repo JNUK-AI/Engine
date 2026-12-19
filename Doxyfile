@@ -1,4 +1,4 @@
-PROJECT_NAME = "Engine"
+PROJECT_NAME = "Orion"
 PROJECT_BRIEF = "C++23 authoring, simulation and graphics"
 OUTPUT_DIRECTORY = build/api
 INPUT = include src editor player extensions examples tools projects tests

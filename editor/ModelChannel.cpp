@@ -26,7 +26,7 @@ namespace {
     }
 }
 
-ModelChannel::ModelChannel(Engine::ControlTarget target)
+ModelChannel::ModelChannel(Orion::ControlTarget target)
     : m_server(std::move(target))
 {
     // A disconnected client must not terminate a visible editor with unsaved work.
@@ -68,7 +68,7 @@ bool ModelChannel::pump(bool busy, int waitMs)
         m_input.append(buffer.data(), static_cast<size_t>(count));
         end = m_input.find('\n');
         if (end == std::string::npos) {
-            if (m_input.size() > Engine::ModelControl::maxRequest) {
+            if (m_input.size() > Orion::ModelControl::maxRequest) {
                 m_input.clear();
                 m_discarding = true;
             }

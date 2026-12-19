@@ -57,14 +57,14 @@ float incline(float height, float wavenumber, float phase, float span)
 /// @param origins Session-local rest poses indexed by Atlantic entity.
 /// @param world Disposable Play copy containing the Atlantic.
 /// @param tick Simulation time and controls.
-void sail(std::map<Engine::Id, Engine::Transform>& origins, Engine::World& world, const Engine::Step& tick)
+void sail(std::map<Orion::Id, Orion::Transform>& origins, Orion::World& world, const Orion::Step& tick)
 {
     float state = 1;
-    Engine::Lens* lens = nullptr;
+    Orion::Lens* lens = nullptr;
     for (const auto& [id, entity] : world.entities()) {
         if (!entity.camera || !world.visible(id))
             continue;
-        auto walk = std::ranges::find(entity.scripts, "Deck walk", &Engine::Script::key);
+        auto walk = std::ranges::find(entity.scripts, "Deck walk", &Orion::Script::key);
         if (walk == entity.scripts.end())
             continue;
         auto setting = walk->parameters.find("Sea state");
@@ -83,8 +83,8 @@ void sail(std::map<Engine::Id, Engine::Transform>& origins, Engine::World& world
         // Even in calm weather the moving ship produces a wash. Portals
         // attenuates this open-water mix at the resolved walking position.
         world.ambientMix = { .24f + .38f * state, .22f + .39f * state };
-        Engine::Surface& sea = *world.at(id).surface;
-        double time = tick.time + Engine::Step::seconds;
+        Orion::Surface& sea = *world.at(id).surface;
+        double time = tick.time + Orion::Step::seconds;
         double distance = 8 * time;
         auto wave = [&](float x, float z, double frequency) {
             double phase = std::remainder(frequency * time - z * distance, 2 * std::numbers::pi);
@@ -100,9 +100,9 @@ void sail(std::map<Engine::Id, Engine::Transform>& origins, Engine::World& world
         // Pivot at the waterline so the opening stays centred inside the hull.
         float pitch = incline(sea.amplitudes.x, sea.swell.y, sea.swell.z, 200);
         float roll = incline(sea.amplitudes.x, sea.swell.x, sea.swell.z + .4f, Courageous::beam);
-        Engine::Transform& ocean = world.at(id).transform;
-        const Engine::Transform& rest = origins.try_emplace(id, ocean).first->second;
-        Engine::Transform tilt;
+        Orion::Transform& ocean = world.at(id).transform;
+        const Orion::Transform& rest = origins.try_emplace(id, ocean).first->second;
+        Orion::Transform tilt;
         tilt.rotation = { pitch, 0, -roll };
         ocean = rest;
         ocean.rotation += tilt.rotation;
@@ -118,7 +118,7 @@ void sail(std::map<Engine::Id, Engine::Transform>& origins, Engine::World& world
 }
 }
 
-namespace Engine {
+namespace Orion {
 void extendProject(Registry& registry)
 {
     using namespace Courageous;

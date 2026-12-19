@@ -1,13 +1,13 @@
 #include "../tools/Codex.h"
-#include <engine/Control.h>
-#include <engine/Project.h>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <orion/Control.h>
+#include <orion/Project.h>
 #include <unistd.h>
 
 /// @file
 /// @brief Exercises public wire requests against live engine state, without a driver.
-using namespace Engine;
+using namespace Orion;
 
 /// @brief Represent protocol fixtures as JSON.
 /// @details Tests serialize requests and parse replies at the same string boundary as a real client.
@@ -53,6 +53,7 @@ struct Client {
     {
         Json result = request("initialize", { { "protocolVersion", "2025-06-18" }, { "clientInfo", { { "name", "test" }, { "version", "1" } } }, { "capabilities", Json::object() } });
         EXPECT_EQ(result["result"]["protocolVersion"], "2025-06-18");
+        EXPECT_EQ(result["result"]["serverInfo"]["name"], "orion");
         EXPECT_TRUE(server.request(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").empty());
     }
 
@@ -102,7 +103,7 @@ TEST(ModelProtocol, NegotiationDiscoveryAndErrors)
     EXPECT_TRUE(client.server.request(R"({"jsonrpc":"2.0","method":"notifications/cancelled"})").empty());
     client.connect();
     Json notification = { { "jsonrpc", "2.0" }, { "method", "tools/call" },
-        { "params", { { "name", "engine_edit" }, { "arguments", batch(cube) } } } };
+        { "params", { { "name", "orion_edit" }, { "arguments", batch(cube) } } } };
     EXPECT_TRUE(client.server.request(notification.dump()).empty());
     EXPECT_TRUE(client.document.draft().entities().empty());
     EXPECT_EQ(client.request("ping")["id"], "abc");
@@ -114,7 +115,7 @@ TEST(ModelProtocol, NegotiationDiscoveryAndErrors)
     }
     EXPECT_EQ(client.request("not/a/method")["error"]["code"], -32601);
     EXPECT_TRUE(client.request("tools/call", { { "name", "run_shell" } }).contains("error"));
-    EXPECT_EQ(client.success("engine_inspect")["count"], 0);
+    EXPECT_EQ(client.success("orion_inspect")["count"], 0);
 }
 
 /// @brief Verify the history boundary of a model batch.
@@ -126,22 +127,22 @@ TEST(ModelEditing, OneBatchOneUndoAndDryRunIsPure)
     Json args = batch(cube);
     args["edits"].push_back({ { "op", "create" }, { "name", "Lamp" }, { "light", { { "intensity", 20 } } } });
     args["dryRun"] = true;
-    EXPECT_EQ(client.success("engine_edit", args)["ids"].size(), 2u);
+    EXPECT_EQ(client.success("orion_edit", args)["ids"].size(), 2u);
     EXPECT_FALSE(client.document.dirty());
     EXPECT_FALSE(client.document.undo());
     args["dryRun"] = false;
-    Json result = client.success("engine_edit", args);
+    Json result = client.success("orion_edit", args);
     EXPECT_EQ(result["count"], 2);
     EXPECT_EQ(client.document.draft().at(2).light->intensity, 20);
-    EXPECT_EQ(client.success("engine_history", { { "action", "undo" } })["count"], 0);
-    EXPECT_EQ(client.success("engine_history", { { "action", "redo" } })["count"], 2);
-    client.success("engine_edit", batch({ { "op", "update" }, { "id", 1 }, { "parent", 2 }, { "position", { 1, 2, 3 } }, { "color", { 1, 0, 0 } } }));
-    Json state = client.success("engine_inspect");
+    EXPECT_EQ(client.success("orion_history", { { "action", "undo" } })["count"], 0);
+    EXPECT_EQ(client.success("orion_history", { { "action", "redo" } })["count"], 2);
+    client.success("orion_edit", batch({ { "op", "update" }, { "id", 1 }, { "parent", 2 }, { "position", { 1, 2, 3 } }, { "color", { 1, 0, 0 } } }));
+    Json state = client.success("orion_inspect");
     EXPECT_EQ(state["entities"][0]["parent"], 2);
     EXPECT_EQ(state["entities"][0]["position"], Json::array({ 1, 2, 3 }));
     EXPECT_TRUE(state["behaviours"].contains("Spin"));
-    EXPECT_EQ(client.success("engine_edit", batch({ { "op", "duplicate" }, { "id", 2 } }))["count"], 4);
-    EXPECT_EQ(client.success("engine_edit", batch({ { "op", "delete" }, { "id", 2 } }))["count"], 2);
+    EXPECT_EQ(client.success("orion_edit", batch({ { "op", "duplicate" }, { "id", 2 } }))["count"], 4);
+    EXPECT_EQ(client.success("orion_edit", batch({ { "op", "delete" }, { "id", 2 } }))["count"], 2);
 }
 
 /// @brief Reject unsafe edit requests.
@@ -150,20 +151,20 @@ TEST(ModelEditing, BusyStaleInvalidOrPartialRequestsNeverPublish)
 {
     Client client;
     client.connect();
-    Json revision = client.success("engine_inspect")["revision"];
-    EXPECT_EQ(client.call("engine_edit", batch(cube), true)["isError"], true);
+    Json revision = client.success("orion_inspect")["revision"];
+    EXPECT_EQ(client.call("orion_edit", batch(cube), true)["isError"], true);
     client.document.draft().create("Human");
     client.document.commit();
     Json stale = batch(cube);
     stale["expectedRevision"] = revision;
-    EXPECT_EQ(client.call("engine_edit", stale)["isError"], true);
+    EXPECT_EQ(client.call("orion_edit", stale)["isError"], true);
     World before = client.document.draft();
     for (const char* bad : { R"({"scale":[0,1,1]})", R"({"position":[1,2]})", R"({"mesh":"Nope"})", R"({"enabled":"false"})", R"({"parent":1})", R"({"parent":-1})", R"({"id":4294967297})", R"({"camera":{"verticalFov":190}})", R"({"camera":{"unknown":4}})", R"({"behaviours":[{"key":"Spin","parameters":{"unknown":5}}]})", R"({"filepath":"elsewhere"})" }) {
         Json update { { "op", "update" }, { "id", 1 } };
         update.update(Json::parse(bad));
         Json args = batch(cube);
         args["edits"].push_back(update);
-        EXPECT_EQ(client.call("engine_edit", args)["isError"], true) << bad;
+        EXPECT_EQ(client.call("orion_edit", args)["isError"], true) << bad;
         EXPECT_EQ(client.document.draft(), before);
     }
     EXPECT_TRUE(client.document.undo());
@@ -178,23 +179,23 @@ TEST(ModelPreview, ControlsTheRuntimeAndLeavesDraftUnchanged)
     client.connect();
     Json moving = cube;
     moving["behaviours"] = Json::array({ { { "key", "Move" }, { "parameters", { { "Metres per second", 6 } } } } });
-    client.success("engine_edit", batch(moving));
-    client.success("engine_view", { { "select", 1 }, { "eye", { 0, 0, 5 } }, { "target", { 0, 0, 0 } } });
+    client.success("orion_edit", batch(moving));
+    client.success("orion_view", { { "select", 1 }, { "eye", { 0, 0, 5 } }, { "target", { 0, 0, 0 } } });
     EXPECT_EQ(client.view.eye.z, 5);
     EXPECT_EQ(client.selected, 1u);
-    EXPECT_EQ(client.call("engine_view", { { "eye", { 0, 0, 0 } } })["isError"], true);
-    EXPECT_EQ(client.call("engine_preview", { { "action", "step" }, { "ticks", 301 } })["isError"], true);
+    EXPECT_EQ(client.call("orion_view", { { "eye", { 0, 0, 0 } } })["isError"], true);
+    EXPECT_EQ(client.call("orion_preview", { { "action", "step" }, { "ticks", 301 } })["isError"], true);
     EXPECT_FALSE(client.simulation.active());
-    client.success("engine_preview", { { "action", "step" }, { "ticks", 30 }, { "movement", { 1, 0, 0 } } });
-    Json state = client.success("engine_inspect");
+    client.success("orion_preview", { { "action", "step" }, { "ticks", 30 }, { "movement", { 1, 0, 0 } } });
+    Json state = client.success("orion_inspect");
     EXPECT_EQ(state["mode"], "paused");
     EXPECT_NEAR(state["entities"][0]["position"][0].get<float>(), 3, .0001);
-    EXPECT_EQ(client.call("engine_edit", batch(cube))["isError"], true);
-    client.success("engine_preview", { { "action", "resume" } });
+    EXPECT_EQ(client.call("orion_edit", batch(cube))["isError"], true);
+    client.success("orion_preview", { { "action", "resume" } });
     EXPECT_FALSE(client.simulation.paused());
-    client.success("engine_preview", { { "action", "pause" } });
-    client.success("engine_preview", { { "action", "stop" } });
-    EXPECT_EQ(client.success("engine_inspect")["entities"][0]["position"][0], 0);
+    client.success("orion_preview", { { "action", "pause" } });
+    client.success("orion_preview", { { "action", "stop" } });
+    EXPECT_EQ(client.success("orion_inspect")["entities"][0]["position"][0], 0);
 }
 
 /// @brief Resume movement under a transformed parent.
@@ -211,22 +212,22 @@ TEST(ModelPreview, WorldMovementSurvivesParentTransformAndPlayResumes)
     draft.at(child).scripts.push_back(client.registry.script("Move"));
     client.document.markSaved();
     World original = draft;
-    EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "movement", { 1, 1, 0 } } })["isError"]);
-    EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "movement", { 1, .003, 0 } } })["isError"]);
+    EXPECT_TRUE(client.call("orion_preview", { { "action", "step" }, { "movement", { 1, 1, 0 } } })["isError"]);
+    EXPECT_TRUE(client.call("orion_preview", { { "action", "step" }, { "movement", { 1, .003, 0 } } })["isError"]);
     EXPECT_FALSE(client.simulation.active());
-    client.success("engine_preview", { { "action", "step" }, { "ticks", 60 }, { "movement", { 1, 0, 0 } } });
-    Json state = client.success("engine_inspect");
+    client.success("orion_preview", { { "action", "step" }, { "ticks", 60 }, { "movement", { 1, 0, 0 } } });
+    Json state = client.success("orion_inspect");
     Json position = state.at("entities").at(1).at("worldPosition");
     EXPECT_NEAR(position[0].get<float>(), 7, .0001);
     EXPECT_NEAR(position[1].get<float>(), 1, .0001);
     EXPECT_NEAR(position[2].get<float>(), 0, .0001);
     World paused = client.simulation.world();
-    Json reply = client.call("engine_preview", { { "action", "play" } });
+    Json reply = client.call("orion_preview", { { "action", "play" } });
     EXPECT_EQ(reply["isError"], false) << reply;
     EXPECT_FALSE(client.simulation.paused());
     EXPECT_EQ(client.simulation.world(), paused);
-    EXPECT_EQ(client.call("engine_preview", { { "action", "play" } })["isError"], true);
-    client.success("engine_preview", { { "action", "stop" } });
+    EXPECT_EQ(client.call("orion_preview", { { "action", "play" } })["isError"], true);
+    client.success("orion_preview", { { "action", "stop" } });
     EXPECT_EQ(draft, original);
     EXPECT_FALSE(client.document.dirty());
 }
@@ -240,19 +241,19 @@ TEST(ModelEditing, Accepts64EditsAsOneCommitAndRejects65)
     Json edits = Json::array();
     for (int i = 0; i < 64; ++i)
         edits.push_back(cube);
-    Json created = client.success("engine_edit", { { "edits", edits } });
+    Json created = client.success("orion_edit", { { "edits", edits } });
     EXPECT_EQ(created["count"], 64);
-    Json page = client.success("engine_inspect");
+    Json page = client.success("orion_inspect");
     EXPECT_EQ(page["entities"].size(), 32u);
-    Json next = client.success("engine_inspect", { { "after", page.at("nextAfter") } });
+    Json next = client.success("orion_inspect", { { "after", page.at("nextAfter") } });
     EXPECT_EQ(next["entities"].size(), 32u);
     EXPECT_EQ(next["entities"].front()["id"], created["ids"][32]);
     EXPECT_FALSE(next.contains("nextAfter"));
-    EXPECT_EQ(client.success("engine_history", { { "action", "undo" } })["count"], 0);
+    EXPECT_EQ(client.success("orion_history", { { "action", "undo" } })["count"], 0);
     edits.push_back(cube);
-    EXPECT_EQ(client.call("engine_edit", { { "edits", edits } })["isError"], true);
+    EXPECT_EQ(client.call("orion_edit", { { "edits", edits } })["isError"], true);
     EXPECT_TRUE(client.document.draft().entities().empty());
-    EXPECT_EQ(client.success("engine_history", { { "action", "redo" } })["count"], 64);
+    EXPECT_EQ(client.success("orion_history", { { "action", "redo" } })["count"], 64);
 }
 
 /// @brief Check component units at their limits.
@@ -264,18 +265,18 @@ TEST(ModelEditing, PreservesMaterialLightAndCameraUnitsAtTheBounds)
     Json edit = cube;
     edit.update({ { "color", { .25, .5, 1 } }, { "metallic", 1 }, { "roughness", 0 },
         { "light", { { "color", { 0, .5, 1 } }, { "intensity", 2.5 } } }, { "camera", { { "verticalFov", 5 } } } });
-    client.success("engine_edit", batch(edit));
-    Json entity = client.success("engine_inspect").at("entities").at(0);
+    client.success("orion_edit", batch(edit));
+    Json entity = client.success("orion_inspect").at("entities").at(0);
     for (const char* key : { "color", "metallic", "roughness", "light", "camera" })
         EXPECT_EQ(entity.at(key), edit.at(key));
-    client.success("engine_edit", batch({ { "op", "update" }, { "id", 1 }, { "camera", { { "verticalFov", 150 } } } }));
+    client.success("orion_edit", batch({ { "op", "update" }, { "id", 1 }, { "camera", { { "verticalFov", 150 } } } }));
     EXPECT_EQ(client.document.draft().at(1).camera->verticalFov, 150);
     World before = client.document.draft();
     for (const char* fields : { R"({"color":[-0.1,0,1]})", R"({"metallic":1.01})", R"({"roughness":-0.01})",
              R"({"camera":{"verticalFov":4.99}})", R"({"camera":{"verticalFov":150.01}})", R"({"light":{"color":[0,0,2]}})" }) {
         Json update { { "op", "update" }, { "id", 1 } };
         update.update(Json::parse(fields));
-        EXPECT_EQ(client.call("engine_edit", batch(update))["isError"], true);
+        EXPECT_EQ(client.call("orion_edit", batch(update))["isError"], true);
         EXPECT_EQ(client.document.draft(), before);
     }
 }
@@ -294,12 +295,12 @@ TEST(ModelEditing, ValidateTheEntireCandidateBeforeDryRunOrCommit)
     for (bool dry : { true, false }) {
         Json request = batch(cube);
         request["dryRun"] = dry;
-        EXPECT_EQ(client.call("engine_edit", request)["isError"], true);
+        EXPECT_EQ(client.call("orion_edit", request)["isError"], true);
         EXPECT_EQ(draft, before);
         EXPECT_EQ(client.selected, 0u);
     }
     Json repair = batch({ { "op", "update" }, { "id", existing }, { "scale", { 1, 1, 1 } } });
-    client.success("engine_edit", repair);
+    client.success("orion_edit", repair);
     EXPECT_EQ(draft.at(existing).transform.scale.z, 1);
     ASSERT_TRUE(client.document.undo());
     EXPECT_EQ(draft, before);
@@ -313,30 +314,30 @@ TEST(ModelHost, SaveIsBoundToTheLaunchPath)
 {
     Client unauthorised;
     unauthorised.connect();
-    EXPECT_EQ(unauthorised.call("engine_save")["isError"], true);
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-llm-" + std::to_string(getpid()) + ".world");
+    EXPECT_EQ(unauthorised.call("orion_save")["isError"], true);
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-llm-" + std::to_string(getpid()) + ".world");
     Client client(path);
     client.connect();
-    client.success("engine_edit", batch(cube));
-    EXPECT_EQ(client.call("engine_save", { { "path", "other" } })["isError"], true);
+    client.success("orion_edit", batch(cube));
+    EXPECT_EQ(client.call("orion_save", { { "path", "other" } })["isError"], true);
     EXPECT_FALSE(std::filesystem::exists(path));
-    client.success("engine_save");
+    client.success("orion_save");
     EXPECT_FALSE(client.document.dirty());
     EXPECT_EQ(loadProject(path, client.registry).at(1).name, "Box");
     std::filesystem::remove(path);
     client.file = "other.world";
-    EXPECT_EQ(client.call("engine_save")["isError"], true);
+    EXPECT_EQ(client.call("orion_save")["isError"], true);
 }
 
 /// @brief Check session-local launcher configuration.
 /// @details Verifies the resolved editor and project arguments without starting a client.
 TEST(ModelLaunch, BindsOnlyTheSiblingEditorAndRequestedProject)
 {
-    std::array<std::string, 2> flags = Launcher::settings("/tmp/bin with spaces/engine-codex", "/tmp/Case \"A\".world");
-    EXPECT_EQ(flags[0], R"(mcp_servers.engine.command="/tmp/bin with spaces/editor")");
-    EXPECT_EQ(flags[1], R"(mcp_servers.engine.args=["--mcp","/tmp/Case \"A\".world"])");
-    EXPECT_EQ(Launcher::settings("/tmp/bin/engine-codex", { })[1], R"(mcp_servers.engine.args=["--mcp"])");
-    EXPECT_THROW(Launcher::settings("/tmp/bin/engine-codex", "file.txt"), std::invalid_argument);
+    std::array<std::string, 2> flags = Launcher::settings("/tmp/bin with spaces/orion-codex", "/tmp/Case \"A\".world");
+    EXPECT_EQ(flags[0], R"(mcp_servers.orion.command="/tmp/bin with spaces/editor")");
+    EXPECT_EQ(flags[1], R"(mcp_servers.orion.args=["--mcp","/tmp/Case \"A\".world"])");
+    EXPECT_EQ(Launcher::settings("/tmp/bin/orion-codex", { })[1], R"(mcp_servers.orion.args=["--mcp"])");
+    EXPECT_THROW(Launcher::settings("/tmp/bin/orion-codex", "file.txt"), std::invalid_argument);
 }
 
 /// @brief Exercise request limits and recovery.
@@ -357,19 +358,19 @@ TEST(ModelPreview, LookAndFastApplyOnlyToSteppedInput)
     Client client;
     client.connect();
     for (const char* action : { "play", "pause", "stop" })
-        EXPECT_TRUE(client.call("engine_preview", { { "action", action }, { "fast", true } })["isError"]);
+        EXPECT_TRUE(client.call("orion_preview", { { "action", action }, { "fast", true } })["isError"]);
     for (Json bad : { Json::array({ 1 }), Json::array({ 0, 181 }), Json::array({ "x", 0 }) })
-        EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "look", bad } })["isError"]);
+        EXPECT_TRUE(client.call("orion_preview", { { "action", "step" }, { "look", bad } })["isError"]);
     EXPECT_FALSE(client.simulation.active());
-    EXPECT_TRUE(client.call("engine_preview", { { "action", "step" }, { "actions", 128 } })["isError"]);
-    EXPECT_TRUE(client.call("engine_preview", { { "action", "play" }, { "actions", 1 } })["isError"]);
+    EXPECT_TRUE(client.call("orion_preview", { { "action", "step" }, { "actions", 128 } })["isError"]);
+    EXPECT_TRUE(client.call("orion_preview", { { "action", "play" }, { "actions", 1 } })["isError"]);
     glm::vec2 look { 0 };
     client.registry.addSystem("Observe", [&](World&, const Step& step) {
         EXPECT_TRUE(step.controls.fast);
         EXPECT_EQ(step.controls.actions, step.time == 0 ? 127u : 0u);
         look += step.controls.look;
     });
-    client.success("engine_preview", { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "actions", 127 }, { "fast", true } });
+    client.success("orion_preview", { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "actions", 127 }, { "fast", true } });
     EXPECT_EQ(look, glm::vec2(6, -8));
     EXPECT_TRUE(client.simulation.paused());
 }

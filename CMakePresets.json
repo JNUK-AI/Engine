@@ -5,7 +5,7 @@
      "cacheVariables": {"CMAKE_BUILD_TYPE":"Debug","CMAKE_CXX_COMPILER":"/usr/bin/g++"}},
     {"name": "release", "inherits":"dev", "cacheVariables":{"CMAKE_BUILD_TYPE":"Release"}},
     {"name":"courageous", "inherits":"release",
-     "cacheVariables":{"ENGINE_EXTENSION":"${sourceDir}/projects/Courageous/Courageous.cpp"}},
+     "cacheVariables":{"ORION_EXTENSION":"${sourceDir}/projects/Courageous/Courageous.cpp"}},
     {"name": "sanitize", "inherits":"dev",
      "cacheVariables":{"CMAKE_CXX_COMPILER":"/usr/bin/clang++","CMAKE_CXX_FLAGS":"-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"}}
   ],

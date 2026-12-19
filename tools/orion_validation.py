@@ -8,10 +8,10 @@ from pathlib import Path
 import numpy as np
 import shapely as sh
 
-from engine_roads import validate_sections
-from engine_buildings import Building, polygons
-from engine_bridges import fit_deck, bridge_masks, check_joins, fit_underpasses
-from engine_geography import corners, grade_roads, road_slopes, reconcile_walls
+from orion_roads import validate_sections
+from orion_buildings import Building, polygons
+from orion_bridges import fit_deck, bridge_masks, check_joins, fit_underpasses
+from orion_geography import corners, grade_roads, road_slopes, reconcile_walls
 
 
 class GeometryAudit:

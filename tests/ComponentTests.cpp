@@ -1,11 +1,11 @@
-#include <engine/Lettering.h>
-#include <engine/Materials.h>
-#include <engine/Navigation.h>
 #include <gtest/gtest.h>
+#include <orion/Lettering.h>
+#include <orion/Materials.h>
+#include <orion/Navigation.h>
 
 /// @file
 /// @brief Exercise reusable project components without a host or project module.
-using namespace Engine;
+using namespace Orion;
 
 /// @brief Check a custom rectangular outline with a counter.
 /// @details The ink and background partition the advance, including blank characters.

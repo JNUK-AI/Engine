@@ -12,7 +12,7 @@ std::array<std::string, 2> settings(const std::filesystem::path& executable, con
             throw std::invalid_argument("Choose a .world project file");
         args.push_back(std::filesystem::absolute(project).string());
     }
-    return { "mcp_servers.engine.command=" + nlohmann::json(editor.string()).dump(),
-        "mcp_servers.engine.args=" + args.dump() };
+    return { "mcp_servers.orion.command=" + nlohmann::json(editor.string()).dump(),
+        "mcp_servers.orion.args=" + args.dump() };
 }
 }

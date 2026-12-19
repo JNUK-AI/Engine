@@ -5,7 +5,7 @@ FrameProbe::FrameProbe() { glGenQueries(1, &m_query); }
 
 FrameProbe::~FrameProbe() { glDeleteQueries(1, &m_query); }
 
-FrameProbe::Sample FrameProbe::measure(Engine::Renderer& renderer, const Engine::Frame& frame, int width, int height) const
+FrameProbe::Sample FrameProbe::measure(Orion::Renderer& renderer, const Orion::Frame& frame, int width, int height) const
 {
     glFinish();
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();

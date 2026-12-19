@@ -5,4 +5,4 @@ foreach(unit IN ITEMS Courageous Aircraft Aircrew RunUp Sortie Decks Exterior Fi
         Hangar Illumination Layout Machinery Portals Portholes Sailor)
     target_sources(courageous PRIVATE "${CMAKE_CURRENT_LIST_DIR}/${unit}.cpp")
 endforeach()
-target_link_libraries(courageous PUBLIC Engine::Core PRIVATE engine_options)
+target_link_libraries(courageous PUBLIC Orion::Core PRIVATE orion_options)

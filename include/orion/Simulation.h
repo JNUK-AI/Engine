@@ -1,9 +1,9 @@
 #pragma once
-#include <engine/World.h>
 #include <functional>
+#include <orion/World.h>
 #include <set>
 
-namespace Engine {
+namespace Orion {
 /// @brief Collect optional first-person input.
 /// @details Behaviours consume angular displacement and a speed modifier independently of movement axes.
 struct Controls {
@@ -141,7 +141,7 @@ private:
 };
 
 /// @brief Install the optional project extension.
-/// @details The source selected by ENGINE_EXTENSION defines this entry point for both hosts.
+/// @details The source selected by ORION_EXTENSION defines this entry point for both hosts.
 /// @param registry Registry to populate after standard registration.
 void extendProject(Registry& registry);
 

@@ -1,6 +1,6 @@
 #pragma once
 #include "Layout.h"
-#include <engine/Materials.h>
+#include <orion/Materials.h>
 
 namespace Courageous {
 /// @brief Select a ship finish independently of the underlying paint colour.
@@ -50,11 +50,11 @@ namespace Texture {
     /// @brief Supply the machinery spaces with a below-deck reflection environment.
     /// @details Shares the ship's layer numbering through the plant room panorama.
     /// @return Immutable tiles and reflection settings for the plant.
-    std::shared_ptr<const Engine::DetailMaps> machineryLibrary();
+    std::shared_ptr<const Orion::DetailMaps> machineryLibrary();
 
     /// @brief Build the common library for the ship and its surroundings.
     /// @details Generate in layer order once per process, independently of the GL context.
     /// @return Shared immutable material tiles.
-    std::shared_ptr<const Engine::DetailMaps> library();
+    std::shared_ptr<const Orion::DetailMaps> library();
 }
 }

@@ -25,16 +25,16 @@ void Aircraft::block(Passage& path, Point p) const
     path.block(level, p.x, p.z + 7, 4.76f, 2.18f);
 }
 
-void Handling::bind(Engine::World& world, Engine::Id group)
+void Handling::bind(Orion::World& world, Orion::Id group)
 {
-    Engine::Surface paint = *world.at(group).surface;
+    Orion::Surface paint = *world.at(group).surface;
     world.at(group).surface.reset();
-    auto attach = [&](int index, Engine::Id parent, Point offset) {
-        Engine::Surface part = parts[index];
+    auto attach = [&](int index, Orion::Id parent, Point offset) {
+        Orion::Surface part = parts[index];
         part.color = paint.color;
         part.metallic = paint.metallic;
         part.roughness = paint.roughness;
-        Engine::Id id = world.create(part.key);
+        Orion::Id id = world.create(part.key);
         world.reparent(id, parent);
         world.at(id).transform.position = offset;
         world.at(id).surface = std::move(part);
@@ -43,12 +43,12 @@ void Handling::bind(Engine::World& world, Engine::Id group)
     spray = attach(8, 0, Point(0));
     world.at(spray).enabled = false;
     for (Point p : aircraftPositions) {
-        Engine::Id body = attach(0, group, p);
+        Orion::Id body = attach(0, group, p);
         planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)), attach(4, body, propellerHub), attach(7, body, torpedoMount) });
     }
 }
 
-int Handling::nearest(const Engine::World& world, Point eye) const
+int Handling::nearest(const Orion::World& world, Point eye) const
 {
     int best = -1;
     float distance = length;
@@ -63,7 +63,7 @@ int Handling::nearest(const Engine::World& world, Point eye) const
     return best;
 }
 
-void Handling::request(const Engine::World& world, int selected, int lift)
+void Handling::request(const Orion::World& world, int selected, int lift)
 {
     float height = liftHeights[lift];
     if (towing >= 0)
@@ -97,7 +97,7 @@ void Handling::request(const Engine::World& world, int selected, int lift)
     destination = lift;
 }
 
-void Handling::update(Engine::World& world, const Point* eye, unsigned actions)
+void Handling::update(Orion::World& world, const Point* eye, unsigned actions)
 {
     int selected = eye && (actions & 56) ? nearest(world, *eye) : -1;
     if ((actions & 8) && selected >= 0 && selected != towing && planes[selected].aboard < 0)
@@ -127,7 +127,7 @@ void Handling::update(Engine::World& world, const Point* eye, unsigned actions)
     Aircraft& plane = planes[towing];
     Point& p = world.at(plane.body).transform.position;
     float remaining = glm::distance(p, target);
-    constexpr float stride = 2.f * float(Engine::Step::seconds);
+    constexpr float stride = 2.f * float(Orion::Step::seconds);
     Point next = remaining <= stride ? target : glm::mix(p, target, stride / remaining);
     if (eye && std::abs(eye->y - eyes - next.y) < .05f && std::abs(eye->x - next.x) < 3.95f && eye->z - next.z > -3.4f && eye->z - next.z < 8.5f)
         return;

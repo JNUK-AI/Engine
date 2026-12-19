@@ -17,12 +17,12 @@ from rasterio.transform import from_origin
 import shapely as sh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from engine_geography import grade_roads, mosaic
+from orion_geography import grade_roads, mosaic
 
 
 class TerrainTests(unittest.TestCase):
     def test_lane_sections(self):
-        from engine_roads import RoadProfile, resolve_section
+        from orion_roads import RoadProfile, resolve_section
 
         profile = RoadProfile(3.6, 2, 0.025, 0.1, 0.06, 0.02)
         road = resolve_section(profile, {"lanes": "3"}, "three")
@@ -44,8 +44,8 @@ class TerrainTests(unittest.TestCase):
         self.assertRaises(ValueError, RoadProfile, 0, 2, 0.025, 0.1, 0.06, 0.02)
 
     def test_grade_and_camber(self):
-        from engine_roads import RoadProfile, resolve_section
-        from engine_geography import smooth_profile
+        from orion_roads import RoadProfile, resolve_section
+        from orion_geography import smooth_profile
 
         profile = RoadProfile(3.5, 2, 0.025, 0.10, 0.06, 0.02)
         section = resolve_section(profile, {}, "hill")

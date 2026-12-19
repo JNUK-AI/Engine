@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <cmath>
-#include <engine/Simulation.h>
+#include <orion/Simulation.h>
 #include <stdexcept>
 
-namespace Engine {
+namespace Orion {
 void Registry::addBehaviour(std::string key, Parameters defaults, Tick tick, MouseMode mode)
 {
     for (auto& [name, value] : defaults) {

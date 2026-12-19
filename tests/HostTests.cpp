@@ -1,13 +1,13 @@
-#include <engine/Project.h>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <orion/Project.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 /// @file
 /// @brief Run both executables against a disposable project.
-using namespace Engine;
+using namespace Orion;
 
 namespace {
 /// @brief Launch a program for integration checks.
@@ -42,7 +42,7 @@ int run(std::string binary, std::string flag, std::string path, std::string samp
 /// @details Replays editing gestures, reloads the saved cube and presents the result in the player.
 TEST(Interaction, CreatePlayPickDragUndoRedoSaveAndRun)
 {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-smoke-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-smoke-" + std::to_string(getpid()) + ".world");
     ASSERT_EQ(run(EDITOR_PATH, "--smoke", path), 0);
     World world = loadProject(path, Registry());
     EXPECT_EQ(run(PLAYER_PATH, "--smoke", path), 0);
@@ -57,7 +57,7 @@ TEST(Interaction, CreatePlayPickDragUndoRedoSaveAndRun)
 /// @details Reject a malformed count before creating a project and pick and drag at two samples.
 TEST(Interaction, SelectMultisamplingAtLaunch)
 {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-msaa-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-msaa-" + std::to_string(getpid()) + ".world");
     EXPECT_EQ(run(EDITOR_PATH, "--smoke", path, "4x"), 2);
     EXPECT_FALSE(std::filesystem::exists(path));
     EXPECT_EQ(run(EDITOR_PATH, "--smoke", path, "2"), 0);
@@ -68,7 +68,7 @@ TEST(Interaction, SelectMultisamplingAtLaunch)
 /// @details Runs a saved project and verifies a failed launch after removing the file.
 TEST(Standalone, OpenProjectAndRejectMissingFile)
 {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("engine-player-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-player-" + std::to_string(getpid()) + ".world");
     World world;
     Id id = world.create("Mesh");
     world.at(id).surface = Registry().surface("Cube");

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import shapely as sh
 
-from engine_geography import corners
+from orion_geography import corners
 
 
 @dataclass
