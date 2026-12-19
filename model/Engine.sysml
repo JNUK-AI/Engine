@@ -505,7 +505,11 @@ package EngineDesign {
                slopes before and after grading. No selected cell shall cross
                from at or below the review limit to above it on the stored
                centimetre grid. Preserve constant longitudinal grades and
-               protected samples. Correct abrupt banks at road edges only where
+               protected samples. At remaining steep road edges, reconcile
+               mapped widths with lower footprints. Allow bounded changes
+               within one metre of a wall only towards a supported road
+               profile, retaining foundation support, building interiors
+               and all hard exclusions. Correct abrupt banks at road edges only where
                neighbouring road samples support the centreline profile.
                Check deck grades independently of bare earth,
                retain crossing roads below decks and restore connected
@@ -622,7 +626,7 @@ package EngineDesign {
 
     verification def GeometryValidation {
         subject sut : Engine;
-        doc /* Check bank corrections, crossing levels, deck joins, grade preservation, protected edges, automatic repair, review locations, rejection and
+        doc /* Check wall conflicts, width limits, bank corrections, crossing levels, deck joins, grade preservation, protected edges, automatic repair, review locations, rejection and
                recovery on synthetic terrain, walls, routes and trees. */
         objective { verify geometryValidation; }
     }

@@ -16,11 +16,48 @@ import numpy as np
 import shapely as sh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from engine_geography import road_slopes
 from engine_validation import GeometryAudit
 from engine_buildings import RouteClearance
 
 
 class GeometryTests(unittest.TestCase):
+    def test_wall_edge_reconciliation(self):
+        z, x = np.indices((24, 44))
+        profile = 20 + x * 0.06
+        survey = profile - np.where(z >= 13, 1.7, 0)
+        mask = (z >= 9) & (z <= 12)
+        line = sh.LineString([(0, 11), (44, 11)])
+        building = z >= 13
+        hard = np.zeros_like(mask)
+        hard[:, :5] = True
+        with self.assertRaises(ValueError):
+            GeometryAudit().grade(
+                survey.copy(), [], hard, mask, building_mask=building[:-1]
+            )
+        for width, top, expected in [(4, 27, True), (2, 27, False), (4, 19, False)]:
+            grid = survey.copy()
+            audit = GeometryAudit()
+            audit.grade(
+                grid,
+                [(line, width)],
+                hard,
+                mask,
+                building_mask=building,
+                walls=[("wall", sh.box(0, 13, 44, 24), 15, top)],
+            )
+            if expected:
+                self.assertGreater(audit.metrics["wall_cells_resolved"], 0)
+                centre = mask & (x > 10) & (x < 34) & (z == 12)
+                self.assertLessEqual(road_slopes(grid, centre)[2].max(), 0.10)
+                self.assertGreater(grid[13, 20], survey[13, 20] + 0.5)
+            else:
+                np.testing.assert_equal(grid[building], survey[building])
+            np.testing.assert_equal(grid[hard | (z >= 14)], survey[hard | (z >= 14)])
+            # The first grading pass can shift the camber by a few cm.
+            self.assertAlmostEqual(grid[11, 32] - grid[11, 12], 1.2, delta=0.01)
+            self.assertEqual(audit.metrics["newly_steep"], 0)
+
     def test_protected_review_count(self):
         grid = np.indices((15, 20))[1] * 0.36
         blocked = np.zeros_like(grid, bool)

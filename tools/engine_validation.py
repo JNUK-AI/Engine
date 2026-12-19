@@ -9,7 +9,7 @@ import numpy as np
 import shapely as sh
 
 from engine_bridges import fit_deck, bridge_masks, check_joins
-from engine_geography import corners, grade_roads, road_slopes
+from engine_geography import corners, grade_roads, road_slopes, reconcile_walls
 
 
 class GeometryAudit:
@@ -254,6 +254,8 @@ class GeometryAudit:
         *,
         limit=0.30,
         references=(),
+        building_mask=None,
+        walls=(),
         decks=(),
         surface=None,
     ):
@@ -268,6 +270,18 @@ class GeometryAudit:
         if references:
             index = sh.STRtree([line for line, _ in references])
         original = None
+        if building_mask is not None:
+            if (
+                building_mask.shape != ground.shape
+                or building_mask.dtype != np.bool_
+                or blocked.shape != ground.shape
+                or blocked.dtype != np.bool_
+            ):
+                raise ValueError("Expected matching building and exclusion masks")
+            fixed = blocked
+            blocked = blocked | building_mask
+            ways = list(ways)
+            original = ground.copy()
         if decks:
             if (
                 surface is None
@@ -285,7 +299,8 @@ class GeometryAudit:
                 raise ValueError(
                     "Expected floating-point ground and a positive slope limit"
                 )
-            original = ground.copy()
+            if original is None:
+                original = ground.copy()
             ways = list(ways)
             surveyed = road_mask.sum()
             blocked, road_mask, joins = bridge_masks(
@@ -295,6 +310,18 @@ class GeometryAudit:
         x, z, before, initial = grade_roads(
             ground, ways, blocked, road_mask=road_mask, limit=limit, original=original
         )
+        if building_mask is not None:
+            self.metrics["wall_cells_resolved"] = reconcile_walls(
+                ground,
+                original,
+                road_mask,
+                fixed,
+                building_mask,
+                walls,
+                ways,
+                limit,
+                decks,
+            )
         if decks:
             check_joins(self, joins, original, ground)
         _, _, after = road_slopes(ground, road_mask)

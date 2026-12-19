@@ -253,6 +253,110 @@ def supported_banks(original, profile, mask, cells):
     return result
 
 
+def edge_stencil(centres, cols):
+    """Return compact sample indices and signed edge groups for interior cells."""
+    # Shared samples cancel. Four signed heights remain per metre edge:
+    # east minus west or south minus north, divided by four.
+    offsets = (
+        [1, 1 - cols, -1, -1 - cols],
+        [1, 1 + cols, -1, -1 + cols],
+        [cols, cols - 1, -cols, -cols - 1],
+        [cols, cols + 1, -cols, -cols + 1],
+    )
+    stencil = np.vstack([centres[:, None] + offset for offset in offsets])
+    ids, edges = np.unique(stencil, return_inverse=True)
+    edges = edges.reshape(-1, 4)
+    return ids, edges
+
+
+def reconcile_walls(
+    ground, survey, mask, fixed, buildings, walls, ways, limit, decks=()
+):
+    """Refit shared road and wall samples within the mapped width and vertical wall extent."""
+    x, z, slopes = road_slopes(ground, mask)
+    if not walls or not ways or not (slopes > limit).any():
+        return 0
+    routes = sh.STRtree([line for line, _ in ways])
+    outlines = sh.STRtree([shape for _, shape, _, _ in walls])
+    spans = sh.STRtree([sh.LineString(d.points).buffer(d.width / 2 + 2) for d in decks])
+    profiles = {}
+    targets = {}
+    rows, cols = mask.shape
+    for k in np.flatnonzero(slopes > limit):
+        a, b = x[k], z[k]
+        if not (2 <= a < cols - 2 and 2 <= b < rows - 2):
+            continue
+        point = sh.Point(a + 0.5, b + 0.5)
+        if len(spans.query(point, predicate="intersects")):
+            continue
+        route = routes.nearest(point)
+        line, width = ways[route]
+        if point.distance(line) > width / 2 or len(
+            outlines.query(point, predicate="intersects")
+        ):
+            continue
+        # A road vertex averages adjacent metre samples. Only those supporting
+        # the clipped road may move. Keep the core behind each wall fixed.
+        zone = np.s_[b - 1 : b + 2, a - 1 : a + 2]
+        if not buildings[zone].any():
+            continue
+        if route not in profiles:
+            profiles[route] = road_profile(survey, line)
+        stations, heights = profiles[route]
+        local = {}
+        for j in range(b - 1, b + 2):
+            for i in range(a - 1, a + 2):
+                if fixed[j, i]:
+                    continue
+                sample = sh.Point(i + 0.5, j + 0.5)
+                h = np.interp(line.project(sample), stations, heights)
+                if abs(h - ground[j, i]) > 2.5:
+                    continue
+                nearby = outlines.query(sample, predicate="dwithin", distance=1)
+                if buildings[j, i] and not len(nearby):
+                    continue
+                if any(
+                    shape.boundary.distance(sample) > 1 or not bottom + 0.2 <= h < top
+                    for _, shape, bottom, top in (walls[n] for n in nearby)
+                ):
+                    continue
+                ceiling = min((walls[n][3] - 0.5 for n in nearby), default=h)
+                local[j, i] = min(h, max(ceiling, ground[j, i]))
+        if any(buildings[cell] for cell in local):
+            targets.update(local)
+    if not targets:
+        return 0
+    # Include every adjacent road constraint, even for initially safe roads.
+    region = np.zeros_like(mask)
+    for j, i in targets:
+        region[j - 1 : j + 2, i - 1 : i + 2] = True
+    selected = region[z, x]
+    ids, edges = edge_stencil(z[selected] * cols + x[selected], cols)
+    cells = np.divmod(ids, cols)
+    initial = ground[cells].copy()
+    values = initial.astype(float)
+    goal = np.array([targets.get(cell, h) for cell, h in zip(zip(*cells), values)])
+    lower, upper = np.minimum(values, goal), np.maximum(values, goal)
+    # Aim for a mild edge where the measured profile permits it. Bounds
+    # prevent flattening past that profile on a genuine climb. Prioritise
+    # the hard limit across all neighbouring edges on the second pass.
+    target = np.where(slopes[selected] > limit, min(limit, 0.08), limit)
+    project_edges(values, edges, lower, upper, np.tile(target, 4), 100)
+    project_edges(values, edges, lower, upper, np.full(len(edges), limit), 200)
+    ground[cells] = values
+    # Reject patches that transfer a step to another cell after storage.
+    while True:
+        final = road_slopes(ground, mask)[2]
+        bad = final > np.maximum(slopes, limit)
+        if not bad.any():
+            return int(((slopes > limit) & (final <= limit)).sum())
+        region.fill(False)
+        for a, b in zip(x[bad], z[bad]):
+            region[b - 1 : b + 2, a - 1 : a + 2] = True
+        values[region[cells]] = initial[region[cells]]
+        ground[cells] = values
+
+
 def constrain_edges(ground, original, mask, adjustable, limit, profile):
     """Refine only around residual steep road cells, then check the stored surface."""
     x, z, before = road_slopes(original, mask)
@@ -272,17 +376,7 @@ def constrain_edges(ground, original, mask, adjustable, limit, profile):
     area[:, [0, -1]] = False
     local = area[z, x]
     centres = z[local] * cols + x[local]
-    # Shared samples cancel. Four signed heights remain per metre edge:
-    # east minus west or south minus north, divided by four.
-    offsets = (
-        [1, 1 - cols, -1, -1 - cols],
-        [1, 1 + cols, -1, -1 + cols],
-        [cols, cols - 1, -cols, -cols - 1],
-        [cols, cols + 1, -cols, -cols + 1],
-    )
-    stencil = np.vstack([centres[:, None] + offset for offset in offsets])
-    ids, edges = np.unique(stencil, return_inverse=True)
-    edges = edges.reshape(-1, 4)
+    ids, edges = edge_stencil(centres, cols)
     cells = np.divmod(ids, cols)
     surveyed = original[cells]
     proposal = ground[cells]
