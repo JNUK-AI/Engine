@@ -110,10 +110,23 @@ The normal editor runs without a model connection. With `--mcp`, the editor serv
 
 The revision tracks observed document changes within a session. It provides no external file locking. Compiled extensions run with host privileges. The [model control guide](docs/ModelControl.md) covers the seven tools, client configuration and limits.
 
+## Offline terrain preparation
+
+[engine_geography.py](tools/engine_geography.py) is an optional Python module outside the runtime dependency graph. Projects supply ordered north-up raster paths, projected EPSG code, west and north coordinates and extent in metres. The mosaic reads intersecting windows at one metre resolution. The project selects roads and supplies local X east, Z south lines, widths in metres and a boolean protection mask. It owns all source licences, classification rules, special structures and output encoding.
+
+The grader fits the supplied road lines to the shared ground grid. It samples the original terrain by bilinear interpolation at intervals of at most 1 m. Each station takes the median of its own elevation and the means of available symmetric pairs up to eight stations away. This preserves a steady incline while rejecting short outliers. At way ends there are fewer pairs, so sustained errors and errors at endpoints can survive.
+
+For each metre cell, project its centre onto each nearby way and interpolate the filtered profile. Blend junction estimates with weights proportional to 1 / (1 + (distance / half-width)²), tapered linearly from 1.5 to 3 m beyond the road edge. The extra margin supports the four-sample terrain corners. Apply the strongest taper to the correction, leaving up to 8 cm of local relief. To protect cliffs, reduce the correction linearly for differences from 3.5 to 5 m and skip larger differences. Leave protected cells unchanged.
+
+The second pass examines road cells still above the review threshold. The project can supply its clipped carriageway mask. Otherwise the grader uses the centreline buffers. Each metre edge joins two four-sample terrain corners. The common pair cancels, leaving two positive and two negative samples. Within three cells of a violation, the solver shares excess rise between adjustable samples and averages corrections where edges compete. It can undo a profile adjustment and move a reliable sample up to 0.40 m beyond the range between its measured and fitted values. Protected samples and separate levels stay fixed. Consistent inclines over eight metres that agree with the profile within 0.10 m retain the measured heights.
+
+The first pass through these constraints targets moderate slopes. Where both surfaces exceed 0.80 m per metre, it starts from the original grade. Later passes prioritise cells within the limit on either surface. The final check uses the exported centimetre precision and the same clamped corner averages as the hosts. If a previously acceptable cell exceeds the limit, restore its original support and repeat until the whole mask passes. The limit is a check on newly introduced steepness. Existing steep roads can remain steep.
+
 ## Verification map
 
 | Requirements | Where to look |
 |---|---|
+| R32 | [Offline terrain preparation](tools/engine_geography.py) and [synthetic survey tests](tests/test_terrain.py) |
 | R30–R31 | [Contact impulses and mechanical wear](src/core/Vehicle.cpp), [fixed obstacle normals](src/core/Navigation.cpp) and [vehicle tests](tests/CoreTests.cpp) |
 | R29 | [Four-wheel suspension and combined tyre forces](src/core/Vehicle.cpp) and [contact tests](tests/CoreTests.cpp) |
 | R28 | [Bicycle steering and vehicle speed](include/engine/Navigation.h) with [fixed-tick tests](tests/CoreTests.cpp) |

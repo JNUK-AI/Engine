@@ -13,6 +13,15 @@ You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed
 
 [Explore HMS Courageous](projects/Courageous/README.md) · Optional walkthrough with working aircraft lifts and two hangar decks.
 
+## Optional offline geography tools
+
+Projects can import [engine_geography](tools/engine_geography.py) from the tools directory to assemble one-metre elevation rasters and grade road corridors. See [the input conventions](ARCHITECTURE.md#offline-terrain-preparation) and [synthetic examples](tests/test_terrain.py). The editor and player have no geographic package dependencies. Optional integration tests skip when their optional dependencies are absent. To run them after a dev build using the same Python interpreter as CMake, run
+
+```sh
+python3 -m pip install --target build/geo numpy rasterio "shapely>=2.1"
+PYTHONPATH="$PWD/build/geo" ctest --preset headless -R '^(TerrainImport)[.]'
+```
+
 ## Dependencies
 
 - **Tools** — C++23 compiler, CMake 3.25+, Ninja, Python 3.9+ and Doxygen. The release preset uses `/usr/bin/g++`.

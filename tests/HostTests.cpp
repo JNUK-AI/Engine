@@ -97,3 +97,14 @@ TEST(SourceChecks, RejectsAmbiguousAutoAndAcceptsRepairs)
 {
     EXPECT_EQ(run(CMAKE_PATH, "-DCASE=auto", "-P" SOURCE_FIXTURE), 0);
 }
+
+/// @brief Exercise the optional offline terrain importer.
+/// @details Run synthetic fixtures with the configured Python interpreter.
+/// Exit code 77 indicates that optional geographic packages are absent.
+TEST(TerrainImport, MosaicAndRoadGrades)
+{
+    int status = run(PYTHON_PATH, "-B", TERRAIN_FIXTURE);
+    if (status == 77)
+        GTEST_SKIP() << "Install the optional terrain dependencies";
+    EXPECT_EQ(status, 0);
+}

@@ -93,6 +93,7 @@ if(BUILD_TESTING)
         target_link_libraries(host_tests PRIVATE engine_core GTest::gtest_main engine_options)
         target_compile_definitions(host_tests PRIVATE EDITOR_PATH="$<TARGET_FILE:editor>"
             PLAYER_PATH="$<TARGET_FILE:player>" LAUNCHER_PATH="$<TARGET_FILE:engine-codex>"
+            PYTHON_PATH="${Python3_EXECUTABLE}" TERRAIN_FIXTURE="${PROJECT_SOURCE_DIR}/tests/test_terrain.py"
             CMAKE_PATH="${CMAKE_COMMAND}" SOURCE_FIXTURE="${PROJECT_SOURCE_DIR}/tests/SourceChecks.cmake")
         add_dependencies(host_tests editor player engine-codex)
         gtest_discover_tests(host_tests DISCOVERY_MODE PRE_TEST)

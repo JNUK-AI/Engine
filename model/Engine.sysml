@@ -499,6 +499,16 @@ package EngineDesign {
                Repair shall restore baseline performance. */
     }
 
+    requirement <R32> terrainImport {
+        subject system : Engine;
+        doc /* Provide optional offline preparation of project terrain for playback.
+               Mosaic aligned north-up metre rasters into a requested extent,
+               rejecting incompatible grids and missing coverage. Fit road
+               elevations from centreline profiles while preserving constant
+               grades, protected cells and terrain beyond the three metre margin.
+               Blend intersecting roads independently of input order. */
+    }
+
     requirement <R12> modelProtocol {
         subject system : Engine;
         doc /* Opt-in stdio JSON-RPC shall negotiate MCP, advertise schemas, ignore
@@ -565,6 +575,7 @@ package EngineDesign {
     assert satisfy vehicleMotion by player;
     assert satisfy fourWheelDynamics by player;
     assert satisfy vehicleImpact by player;
+    assert satisfy terrainImport by player;
     assert satisfy mechanicalDamage by player;
     assert satisfy hierarchy by editor;
     assert satisfy edits by editor;
@@ -577,6 +588,12 @@ package EngineDesign {
     assert satisfy interaction by editor;
     assert satisfy standalone by player;
 
+    verification def TerrainImport {
+        subject sut : Engine;
+        doc /* Check synthetic cropped tiles, registration, gaps, slope,
+               isolated height errors, exclusions and junctions. */
+        objective { verify terrainImport; }
+    }
     verification def SourceChecks {
         subject sut : Engine;
         doc /* Build isolated fixtures with missing and incomplete contracts
