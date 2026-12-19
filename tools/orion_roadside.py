@@ -1,6 +1,8 @@
 """Metric road paint and roadside layout, independent of regional policy."""
 
 import math
+from collections import defaultdict
+from dataclasses import dataclass
 import numpy as np
 import shapely as sh
 from shapely.ops import substring
@@ -88,3 +90,63 @@ def rail_panels(line, excluded, pitch):
         for a, b in zip(points, points[1:]):
             if math.dist(a, b) >= 0.01:
                 yield sh.LineString([a, b])
+
+
+@dataclass(frozen=True)
+class Approach:
+    """One arm arriving at a vertex, indexed by input road and traversal sign."""
+
+    road: int
+    line: sh.LineString
+    station: float
+    direction: int
+
+    @property
+    def length(self):
+        """Available distance upstream on the source way."""
+        return self.station if self.direction > 0 else self.line.length - self.station
+
+    def at(self, setback):
+        """Return an incoming travel frame at a nonnegative upstream distance."""
+        if not 0 <= setback <= self.length:
+            raise ValueError("Approach too short")
+        return frame(self.line, self.station - self.direction * setback, self.direction)
+
+
+def approaches(lines):
+    """Index arms on either side of each exact vertex without joining overpasses."""
+    result = defaultdict(list)
+    for i, line in enumerate(lines):
+        points = list(line.coords)
+        station = 0
+        for a, b in zip(points, points[1:]):
+            length = math.dist(a, b)
+            if length:
+                result[a].append(Approach(i, line, station, -1))
+                station += length
+                result[b].append(Approach(i, line, station, 1))
+    return result
+
+
+def turn(incoming, outgoing):
+    """Classify a left, straight or right exit from the approach in the XZ plane."""
+    _, _, left = incoming.at(min(5, incoming.length / 2))
+    _, reverse, _ = outgoing.at(min(5, outgoing.length / 2))
+    side = float(left @ reverse)
+    return 0 if abs(side) < 0.5 else (1 if side > 0 else -1)
+
+
+def bands(width, minimum, maximum):
+    """Fit centred alternating strips with unpainted edges and equal pitch."""
+    if not 0 < minimum <= maximum < math.inf or not 0 < width < math.inf:
+        raise ValueError("Invalid crossing dimensions")
+    count = int(width / minimum)
+    if count % 2 == 0:
+        count -= 1
+    if count < 3 or width / count > maximum:
+        return []
+    pitch = width / count
+    return [
+        ((i - count / 2) * pitch, (i + 1 - count / 2) * pitch)
+        for i in range(1, count, 2)
+    ]

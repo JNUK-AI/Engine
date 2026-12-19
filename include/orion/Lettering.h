@@ -88,7 +88,7 @@ private:
 
 /// @brief Construct a condensed character.
 /// @details The outlines use a cap height of 100 units. Unsupported characters reserve a blank advance.
-/// @param letter Capital letter or direction symbol.
+/// @param letter Capital letter, decimal digit or direction symbol.
 /// @return Glyph ready to tile with a paint callback.
 Glyph capital(char letter);
 }

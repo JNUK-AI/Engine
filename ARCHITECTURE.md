@@ -136,6 +136,8 @@ Use the modules in `tools/` with aligned ground and surface elevations in metres
 
 ### Roadside layout
 
+For junction controls (R45), `approaches` indexes arms at shared vertices, including both directions through interior vertices. Add vertices at true connections before indexing. A geometric crossing alone creates no connection. Sample setbacks along the approach and use `turn` to classify travel from the incoming to the outgoing arm. Use `bands` for equal alternating widths within project bounds. The project selects eligible traffic movements and sign text. Core lettering supports decimal digits and an arrow for oriented panels.
+
 [Roadside layout](tools/orion_roadside.py) takes project-selected dimensions in metres. Pass a line to `dashes` for complete marks along the curve or to `frame` for the travel and left vectors in the east/south grid. A direction of −1 reverses both vectors. Use `stations` to distribute posts between setbacks. Reserve mapped positions first with `PostIndex.accept`. It checks fixed geometry, junctions and earlier reservations, including those on other roads. Use `rail_panels` to clip a mapped alignment against exclusions before subdividing each straight section. The project decides what belongs on a road and supplies the assets, traffic rules and collision dimensions.
 
 ## Geometry validation
@@ -162,6 +164,7 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R40 | [GeometryDecks](tests/test_geometry.py) — Check rail returns, steps, uncertain joins, malformed spans and sustained deck inclines. |
 | R41 | [GeometryUnderpasses](tests/test_geometry.py) — Check skew spans, split ways, branches, lower road isolation, insufficient separation and survey edges. |
 | R42 | [GeometryBuildings](tests/test_geometry.py) — Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
+| R45 | [RoadControls](tests/test_geometry.py) — Check setbacks, approach orientation, turn classification and stripe bounds. |
 | R44 | [RoadsideLayout](tests/test_geometry.py) — Check paint dimensions, direction, post spacing, exclusions and rail gaps. |
 | R43 | [GeometryTrees](tests/test_geometry.py) — Check independent canopy evidence, blocked, repeated, unsupported and unusually tall crowns. |
 | R33 | [Offline feature preparation](#offline-feature-preparation) and [synthetic feature tests](tests/test_features.py) |

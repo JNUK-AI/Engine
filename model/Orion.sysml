@@ -241,7 +241,7 @@ package OrionDesign {
                Reject vertex tint, unlit weights or opacity outside the unit interval.
                Modules shall be able to compose triangles, patches, boxes, smooth lofts and tapered
                tubes into reusable translated assemblies with project-defined vertex paint.
-               Provide vector lettering with proportional capitals, arrows and custom
+               Provide vector lettering with proportional capitals, decimal digits, arrows and custom
                contours. Fill ink and background without overlapping their interiors.
                Bake repeating detail layers from material samples with periodic noise
                and wrapped height gradients. Generate six interior lightmaps from
@@ -513,6 +513,13 @@ package OrionDesign {
                with blocked routes. */
     }
 
+    requirement <R45> roadControls {
+        subject system : Orion;
+        doc /* Split centreline geometry at shared vertices. Resolve incoming
+               and outgoing station directions, turn sense and equal-width
+               transverse bands within a supplied width range. */
+    }
+
     requirement <R44> roadsideLayout {
         subject system : Orion;
         doc /* Fit supplied dash lengths, gaps and widths in metres.
@@ -692,6 +699,7 @@ package OrionDesign {
     assert satisfy vehicleImpact by player;
     assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
+    assert satisfy roadControls by player;
     assert satisfy roadsideLayout by player;
     assert satisfy geometrySections by player;
     assert satisfy geometryProfiles by player;
@@ -725,6 +733,12 @@ package OrionDesign {
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
+    }
+    verification def RoadControls {
+        subject sut : Orion;
+        doc /* Check internal and terminal nodes, reversed approaches,
+               left and right turns, band pitch and infeasible widths. */
+        objective { verify roadControls; }
     }
     verification def RoadsideLayout {
         subject sut : Orion;

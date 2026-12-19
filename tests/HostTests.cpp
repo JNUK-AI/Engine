@@ -145,6 +145,13 @@ TEST(GeometryValidation, Publication)
     checkGeometry();
 }
 
+/// @brief Check road control geometry.
+/// @details Exercise R45 independently of traffic rules and survey data.
+TEST(RoadControls, Approaches)
+{
+    checkGeometry();
+}
+
 /// @brief Exercise metric marking and furniture layout.
 /// @details Run the R44 synthetic geometry cases through the import fixture.
 TEST(RoadsideLayout, Placement)

@@ -22,6 +22,14 @@ TEST(Modules, OutlineLettering)
     EXPECT_FLOAT_EQ(paper, 2400);
     EXPECT_LT(Lettering::capital('I').width, Lettering::capital('W').width);
     EXPECT_EQ(Lettering::capital('>').width, Lettering::capital('<').width);
+    for (char c : std::string("0123456789^")) {
+        float area = 0;
+        Lettering::capital(c).fill([&](glm::vec2 left, glm::vec2 right, float low, float high, bool painted) {
+            if (painted)
+                area += .5f * (right.x - left.x + right.y - left.y) * (high - low);
+        });
+        EXPECT_GT(area, 500) << c;
+    }
     EXPECT_THROW(Lettering::Glyph(-1), std::invalid_argument);
 }
 

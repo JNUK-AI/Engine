@@ -60,6 +60,36 @@ class GeometryValidation(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())["findings"], [])
 
 
+class RoadControls(unittest.TestCase):
+    def test_arms(self):
+        from orion_roadside import approaches, turn
+
+        line = sh.LineString([(0, 0), (0, 10), (0, 24)])
+        branch = sh.LineString([(8, 10), (0, 10)])
+        network = approaches([line, branch])
+        self.assertEqual(len(network[0, 10]), 3)
+        self.assertEqual(len(network[0, 0]), 1)
+        south, north, west = network[0, 10]
+        np.testing.assert_equal(south.at(3)[0], [0, 7])
+        np.testing.assert_equal(north.at(3)[0], [0, 13])
+        with self.assertRaises(ValueError):
+            west.at(10)
+        self.assertEqual(turn(south, west), -1)
+        self.assertEqual(turn(north, west), 1)
+        self.assertEqual(turn(south, north), 0)
+
+    def test_bands(self):
+        from orion_roadside import bands
+
+        for width in (3.5, 6.5):
+            stripes = bands(width, 0.5, 0.715)
+            self.assertGreater(len(stripes), 1)
+            self.assertAlmostEqual(sum(a + b for a, b in stripes), 0)
+            for a, b in stripes:
+                self.assertTrue(0.5 <= b - a <= 0.715)
+        self.assertEqual(bands(1, 0.5, 0.715), [])
+
+
 class RoadsideLayout(unittest.TestCase):
     def test_broken_lines(self):
         from orion_roadside import dashes
