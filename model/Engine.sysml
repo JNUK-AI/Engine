@@ -499,6 +499,17 @@ package EngineDesign {
                Repair shall restore baseline performance. */
     }
 
+    requirement <R33> featureImport {
+        subject system : Engine;
+        doc /* Prepare offline building and vegetation geometry for playback.
+               Reconcile duplicate outlines and route clearance, keep covered
+               passages open beneath continuous roofs, and fit pitched, flat,
+               connected and stepped roofs from metre-grid elevations.
+               Choose crown peaks using project evidence and exclusions,
+               enforce seven metre spacing for additional trees and omit
+               protected hedge samples. Preserve local east and south axes. */
+    }
+
     requirement <R32> terrainImport {
         subject system : Engine;
         doc /* Provide optional offline preparation of project terrain for playback.
@@ -575,6 +586,7 @@ package EngineDesign {
     assert satisfy vehicleMotion by player;
     assert satisfy fourWheelDynamics by player;
     assert satisfy vehicleImpact by player;
+    assert satisfy featureImport by player;
     assert satisfy terrainImport by player;
     assert satisfy mechanicalDamage by player;
     assert satisfy hierarchy by editor;
@@ -588,6 +600,12 @@ package EngineDesign {
     assert satisfy interaction by editor;
     assert satisfy standalone by player;
 
+    verification def FeatureImport {
+        subject sut : Engine;
+        doc /* Check synthetic overlaps, passages, height fallback, roof
+               geometry, crown selection, spacing and hedge exclusions. */
+        objective { verify featureImport; }
+    }
     verification def TerrainImport {
         subject sut : Engine;
         doc /* Check synthetic cropped tiles, registration, gaps, slope,

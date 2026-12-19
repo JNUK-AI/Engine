@@ -122,10 +122,19 @@ The second pass examines road cells still above the review threshold. The projec
 
 The first pass through these constraints targets moderate slopes. Where both surfaces exceed 0.80 m per metre, it starts from the original grade. Later passes prioritise cells within the limit on either surface. The final check uses the exported centimetre precision and the same clamped corner averages as the hosts. If a previously acceptable cell exceeds the limit, restore its original support and repeat until the whole mask passes. The limit is a check on newly introduced steepness. Existing steep roads can remain steep.
 
+## Offline feature preparation
+
+Use the modules in `tools/` with aligned ground and surface elevations in metres. Rows increase south and columns increase east from the outer north-west corner. Run feature extraction before grading changes terrain elevations. The project supplies source interpretation, land classes, architectural styles, filenames and output encoding.
+
+- [Buildings](tools/engine_buildings.py) clips secondary outlines against primary footprints, clears routes using line, radius and covered status, and fits sections using project height and clearance settings. A footprint with no interior samples yields no building. A covered passage retains its upper outline and receives separate lower walls and a soffit. Cap triangles and wall edges exclude degeneracies at millimetre precision.
+- [Roofs](tools/engine_roofs.py) accepts flat, gabled or unspecified shape hints. Each fitted section carries a ridge centre, cross-slope axis, half span, slope and eave elevation. The fitter can partition wings and stepped terraces. Pass the groups of fitted parts to `mapped_rows` to reconcile shared walls before writing project records.
+- [Vegetation](tools/engine_vegetation.py) samples woodland peaks in eight-metre patches. Additional candidates come from five-metre patches, pass local canopy and project eligibility checks, then compete for space in descending height order. The project supplies eligibility and evidence callbacks on column and row arrays. Hedges use a metre exclusion grid and a half-metre eligibility mask.
+
 ## Verification map
 
 | Requirements | Where to look |
 |---|---|
+| R33 | [Offline feature preparation](#offline-feature-preparation) and [synthetic feature tests](tests/test_features.py) |
 | R32 | [Offline terrain preparation](tools/engine_geography.py) and [synthetic survey tests](tests/test_terrain.py) |
 | R30–R31 | [Contact impulses and mechanical wear](src/core/Vehicle.cpp), [fixed obstacle normals](src/core/Navigation.cpp) and [vehicle tests](tests/CoreTests.cpp) |
 | R29 | [Four-wheel suspension and combined tyre forces](src/core/Vehicle.cpp) and [contact tests](tests/CoreTests.cpp) |

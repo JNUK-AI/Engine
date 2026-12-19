@@ -108,3 +108,14 @@ TEST(TerrainImport, MosaicAndRoadGrades)
         GTEST_SKIP() << "Install the optional terrain dependencies";
     EXPECT_EQ(status, 0);
 }
+
+/// @brief Exercise offline building, roof and vegetation preparation.
+/// @details Run synthetic metre-grid fixtures without project survey inputs.
+/// Exit code 77 indicates missing optional geographic packages.
+TEST(FeatureImport, BuildingsAndVegetation)
+{
+    int status = run(PYTHON_PATH, "-B", FEATURE_FIXTURE);
+    if (status == 77)
+        GTEST_SKIP() << "Install the optional feature import dependencies";
+    EXPECT_EQ(status, 0);
+}
