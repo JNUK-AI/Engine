@@ -18,10 +18,63 @@ import shapely as sh
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from engine_geography import road_slopes
 from engine_validation import GeometryAudit
-from engine_buildings import RouteClearance
+from engine_buildings import Building, RouteClearance
 
 
 class GeometryTests(unittest.TestCase):
+    def test_wall_and_building_joins(self):
+        def fitted(name, poly, top, strip=False):
+            fit = ((0, 0), (1, 0), 1, 0, top)
+            return name, Building([(poly, fit, set(), 0, 0)], poly, None, True), strip
+
+        wall = fitted("wall", sh.box(0, 4, 20, 6), 6, True)
+        tower = fitted("tower", sh.box(8, 1, 12, 9), 10)
+        wing = fitted("wing", sh.box(11, 5, 18, 8), 8, True)
+        for batch in ([wall, tower, wing], [wing, tower, wall]):
+            audit = GeometryAudit()
+            result = audit.reconcile_buildings(batch)
+            shapes = {source: item.lower for source, item in result}
+            self.assertEqual(shapes["wall"].geom_type, "MultiPolygon")
+            self.assertTrue(shapes["tower"].equals(tower[1].lower))
+            self.assertTrue(
+                sh.union_all(list(shapes.values())).equals(
+                    sh.union_all([item.lower for _, item, _ in batch])
+                )
+            )
+            for source, item in result:
+                self.assertTrue(item.parts[0][0].equals(item.lower))
+            audit.buildings(list(shapes.items()))
+            self.assertEqual([f["status"] for f in audit.findings], ["repaired"] * 3)
+
+        retail = fitted("retail", sh.box(0, 0, 10, 10), 7)
+        for offset, expected in [(9.8, "repaired"), (4, "review"), (10, None)]:
+            shop = fitted("shop", sh.box(offset, 0, offset + 10, 10), 9)
+            audit = GeometryAudit()
+            result = audit.reconcile_buildings([retail, shop])
+            audit.buildings([(name, item.lower) for name, item in result])
+            self.assertEqual(
+                [f["status"] for f in audit.findings], [expected] if expected else []
+            )
+        # A narrow strip entirely inside a building may be stacked or
+        # a duplicate. Leave the choice of which feature to keep for review.
+        for candidate in (
+            fitted("contained", sh.box(2, 2, 8, 3), 4, True),
+            fitted("elevated", sh.box(9.8, 0, 15, 10), 12, True),
+        ):
+            if candidate[0] == "elevated":
+                part, fit, shared, _, style = candidate[1].parts[0]
+                candidate[1].parts[0] = (part, fit, shared, 8, style)
+            audit = GeometryAudit()
+            result = audit.reconcile_buildings([retail, candidate])
+            audit.buildings([(name, item.lower) for name, item in result])
+            self.assertEqual([f["status"] for f in audit.findings], ["review"])
+
+        retail[1].portal = (retail[1].lower, None, 0, 3)
+        audit = GeometryAudit()
+        result = audit.reconcile_buildings([retail, wall])
+        self.assertTrue(result[1][1].lower.equals(wall[1].lower))
+        self.assertFalse(audit.findings)
+
     def test_wall_edge_reconciliation(self):
         z, x = np.indices((24, 44))
         profile = 20 + x * 0.06

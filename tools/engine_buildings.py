@@ -184,6 +184,10 @@ def fit_building(
 
 def wall_edges(poly):
     """Yield exterior and courtyard edges surviving millimetre rounding."""
+    if poly.geom_type == "MultiPolygon":
+        for part in poly.geoms:
+            yield from wall_edges(part)
+        return
     for ring in [poly.exterior, *poly.interiors]:
         for a, b in zip(ring.coords, list(ring.coords)[1:]):
             if not np.array_equal(np.round(a, 3), np.round(b, 3)):

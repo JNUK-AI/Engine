@@ -514,7 +514,10 @@ package EngineDesign {
                Check deck grades independently of bare earth,
                retain crossing roads below decks and restore connected
                approaches only with survey support. Report unresolved
-               deck grades and approach steps. Repair invalid polygon topology
+               deck grades and approach steps. Partition overlapping wall strips
+               and minor flat roof intrusions without losing exterior coverage.
+               Preserve passages and report ambiguous conflicts.
+               Repair invalid polygon topology
                and reject obstructed or duplicate inferred trees. Report
                persistent steep cells with counts touching protected samples,
                overlapping solids and uncertain tree
@@ -626,7 +629,7 @@ package EngineDesign {
 
     verification def GeometryValidation {
         subject sut : Engine;
-        doc /* Check wall conflicts, width limits, bank corrections, crossing levels, deck joins, grade preservation, protected edges, automatic repair, review locations, rejection and
+        doc /* Check overlapping caps, wall conflicts, width limits, bank corrections, crossing levels, deck joins, grade preservation, protected edges, automatic repair, review locations, rejection and
                recovery on synthetic terrain, walls, routes and trees. */
         objective { verify geometryValidation; }
     }

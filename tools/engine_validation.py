@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import shapely as sh
 
+from engine_buildings import Building, polygons
 from engine_bridges import fit_deck, bridge_masks, check_joins
 from engine_geography import corners, grade_roads, road_slopes, reconcile_walls
 
@@ -125,6 +126,90 @@ class GeometryAudit:
             reason=sh.is_valid_reason(polygon),
         )
         return repaired
+
+    def reconcile_buildings(self, fitted, *, tolerance=0.25):
+        """Partition fitted (source, building, derived strip) records in metres.
+
+        Return source and building pairs in input order. Keep joined or pitched
+        roofs intact, then prefer explicit outlines over buffered strips and
+        higher flat caps over lower ones. Audit the returned solids separately.
+        """
+        records = list(fitted)
+        shapes = [building.lower for _, building, _ in records]
+        index = sh.STRtree(shapes)
+
+        def priority(i):
+            source, building, strip = records[i]
+            fit = building.parts[0][1]
+            flat = len(building.parts) == 1 and fit[3] == 0
+            return flat, strip, -fit[-1], source, shapes[i].bounds
+
+        result = [(source, building) for source, building, _ in records]
+        accepted = set()
+        for i in sorted(range(len(records)), key=priority):
+            source, building, strip = records[i]
+            accepted.add(i)
+            if building.portal is not None or len(building.parts) != 1:
+                continue
+            poly, fit, shared, bottom, style = building.parts[0]
+            if fit[3] or shared:
+                continue
+            cuts = []
+            for j in sorted(index.query(poly, predicate="intersects")):
+                if j == i or j not in accepted:
+                    continue
+                owner, other = result[j]
+                if other.portal is not None:
+                    continue
+                overlap = poly & other.lower
+                if overlap.area <= tolerance:
+                    continue
+                if not strip and (
+                    overlap.area > 0.05 * min(poly.area, other.lower.area)
+                    or not overlap.buffer(-0.3).is_empty
+                ):
+                    continue
+                # Only cut a common wall volume. A nearby wing may sit
+                # at a different level from the part touching this cap.
+                if any(
+                    (base >= fit[-1] or roof[-1] <= bottom)
+                    and (part & overlap).area > 0
+                    for part, roof, _, base, _ in other.parts
+                ):
+                    continue
+                cuts.append((owner, other.lower, overlap))
+            if not cuts:
+                continue
+            remainder = poly - sh.union_all([shape for _, shape, _ in cuts])
+            if remainder.area < 0.1 * poly.area:
+                continue
+            # The geometry pipeline drops fragments below 0.01 square
+            # metres. Bound the total loss even at complex intersections.
+            pieces = list(polygons(remainder))
+            if not pieces or remainder.area - sum(p.area for p in pieces) > 0.01:
+                continue
+            lower = pieces[0] if len(pieces) == 1 else sh.MultiPolygon(pieces)
+            if not lower.is_valid:
+                continue
+            result[i] = (
+                source,
+                Building(
+                    [(lower, fit, shared, bottom, style)],
+                    lower,
+                    None,
+                    building.measured,
+                ),
+            )
+            for owner, _, overlap in cuts:
+                self.record(
+                    "repaired",
+                    "building.overlap",
+                    overlap.representative_point().coords[0],
+                    "Trimmed the flat cap and lower walls to the adjoining outline.",
+                    sources=[source, owner],
+                    area_m2=round(overlap.area, 3),
+                )
+        return result
 
     def buildings(self, solids, *, tolerance=0.25):
         """Check intersecting lower solids, ignoring shared walls and tiny slivers."""
