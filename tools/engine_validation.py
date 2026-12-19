@@ -15,7 +15,7 @@ from engine_geography import corners, grade_roads, road_slopes, reconcile_walls
 
 
 class GeometryAudit:
-    """Collect repairs, review items and blocking errors for one survey import."""
+    """Collect repairs, confirmations, review items and errors for one survey import."""
 
     def __init__(self, path=None):
         self.path = Path(path) if path is not None else None
@@ -47,7 +47,7 @@ class GeometryAudit:
         self.write_review(self.path.with_suffix(".csv"))
         print(
             f"Geometry {report['status']} | {counts['repaired']} repaired | "
-            f"{counts['review']} for review | {counts['error']} errors | {self.path}"
+            f"{counts['confirmed']} confirmed | {counts['review']} for review | {counts['error']} errors | {self.path}"
         )
 
     def write_review(self, path):
@@ -71,7 +71,7 @@ class GeometryAudit:
             "lanes",
             "action",
         ]
-        outstanding = [f for f in self.findings if f["status"] != "repaired"]
+        outstanding = [f for f in self.findings if f["status"] in ("review", "error")]
 
         def priority(f):
             magnitude = max(
@@ -281,7 +281,9 @@ class GeometryAudit:
             raise ValueError(f"Building blocks {len(hits)} route samples")
         return count
 
-    def trees(self, candidates, ground, surface, blocked, *, max_height=34):
+    def trees(
+        self, candidates, ground, surface, blocked, *, max_height=34, evidence_at=None
+    ):
         """Discard impossible inferred trunks and flag unusually tall returns."""
         if (
             blocked.shape != ground.shape
@@ -320,11 +322,36 @@ class GeometryAudit:
             else:
                 self.trunks.add((x, z))
                 if height > max_height:
+                    # A vegetation pixel alone may include cliffs or buildings.
+                    # Require a broad canopy and a locally supported summit.
+                    confirmed = False
+                    if (
+                        evidence_at is not None
+                        and 3 <= x < ground.shape[1] - 3
+                        and 3 <= z < len(ground) - 3
+                    ):
+                        patch = np.s_[z - 3 : z + 4, x - 3 : x + 4]
+                        terrain = ground[patch]
+                        canopy = surface[patch]
+                        confirmed = bool(
+                            np.ptp(terrain) < 10
+                            and np.ptp(canopy[2:5, 2:5]) >= 0.5
+                            and abs(surface[z, x] - np.median(canopy[2:5, 2:5])) <= 3
+                            and np.count_nonzero(
+                                (canopy - terrain >= height * 0.8) & ~blocked[patch]
+                            )
+                            >= 20
+                            and evidence_at(np.array([x]), np.array([z]))[0]
+                        )
                     self.record(
-                        "review",
+                        "confirmed" if confirmed else "review",
                         "tree.tall",
                         point,
-                        "Check for canopy, roof or mast returns.",
+                        (
+                            "Retained broad canopy with independent vegetation evidence."
+                            if confirmed
+                            else "Check for canopy, roof or mast returns."
+                        ),
                         height_m=round(height, 3),
                     )
                 yield x, z
@@ -356,12 +383,13 @@ class GeometryAudit:
             or not np.isfinite(ground).all()
         ):
             raise ValueError("Expected finite terrain and a matching road mask")
+        original = None
         if sections is not None:
             ways = list(ways)
+            original = ground.copy()
         references = list(references)
         if references:
             index = sh.STRtree([line for line, _ in references])
-        original = None
         if building_mask is not None:
             if (
                 building_mask.shape != ground.shape
@@ -373,7 +401,8 @@ class GeometryAudit:
             fixed = blocked
             blocked = blocked | building_mask
             ways = list(ways)
-            original = ground.copy()
+            if original is None:
+                original = ground.copy()
         if decks:
             if (
                 surface is None
@@ -424,10 +453,19 @@ class GeometryAudit:
                 limit,
                 decks,
             )
+        if sections is not None:
+            validate_sections(
+                self,
+                ground,
+                ways,
+                sections,
+                road_mask,
+                original=original,
+                blocked=blocked,
+                limit=limit,
+            )
         if decks:
             check_joins(self, joins, original, ground)
-        if sections is not None:
-            validate_sections(self, ground, ways, sections, road_mask)
         _, _, after = road_slopes(ground, road_mask)
         self.metrics.update(
             road_cells=len(x),

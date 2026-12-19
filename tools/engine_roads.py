@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 import numpy as np
 import shapely as sh
-from engine_geography import corners
+from engine_geography import corners, road_slopes
 
 
 @dataclass(frozen=True)
@@ -194,15 +194,74 @@ def resolve_section(profile, tags, source, audit=None, point=None):
     return RoadSection(profile, widths, source)
 
 
-def validate_sections(audit, ground, ways, sections, mask):
-    """Measure final rounded terrain along and across each clipped road."""
+@dataclass
+class Stretch:
+    """Sample coordinates, visibility and metre spacing for a clipped way."""
 
-    def height(points):
-        x, z = points.T
-        i, j = np.floor(points).astype(int).T
-        u, v = x - i, z - j
-        a, b, c, d = corners(ground, i, j)
-        return a + (b - a) * u + (d - a) * v + (a + c - b - d) * np.minimum(u, v)
+    section: RoadSection
+    points: np.ndarray
+    valid: np.ndarray
+    step: float
+
+    def measure(self, grid):
+        """Return signed grade, grade change per metre and two crossfalls."""
+        i, j = np.floor(self.points).astype(int).T
+        u, v = self.points.T - [i, j]
+        a, b, c, d = corners(grid, i, j)
+        heights = a + (b - a) * u + (d - a) * v + (a + c - b - d) * np.minimum(u, v)
+        previous, centre, following, left, right = heights
+        values = np.array(
+            [
+                (following - previous) / (2 * self.step),
+                (previous - 2 * centre + following) / self.step**2,
+                (left - centre) / self.reach,
+                (right - centre) / self.reach,
+            ]
+        )
+        return np.where(self.valid, values, 0)
+
+    @property
+    def reach(self):
+        return self.section.width * 0.4
+
+    @property
+    def limits(self):
+        p = self.section.profile
+        return np.array([p.grade, p.curvature, p.crossfall, p.crossfall])[:, None]
+
+    def weights(self, metric, k, shape):
+        """Differentiate the triangle measurement with respect to metre samples."""
+        scales = (
+            (-1, 0, 1, 0, 0),
+            (1, -2, 1, 0, 0),
+            (0, -1, 0, 1, 0),
+            (0, -1, 0, 0, 1),
+        )
+        divisor = (2 * self.step, self.step**2, self.reach, self.reach)[metric]
+        result = {}
+        for (x, z), scale in zip(self.points[k], scales[metric]):
+            if not scale:
+                continue
+            i, j = int(np.floor(x)), int(np.floor(z))
+            u, v = x - i, z - j
+            for dx, dz, w in (
+                (0, 0, 1 - max(u, v)),
+                (1, 0, max(u - v, 0)),
+                (1, 1, min(u, v)),
+                (0, 1, max(v - u, 0)),
+            ):
+                if not w:
+                    continue
+                a, b = max(1, min(i + dx, shape[1] - 1)), max(
+                    1, min(j + dz, shape[0] - 1)
+                )
+                for cell in ((b, a), (b - 1, a), (b, a - 1), (b - 1, a - 1)):
+                    result[cell] = result.get(cell, 0) + w * scale / (4 * divisor)
+        return result
+
+
+def sample_stretches(ways, sections, mask):
+    """Keep invalid stations out of measurements without shortening baselines."""
 
     def inside(points):
         x, z = np.floor(points).astype(int).T
@@ -214,10 +273,8 @@ def validate_sections(audit, ground, ways, sections, mask):
             & mask[z.clip(0, mask.shape[0] - 1), x.clip(0, mask.shape[1] - 1)]
         )
 
-    bounds = sh.box(0, 0, *ground.shape[::-1])
-    checked = 0
+    bounds = sh.box(0, 0, *mask.shape[::-1])
     for (way, width), section in zip(ways, sections):
-        policy = section.profile
         for line in sh.get_parts(way & bounds):
             if line.length < 6:
                 continue
@@ -225,41 +282,226 @@ def validate_sections(audit, ground, ways, sections, mask):
             step = stations[1]
             points = sh.get_coordinates(sh.line_interpolate_point(line, stations))
             valid = inside(points)
-            heights = height(points)
             along = valid[2:] & valid[1:-1] & valid[:-2]
-            grade = abs(heights[2:] - heights[:-2]) / (2 * step)
-            curve = abs(np.diff(heights, 2)) / step**2
             centre = points[1:-1]
             tangent = points[2:] - points[:-2]
             lengths = np.linalg.norm(tangent, axis=1)
             normal = tangent[:, ::-1] * [-1, 1] / np.maximum(lengths[:, None], 0.001)
-            reach = 0.4 * width
-            cross = np.zeros(len(centre))
-            for side in (-1, 1):
-                edge = centre + side * reach * normal
-                ok = inside(edge) & valid[1:-1] & (lengths > step)
-                cross = np.maximum(
-                    cross, np.where(ok, abs(height(edge) - heights[1:-1]) / reach, 0)
-                )
-            checked += int(along.sum())
-            for issue, values, limit in (
-                ("grade", np.where(along, grade, 0), policy.grade),
-                ("curvature", np.where(along, curve, 0), policy.curvature),
-                ("crossfall", cross, policy.crossfall),
+            edges = [centre + side * 0.4 * width * normal for side in (-1, 1)]
+            sides = [inside(edge) & valid[1:-1] & (lengths > step) for edge in edges]
+            yield Stretch(
+                section,
+                np.stack([points[:-2], centre, points[2:], *edges], axis=1),
+                np.array([along, along, *sides]),
+                step,
+            )
+
+
+def refine_stretch(stretch, values, survey, ground, original, free):
+    """Project short outliers onto the profile limits using bounded corrections."""
+    constraints = []
+    restore = set()
+    for metric, k in np.argwhere(abs(values) > stretch.limits + 1e-6):
+        bound = stretch.limits[metric, 0]
+        # Never cut a climb supported by the original survey. Similarly keep
+        # a coherent bank or vertical curve seen at successive stations.
+        if metric == 0 and abs(survey[metric, k]) >= bound:
+            continue
+        nearby = slice(max(0, k - 1), k + 2)
+        observed = survey[metric, nearby]
+        if (
+            metric != 0
+            and len(observed) >= 2
+            and np.all(observed * np.sign(values[metric, k]) > bound * 0.75)
+        ):
+            continue
+        weights = stretch.weights(metric, k, ground.shape)
+        weights = {p: w for p, w in weights.items() if free[p] and abs(w) > 1e-8}
+        if weights:
+            # Spread the correction over neighbouring free samples to avoid
+            # punching isolated peaks into the metre grid between stations.
+            response = {}
+            for (z, x), w in weights.items():
+                for dz in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        p = z + dz, x + dx
+                        if (
+                            0 <= p[0] < len(free)
+                            and 0 <= p[1] < free.shape[1]
+                            and free[p]
+                        ):
+                            response[p] = response.get(p, 0) + w * (2 - abs(dx)) * (
+                                2 - abs(dz)
+                            )
+            gain = sum(w * response[p] for p, w in weights.items())
+            constraints.append((weights, response, gain, values[metric, k], bound))
+            if abs(survey[0, k]) >= stretch.limits[0, 0] and np.all(
+                abs(survey[1:, nearby]) <= stretch.limits[1:]
             ):
-                k = int(np.argmax(values))
-                if values[k] > limit + 1e-6:
-                    audit.record(
-                        "review",
-                        "road." + issue,
-                        centre[k],
-                        "Compare the measured "
-                        + issue
-                        + " with the survey and junction geometry.",
-                        source=section.source,
-                        after=round(float(values[k]), 5),
-                        threshold=limit,
-                        width_m=width,
-                        lanes=len(section.widths),
-                    )
-    audit.metrics.update(profiled_roads=len(sections), profile_stations=checked)
+                restore.update(response)
+    delta = {}
+    for _ in range(12):
+        for weights, response, gain, value, bound in constraints:
+            residual = value + sum(w * delta.get(p, 0) for p, w in weights.items())
+            # Allow one centimetre of sample rounding, capped at 15% of the limit.
+            margin = max(
+                0.85 * bound, bound - 0.01 * sum(abs(w) for w in weights.values())
+            )
+            excess = residual - np.clip(residual, -margin, margin)
+            if abs(excess) < 1e-6:
+                continue
+            correction = excess / gain
+            for p, w in response.items():
+                change = delta.get(p, 0) - w * correction
+                if p in restore:
+                    # On a clean surveyed hill only undo grading artifacts.
+                    target = original[p] - ground[p]
+                    change = np.clip(change, min(0, target), max(0, target))
+                delta[p] = np.clip(change, -0.20, 0.20)
+    return delta
+
+
+def validate_sections(
+    audit, ground, ways, sections, mask, *, original=None, blocked=None, limit=0.30
+):
+    """Check final rounded terrain and retain only non-regressing local fits."""
+    stretches = list(sample_stretches(ways, sections, mask))
+    initial = [s.measure(ground) for s in stretches]
+    measured = initial
+    if original is not None and blocked is not None:
+        free = mask & ~blocked
+        # The wall and bridge fits own all nine samples beneath a road
+        # cell shared with a protected footprint, including its free side.
+        shared = np.argwhere(mask & blocked)
+        for z, x in shared:
+            free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
+        # Anchors at street endpoints are shared with approaches and junctions.
+        for s in stretches:
+            for x, z in np.floor([s.points[0, 0], s.points[-1, 2]]).astype(int):
+                free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
+        proposals = {}
+        for s, values in zip(stretches, initial):
+            if (abs(values) > s.limits + 1e-6).any():
+                delta = refine_stretch(
+                    s, values, s.measure(original), ground, original, free
+                )
+                for p, d in delta.items():
+                    proposals.setdefault(p, []).append(d)
+        if proposals:
+            measured = apply_corrections(
+                ground, original, mask, limit, stretches, initial, proposals
+            )
+    for s, old, new in zip(stretches, initial, measured):
+        for metric, issue in enumerate(("grade", "curvature", "crossfall")):
+            before, after = [
+                abs(m[metric:]).max(axis=0) if metric == 2 else abs(m[metric])
+                for m in (old, new)
+            ]
+            threshold = s.limits[metric, 0]
+            if max(before.max(), after.max()) <= threshold + 1e-6:
+                continue
+            status = "review"
+            action = (
+                "Compare the measured "
+                + issue
+                + " with the survey and junction geometry."
+            )
+            k = int(after.argmax())
+            if after[k] <= threshold + 1e-6:
+                status = "repaired"
+                k = int(before.argmax())
+                action = "Refined the road profile and rechecked adjacent cells."
+            elif metric == 0 and original is not None and blocked is not None:
+                if supported_grade(s, new, original, blocked):
+                    status = "confirmed"
+                    action = "Retained sustained grade corroborated by the bare-earth survey."
+            audit.record(
+                status,
+                "road." + issue,
+                s.points[k, 1],
+                action,
+                source=s.section.source,
+                before=round(float(before.max()), 5),
+                after=round(float(after.max()), 5),
+                threshold=threshold,
+                width_m=s.section.width,
+                lanes=len(s.section.widths),
+            )
+    audit.metrics.update(
+        profiled_roads=len(sections),
+        profile_stations=sum(int(s.valid[0].sum()) for s in stretches),
+    )
+
+
+def supported_grade(stretch, values, original, blocked):
+    """Require sustained matching slopes at every excessive station."""
+    surveyed = stretch.measure(original)[0]
+    limit = stretch.limits[0, 0]
+    for k in np.flatnonzero(abs(values[0]) > limit + 1e-6):
+        x, z = np.floor(stretch.points[k, 1]).astype(int)
+        if blocked[z, x]:
+            return False
+        same = np.sign(values[0, k])
+        nearby = slice(max(0, k - 2), k + 3)
+        measured = surveyed[nearby] * same
+        fitted = values[0, nearby] * same
+        # Look for three consecutive intervals containing this station.
+        supported = np.minimum(fitted, measured) >= limit * 0.65
+        if (
+            not any(supported[i : i + 3].all() for i in range(len(supported) - 2))
+            or abs(values[0, k] - surveyed[k]) > 0.025
+            or surveyed[k] * same < limit - 0.005
+        ):
+            return False
+    return True
+
+
+def apply_corrections(ground, original, mask, limit, stretches, initial, proposals):
+    """Roll back edits that introduce or worsen a violation on any overlapping way."""
+    before = {cell: ground[cell] for cell in proposals}
+    region = np.zeros_like(mask)
+    for z, x in proposals:
+        region[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = True
+    region &= mask
+    x, z, slopes = road_slopes(ground, region)
+    for cell, changes in proposals.items():
+        ground[cell] += np.mean(changes)
+    allowance = np.minimum(
+        np.maximum(slopes + 0.05, road_slopes(original, region)[2]),
+        np.maximum(limit, slopes),
+    )
+    while True:
+        measured = [s.measure(ground) for s in stretches]
+        bad = road_slopes(ground, region)[2] > allowance + 1e-6
+        revert = set()
+        for i, j in zip(x[bad], z[bad]):
+            revert.update((j + dz, i + dx) for dz in (-1, 0, 1) for dx in (-1, 0, 1))
+        for s, old, new in zip(stretches, initial, measured):
+            worse = abs(new) > np.maximum(abs(old), s.limits) + 1e-6
+            # On an existing steep climb allow a return toward the surveyed
+            # gradient, without overshooting it or creating a fresh excess.
+            if worse[0].any() and abs(new[0]).max() <= abs(old[0]).max() + 1e-6:
+                raw = s.measure(original)[0]
+                worse[0] &= ~(
+                    (abs(old[0]) > s.limits[0, 0] + 1e-6)
+                    & ((raw - new[0]) * (new[0] - old[0]) >= 0)
+                )
+            for metric, k in np.argwhere(worse):
+                revert.update(s.weights(metric, k, ground.shape))
+        affected = revert.intersection(proposals)
+        if not affected:
+            return measured
+        # Include the one-cell smoothing halo so a rejected correction
+        # does not leave its outer samples behind.
+        affected.update(
+            proposals.keys()
+            & {
+                (z + dz, x + dx)
+                for z, x in affected
+                for dz in (-1, 0, 1)
+                for dx in (-1, 0, 1)
+            }
+        )
+        for cell in affected:
+            ground[cell] = before[cell]
+            del proposals[cell]

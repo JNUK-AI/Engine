@@ -28,11 +28,12 @@ class GeometryValidation(unittest.TestCase):
             path = Path(folder) / "audit.json"
             with GeometryAudit(path) as audit:
                 audit.record("repaired", "road.grade", (2, 4), "Corrected.")
+                audit.record("confirmed", "tree.tall", (5, 5), "Corroborated.")
                 audit.record("review", "bridge.join", (6, 8), "Inspect.")
             report = json.loads(path.read_text())
             self.assertEqual(report["status"], "complete")
             self.assertEqual(
-                [f["status"] for f in report["findings"]], ["repaired", "review"]
+                [f["status"] for f in report["findings"]], ["repaired", "confirmed", "review"]
             )
             with path.with_suffix(".csv").open() as stream:
                 (row,) = csv.DictReader(stream)
@@ -114,6 +115,100 @@ class GeometrySections(unittest.TestCase):
 
 
 class GeometryProfiles(unittest.TestCase):
+    def test_refine_profile(self):
+        from engine_roads import RoadProfile, resolve_section, validate_sections
+
+        z, x = np.indices((25, 64))
+        slope = 10.0 + x * 0.14
+        grid = slope.copy()
+        grid[13:16, 18:23] += 0.24
+        grid[11:14, 30:33] += 0.21
+        mask = abs(z - 12) <= 3
+        blocked = ~mask
+        line = sh.LineString([(1.5, 12.5), (61.5, 12.5)])
+        section = resolve_section(RoadProfile(3, 2, 0.025, 0.1, 0.06, 0.02), {}, "hill")
+        audit = GeometryAudit()
+        validate_sections(
+            audit, grid, [(line, 6)], [section], mask, original=slope, blocked=blocked
+        )
+        self.assertTrue(
+            any(
+                f["issue"] == "road.crossfall" and f["status"] == "repaired"
+                for f in audit.findings
+            )
+        )
+        self.assertTrue(
+            any(
+                f["issue"] == "road.curvature" and f["status"] == "repaired"
+                for f in audit.findings
+            )
+        )
+        np.testing.assert_equal(grid[blocked], slope[blocked])
+        np.testing.assert_equal(grid[:, [1, 61]], slope[:, [1, 61]])
+        audit = GeometryAudit()
+        constant = slope.copy()
+        validate_sections(
+            audit,
+            constant,
+            [(line, 6)],
+            [section],
+            mask,
+            original=slope,
+            blocked=blocked,
+        )
+        np.testing.assert_equal(constant, slope)
+        self.assertEqual(audit.findings[0]["status"], "confirmed")
+
+    def test_shared_wall_support(self):
+        from engine_roads import RoadProfile, resolve_section, validate_sections
+
+        z, x = np.indices((21, 40))
+        mask = abs(z - 10) <= 3
+        grid = np.zeros_like(x, float)
+        grid[11:14, 15:20] = 0.22
+        blocked = z >= 13
+        original = grid.copy()
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.12, 0.06, 0.02), {}, "wall"
+        )
+        validate_sections(
+            GeometryAudit(),
+            grid,
+            [(sh.LineString([(2.5, 10.5), (38.5, 10.5)]), 6)],
+            [section],
+            mask,
+            original=np.zeros_like(grid),
+            blocked=blocked,
+        )
+        np.testing.assert_equal(grid[12:], original[12:])
+
+    def test_neighbour_rollback(self):
+        from engine_roads import (
+            apply_corrections,
+            sample_stretches,
+            RoadProfile,
+            resolve_section,
+        )
+
+        ground = np.zeros((20, 35))
+        mask = np.ones_like(ground, bool)
+        line = sh.LineString([(1.5, 10.5), (31.5, 10.5)])
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.1, 0.06, 0.01), {}, "crossing"
+        )
+        stretches = list(sample_stretches([(line, 6)], [section], mask))
+        initial = [s.measure(ground) for s in stretches]
+        # An overlapping road would gain a new vertical kink. A separate
+        # change would steepen a metre edge outside the sampled line.
+        proposals = {(z, x): [0.1] for z in range(9, 12) for x in range(15, 18)}
+        proposals[4, 4] = [0.30]
+        proposals[3, 29] = [0.02]
+        apply_corrections(
+            ground, ground.copy(), mask, 0.30, stretches, initial, proposals
+        )
+        self.assertEqual(ground[3, 29], 0.02)
+        self.assertEqual(np.count_nonzero(ground), 1)
+
     def test_profile_limits(self):
         from engine_roads import RoadProfile, resolve_section
 
@@ -282,6 +377,18 @@ class GeometryWalls(unittest.TestCase):
 
 
 class GeometryDecks(unittest.TestCase):
+    def test_rail_returns(self):
+        ground = np.full((22, 28), 4.0)
+        surface = ground.copy()
+        surface[9:12, 2:23] = 10
+        surface[10, 2:9] = 11.1
+        audit = GeometryAudit()
+        deck = audit.deck(
+            sh.LineString([(2.5, 10.5), (22.5, 10.5)]), 2.2, ground, surface, "rail"
+        )
+        np.testing.assert_allclose(deck.heights, 10)
+        self.assertTrue(any(f["status"] == "repaired" for f in audit.findings))
+
     def test_confirmed_footbridge_steps(self):
         ground = np.zeros((20, 20))
         surface = ground + 8
@@ -332,6 +439,32 @@ class GeometryDecks(unittest.TestCase):
 
 
 class GeometryUnderpasses(unittest.TestCase):
+    def test_split_lower_road(self):
+        for branch in (False, True):
+            g = np.indices((40, 40))[1] * 0.05 + 3
+            surface = g + 6
+            audit = GeometryAudit()
+            deck = audit.deck(
+                sh.LineString([(19.5, 5), (19.5, 35)]), 6, g, surface, "span"
+            )
+            ways = [
+                (sh.LineString([(1, 20), (23, 20)]), 5),
+                (sh.LineString([(38, 20), (23, 20)]), 5),
+            ]
+            if branch:
+                ways.append((sh.LineString([(23, 20), (27, 32)]), 4))
+            blocked = np.zeros_like(g, bool)
+            audit.grade(g, ways, blocked, ~blocked, decks=[deck], surface=surface)
+            self.assertEqual(audit.metrics["underpass_runs"], int(not branch))
+            self.assertEqual(
+                [
+                    f["status"]
+                    for f in audit.findings
+                    if f["issue"] == "bridge.underpass"
+                ],
+                ["review" if branch else "confirmed"],
+            )
+
     def test_skew_underpass(self):
         z, x = np.indices((60, 55))
         slope = 4 + z * 0.06
@@ -503,6 +636,49 @@ class GeometryBuildings(unittest.TestCase):
 
 
 class GeometryTrees(unittest.TestCase):
+    def test_canopy_evidence(self):
+        ground = np.zeros((16, 16))
+        surface = ground.copy()
+        surface[1:8, 1:8] = 33
+        surface[4, 4] = surface[11, 11] = 36
+        for green in (True, False):
+            audit = GeometryAudit()
+            trees = [(4, 4), (11, 11)]
+            self.assertEqual(
+                list(
+                    audit.trees(
+                        trees,
+                        ground,
+                        surface,
+                        ground > 0,
+                        evidence_at=lambda x, z: np.full_like(x, green, dtype=bool),
+                    )
+                ),
+                trees,
+            )
+            self.assertEqual(
+                [f["status"] for f in audit.findings],
+                ["confirmed" if green else "review", "review"],
+            )
+        self.assertEqual(surface[4, 4], 36)
+        for cliff in (True, False):
+            if cliff:
+                ground[1, 1] = -12
+            else:
+                ground[1, 1] = 0
+                surface[1:8, 1:8] = 36
+            audit = GeometryAudit()
+            list(
+                audit.trees(
+                    [(4, 4)],
+                    ground,
+                    surface,
+                    ground > 0,
+                    evidence_at=lambda x, z: [True],
+                )
+            )
+            self.assertEqual(audit.findings[0]["status"], "review")
+
     def test_tree_exclusions_and_review(self):
         audit = GeometryAudit()
         ground = np.zeros((8, 10))

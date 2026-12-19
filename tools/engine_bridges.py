@@ -18,6 +18,68 @@ class Deck:
     source: str
 
 
+def lower_deck_trace(line, width, ground, surface, points, heights, lengths, limit):
+    """Reject a raised rail only with a continuous measured path below it."""
+    if width > 3 or not (abs(np.diff(heights)) > lengths * limit).any():
+        return
+    x, z = points.astype(int).T
+    tied = abs(ground[z, x] - surface[z, x]) <= 0.15
+
+    def fit(ids, predicted):
+        # Each station needs an actual in-width return. A line between the
+        # landings alone would erase real steps on short pedestrian spans.
+        trial = heights.copy()
+        raised = 0
+        for i, goal in zip(ids, predicted):
+            p = points[i]
+            j, k = np.mgrid[max(z[i] - 2, 0) : z[i] + 3, max(x[i] - 2, 0) : x[i] + 3]
+            ok = (
+                (j < len(surface))
+                & (k < surface.shape[1])
+                & (np.hypot(k + 0.5 - p[0], j + 0.5 - p[1]) <= 1.5)
+            )
+            j, k = j[ok], k[ok]
+            vals = surface[j, k][
+                sh.distance(line, sh.points(k + 0.5, j + 0.5)) <= width / 2
+            ]
+            close = vals[abs(vals - goal) <= 0.20]
+            if not len(close):
+                return False
+            value = float(np.median(close))
+            drop = heights[i] - value
+            if drop < -0.20 or drop > 1.6 or (tied[i] and abs(drop) > 0.15):
+                return False
+            if not tied[i]:
+                trial[i] = value
+                raised += drop > 0.55
+        changed = np.diff(heights) != np.diff(trial)
+        if (
+            raised < 2
+            or (
+                abs(np.diff(trial)[changed]) > lengths[changed] * min(limit, 0.15)
+            ).any()
+        ):
+            return False
+        heights[:] = trial
+        return True
+
+    distance = np.r_[0, np.cumsum(lengths)]
+    if tied[0] and tied[-1] and line.length <= 18:
+        fit(
+            range(1, len(points) - 1),
+            np.interp(distance[1:-1], [0, line.length], heights[[0, -1]]),
+        )
+        return
+    for step in (1, -1):
+        ids = np.arange(len(points))[::step]
+        h = heights[ids]
+        for n in range(2, min(6, len(ids) - 2)):
+            if h[n - 1] - h[n] < 0.55 or np.ptp(h[n : n + 3]) > 0.25:
+                continue
+            if fit(ids[: n + 1], np.full(n + 1, np.median(h[n : n + 3]))):
+                break
+
+
 def fit_deck(line, width, ground, surface, source, audit, limit):
     """Sample the deck every two metres and reject unsupported terrain ties."""
     if (
@@ -92,15 +154,17 @@ def fit_deck(line, width, ground, surface, source, audit, limit):
             run = lengths[i - 1] + lengths[i]
             if abs(h[i + 1] - h[i - 1]) <= limit * run:
                 h[i] = h[i - 1] + (h[i + 1] - h[i - 1]) * lengths[i - 1] / run
+    before_rail = abs(np.diff(h)) / lengths
+    lower_deck_trace(line, width, ground, surface, points, h, lengths, limit)
     points, h = points.round(3), h.round(3)
     grades = abs(np.diff(h)) / np.linalg.norm(np.diff(points, axis=0), axis=1)
-    initial = abs(np.diff(filtered)) / lengths
+    initial = np.maximum(abs(np.diff(filtered)) / lengths, before_rail)
     for i in np.flatnonzero((initial > limit + 1e-9) & (grades <= limit + 1e-9)):
         audit.record(
             "repaired",
             "bridge.steep",
             points[i],
-            "Reconstructed short outlier from adjacent stations.",
+            "Reconstructed deck from nearby surface returns and adjacent stations.",
             source=source,
             before=float(initial[i]),
             after=float(grades[i]),
@@ -137,6 +201,30 @@ def approach(ground, surface, deck, i):
     return None
 
 
+def extend_lower(line, width, index, ways):
+    """Extend a split road only through a unique, nearly straight, equal-width continuation."""
+    point = sh.get_point(line, -1)
+    hits = index.query(point, predicate="intersects")
+    if len(hits) != 2:
+        return line
+    for k in hits:
+        other, w = ways[k]
+        if w != width or other.equals(line) or other.is_closed:
+            continue
+        if other.coords[-1] == line.coords[-1]:
+            other = sh.reverse(other)
+        if other.coords[0] != line.coords[-1]:
+            continue
+        a = np.array(point.coords[0]) - line.interpolate(-min(line.length, 4)).coords[0]
+        b = (
+            np.array(other.interpolate(min(other.length, 4)).coords[0])
+            - point.coords[0]
+        )
+        if a @ b > 0.96 * np.linalg.norm(a) * np.linalg.norm(b):
+            return sh.LineString([*line.coords, *other.coords[1:]])
+    return line
+
+
 def fit_underpasses(audit, ground, ways, blocked, decks, sections):
     """Restore skew crossings from the lower road outside adjacent deck shadows."""
     index = sh.STRtree([line for line, _ in ways])
@@ -165,6 +253,16 @@ def fit_underpasses(audit, ground, ways, blocked, decks, sections):
                 start, end, height, source = a, max(b, end), min(h, height), label
             merged.append((start, end, height, source))
         for start, end, height, source in merged:
+            line = ways[k][0]
+            if start < 5:
+                extended = sh.reverse(
+                    extend_lower(sh.reverse(line), width, index, ways)
+                )
+                extra = extended.length - line.length
+                line = extended
+                start, end = start + extra, end + extra
+            if end > line.length - 5:
+                line = extend_lower(line, width, index, ways)
             mid = line.interpolate((start + end) / 2)
             a, b = start - 4, end + 4
             # Avoid extrapolating past a junction or through a long tunnel.
@@ -229,6 +327,27 @@ def fit_underpasses(audit, ground, ways, blocked, decks, sections):
             if sections is not None:
                 target -= sections[k].profile.camber * np.minimum(
                     across[inside], width / 2
+                )
+            if line.length > ways[k][0].length:
+                # A missing approach on a split way need not indicate damage.
+                # Keep normal grading if the surveyed carriageway already fits.
+                core = across[inside] <= width * 0.4
+                if core.any() and np.max(abs(target - ground[cells])[core]) <= 0.25:
+                    audit.record(
+                        "confirmed",
+                        "bridge.underpass",
+                        mid.coords[0],
+                        "Verified the lower road against both approaches across a way split.",
+                        source=source,
+                    )
+                    runs += 1
+                    continue
+                audit.record(
+                    "repaired",
+                    "bridge.underpass",
+                    mid.coords[0],
+                    "Recovered lower road anchors across a way split.",
+                    source=source,
                 )
             fade = np.clip(np.minimum(along[inside] - a, b - along[inside]) / 2, 0, 1)
             ground[cells] += fade * (target - ground[cells])

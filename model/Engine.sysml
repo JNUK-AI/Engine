@@ -508,8 +508,8 @@ package EngineDesign {
     }
     requirement <R34> geometryValidation {
         subject system : Engine;
-        doc /* Record repairs, review items and errors with local coordinates in
-               JSON. Export unresolved findings separately in CSV. Reject imports
+        doc /* Record repairs, confirmed observations, review items and errors
+               with local coordinates in JSON. Export unresolved findings separately in CSV. Reject imports
                with blocked routes. */
     }
 
@@ -525,7 +525,9 @@ package EngineDesign {
         subject system : Engine;
         doc /* Measure longitudinal grade, crossfall and vertical curvature on the
                stored road surface. Report the worst excess of each supplied limit
-               per clipped stretch. */
+               per clipped stretch. Refine isolated errors on unprotected road
+               samples without introducing new violations. Retain sustained
+               survey grades and distinguish corroboration from repair. */
     }
 
     requirement <R38> geometryGrades {
@@ -547,15 +549,17 @@ package EngineDesign {
     requirement <R40> geometryDecks {
         subject system : Engine;
         doc /* Check deck grades independently of bare earth. Restore connected
-               approaches only with survey support. Report unresolved deck grades
-               and approach steps. */
+               approaches only with survey support. Reject railing returns
+               only when a continuous lower surface supports the deck. Report
+               unresolved deck grades and approach steps. */
     }
 
     requirement <R41> geometryUnderpasses {
         subject system : Engine;
         doc /* Reconstruct lower carriageways across adjacent spans from consistent
                approaches. Preserve steady slopes and protected samples. Report
-               crossings without reliable anchors. */
+               crossings without reliable anchors. Follow a unique aligned
+               continuation of equal width across a split lower road. */
     }
 
     requirement <R42> geometryBuildings {
@@ -569,7 +573,9 @@ package EngineDesign {
     requirement <R43> geometryTrees {
         subject system : Engine;
         doc /* Reject obstructed or duplicate inferred trees. Report uncertain
-               crown heights at the corresponding survey coordinates. */
+               crown heights at the corresponding survey coordinates. Retain
+               tall crowns with independent vegetation and local canopy
+               support as corroborated observations, separate from repairs. */
     }
 
     requirement <R33> featureImport {
@@ -694,8 +700,8 @@ package EngineDesign {
     }
     verification def GeometryValidation {
         subject sut : Engine;
-        doc /* Check report contents after route rejection and successful recovery.
-               */
+        doc /* Check confirmation and review exports, route rejection and
+               successful recovery. */
         objective { verify geometryValidation; }
     }
     verification def GeometrySections {
@@ -706,8 +712,7 @@ package EngineDesign {
     }
     verification def GeometryProfiles {
         subject sut : Engine;
-        doc /* Detect all three threshold violations on a protected synthetic hill.
-               */
+        doc /* Check bounded corrections, protected hills and steady grades. */
         objective { verify geometryProfiles; }
     }
     verification def GeometryGrades {
@@ -724,14 +729,14 @@ package EngineDesign {
     }
     verification def GeometryDecks {
         subject sut : Engine;
-        doc /* Check steps, uncertain joins, malformed spans and sustained deck
-               inclines. */
+        doc /* Check rail returns, steps, uncertain joins, malformed spans and
+               sustained deck inclines. */
         objective { verify geometryDecks; }
     }
     verification def GeometryUnderpasses {
         subject sut : Engine;
-        doc /* Check skew spans, lower road isolation, insufficient separation and
-               survey edges. */
+        doc /* Check split and branching roads, skew spans, lower road isolation,
+               insufficient separation and survey edges. */
         objective { verify geometryUnderpasses; }
     }
     verification def GeometryBuildings {
@@ -742,8 +747,8 @@ package EngineDesign {
     }
     verification def GeometryTrees {
         subject sut : Engine;
-        doc /* Check blocked, repeated, unsupported and unusually tall crown
-               samples. */
+        doc /* Check independent canopy evidence, repeated, unsupported and
+               unusually tall crown samples. */
         objective { verify geometryTrees; }
     }
     verification def FeatureImport {
