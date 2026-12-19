@@ -22,6 +22,82 @@ from engine_buildings import Building, RouteClearance
 
 
 class GeometryTests(unittest.TestCase):
+    def test_crossing_approach_ends(self):
+        from engine_roads import crossing_ends, road_surface
+
+        deck = sh.LineString([(3, 8), (15, 8)])
+        approach = sh.LineString([(24, 8), (15, 8)])
+        lower = sh.LineString([(9, 3), (9, 12)])
+        self.assertFalse(crossing_ends([approach], [deck]))
+        ends = crossing_ends([approach, lower], [deck])
+        upper = road_surface(approach, 6, ends)
+        self.assertFalse(upper.contains(sh.Point(14, 8)))
+        self.assertTrue(upper.contains(sh.Point(25, 8)))
+        self.assertTrue(road_surface(lower, 4, ends).contains(sh.Point(9, 8)))
+
+    def test_shared_deck_profiles(self):
+        from engine_roads import RoadProfile, shared_deck_ends, shared_profile
+
+        policy = RoadProfile(3, 2, 0.02, 0.1, 0.06, 0.02)
+        tags = {"highway": "secondary", "lanes": "1", "foot": "yes", "bridge": "yes"}
+        deck = [(12, 5), (12, 45)]
+        ends = shared_deck_ends([(deck, tags)])
+        road = {"highway": "secondary", "lanes": "1"}
+        for end in deck:
+            self.assertEqual(
+                shared_profile(policy, road, [end, (0, 0)], ends, 3.5, 1.5).lane_width,
+                6,
+            )
+        self.assertEqual(
+            shared_profile(policy, tags, deck, ends, 3.5, 1.5).lane_width, 6.5
+        )
+        for extra in (
+            {"oneway": "yes"},
+            {"width": "4"},
+            {"highway": "residential"},
+            {"lanes": "2"},
+        ):
+            self.assertIs(
+                shared_profile(policy, road | extra, deck, ends, 3.5, 1.5), policy
+            )
+        self.assertIs(
+            shared_profile(policy, road, [(0, 0), (5, 6)], ends, 3.5, 1.5), policy
+        )
+
+    def test_lane_dimensions(self):
+        from engine_roads import RoadProfile, resolve_section
+
+        audit = GeometryAudit()
+        policy = RoadProfile(3.5, 2, 0.025, 0.10, 0.06, 0.02)
+        road = resolve_section(
+            policy, {"lanes": "bad", "width": "2"}, "road", audit, (5, 10)
+        )
+        self.assertEqual(road.width, 2)
+        self.assertTrue(any(f["issue"] == "road.width" for f in audit.findings))
+
+    def test_profile_limits(self):
+        from engine_roads import RoadProfile, resolve_section
+
+        audit = GeometryAudit()
+        policy = RoadProfile(3.5, 2, 0.025, 0.10, 0.06, 0.02)
+        line = sh.LineString([(2, 10), (48, 10)])
+        z, x = np.indices((21, 51))
+        grid = 10 + 0.15 * x + 0.10 * z + np.maximum(0, x - 25) * 0.15
+        original = grid.copy()
+        section = resolve_section(policy, {}, "hill")
+        audit.grade(
+            grid,
+            [(line, 7)],
+            np.ones_like(grid, bool),
+            abs(z - 10) <= 4,
+            sections=[section],
+        )
+        np.testing.assert_equal(grid, original)
+        self.assertCountEqual(
+            [f["issue"] for f in audit.findings],
+            ["road.grade", "road.crossfall", "road.curvature"],
+        )
+
     def test_wall_and_building_joins(self):
         def fitted(name, poly, top, strip=False):
             fit = ((0, 0), (1, 0), 1, 0, top)

@@ -21,6 +21,48 @@ from engine_geography import grade_roads, mosaic
 
 
 class TerrainTests(unittest.TestCase):
+    def test_lane_sections(self):
+        from engine_roads import RoadProfile, resolve_section
+
+        profile = RoadProfile(3.6, 2, 0.025, 0.1, 0.06, 0.02)
+        road = resolve_section(profile, {"lanes": "3"}, "three")
+        self.assertAlmostEqual(road.width, 10.8)
+        np.testing.assert_allclose(road.dividers, [-1.8, 1.8])
+        explicit = resolve_section(
+            profile,
+            {"lanes:forward": "2", "lanes:backward": "1", "width": "9 m"},
+            "mapped",
+        )
+        self.assertEqual(explicit.width, 9)
+        np.testing.assert_allclose(explicit.dividers, [-1.5, 1.5])
+        reverse = resolve_section(
+            profile, {"width:lanes": "3|4", "oneway": "-1"}, "reverse"
+        )
+        (boundary,) = reverse.boundaries(sh.LineString([(10, 20), (10, 0)]))
+        self.assertAlmostEqual(boundary.centroid.x, 10.5)
+        self.assertFalse(resolve_section(profile, {"lanes": "1"}, "single").dividers)
+        self.assertRaises(ValueError, RoadProfile, 0, 2, 0.025, 0.1, 0.06, 0.02)
+
+    def test_grade_and_camber(self):
+        from engine_roads import RoadProfile, resolve_section
+        from engine_geography import smooth_profile
+
+        profile = RoadProfile(3.5, 2, 0.025, 0.10, 0.06, 0.02)
+        section = resolve_section(profile, {}, "hill")
+        t = np.arange(51, dtype=float)
+        h = 20 + t * 0.18
+        np.testing.assert_allclose(smooth_profile(t, h, 0.02), h)
+        hump = h.copy()
+        hump[22:29] += 0.65
+        smooth = smooth_profile(t, hump, 0.02)
+        self.assertLess(np.abs(np.diff(smooth, 2)).max(), 0.2)
+        np.testing.assert_allclose(smooth[[0, -1]], h[[0, -1]])
+        grid = np.tile(h, (21, 1))
+        line = sh.LineString([(0.5, 10.5), (50.5, 10.5)])
+        grade_roads(grid, [(line, 7)], np.zeros_like(grid, bool), sections=[section])
+        np.testing.assert_allclose(grid[10], h, atol=0.005)
+        np.testing.assert_allclose(grid[[7, 13], 25], h[25] - 0.075, atol=0.015)
+
     def test_mosaic(self):
         with TemporaryDirectory() as folder:
 

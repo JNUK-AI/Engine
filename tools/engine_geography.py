@@ -59,7 +59,24 @@ def road_profile(ground, line):
     return stations, np.nanmedian(estimates, axis=0)
 
 
-def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=None):
+def smooth_profile(stations, heights, curvature):
+    """Relax excess second differences on uniform stations without clipping grades."""
+    values = heights.astype(float).copy()
+    if len(values) < 3:
+        return values
+    bound = curvature * (stations[1] - stations[0]) ** 2
+    for _ in range(32):
+        change = np.diff(values, 2)
+        excess = change - np.clip(change, -bound, bound)
+        if abs(excess).max() < 0.0001:
+            break
+        values[1:-1] += 0.45 * excess
+    return values
+
+
+def grade_roads(
+    ground, ways, blocked, *, road_mask=None, limit=0.30, original=None, sections=None
+):
     """Constrain crossfall in a floating-point elevation grid in place.
 
     Supply (Shapely linestring, width in metres) pairs in local east/south
@@ -93,8 +110,16 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=N
     total = np.zeros_like(ground)
     weights = np.zeros_like(ground)
     influence = np.zeros_like(ground)
+    relief = np.zeros_like(ground) if sections is not None else None
     bounds = sh.box(0, 0, *ground.shape[::-1])
-    for source, width in ways:
+    if sections is not None:
+        ways = list(ways)
+        if len(ways) != len(sections) or any(
+            abs(width - s.width) > 0.001 for (_, width), s in zip(ways, sections)
+        ):
+            raise ValueError("Expected one matching road section per way")
+    for index, (source, width) in enumerate(ways):
+        policy = sections[index].profile if sections is not None else None
         if not np.isfinite(width) or width <= 0:
             raise ValueError("Road width must be positive and finite")
         radius = width / 2
@@ -104,6 +129,8 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=N
             if line.length < 1:
                 continue
             stations, heights = road_profile(ground, line)
+            if policy:
+                heights = smooth_profile(stations, heights, policy.curvature)
             # Bound temporary rasters even on long diagonal ways.
             for start in np.arange(0, line.length, 100):
                 end = min(start + 100, line.length)
@@ -127,7 +154,16 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=N
                 lateral = distance[valid][keep]
                 fade = np.minimum(1, (margin - lateral) / 1.5)
                 weight = fade / (1 + (lateral / radius) ** 2)
-                total[cells] += weight * np.interp(along[keep], stations, heights)
+                target = np.interp(along[keep], stations, heights)
+                if policy:
+                    # Taper the survey allowance away from the centreline so
+                    # nearby approaches do not drag a measured climb sideways.
+                    allowance = 0.08
+                    if not policy.retain_camber:
+                        target -= policy.camber * np.minimum(radius, lateral)
+                        allowance = 0.10 * np.maximum(0, 1 - lateral / 1.5)
+                    relief[cells] = np.maximum(relief[cells], allowance)
+                total[cells] += weight * target
                 weights[cells] += weight
                 influence[cells] = np.maximum(influence[cells], fade)
 
@@ -141,13 +177,15 @@ def grade_roads(ground, ways, blocked, *, road_mask=None, limit=0.30, original=N
     confidence = np.clip((5 - np.abs(delta)) / 1.5, 0, 1)
     if original is None:
         original = ground.copy()
-    ground[active] += (
-        influence[active] * confidence * (delta - np.clip(delta, -0.08, 0.08))
-    )
+    # Apply the allowance once after junction blending. A neighbouring
+    # verge cannot override a well supported centreline observation.
+    allowance = 0.08 if relief is None else relief[active]
+    delta -= np.clip(delta, -allowance, allowance)
+    ground[active] += influence[active] * confidence * delta
 
     # Do not grant additional movement to uncertain or separate levels.
     active[active] = confidence == 1
-    del weights, influence
+    del weights, influence, relief
     return constrain_edges(ground, original, road_mask, active, limit, total)
 
 

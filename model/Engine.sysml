@@ -509,7 +509,10 @@ package EngineDesign {
     requirement <R34> geometryValidation {
         subject system : Engine;
         doc /* During offline preparation for playback, measure metre road
-               slopes before and after grading. No selected cell shall cross
+               slopes before and after grading. Report inconsistent lane
+               widths and excess grade, curvature and crossfall against
+               the supplied profile. End approach surfaces at decks over
+               crossing roads. No selected cell shall cross
                from at or below the review limit to above it on the stored
                centimetre grid. Preserve constant longitudinal grades and
                protected samples. At remaining steep road edges, reconcile
@@ -550,7 +553,11 @@ package EngineDesign {
                rejecting incompatible grids and missing coverage. Fit road
                elevations from centreline profiles while preserving constant
                grades, protected cells and terrain beyond the three metre margin.
-               Blend intersecting roads independently of input order. */
+               Blend intersecting roads independently of input order.
+               Resolve lane widths and boundaries from project profiles
+               and mapped dimensions. Fit crossfall independently from
+               longitudinal slopes and smooth abrupt grade changes while
+               preserving constant climbs and endpoint elevations. */
     }
 
     requirement <R12> modelProtocol {
@@ -655,7 +662,7 @@ package EngineDesign {
     verification def TerrainImport {
         subject sut : Engine;
         doc /* Check synthetic cropped tiles, registration, gaps, slope,
-               isolated height errors, exclusions and junctions. */
+               lane sections, crossfall, curvature, isolated height errors, exclusions and junctions. */
         objective { verify terrainImport; }
     }
     verification def SourceChecks {

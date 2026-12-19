@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import shapely as sh
 
+from engine_roads import validate_sections
 from engine_buildings import Building, polygons
 from engine_bridges import fit_deck, bridge_masks, check_joins
 from engine_geography import corners, grade_roads, road_slopes, reconcile_walls
@@ -65,6 +66,9 @@ class GeometryAudit:
             "area_m2",
             "height_m",
             "gap_m",
+            "threshold",
+            "width_m",
+            "lanes",
             "action",
         ]
         outstanding = [f for f in self.findings if f["status"] != "repaired"]
@@ -339,6 +343,7 @@ class GeometryAudit:
         *,
         limit=0.30,
         references=(),
+        sections=None,
         building_mask=None,
         walls=(),
         decks=(),
@@ -351,6 +356,8 @@ class GeometryAudit:
             or not np.isfinite(ground).all()
         ):
             raise ValueError("Expected finite terrain and a matching road mask")
+        if sections is not None:
+            ways = list(ways)
         references = list(references)
         if references:
             index = sh.STRtree([line for line, _ in references])
@@ -393,7 +400,13 @@ class GeometryAudit:
             )
             self.metrics["deck_only_cells"] = int(surveyed - road_mask.sum())
         x, z, before, initial = grade_roads(
-            ground, ways, blocked, road_mask=road_mask, limit=limit, original=original
+            ground,
+            ways,
+            blocked,
+            road_mask=road_mask,
+            limit=limit,
+            original=original,
+            sections=sections,
         )
         if building_mask is not None:
             self.metrics["wall_cells_resolved"] = reconcile_walls(
@@ -409,6 +422,8 @@ class GeometryAudit:
             )
         if decks:
             check_joins(self, joins, original, ground)
+        if sections is not None:
+            validate_sections(self, ground, ways, sections, road_mask)
         _, _, after = road_slopes(ground, road_mask)
         self.metrics.update(
             road_cells=len(x),
