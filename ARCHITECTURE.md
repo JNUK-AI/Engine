@@ -140,6 +140,14 @@ For junction controls (R45), `approaches` indexes arms at shared vertices, inclu
 
 [Roadside layout](tools/orion_roadside.py) takes project-selected dimensions in metres. Pass a line to `dashes` for complete marks along the curve or to `frame` for the travel and left vectors in the east/south grid. A direction of −1 reverses both vectors. Use `stations` to distribute posts between setbacks. Reserve mapped positions first with `PostIndex.accept`. It checks fixed geometry, junctions and earlier reservations, including those on other roads. Use `rail_panels` to clip a mapped alignment against exclusions before subdividing each straight section. The project decides what belongs on a road and supplies the assets, traffic rules and collision dimensions.
 
+### Parcel boundaries
+
+[orion_boundaries](tools/orion_boundaries.py) uses local metre coordinates, with columns east and rows south. Pass polygons and a crop to `network`. It clips original rings, retains holes, splits intersections and merges shared linework on a millimetre grid. The result contains candidate edges. A parcel alone never creates an obstacle.
+
+- Pass explicit physical alignments to `panels` in priority order. A 0.25 m buffer around supplied obstacles cuts openings before subdivision into panels up to 2 m long. The audit reports removed lengths and conflicting alignments. Projects supply the material type, height and exclusions.
+- Pass the metre ground and surface grids and a vector vegetation callback to `evidence`. It requires five consecutive metre stations with independent greenness, away from explicit features. For hedge candidates the surface must rise 0.8–3 m above ground and exceed both flanks at 2.5 m by over 0.55 m. For tree candidates require 4–30 m with both flanks at 4 m below 65% of the centre height. These heuristic cutoffs favour narrow ridges over continuous woodland or roofs.
+- Combine mapped `row_sites` and canopy candidates through [supported_crowns](tools/orion_vegetation.py), sharing crown support and 7 m spacing with other trees. Pass retained trunk centres, the metre exclusion mask and half-metre land eligibility to `plantings`. It separates hedge samples from trunks and drops isolated singles and pairs after clipping. Audit metrics count retained and rejected candidates. Invalid parcel outlines and conflicting mapped materials carry review coordinates.
+
 ## Geometry validation
 
 Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](tools/orion_validation.py). Pass a JSON path. The context writes a sibling CSV containing errors and review items in descending measurement order within each issue. Exceptions propagate after the report records the failure. Stage project outputs until all checks pass. Each geometry requirement has its own GoogleTest suite and matching [Python test class](tests/test_geometry.py). Run all of them with the geographic dependencies available using `ctest --preset headless -R "^Geometry"`, or select a single suite such as `^GeometryUnderpasses[.]`.
@@ -164,6 +172,9 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R40 | [GeometryDecks](tests/test_geometry.py) — Check rail returns, steps, uncertain joins, malformed spans and sustained deck inclines. |
 | R41 | [GeometryUnderpasses](tests/test_geometry.py) — Check skew spans, split ways, branches, lower road isolation, insufficient separation and survey edges. |
 | R42 | [GeometryBuildings](tests/test_geometry.py) — Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
+| R46 | [ParcelNetwork](tests/test_geometry.py) — Shared edges, crop limits, holes and invalid rings. |
+| R47 | [BoundaryEvidence](tests/test_geometry.py) — Ridge support, mapped priority, canopy spacing and bare terrain. |
+| R48 | [BoundaryClearance](tests/test_geometry.py) — Obstructions, duplicate and conflicting panels, gaps and fragments. |
 | R45 | [RoadControls](tests/test_geometry.py) — Check setbacks, approach orientation, turn classification and stripe bounds. |
 | R44 | [RoadsideLayout](tests/test_geometry.py) — Check paint dimensions, direction, post spacing, exclusions and rail gaps. |
 | R43 | [GeometryTrees](tests/test_geometry.py) — Check independent canopy evidence, blocked, repeated, unsupported and unusually tall crowns. |

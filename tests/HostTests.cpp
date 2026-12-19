@@ -138,6 +138,27 @@ void checkGeometry()
 }
 }
 
+/// @brief Exercise ParcelNetwork on independent synthetic geometry.
+/// @details Run the offline import fixture in the matching suite.
+TEST(ParcelNetwork, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Exercise BoundaryEvidence on independent synthetic geometry.
+/// @details Run the offline import fixture in the matching suite.
+TEST(BoundaryEvidence, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Exercise BoundaryClearance on independent synthetic geometry.
+/// @details Run the offline import fixture in the matching suite.
+TEST(BoundaryClearance, Survey)
+{
+    checkGeometry();
+}
+
 /// @brief Check report contents after route rejection and successful recovery.
 /// @details Exercise the R34 fixtures independently of other import stages.
 TEST(GeometryValidation, Publication)

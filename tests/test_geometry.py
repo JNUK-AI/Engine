@@ -22,6 +22,121 @@ from orion_validation import GeometryAudit
 from orion_buildings import Building, RouteClearance
 
 
+class ParcelNetwork(unittest.TestCase):
+    def test_shared(self):
+        from orion_boundaries import network
+
+        a = sh.box(-2, 1, 5, 9) - sh.box(1, 3, 2, 5)
+        b = sh.box(5, 1, 8, 9)
+        lines = network([a, b, sh.reverse(b)], sh.box(0, 0, 10, 10), GeometryAudit())
+        self.assertAlmostEqual(sum(x.length for x in lines), 38)
+        self.assertFalse(sh.union_all(lines).intersects(sh.Point(0, 4)))
+        audit = GeometryAudit()
+        self.assertFalse(
+            network([sh.Polygon([(0, 0), (2, 2), (0, 2), (2, 0)])], b, audit)
+        )
+        self.assertEqual(audit.findings[0]["status"], "review")
+
+
+class BoundaryEvidence(unittest.TestCase):
+    def test_row_support(self):
+        from orion_boundaries import row_sites
+        from orion_vegetation import supported_crowns
+
+        ground = np.zeros((24, 40))
+        surface = ground.copy()
+        surface[11:14, 5:20] = 6
+        surface[12, 12] = 9
+        surface[12, 28] = 14
+        sites = list(row_sites([sh.LineString([(4, 12), (34, 12)])], ground, surface))
+        x, z = np.array(sites).T
+
+        def green(x, z):
+            return np.ones_like(x, dtype=bool)
+
+        accepted = list(
+            supported_crowns(surface, ground, [(6, 12)], green, green, x, z)
+        )
+        self.assertEqual(accepted, [(13, 12)])
+
+    def test_ridge(self):
+        from orion_boundaries import evidence
+
+        ground = np.indices((30, 35))[1] * 0.2
+        surface = ground.copy()
+        surface[7, 4:15] += 1.6
+        surface[7, 18:28] += 8
+        line = sh.LineString([(4, 7.5), (28, 7.5)])
+
+        def detect(green, mapped=()):
+            return list(
+                evidence(
+                    [line],
+                    ground,
+                    surface,
+                    lambda x, z: np.full(x.shape, green),
+                    mapped,
+                )
+            )
+
+        self.assertEqual(set(x[0] for x in detect(True)), {"hedge", "tree"})
+        self.assertFalse(detect(False))
+        self.assertFalse(detect(True, [line]))
+        surface[:] = ground + 1.6
+        self.assertFalse(detect(True))
+
+
+class BoundaryClearance(unittest.TestCase):
+    def test_clipped_fragment(self):
+        from orion_boundaries import plantings
+
+        blocked = np.zeros((16, 28), bool)
+        eligible = np.ones((32, 56), bool)
+        candidates = [(x, 4, 1.5) for x in (4, 6, 7, 8)]
+        self.assertEqual(
+            [
+                p[0]
+                for p in plantings(candidates, [], blocked, eligible, GeometryAudit())
+            ],
+            [6, 7, 8],
+        )
+
+    def test_vegetation_clearance(self):
+        from orion_boundaries import plantings
+
+        blocked = np.zeros((16, 28), bool)
+        eligible = np.ones((32, 56), bool)
+        blocked[4, 8] = True
+        eligible[8, 22] = False
+        candidates = [(x, 4, 1.5) for x in (2, 3, 8, 11, 17, 17.1, 18, 19)]
+        self.assertEqual(
+            list(
+                plantings(candidates, [(2.5, 4.5)], blocked, eligible, GeometryAudit())
+            ),
+            [(17, 4, 1.5), (18, 4, 1.5), (19, 4, 1.5)],
+        )
+
+    def test_obstructions(self):
+        from orion_boundaries import panels
+
+        line = sh.LineString([(0, 5), (20, 5)])
+        wall = ("wall", line, 1.5, "a")
+        fence = ("fence", sh.reverse(line), 1.4, "b")
+        gate = sh.box(7, 3, 10, 7)
+        audit = GeometryAudit()
+        parts = list(panels([wall, wall, fence], sh.box(1, 1, 19, 9), [gate], audit))
+        self.assertTrue(parts)
+        self.assertTrue(
+            all(
+                kind == "wall" and p.length <= 2 and p.distance(gate) > 0.1
+                for kind, p, h in parts
+            )
+        )
+        self.assertLess(sum(p.length for k, p, h in parts), 15)
+        self.assertEqual({r["status"] for r in audit.findings}, {"repaired", "review"})
+        self.assertTrue(list(panels([wall], sh.box(1, 1, 19, 9), [], GeometryAudit())))
+
+
 class GeometryValidation(unittest.TestCase):
     def test_review_export(self):
         with TemporaryDirectory() as folder:

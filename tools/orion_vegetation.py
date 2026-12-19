@@ -72,9 +72,23 @@ def additional_crowns(surface, ground, existing, allowed, evidence_at):
     offsets = blocks[ids].argmax(axis=1)
     z = ids // columns * 5 + offsets // 5
     x = ids % columns * 5 + offsets % 5
+    yield from supported_crowns(surface, ground, existing, allowed, evidence_at, x, z)
+
+
+def supported_crowns(surface, ground, existing, allowed, evidence_at, x, z):
+    """Filter candidate columns and rows using shared canopy support and spacing."""
+    if surface.shape != ground.shape or ground.ndim != 2 or x.shape != z.shape:
+        raise ValueError("Expected paired coordinates and matching metre grids")
+    depth, width = ground.shape
+    height = np.subtract(
+        surface, ground, dtype=np.result_type(surface, ground, np.float32)
+    )
     interior = (z > 3) & (z < depth - 4) & (x > 3) & (x < width - 4)
     x, z = x[interior], z[interior]
+    if not len(x):
+        return
     eligible = allowed(x, z).copy()
+    eligible &= (height[z, x] >= 4) & (height[z, x] < 34)
     # Reject isolated spikes and narrow poles.
     eligible &= (
         sum(height[z + j, x + i] > 3 for j in (-1, 0, 1) for i in (-1, 0, 1)) >= 5

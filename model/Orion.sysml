@@ -513,6 +513,18 @@ package OrionDesign {
                with blocked routes. */
     }
 
+    requirement <R46> parcelNetwork {
+        subject system : Orion;
+        doc /* Clip original parcel rings to the supplied extent, node shared edges once and retain holes without adding crop edges. */
+    }
+    requirement <R47> boundaryEvidence {
+        subject system : Orion;
+        doc /* Prefer mapped features and retain sustained narrow vegetation or crown sequences only with independent vegetation support. */
+    }
+    requirement <R48> boundaryClearance {
+        subject system : Orion;
+        doc /* Keep obstacles and access openings free, bound panel length, report corrections and flag incompatible mapped alignments. */
+    }
     requirement <R45> roadControls {
         subject system : Orion;
         doc /* Split centreline geometry at shared vertices. Resolve incoming
@@ -699,6 +711,9 @@ package OrionDesign {
     assert satisfy vehicleImpact by player;
     assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
+    assert satisfy parcelNetwork by player;
+    assert satisfy boundaryEvidence by player;
+    assert satisfy boundaryClearance by player;
     assert satisfy roadControls by player;
     assert satisfy roadsideLayout by player;
     assert satisfy geometrySections by player;
@@ -733,6 +748,21 @@ package OrionDesign {
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
+    }
+    verification def ParcelNetwork {
+        subject sut : Orion;
+        doc /* Test reversed neighbours, inner rings, crop limits and rejected geometry. */
+        objective { verify parcelNetwork; }
+    }
+    verification def BoundaryEvidence {
+        subject sut : Orion;
+        doc /* Check ground-relative height, unsupported returns and mapped precedence. */
+        objective { verify boundaryEvidence; }
+    }
+    verification def BoundaryClearance {
+        subject sut : Orion;
+        doc /* Check blocked segments, duplication, contradictory features and recovery. */
+        objective { verify boundaryClearance; }
     }
     verification def RoadControls {
         subject sut : Orion;
