@@ -136,7 +136,7 @@ Use the modules in `tools/` with aligned ground and surface elevations in metres
 
 ## Geometry validation
 
-Wrap an import in `with GeometryAudit(path) as audit` from [engine_validation](tools/engine_validation.py). Pass a JSON path. The context writes a sibling CSV containing errors and review items in descending measurement order within each issue. Exceptions propagate after the report records the failure. Stage project outputs until all checks pass. [Synthetic examples](tests/test_geometry.py) exercise each stage.
+Wrap an import in `with GeometryAudit(path) as audit` from [engine_validation](tools/engine_validation.py). Pass a JSON path. The context writes a sibling CSV containing errors and review items in descending measurement order within each issue. Exceptions propagate after the report records the failure. Stage project outputs until all checks pass. Each geometry requirement has its own GoogleTest suite and matching [Python test class](tests/test_geometry.py). Run all of them with the geographic dependencies available using `ctest --preset headless -R "^Geometry"`, or select a single suite such as `^GeometryUnderpasses[.]`.
 
 1. Use `outline` before clipping source polygons. GEOS repairs invalid topology and the audit rejects collapsed shapes. After fitting, pass (source label, Building, derived strip flag) triples to `reconcile_buildings`. Use the returned pairs for both mesh export and collision. The fitter retains pitched and compound roofs, then favours mapped footprints over buffered strips and higher flat caps over lower ones. It trims only a single flat section with overlapping wall heights. For ordinary buildings the intersection must cover at most 5% of the smaller outline and vanish under a 30 cm inward buffer. Passage conflicts and cuts leaving under 10% of the original area need review. Disconnected remnants retain the original roof profile. The aggregate discard limit for fragments is 0.01 m² per cut footprint. Pass the resulting labelled lower solids to `buildings` for an independent spatially indexed overlap check. Shared edges and overlaps up to 0.25 m² are ignored by default. Call `routes` on the half-metre obstruction mask after resolving clearance. Remaining blocked route samples stop the import.
 2. Filter inferred trunks through `trees` with a boolean metre exclusion mask. The audit remembers accepted positions across batches. A height above 34 m prompts review by default.
@@ -150,7 +150,15 @@ Wrap an import in `with GeometryAudit(path) as audit` from [engine_validation](t
 | Requirements | Where to look |
 |---|---|
 | R35 | [Finite deck support for walkers and tyres](include/engine/Navigation.h) and [approach and joint tests](tests/CoreTests.cpp) |
-| R34 | [Geometry validation](tools/engine_validation.py) and [repair and rejection tests](tests/test_geometry.py) |
+| R34 | [GeometryValidation](tests/test_geometry.py) — Check report contents after route rejection and successful recovery. |
+| R36 | [GeometrySections](tests/test_geometry.py) — Check mapped widths, shared approaches and asphalt extents at crossings. |
+| R37 | [GeometryProfiles](tests/test_geometry.py) — Detect all three threshold violations on a protected synthetic hill. |
+| R38 | [GeometryGrades](tests/test_geometry.py) — Check climbs, descents, bank support, perimeter rounding and protected cells. |
+| R39 | [GeometryWalls](tests/test_geometry.py) — Vary road width, wall height and exclusions beside a sloping road. |
+| R40 | [GeometryDecks](tests/test_geometry.py) — Check steps, uncertain joins, malformed spans and sustained deck inclines. |
+| R41 | [GeometryUnderpasses](tests/test_geometry.py) — Check skew spans, lower road isolation, insufficient separation and survey edges. |
+| R42 | [GeometryBuildings](tests/test_geometry.py) — Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
+| R43 | [GeometryTrees](tests/test_geometry.py) — Check blocked, repeated, unsupported and unusually tall crown samples. |
 | R33 | [Offline feature preparation](#offline-feature-preparation) and [synthetic feature tests](tests/test_features.py) |
 | R32 | [Offline terrain preparation](tools/engine_geography.py) and [synthetic survey tests](tests/test_terrain.py) |
 | R30–R31 | [Contact impulses and mechanical wear](src/core/Vehicle.cpp), [fixed obstacle normals](src/core/Navigation.cpp) and [vehicle tests](tests/CoreTests.cpp) |

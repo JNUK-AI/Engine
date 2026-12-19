@@ -508,32 +508,68 @@ package EngineDesign {
     }
     requirement <R34> geometryValidation {
         subject system : Engine;
-        doc /* During offline preparation for playback, measure metre road
-               slopes before and after grading. Report inconsistent lane
-               widths and excess grade, curvature and crossfall against
-               the supplied profile. End approach surfaces at decks over
-               crossing roads. No selected cell shall cross
-               from at or below the review limit to above it on the stored
-               centimetre grid. Preserve constant longitudinal grades and
-               protected samples. At remaining steep road edges, reconcile
-               mapped widths with lower footprints. Allow bounded changes
-               within one metre of a wall only towards a supported road
-               profile, retaining foundation support, building interiors
-               and all hard exclusions. Correct abrupt banks at road edges only where
-               neighbouring road samples support the centreline profile.
-               Check deck grades independently of bare earth,
-               rebuild lower crossings from reliable approach heights across
-               adjacent spans and restore connected
-               approaches only with survey support. Report unresolved
-               deck grades and approach steps. Partition overlapping wall strips
-               and minor flat roof intrusions without losing exterior coverage.
-               Preserve passages and report ambiguous conflicts.
-               Repair invalid polygon topology
-               and reject obstructed or duplicate inferred trees. Report
-               persistent steep cells with counts touching protected samples,
-               overlapping solids and uncertain tree
-               heights with coordinates separately from completed repairs.
-               Block publication on unresolved route obstructions. */
+        doc /* Record repairs, review items and errors with local coordinates in
+               JSON. Export unresolved findings separately in CSV. Reject imports
+               with blocked routes. */
+    }
+
+    requirement <R36> geometrySections {
+        subject system : Engine;
+        doc /* Respect explicit lane widths and report conflicting dimensions.
+               Infer missing shared deck and approach widths from connectivity and
+               supplied profiles. End approach surfaces at decks over crossing
+               roads. */
+    }
+
+    requirement <R37> geometryProfiles {
+        subject system : Engine;
+        doc /* Measure longitudinal grade, crossfall and vertical curvature on the
+               stored road surface. Report the worst excess of each supplied limit
+               per clipped stretch. */
+    }
+
+    requirement <R38> geometryGrades {
+        subject system : Engine;
+        doc /* Compare metre edges before grading and after centimetre rounding.
+               Preserve steady grades, protected samples and previously compliant
+               cells. Correct abrupt banks only with neighbouring road support.
+               Report steep cells and counts touching protected samples. */
+    }
+
+    requirement <R39> geometryWalls {
+        subject system : Engine;
+        doc /* Reconcile steep road edges with mapped widths and lower footprints.
+               Restrict wall adjustments to one metre from a wall and towards a
+               supported road profile. Preserve foundations, building interiors and
+               hard exclusions. */
+    }
+
+    requirement <R40> geometryDecks {
+        subject system : Engine;
+        doc /* Check deck grades independently of bare earth. Restore connected
+               approaches only with survey support. Report unresolved deck grades
+               and approach steps. */
+    }
+
+    requirement <R41> geometryUnderpasses {
+        subject system : Engine;
+        doc /* Reconstruct lower carriageways across adjacent spans from consistent
+               approaches. Preserve steady slopes and protected samples. Report
+               crossings without reliable anchors. */
+    }
+
+    requirement <R42> geometryBuildings {
+        subject system : Engine;
+        doc /* Repair invalid polygons and partition overlapping wall strips and
+               minor flat roof intrusions without losing exterior coverage.
+               Preserve passages. Report ambiguous overlaps and unsupported
+               foundations. */
+    }
+
+    requirement <R43> geometryTrees {
+        subject system : Engine;
+        doc /* Reject obstructed or duplicate inferred trees. Report uncertain
+               crown heights at the corresponding survey coordinates. */
     }
 
     requirement <R33> featureImport {
@@ -629,6 +665,14 @@ package EngineDesign {
     assert satisfy vehicleImpact by player;
     assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
+    assert satisfy geometrySections by player;
+    assert satisfy geometryProfiles by player;
+    assert satisfy geometryGrades by player;
+    assert satisfy geometryWalls by player;
+    assert satisfy geometryDecks by player;
+    assert satisfy geometryUnderpasses by player;
+    assert satisfy geometryBuildings by player;
+    assert satisfy geometryTrees by player;
     assert satisfy featureImport by player;
     assert satisfy terrainImport by player;
     assert satisfy mechanicalDamage by player;
@@ -650,9 +694,57 @@ package EngineDesign {
     }
     verification def GeometryValidation {
         subject sut : Engine;
-        doc /* Check overlapping caps, wall conflicts, width limits, bank corrections, crossing levels, deck joins, grade preservation, protected edges, automatic repair, review locations, rejection and
-               recovery on synthetic terrain, walls, routes and trees. */
+        doc /* Check report contents after route rejection and successful recovery.
+               */
         objective { verify geometryValidation; }
+    }
+    verification def GeometrySections {
+        subject sut : Engine;
+        doc /* Check mapped widths, shared approaches and asphalt extents at
+               crossings. */
+        objective { verify geometrySections; }
+    }
+    verification def GeometryProfiles {
+        subject sut : Engine;
+        doc /* Detect all three threshold violations on a protected synthetic hill.
+               */
+        objective { verify geometryProfiles; }
+    }
+    verification def GeometryGrades {
+        subject sut : Engine;
+        doc /* Check climbs, descents, bank support, perimeter rounding and
+               protected cells. */
+        objective { verify geometryGrades; }
+    }
+    verification def GeometryWalls {
+        subject sut : Engine;
+        doc /* Vary road width, wall height and exclusions beside a sloping road.
+               */
+        objective { verify geometryWalls; }
+    }
+    verification def GeometryDecks {
+        subject sut : Engine;
+        doc /* Check steps, uncertain joins, malformed spans and sustained deck
+               inclines. */
+        objective { verify geometryDecks; }
+    }
+    verification def GeometryUnderpasses {
+        subject sut : Engine;
+        doc /* Check skew spans, lower road isolation, insufficient separation and
+               survey edges. */
+        objective { verify geometryUnderpasses; }
+    }
+    verification def GeometryBuildings {
+        subject sut : Engine;
+        doc /* Check polygon repair, cap coverage, passage protection, overlaps and
+               foundation gaps. */
+        objective { verify geometryBuildings; }
+    }
+    verification def GeometryTrees {
+        subject sut : Engine;
+        doc /* Check blocked, repeated, unsupported and unusually tall crown
+               samples. */
+        objective { verify geometryTrees; }
     }
     verification def FeatureImport {
         subject sut : Engine;

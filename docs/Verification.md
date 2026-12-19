@@ -208,7 +208,15 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 | R24 | SurfaceClearance | Rotated stairs, rail endpoints, lateral exits and convex edges and corners in either winding order |
 | R25 | DoorAndLift | Door hysteresis and obstruction, reversal, unequal lift intervals, intermediate starts, passenger clearance, shaft protection and disconnected legs |
 | R30 | VehicleImpact | Barrier normals, rebound, grazing, separation, angular and linear momentum, energy and invalid inputs |
-| R34 | GeometryValidation | Slopes before fitting, after refinement and at protected edges, constant climbs and descents, polygon repair, foundation gaps, overlaps, tree exclusions, report export and blocked import recovery |
+| R34 | GeometryValidation | Check report contents after route rejection and successful recovery. |
+| R36 | GeometrySections | Check mapped widths, shared approaches and asphalt extents at crossings. |
+| R37 | GeometryProfiles | Detect all three threshold violations on a protected synthetic hill. |
+| R38 | GeometryGrades | Check climbs, descents, bank support, perimeter rounding and protected cells. |
+| R39 | GeometryWalls | Vary road width, wall height and exclusions beside a sloping road. |
+| R40 | GeometryDecks | Check steps, uncertain joins, malformed spans and sustained deck inclines. |
+| R41 | GeometryUnderpasses | Check skew spans, lower road isolation, insufficient separation and survey edges. |
+| R42 | GeometryBuildings | Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
+| R43 | GeometryTrees | Check blocked, repeated, unsupported and unusually tall crown samples. |
 | R33 | FeatureImport | Optional Python fixtures for secondary outlines, covered passages, roof profiles, rows, vegetation evidence, spacing and hedge exclusions |
 | R32 | TerrainImport | Optional Python fixtures for raster alignment, coverage, road profiles, junctions, masks and invalid widths |
 | R31 | MechanicalDamage | Threshold, progressive wear, bounded losses of power, steering and braking, repair |

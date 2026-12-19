@@ -1,6 +1,7 @@
 """Regression fixtures for import-time geometry decisions."""
 
 from importlib.util import find_spec
+import csv
 import json
 from pathlib import Path
 import sys
@@ -21,7 +22,43 @@ from engine_validation import GeometryAudit
 from engine_buildings import Building, RouteClearance
 
 
-class GeometryTests(unittest.TestCase):
+class GeometryValidation(unittest.TestCase):
+    def test_review_export(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "audit.json"
+            with GeometryAudit(path) as audit:
+                audit.record("repaired", "road.grade", (2, 4), "Corrected.")
+                audit.record("review", "bridge.join", (6, 8), "Inspect.")
+            report = json.loads(path.read_text())
+            self.assertEqual(report["status"], "complete")
+            self.assertEqual(
+                [f["status"] for f in report["findings"]], ["repaired", "review"]
+            )
+            with path.with_suffix(".csv").open() as stream:
+                (row,) = csv.DictReader(stream)
+            self.assertEqual(
+                (row["issue"], float(row["x"]), float(row["z"])), ("bridge.join", 6, 8)
+            )
+
+    def test_report_survives_blocked_import(self):
+        routes = RouteClearance([(sh.LineString([(1, 1), (6, 1)]), 1, False)])
+        mask = np.zeros((8, 16), bool)
+        mask[2, 7] = True
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "audit.json"
+            with self.assertRaises(ValueError):
+                with GeometryAudit(path) as audit:
+                    audit.routes(routes, mask)
+            report = json.loads(path.read_text())
+            self.assertEqual(report["status"], "failed")
+            self.assertEqual(report["findings"][0]["status"], "error")
+            mask[:] = False
+            with GeometryAudit(path) as audit:
+                self.assertGreater(audit.routes(routes, mask), 0)
+            self.assertEqual(json.loads(path.read_text())["findings"], [])
+
+
+class GeometrySections(unittest.TestCase):
     def test_crossing_approach_ends(self):
         from engine_roads import crossing_ends, road_surface
 
@@ -75,6 +112,8 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(road.width, 2)
         self.assertTrue(any(f["issue"] == "road.width" for f in audit.findings))
 
+
+class GeometryProfiles(unittest.TestCase):
     def test_profile_limits(self):
         from engine_roads import RoadProfile, resolve_section
 
@@ -98,146 +137,8 @@ class GeometryTests(unittest.TestCase):
             ["road.grade", "road.crossfall", "road.curvature"],
         )
 
-    def test_skew_underpass(self):
-        z, x = np.indices((60, 55))
-        slope = 4 + z * 0.06
-        ground = slope.copy()
-        ground[22:35, 23:28] += 1.2
-        ground[22:35, 23] += 4
-        surface = ground * 0 + 14
-        audit = GeometryAudit()
-        spans = [
-            audit.deck(
-                sh.LineString([(8, start), (43, start + 6)]),
-                width,
-                ground,
-                surface,
-                "span",
-            )
-            for start, width in ((22, 9), (30, 4))
-        ]
-        blocked = np.zeros_like(x, bool)
-        blocked[27, 28] = True
-        ways = [(sh.LineString([(25.5, 1), (25.5, 59)]), 5)]
-        audit.grade(
-            ground, ways, blocked, abs(x - 25) <= 2, decks=spans, surface=surface
-        )
-        np.testing.assert_allclose(ground[23:35, 23:28], slope[23:35, 23:28], atol=0.1)
-        self.assertEqual(ground[27, 28], slope[27, 28])
-        self.assertEqual(audit.metrics["underpass_runs"], 1)
 
-    def test_underpass_outside_survey(self):
-        ground = np.full((32, 40), 6.0)
-        audit = GeometryAudit()
-        surface = ground + 5
-        span = audit.deck(sh.LineString([(4, 6), (36, 6)]), 8, ground, surface, "edge")
-        line = sh.LineString([(20, -10), (20, 30)])
-        mask = np.zeros_like(ground, bool)
-        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
-        self.assertEqual(audit.metrics["underpass_runs"], 0)
-        self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
-
-    def test_uncertain_underpass(self):
-        ground = np.full((40, 40), 6.0)
-        audit = GeometryAudit()
-        surface = ground + 1
-        span = audit.deck(sh.LineString([(4, 20), (36, 20)]), 8, ground, surface, "low")
-        line = sh.LineString([(20, 2), (20, 37)])
-        mask = np.zeros_like(ground, bool)
-        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
-        self.assertEqual(audit.metrics["underpass_runs"], 0)
-        self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
-        np.testing.assert_equal(ground, 6)
-
-    def test_wall_and_building_joins(self):
-        def fitted(name, poly, top, strip=False):
-            fit = ((0, 0), (1, 0), 1, 0, top)
-            return name, Building([(poly, fit, set(), 0, 0)], poly, None, True), strip
-
-        wall = fitted("wall", sh.box(0, 4, 20, 6), 6, True)
-        tower = fitted("tower", sh.box(8, 1, 12, 9), 10)
-        wing = fitted("wing", sh.box(11, 5, 18, 8), 8, True)
-        for batch in ([wall, tower, wing], [wing, tower, wall]):
-            audit = GeometryAudit()
-            result = audit.reconcile_buildings(batch)
-            shapes = {source: item.lower for source, item in result}
-            self.assertEqual(shapes["wall"].geom_type, "MultiPolygon")
-            self.assertTrue(shapes["tower"].equals(tower[1].lower))
-            self.assertTrue(
-                sh.union_all(list(shapes.values())).equals(
-                    sh.union_all([item.lower for _, item, _ in batch])
-                )
-            )
-            for source, item in result:
-                self.assertTrue(item.parts[0][0].equals(item.lower))
-            audit.buildings(list(shapes.items()))
-            self.assertEqual([f["status"] for f in audit.findings], ["repaired"] * 3)
-
-        retail = fitted("retail", sh.box(0, 0, 10, 10), 7)
-        for offset, expected in [(9.8, "repaired"), (4, "review"), (10, None)]:
-            shop = fitted("shop", sh.box(offset, 0, offset + 10, 10), 9)
-            audit = GeometryAudit()
-            result = audit.reconcile_buildings([retail, shop])
-            audit.buildings([(name, item.lower) for name, item in result])
-            self.assertEqual(
-                [f["status"] for f in audit.findings], [expected] if expected else []
-            )
-        # A narrow strip entirely inside a building may be stacked or
-        # a duplicate. Leave the choice of which feature to keep for review.
-        for candidate in (
-            fitted("contained", sh.box(2, 2, 8, 3), 4, True),
-            fitted("elevated", sh.box(9.8, 0, 15, 10), 12, True),
-        ):
-            if candidate[0] == "elevated":
-                part, fit, shared, _, style = candidate[1].parts[0]
-                candidate[1].parts[0] = (part, fit, shared, 8, style)
-            audit = GeometryAudit()
-            result = audit.reconcile_buildings([retail, candidate])
-            audit.buildings([(name, item.lower) for name, item in result])
-            self.assertEqual([f["status"] for f in audit.findings], ["review"])
-
-        retail[1].portal = (retail[1].lower, None, 0, 3)
-        audit = GeometryAudit()
-        result = audit.reconcile_buildings([retail, wall])
-        self.assertTrue(result[1][1].lower.equals(wall[1].lower))
-        self.assertFalse(audit.findings)
-
-    def test_wall_edge_reconciliation(self):
-        z, x = np.indices((24, 44))
-        profile = 20 + x * 0.06
-        survey = profile - np.where(z >= 13, 1.7, 0)
-        mask = (z >= 9) & (z <= 12)
-        line = sh.LineString([(0, 11), (44, 11)])
-        building = z >= 13
-        hard = np.zeros_like(mask)
-        hard[:, :5] = True
-        with self.assertRaises(ValueError):
-            GeometryAudit().grade(
-                survey.copy(), [], hard, mask, building_mask=building[:-1]
-            )
-        for width, top, expected in [(4, 27, True), (2, 27, False), (4, 19, False)]:
-            grid = survey.copy()
-            audit = GeometryAudit()
-            audit.grade(
-                grid,
-                [(line, width)],
-                hard,
-                mask,
-                building_mask=building,
-                walls=[("wall", sh.box(0, 13, 44, 24), 15, top)],
-            )
-            if expected:
-                self.assertGreater(audit.metrics["wall_cells_resolved"], 0)
-                centre = mask & (x > 10) & (x < 34) & (z == 12)
-                self.assertLessEqual(road_slopes(grid, centre)[2].max(), 0.10)
-                self.assertGreater(grid[13, 20], survey[13, 20] + 0.5)
-            else:
-                np.testing.assert_equal(grid[building], survey[building])
-            np.testing.assert_equal(grid[hard | (z >= 14)], survey[hard | (z >= 14)])
-            # The first grading pass can shift the camber by a few cm.
-            self.assertAlmostEqual(grid[11, 32] - grid[11, 12], 1.2, delta=0.01)
-            self.assertEqual(audit.metrics["newly_steep"], 0)
-
+class GeometryGrades(unittest.TestCase):
     def test_protected_review_count(self):
         grid = np.indices((15, 20))[1] * 0.36
         blocked = np.zeros_like(grid, bool)
@@ -264,87 +165,6 @@ class GeometryTests(unittest.TestCase):
             np.testing.assert_array_equal(grid[blocked], original[blocked])
             np.testing.assert_allclose(grid[15], profile[15], atol=0.01)
             self.assertEqual(audit.metrics["newly_steep"], 0)
-
-    def test_confirmed_footbridge_steps(self):
-        ground = np.zeros((20, 20))
-        surface = ground + 8
-        ground[5, [2, 12]] = 7
-        surface[5, [2, 12]] = 7
-        audit = GeometryAudit()
-        deck = audit.deck(sh.LineString([(2, 5), (12, 5)]), 2, ground, surface, "steps")
-        np.testing.assert_equal(deck.heights[[0, -1]], [7, 7])
-        self.assertEqual(sum(f["issue"] == "bridge.steep" for f in audit.findings), 2)
-
-    def test_uncertain_approach(self):
-        ground = np.zeros((20, 35))
-        surface = ground + 4
-        audit = GeometryAudit()
-        deck = audit.deck(
-            sh.LineString([(10, 10), (30, 10)]), 4, ground, surface, "high"
-        )
-        blocked = np.zeros_like(ground, bool)
-        route = sh.LineString([(1, 10), (10, 10)])
-        audit.grade(
-            ground, [(route, 4)], blocked, ~blocked, decks=[deck], surface=surface
-        )
-        self.assertFalse(ground.any())
-        self.assertTrue(
-            any(
-                f["issue"] == "bridge.join" and f["status"] == "review"
-                for f in audit.findings
-            )
-        )
-
-    def test_deck_and_underpass(self):
-        z, x = np.indices((41, 51))
-        surface = 12 + (x - 10) * 0.04
-        ground = surface.copy()
-        ground[:, 8:43] = 10
-        ground[:, 20:31] = 5
-        audit = GeometryAudit()
-        deck = audit.deck(
-            sh.LineString([(10.5, 20.5), (40.5, 20.5)]), 8, ground, surface, "span"
-        )
-        np.testing.assert_allclose(
-            deck.heights, 12 + (deck.points[:, 0] - 10.5) * 0.04, atol=0.09
-        )
-        mask = (abs(z - 20) <= 3) & ((x <= 14) | (x >= 36))
-        mask |= abs(x - 25) <= 2
-        ways = [
-            (sh.LineString(coords), width)
-            for coords, width in (
-                ([(0, 20.5), (10.5, 20.5)], 8),
-                ([(40.5, 20.5), (50, 20.5)], 8),
-                ([(25.5, 0), (25.5, 40)], 5),
-            )
-        ]
-        blocked = np.zeros_like(mask)
-        blocked[17, 9] = True
-        audit.grade(ground, ways, blocked, mask, decks=[deck], surface=surface)
-        self.assertAlmostEqual(ground[20, 10], 12, delta=0.15)
-        self.assertEqual(ground[17, 9], 10)
-        self.assertEqual(ground[20, 25], 5)
-        self.assertEqual(ground[20, 16], 10)
-        self.assertEqual(audit.metrics["road_cells"], mask.sum() - 8 * 7)
-        self.assertEqual(audit.metrics["newly_steep"], 0)
-
-    def test_deck_rejection_and_review(self):
-        ground = np.zeros((30, 30))
-        audit = GeometryAudit()
-        with self.assertRaises(ValueError):
-            audit.deck(sh.LineString([(2, 2), (2, 2)]), 4, ground, ground, "bad")
-        surface = np.indices(ground.shape)[1] * 0.4 + 6
-        deck = audit.deck(
-            sh.LineString([(2, 5), (26, 5)]), 4, ground, surface, "incline"
-        )
-        self.assertTrue(
-            any(
-                f["issue"] == "bridge.steep" and f["status"] == "review"
-                for f in audit.findings
-            )
-        )
-        self.assertAlmostEqual(deck.heights[7] - deck.heights[4], 2.4)
-        np.testing.assert_allclose(np.diff(deck.heights), 0.8)
 
     def test_protected_bank_on_incline(self):
         z, x = np.indices((24, 50))
@@ -422,6 +242,235 @@ class GeometryTests(unittest.TestCase):
             )
             self.assertAlmostEqual(f["z"], 13, delta=2)
 
+
+class GeometryWalls(unittest.TestCase):
+    def test_wall_edge_reconciliation(self):
+        z, x = np.indices((24, 44))
+        profile = 20 + x * 0.06
+        survey = profile - np.where(z >= 13, 1.7, 0)
+        mask = (z >= 9) & (z <= 12)
+        line = sh.LineString([(0, 11), (44, 11)])
+        building = z >= 13
+        hard = np.zeros_like(mask)
+        hard[:, :5] = True
+        with self.assertRaises(ValueError):
+            GeometryAudit().grade(
+                survey.copy(), [], hard, mask, building_mask=building[:-1]
+            )
+        for width, top, expected in [(4, 27, True), (2, 27, False), (4, 19, False)]:
+            grid = survey.copy()
+            audit = GeometryAudit()
+            audit.grade(
+                grid,
+                [(line, width)],
+                hard,
+                mask,
+                building_mask=building,
+                walls=[("wall", sh.box(0, 13, 44, 24), 15, top)],
+            )
+            if expected:
+                self.assertGreater(audit.metrics["wall_cells_resolved"], 0)
+                centre = mask & (x > 10) & (x < 34) & (z == 12)
+                self.assertLessEqual(road_slopes(grid, centre)[2].max(), 0.10)
+                self.assertGreater(grid[13, 20], survey[13, 20] + 0.5)
+            else:
+                np.testing.assert_equal(grid[building], survey[building])
+            np.testing.assert_equal(grid[hard | (z >= 14)], survey[hard | (z >= 14)])
+            # The first grading pass can shift the camber by a few cm.
+            self.assertAlmostEqual(grid[11, 32] - grid[11, 12], 1.2, delta=0.01)
+            self.assertEqual(audit.metrics["newly_steep"], 0)
+
+
+class GeometryDecks(unittest.TestCase):
+    def test_confirmed_footbridge_steps(self):
+        ground = np.zeros((20, 20))
+        surface = ground + 8
+        ground[5, [2, 12]] = 7
+        surface[5, [2, 12]] = 7
+        audit = GeometryAudit()
+        deck = audit.deck(sh.LineString([(2, 5), (12, 5)]), 2, ground, surface, "steps")
+        np.testing.assert_equal(deck.heights[[0, -1]], [7, 7])
+        self.assertEqual(sum(f["issue"] == "bridge.steep" for f in audit.findings), 2)
+
+    def test_uncertain_approach(self):
+        ground = np.zeros((20, 35))
+        surface = ground + 4
+        audit = GeometryAudit()
+        deck = audit.deck(
+            sh.LineString([(10, 10), (30, 10)]), 4, ground, surface, "high"
+        )
+        blocked = np.zeros_like(ground, bool)
+        route = sh.LineString([(1, 10), (10, 10)])
+        audit.grade(
+            ground, [(route, 4)], blocked, ~blocked, decks=[deck], surface=surface
+        )
+        self.assertFalse(ground.any())
+        self.assertTrue(
+            any(
+                f["issue"] == "bridge.join" and f["status"] == "review"
+                for f in audit.findings
+            )
+        )
+
+    def test_deck_rejection_and_review(self):
+        ground = np.zeros((30, 30))
+        audit = GeometryAudit()
+        with self.assertRaises(ValueError):
+            audit.deck(sh.LineString([(2, 2), (2, 2)]), 4, ground, ground, "bad")
+        surface = np.indices(ground.shape)[1] * 0.4 + 6
+        deck = audit.deck(
+            sh.LineString([(2, 5), (26, 5)]), 4, ground, surface, "incline"
+        )
+        self.assertTrue(
+            any(
+                f["issue"] == "bridge.steep" and f["status"] == "review"
+                for f in audit.findings
+            )
+        )
+        self.assertAlmostEqual(deck.heights[7] - deck.heights[4], 2.4)
+        np.testing.assert_allclose(np.diff(deck.heights), 0.8)
+
+
+class GeometryUnderpasses(unittest.TestCase):
+    def test_skew_underpass(self):
+        z, x = np.indices((60, 55))
+        slope = 4 + z * 0.06
+        ground = slope.copy()
+        ground[22:35, 23:28] += 1.2
+        ground[22:35, 23] += 4
+        surface = ground * 0 + 14
+        audit = GeometryAudit()
+        spans = [
+            audit.deck(
+                sh.LineString([(8, start), (43, start + 6)]),
+                width,
+                ground,
+                surface,
+                "span",
+            )
+            for start, width in ((22, 9), (30, 4))
+        ]
+        blocked = np.zeros_like(x, bool)
+        blocked[27, 28] = True
+        ways = [(sh.LineString([(25.5, 1), (25.5, 59)]), 5)]
+        audit.grade(
+            ground, ways, blocked, abs(x - 25) <= 2, decks=spans, surface=surface
+        )
+        np.testing.assert_allclose(ground[23:35, 23:28], slope[23:35, 23:28], atol=0.1)
+        self.assertEqual(ground[27, 28], slope[27, 28])
+        self.assertEqual(audit.metrics["underpass_runs"], 1)
+
+    def test_underpass_outside_survey(self):
+        ground = np.full((32, 40), 6.0)
+        audit = GeometryAudit()
+        surface = ground + 5
+        span = audit.deck(sh.LineString([(4, 6), (36, 6)]), 8, ground, surface, "edge")
+        line = sh.LineString([(20, -10), (20, 30)])
+        mask = np.zeros_like(ground, bool)
+        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
+        self.assertEqual(audit.metrics["underpass_runs"], 0)
+        self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
+
+    def test_uncertain_underpass(self):
+        ground = np.full((40, 40), 6.0)
+        audit = GeometryAudit()
+        surface = ground + 1
+        span = audit.deck(sh.LineString([(4, 20), (36, 20)]), 8, ground, surface, "low")
+        line = sh.LineString([(20, 2), (20, 37)])
+        mask = np.zeros_like(ground, bool)
+        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
+        self.assertEqual(audit.metrics["underpass_runs"], 0)
+        self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
+        np.testing.assert_equal(ground, 6)
+
+    def test_deck_and_underpass(self):
+        z, x = np.indices((41, 51))
+        surface = 12 + (x - 10) * 0.04
+        ground = surface.copy()
+        ground[:, 8:43] = 10
+        ground[:, 20:31] = 5
+        audit = GeometryAudit()
+        deck = audit.deck(
+            sh.LineString([(10.5, 20.5), (40.5, 20.5)]), 8, ground, surface, "span"
+        )
+        np.testing.assert_allclose(
+            deck.heights, 12 + (deck.points[:, 0] - 10.5) * 0.04, atol=0.09
+        )
+        mask = (abs(z - 20) <= 3) & ((x <= 14) | (x >= 36))
+        mask |= abs(x - 25) <= 2
+        ways = [
+            (sh.LineString(coords), width)
+            for coords, width in (
+                ([(0, 20.5), (10.5, 20.5)], 8),
+                ([(40.5, 20.5), (50, 20.5)], 8),
+                ([(25.5, 0), (25.5, 40)], 5),
+            )
+        ]
+        blocked = np.zeros_like(mask)
+        blocked[17, 9] = True
+        audit.grade(ground, ways, blocked, mask, decks=[deck], surface=surface)
+        self.assertAlmostEqual(ground[20, 10], 12, delta=0.15)
+        self.assertEqual(ground[17, 9], 10)
+        self.assertEqual(ground[20, 25], 5)
+        self.assertEqual(ground[20, 16], 10)
+        self.assertEqual(audit.metrics["road_cells"], mask.sum() - 8 * 7)
+        self.assertEqual(audit.metrics["newly_steep"], 0)
+
+
+class GeometryBuildings(unittest.TestCase):
+    def test_wall_and_building_joins(self):
+        def fitted(name, poly, top, strip=False):
+            fit = ((0, 0), (1, 0), 1, 0, top)
+            return name, Building([(poly, fit, set(), 0, 0)], poly, None, True), strip
+
+        wall = fitted("wall", sh.box(0, 4, 20, 6), 6, True)
+        tower = fitted("tower", sh.box(8, 1, 12, 9), 10)
+        wing = fitted("wing", sh.box(11, 5, 18, 8), 8, True)
+        for batch in ([wall, tower, wing], [wing, tower, wall]):
+            audit = GeometryAudit()
+            result = audit.reconcile_buildings(batch)
+            shapes = {source: item.lower for source, item in result}
+            self.assertEqual(shapes["wall"].geom_type, "MultiPolygon")
+            self.assertTrue(shapes["tower"].equals(tower[1].lower))
+            self.assertTrue(
+                sh.union_all(list(shapes.values())).equals(
+                    sh.union_all([item.lower for _, item, _ in batch])
+                )
+            )
+            for source, item in result:
+                self.assertTrue(item.parts[0][0].equals(item.lower))
+            audit.buildings(list(shapes.items()))
+            self.assertEqual([f["status"] for f in audit.findings], ["repaired"] * 3)
+
+        retail = fitted("retail", sh.box(0, 0, 10, 10), 7)
+        for offset, expected in [(9.8, "repaired"), (4, "review"), (10, None)]:
+            shop = fitted("shop", sh.box(offset, 0, offset + 10, 10), 9)
+            audit = GeometryAudit()
+            result = audit.reconcile_buildings([retail, shop])
+            audit.buildings([(name, item.lower) for name, item in result])
+            self.assertEqual(
+                [f["status"] for f in audit.findings], [expected] if expected else []
+            )
+        # A narrow strip entirely inside a building may be stacked or
+        # a duplicate. Leave the choice of which feature to keep for review.
+        for candidate in (
+            fitted("contained", sh.box(2, 2, 8, 3), 4, True),
+            fitted("elevated", sh.box(9.8, 0, 15, 10), 12, True),
+        ):
+            if candidate[0] == "elevated":
+                part, fit, shared, _, style = candidate[1].parts[0]
+                candidate[1].parts[0] = (part, fit, shared, 8, style)
+            audit = GeometryAudit()
+            result = audit.reconcile_buildings([retail, candidate])
+            audit.buildings([(name, item.lower) for name, item in result])
+            self.assertEqual([f["status"] for f in audit.findings], ["review"])
+
+        retail[1].portal = (retail[1].lower, None, 0, 3)
+        audit = GeometryAudit()
+        result = audit.reconcile_buildings([retail, wall])
+        self.assertTrue(result[1][1].lower.equals(wall[1].lower))
+        self.assertFalse(audit.findings)
+
     def test_building_topology_and_overlap(self):
         audit = GeometryAudit()
         bow = sh.Polygon([(0, 0), (4, 4), (4, 0), (0, 4)])
@@ -452,6 +501,8 @@ class GeometryTests(unittest.TestCase):
             self.assertEqual(audit.findings[0]["gap_m"], 0.8)
             self.assertIn("house", path.with_suffix(".csv").read_text())
 
+
+class GeometryTrees(unittest.TestCase):
     def test_tree_exclusions_and_review(self):
         audit = GeometryAudit()
         ground = np.zeros((8, 10))
@@ -466,23 +517,10 @@ class GeometryTests(unittest.TestCase):
         )
         self.assertEqual(sum(f["status"] == "repaired" for f in audit.findings), 3)
         self.assertEqual(audit.findings[0]["x"], 3.5)
-
-    def test_report_survives_blocked_import(self):
-        routes = RouteClearance([(sh.LineString([(1, 1), (6, 1)]), 1, False)])
-        mask = np.zeros((8, 16), bool)
-        mask[2, 7] = True
-        with TemporaryDirectory() as folder:
-            path = Path(folder) / "audit.json"
-            with self.assertRaises(ValueError):
-                with GeometryAudit(path) as audit:
-                    audit.routes(routes, mask)
-            report = json.loads(path.read_text())
-            self.assertEqual(report["status"], "failed")
-            self.assertEqual(report["findings"][0]["status"], "error")
-            mask[:] = False
-            with GeometryAudit(path) as audit:
-                self.assertGreater(audit.routes(routes, mask), 0)
-            self.assertEqual(json.loads(path.read_text())["findings"], [])
+        reviews = [f for f in audit.findings if f["status"] == "review"]
+        self.assertEqual(
+            [(f["issue"], f["x"], f["z"]) for f in reviews], [("tree.tall", 6.5, 4.5)]
+        )
 
 
 if __name__ == "__main__":

@@ -16,14 +16,18 @@ namespace {
 /// @param flag Command-line mode.
 /// @param path Project or test argument.
 /// @param samples Optional MSAA argument placed before the mode flag.
+/// @param suite Optional Python test class to select after the script path.
 /// @return Child exit code or negative one on launch, wait or abnormal exit failure.
-int run(std::string binary, std::string flag, std::string path, std::string samples = { })
+int run(std::string binary, std::string flag, std::string path, std::string samples = { }, std::string suite = { })
 {
     std::string option = "--msaa";
     std::vector<char*> args { binary.data() };
     if (!samples.empty())
         args.insert(args.end(), { option.data(), samples.data() });
-    args.insert(args.end(), { flag.data(), path.data(), nullptr });
+    args.insert(args.end(), { flag.data(), path.data() });
+    if (!suite.empty())
+        args.push_back(suite.data());
+    args.push_back(nullptr);
     pid_t pid;
     if (posix_spawn(&pid, binary.c_str(), nullptr, nullptr, args.data(), environ))
         return -1;
@@ -120,12 +124,79 @@ TEST(FeatureImport, BuildingsAndVegetation)
     EXPECT_EQ(status, 0);
 }
 
-/// @brief Check geometry repair and reporting during offline import.
-/// @details Exit code 77 indicates missing optional geographic packages.
-TEST(GeometryValidation, RepairsAndReview)
+namespace {
+/// @brief Run the matching Python class for a geometry verification suite.
+/// @details An unknown class fails the test. Exit code 77 indicates missing
+/// optional geographic packages.
+void checkGeometry()
 {
-    int status = run(PYTHON_PATH, "-B", VALIDATION_FIXTURE);
+    const testing::TestInfo* test = testing::UnitTest::GetInstance()->current_test_info();
+    int status = run(PYTHON_PATH, "-B", VALIDATION_FIXTURE, { }, test->test_suite_name());
     if (status == 77)
         GTEST_SKIP() << "Install the optional geometry dependencies";
     EXPECT_EQ(status, 0);
+}
+}
+
+/// @brief Check report contents after route rejection and successful recovery.
+/// @details Exercise the R34 fixtures independently of other import stages.
+TEST(GeometryValidation, Publication)
+{
+    checkGeometry();
+}
+
+/// @brief Check mapped widths, shared approaches and asphalt extents at crossings.
+/// @details Exercise the R36 fixtures independently of other import stages.
+TEST(GeometrySections, WidthsAndEnds)
+{
+    checkGeometry();
+}
+
+/// @brief Detect all three threshold violations on a protected synthetic hill.
+/// @details Exercise the R37 fixtures independently of other import stages.
+TEST(GeometryProfiles, SurveyLimits)
+{
+    checkGeometry();
+}
+
+/// @brief Check climbs, descents, bank support, perimeter rounding and protected cells.
+/// @details Exercise the R38 fixtures independently of other import stages.
+TEST(GeometryGrades, GradingSafety)
+{
+    checkGeometry();
+}
+
+/// @brief Vary road width, wall height and exclusions beside a sloping road.
+/// @details Exercise the R39 fixtures independently of other import stages.
+TEST(GeometryWalls, RoadClearance)
+{
+    checkGeometry();
+}
+
+/// @brief Check steps, uncertain joins, malformed spans and sustained deck inclines.
+/// @details Exercise the R40 fixtures independently of other import stages.
+TEST(GeometryDecks, SurveyTies)
+{
+    checkGeometry();
+}
+
+/// @brief Check skew spans, lower road isolation, insufficient separation and survey edges.
+/// @details Exercise the R41 fixtures independently of other import stages.
+TEST(GeometryUnderpasses, LowerRoad)
+{
+    checkGeometry();
+}
+
+/// @brief Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps.
+/// @details Exercise the R42 fixtures independently of other import stages.
+TEST(GeometryBuildings, TopologyAndSupport)
+{
+    checkGeometry();
+}
+
+/// @brief Check blocked, repeated, unsupported and unusually tall crown samples.
+/// @details Exercise the R43 fixtures independently of other import stages.
+TEST(GeometryTrees, CrownScreening)
+{
+    checkGeometry();
 }
