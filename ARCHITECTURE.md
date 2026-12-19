@@ -134,6 +134,10 @@ Use the modules in `tools/` with aligned ground and surface elevations in metres
 - [Roofs](tools/orion_roofs.py) accepts flat, gabled or unspecified shape hints. Each fitted section carries a ridge centre, cross-slope axis, half span, slope and eave elevation. The fitter can partition wings and stepped terraces. Pass the groups of fitted parts to `mapped_rows` to reconcile shared walls before writing project records.
 - [Vegetation](tools/orion_vegetation.py) samples woodland peaks in eight-metre patches. Additional candidates come from five-metre patches, pass local canopy and project eligibility checks, then compete for space in descending height order. The project supplies eligibility and evidence callbacks on column and row arrays. Hedges use a metre exclusion grid and a half-metre eligibility mask.
 
+### Roadside layout
+
+[Roadside layout](tools/orion_roadside.py) takes project-selected dimensions in metres. Pass a line to `dashes` for complete marks along the curve or to `frame` for the travel and left vectors in the east/south grid. A direction of −1 reverses both vectors. Use `stations` to distribute posts between setbacks. Reserve mapped positions first with `PostIndex.accept`. It checks fixed geometry, junctions and earlier reservations, including those on other roads. Use `rail_panels` to clip a mapped alignment against exclusions before subdividing each straight section. The project decides what belongs on a road and supplies the assets, traffic rules and collision dimensions.
+
 ## Geometry validation
 
 Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](tools/orion_validation.py). Pass a JSON path. The context writes a sibling CSV containing errors and review items in descending measurement order within each issue. Exceptions propagate after the report records the failure. Stage project outputs until all checks pass. Each geometry requirement has its own GoogleTest suite and matching [Python test class](tests/test_geometry.py). Run all of them with the geographic dependencies available using `ctest --preset headless -R "^Geometry"`, or select a single suite such as `^GeometryUnderpasses[.]`.
@@ -158,6 +162,7 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R40 | [GeometryDecks](tests/test_geometry.py) — Check rail returns, steps, uncertain joins, malformed spans and sustained deck inclines. |
 | R41 | [GeometryUnderpasses](tests/test_geometry.py) — Check skew spans, split ways, branches, lower road isolation, insufficient separation and survey edges. |
 | R42 | [GeometryBuildings](tests/test_geometry.py) — Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
+| R44 | [RoadsideLayout](tests/test_geometry.py) — Check paint dimensions, direction, post spacing, exclusions and rail gaps. |
 | R43 | [GeometryTrees](tests/test_geometry.py) — Check independent canopy evidence, blocked, repeated, unsupported and unusually tall crowns. |
 | R33 | [Offline feature preparation](#offline-feature-preparation) and [synthetic feature tests](tests/test_features.py) |
 | R32 | [Offline terrain preparation](tools/orion_geography.py) and [synthetic survey tests](tests/test_terrain.py) |

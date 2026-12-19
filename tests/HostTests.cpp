@@ -145,6 +145,13 @@ TEST(GeometryValidation, Publication)
     checkGeometry();
 }
 
+/// @brief Exercise metric marking and furniture layout.
+/// @details Run the R44 synthetic geometry cases through the import fixture.
+TEST(RoadsideLayout, Placement)
+{
+    checkGeometry();
+}
+
 /// @brief Check mapped widths, shared approaches and asphalt extents at crossings.
 /// @details Exercise the R36 fixtures independently of other import stages.
 TEST(GeometrySections, WidthsAndEnds)

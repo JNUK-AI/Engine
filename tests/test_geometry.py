@@ -60,6 +60,46 @@ class GeometryValidation(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())["findings"], [])
 
 
+class RoadsideLayout(unittest.TestCase):
+    def test_broken_lines(self):
+        from orion_roadside import dashes
+
+        line = sh.LineString([(0, 0), (20, 0)])
+        marks = list(dashes(line, 2, 4, 0.1, 3))
+        self.assertEqual([mark.bounds[0] for mark in marks], [3, 9, 15])
+        self.assertAlmostEqual(sum(m.area for m in marks), 0.6)
+        with self.assertRaises(ValueError):
+            list(dashes(line, 0, 4, 0.1))
+
+    def test_rail_clearance(self):
+        from orion_roadside import rail_panels
+
+        line = sh.LineString([(0, 2), (7, 2), (7, 7)])
+        gap = sh.box(2, 1, 4, 3)
+        panels = list(rail_panels(line, gap, 2))
+        self.assertAlmostEqual(sum(p.length for p in panels), 10)
+        for panel in panels:
+            self.assertLessEqual(panel.length, 2)
+            self.assertAlmostEqual(panel.intersection(gap).length, 0)
+        self.assertFalse(list(rail_panels(line, line.buffer(2), 2)))
+
+    def test_posts(self):
+        from orion_roadside import frame, stations, PostIndex
+
+        line = sh.LineString([(0, 0), (60, 0)])
+        self.assertEqual(list(stations(line, 30, 5)), [15, 45])
+        self.assertFalse(list(stations(sh.LineString([(0, 0), (8, 0)]), 30, 5)))
+        for sign in (-1, 1):
+            p, along, left = frame(line, 15, sign)
+            np.testing.assert_allclose(p + 4 * left, [15, -4 * sign])
+            np.testing.assert_allclose(along, [sign, 0])
+        posts = PostIndex([sh.Point(15, 4)], [sh.Point(45, 0)])
+        self.assertFalse(posts.accept((15, 4), 1, 5, 10))
+        self.assertFalse(posts.accept((45, 4), 1, 5, 10))
+        self.assertTrue(posts.accept((15, -4), 1, 5, 10))
+        self.assertFalse(posts.accept((16, -4), 1, 5, 10))
+
+
 class GeometrySections(unittest.TestCase):
     def test_junction_caps(self):
         from orion_roads import junction_ends, road_surface

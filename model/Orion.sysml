@@ -513,6 +513,15 @@ package OrionDesign {
                with blocked routes. */
     }
 
+    requirement <R44> roadsideLayout {
+        subject system : Orion;
+        doc /* Fit supplied dash lengths, gaps and widths in metres.
+               Orient transverse markings and roadside offsets using the
+               travel direction. Space posts deterministically, excluding
+               junctions, obstructions and conflicting placements. Split mapped
+               rails at exclusions and bound panel length by the supplied pitch. */
+    }
+
     requirement <R36> geometrySections {
         subject system : Orion;
         doc /* Respect explicit lane widths and report conflicting dimensions.
@@ -683,6 +692,7 @@ package OrionDesign {
     assert satisfy vehicleImpact by player;
     assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
+    assert satisfy roadsideLayout by player;
     assert satisfy geometrySections by player;
     assert satisfy geometryProfiles by player;
     assert satisfy geometryGrades by player;
@@ -715,6 +725,11 @@ package OrionDesign {
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
+    }
+    verification def RoadsideLayout {
+        subject sut : Orion;
+        doc /* Check pitch, orientation reversal, rail gaps, clearances and invalid dimensions. */
+        objective { verify roadsideLayout; }
     }
     verification def GeometrySections {
         subject sut : Orion;
