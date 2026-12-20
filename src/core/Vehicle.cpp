@@ -1,11 +1,192 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
+#include <limits>
 #include <orion/Simulation.h>
 #include <orion/Vehicle.h>
 #include <stdexcept>
 
 namespace Orion {
+void DriverVision::look(float degrees)
+{
+    if (!std::isfinite(degrees) || !(turnLimit >= 0 && turnRate >= 0))
+        throw std::invalid_argument("Invalid head rotation");
+    float step = turnRate * float(Step::seconds);
+    yaw += std::clamp(std::clamp(degrees, -turnLimit, turnLimit) - yaw, -step, step);
+}
+
+bool DriverVision::includes(glm::vec3 delta) const
+{
+    float bearing = glm::degrees(std::atan2(delta.x, -delta.z));
+    float elevation = glm::degrees(std::atan2(delta.y, std::hypot(delta.x, delta.z)));
+    return glm::length(delta) <= range && std::abs(std::remainder(bearing - yaw, 360.f)) <= horizontal * .5f && std::abs(elevation) <= vertical * .5f;
+}
+
+bool DriverVision::blocked(glm::vec3 eye, glm::vec3 target, const WalkerBarrier& wall)
+{
+    if (std::min(eye.y, target.y) > wall.top || std::max(eye.y, target.y) < wall.bottom)
+        return false;
+    glm::vec2 a(eye.x, eye.z), b(target.x, target.z);
+    if (target.y != eye.y) {
+        float low = (wall.bottom - eye.y) / (target.y - eye.y);
+        float high = (wall.top - eye.y) / (target.y - eye.y);
+        glm::vec2 ray = b - a;
+        b = a + ray * std::min(1.f, std::max(low, high));
+        a += ray * std::max(0.f, std::min(low, high));
+    }
+    auto cross = [](glm::vec2 u, glm::vec2 v) { return u.x * v.y - u.y * v.x; };
+    glm::vec2 ray = b - a, edge = wall.b - wall.a;
+    float det = cross(ray, edge);
+    if (det != 0) {
+        float t = cross(wall.a - a, edge) / det;
+        float u = cross(wall.a - a, ray) / det;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1)
+            return true;
+    }
+    auto touches = [&](glm::vec2 p, glm::vec2 start, glm::vec2 axis) {
+        float length = glm::dot(axis, axis);
+        float t = length > 0 ? std::clamp(glm::dot(p - start, axis) / length, 0.f, 1.f) : 0;
+        return glm::distance(p, start + t * axis) <= wall.radius;
+    };
+    return touches(a, wall.a, edge) || touches(b, wall.a, edge) || touches(wall.a, a, ray) || touches(wall.b, a, ray);
+}
+
+LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes)
+    : m_nodes(std::move(nodes))
+{
+    if (m_nodes.empty())
+        throw std::invalid_argument("Empty lane network");
+    for (const LaneNode& node : m_nodes) {
+        if (node.next >= m_nodes.size() || !std::isfinite(node.limit) || node.limit <= 0 || !std::isfinite(node.setback) || node.setback < 0)
+            throw std::invalid_argument("Invalid lane link or speed");
+        float length = glm::distance(node.point, m_nodes[node.next].point);
+        if (!std::isfinite(length) || (node.next != m_lengths.size() && length < .01f))
+            throw std::invalid_argument("Degenerate lane segment");
+        m_lengths.push_back(length);
+    }
+}
+
+LanePosition LaneNetwork::ahead(LanePosition from, float metres) const
+{
+    if (!(metres >= 0 && metres <= 10000 && from.offset >= 0 && from.offset <= m_lengths.at(from.node)))
+        throw std::invalid_argument("Invalid lane distance");
+    double remaining = double(from.offset) + metres;
+    while (m_lengths[from.node] > 0 && remaining >= m_lengths[from.node]) {
+        remaining -= m_lengths[from.node];
+        from.node = m_nodes[from.node].next;
+    }
+    return { from.node, m_lengths[from.node] ? float(remaining) : 0.f };
+}
+
+glm::vec2 LaneNetwork::point(LanePosition at) const
+{
+    const LaneNode& node = m_nodes.at(at.node);
+    float length = m_lengths[at.node];
+    return length ? glm::mix(node.point, m_nodes[node.next].point, at.offset / length) : node.point;
+}
+
+float LaneNetwork::nextHold(LanePosition at) const
+{
+    float distance = -at.offset;
+    size_t node = at.node;
+    while (distance < 70 && m_lengths.at(node) > 0) {
+        float setback = m_nodes[node].setback;
+        if (setback > 0 && distance - setback >= -.01f)
+            return std::max(0.f, distance - setback);
+        distance += m_lengths[node];
+        node = m_nodes[node].next;
+    }
+    return std::numeric_limits<float>::infinity();
+}
+
+float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others) const
+{
+    if (!(current >= 0 && std::isfinite(current) && clear >= 0 && std::isfinite(clear)))
+        throw std::invalid_argument("Invalid traffic speed or clearance");
+    for (const LaneTraffic& other : others)
+        if (!(other.speed >= 0 && std::isfinite(other.speed)))
+            throw std::invalid_argument("Invalid approach speed");
+    // Include the approach needed to decelerate even when the actual
+    // junction link starts beyond the current braking distance.
+    float distance = -at.offset;
+    size_t node = at.node;
+    while (distance < 70 && m_lengths.at(node) > 0) {
+        float setback = m_nodes[node].setback;
+        float hold = distance - setback;
+        if (setback > 0 && hold >= -.01f) {
+            hold = std::max(0.f, hold);
+            if (hold >= clear || hold > std::max(12.f, current * current / 8 + 5))
+                return clear;
+            // Stay outside if the downstream queue would strand us across a lane.
+            float exit = distance + m_lengths[node] + 3;
+            if (clear < exit)
+                return hold;
+            // Sample through the full turn, including the first metres of
+            // the receiving lane. Nearby paths are walked in metre steps.
+            float horizon = std::clamp(hold / std::max(4.f, current) + 3.5f, 4.f, 6.f);
+            glm::vec2 joint = m_nodes[node].point;
+            for (const LaneTraffic& other : others) {
+                bool free = other.direction != glm::vec2(0);
+                glm::vec2 start = free ? other.origin : point(other.at);
+                float reach = std::min(500.f, horizon * other.speed);
+                if (glm::distance(start, joint) > reach + m_lengths[node] + 7)
+                    continue;
+                // Traffic approaching the same hold from behind is queued,
+                // not competing for the crossing.
+                if (!free) {
+                    size_t link = other.at.node;
+                    float remaining = reach + other.at.offset + 5;
+                    while (link != node && remaining > 0 && m_lengths[link] > 0) {
+                        remaining -= m_lengths[link];
+                        link = m_nodes[link].next;
+                    }
+                    if (link == node)
+                        continue;
+                }
+                for (float travel = 0; travel <= reach + .5f; travel += 1) {
+                    glm::vec2 p = free ? start + travel * other.direction : point(ahead(other.at, travel));
+                    if (glm::distance(p, joint) > m_lengths[node] + 7)
+                        continue;
+                    for (float d = distance; d <= exit + .5f; d += 1) {
+                        if (glm::distance(p, point(ahead(at, d))) < 3.25f)
+                            return hold;
+                    }
+                }
+            }
+            return clear;
+        }
+        distance += m_lengths[node];
+        node = m_nodes[node].next;
+    }
+    return clear;
+}
+
+float LaneNetwork::speed(LanePosition at, float current, float clear) const
+{
+    if (!(current >= 0 && std::isfinite(current) && clear >= 0 && std::isfinite(clear)))
+        throw std::invalid_argument("Invalid traffic speed or clearance");
+    constexpr float dt = float(Step::seconds), brake = 4.f;
+    float target = m_nodes.at(at.node).limit;
+    float distance = m_lengths.at(at.node) - at.offset;
+    size_t i = at.node;
+    while (distance < 50) {
+        size_t next = m_nodes[i].next;
+        if (!m_lengths[next]) {
+            clear = std::min(clear, distance);
+            break;
+        }
+        glm::vec2 a = (m_nodes[next].point - m_nodes[i].point) / m_lengths[i];
+        glm::vec2 b = (m_nodes[m_nodes[next].next].point - m_nodes[next].point) / m_lengths[next];
+        float curvature = glm::length(b - a) / (.5f * (m_lengths[i] + m_lengths[next]));
+        float limit = std::min(m_nodes[next].limit, std::sqrt(2.5f / std::max(.001f, curvature)));
+        target = std::min(target, std::sqrt(limit * limit + 2 * brake * distance));
+        i = next;
+        distance += m_lengths[i];
+    }
+    target = std::min({ target, clear / 1.2f, std::sqrt(2 * brake * clear) });
+    return std::min(clear / dt, std::clamp(target, current - brake * dt, current + 2.5f * dt));
+}
+
 void FourWheelCar::stop()
 {
     speed = lateral = yawRate = 0;

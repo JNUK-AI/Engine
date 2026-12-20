@@ -1465,6 +1465,44 @@ class RoadControls(unittest.TestCase):
 
 
 class RoadsideLayout(unittest.TestCase):
+    def test_yield_setback(self):
+        from orion_roadside import Approach
+        from orion_roads import yield_setbacks, lane_links
+
+        a, b = (28, 21), (28, 50)
+        arm = Approach(0, sh.LineString([a, b]), 29, 1)
+        stops = yield_setbacks([(arm, sh.box(10, 46, 60, 54))], 3)
+        self.assertEqual(stops, {(a, b): 7})
+        links = lane_links([(a, b, -1, 10), (b, a, -1, 10)], stops)
+        self.assertEqual([n[4] for n in links if n[4]], [4.5])
+        with self.assertRaises(ValueError):
+            yield_setbacks([], -1)
+
+    def test_traffic_links(self):
+        from orion_roads import lane_links
+
+        lanes = [
+            ((10, 12), (10, 32), -2, 9),
+            ((10, 32), (10, 52), -2, 8),
+            ((10, 32), (10, 12), -2, 9),
+            ((10, 52.1), (10, 72), -2, 9),
+        ]
+        links = lane_links(lanes)
+        index = 0
+        for _ in range(len(links)):
+            x, z, limit, following, hold = links[index]
+            self.assertEqual(hold, 0)
+            self.assertAlmostEqual(x, 12)
+            if following == index:
+                break
+            self.assertGreater(links[following][1], z)
+            index = following
+        self.assertTrue(47 < z < 52)
+        self.assertEqual(limit, 8)
+        with self.assertRaises(ValueError):
+            lane_links([((1, 2), (1, 2), 0, 5)])
+
+
     def test_edge_markers(self):
         from orion_roadside import edge_markers
 

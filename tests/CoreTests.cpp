@@ -1767,3 +1767,85 @@ TEST(WalkerDynamics, StepView)
         stairs.advance(0, 0);
     EXPECT_EQ(stairs.advance(0, 0), 0);
 }
+
+/// @brief Verify distance travel around a directed loop and open ends.
+/// @details Reject broken topology and stop without crossing blocked space.
+TEST(LaneFollowing, Motion)
+{
+    std::vector<LaneNode> nodes { { { 0, 0 }, 1, 10 }, { { 10, 0 }, 2, 10 }, { { 10, 10 }, 3, 10 }, { { 0, 10 }, 0, 10 } };
+    LaneNetwork network(nodes);
+    EXPECT_EQ(network.point(network.ahead({ }, 42)), glm::vec2(2, 0));
+    EXPECT_THROW(network.ahead({ }, -1), std::invalid_argument);
+    EXPECT_LT(network.speed({ }, 10, 4), 10);
+    EXPECT_NEAR(network.speed({ }, 6, .01f), .6f, 1e-5f);
+    EXPECT_EQ(network.speed({ }, 0, 0), 0);
+    EXPECT_GT(network.speed({ }, 0, 40), 0);
+    nodes.back().next = 3;
+    LaneNetwork end(nodes);
+    EXPECT_EQ(end.point(end.ahead({ }, 50)), glm::vec2(0, 10));
+    EXPECT_EQ(end.speed({ 3 }, 5, 80), 0);
+    nodes.back().next = 8;
+    EXPECT_THROW((LaneNetwork(nodes)), std::invalid_argument);
+    nodes.back().next = 0;
+    nodes[1].limit = -1;
+    EXPECT_THROW((LaneNetwork(nodes)), std::invalid_argument);
+    nodes[1].limit = 12;
+    nodes[1].point = nodes.front().point;
+    EXPECT_THROW((LaneNetwork(nodes)), std::invalid_argument);
+}
+
+/// @brief Hold a turning driver upstream of conflicting through lanes.
+/// @details Test crossing, merge, a blocked exit, unaffected neighbours and recovery.
+TEST(LaneFollowing, GiveWay)
+{
+    LaneNetwork lanes({ { { 0, -15 }, 1, 10 }, { { 0, -2 }, 2, 10, 4 },
+        { { 0, 2 }, 3, 10 }, { { 50, 2 }, 3, 10 },
+        { { 50, 0 }, 5, 12 }, { { -50, 0 }, 5, 12 },
+        { { -50, 2 }, 2, 10 }, { { 0, 12 }, 8, 10 }, { { 50, 12 }, 8, 10 } });
+    std::array<LaneTraffic, 1> others { LaneTraffic { { 4, 26 }, 10 } };
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others), 9);
+    EXPECT_FLOAT_EQ(lanes.giveWay({ 0, 9 }, 0, 50, others), 0);
+    EXPECT_FLOAT_EQ(lanes.giveWay({ 4, 26 }, 10, 50, others), 50);
+    others[0] = { { 6, 25 }, 10 };
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others), 9);
+    others[0] = { { 7 }, 8 };
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others), 50);
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 15, { }), 9);
+    EXPECT_FLOAT_EQ(lanes.giveWay({ 0, 9 }, 0, 50, { }), 50);
+    EXPECT_FLOAT_EQ(lanes.giveWay({ 0, 11 }, 5, 50, others), 50);
+    others[0] = { { }, 11, { 25, 0 }, { -1, 0 } };
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others), 9);
+    others[0].direction = { 1, 0 };
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others), 50);
+    others[0].speed = -1;
+    EXPECT_THROW(lanes.giveWay({ }, 8, 50, others), std::invalid_argument);
+}
+
+/// @brief Exercise bounded sight and attention.
+/// @details Turn toward the blind side and cast rays over and through obstacles.
+TEST(LaneFollowing, DriverSight)
+{
+    DriverVision driver;
+    EXPECT_TRUE(driver.includes({ 0, 0, -30 }));
+    EXPECT_FALSE(driver.includes({ 0, 0, 5 }));
+    EXPECT_FALSE(driver.includes({ 0, 0, -150 }));
+    EXPECT_FALSE(driver.includes({ 0, 5, -1 }));
+    EXPECT_FALSE(driver.includes({ 8, 0, 3 }));
+    driver.look(100);
+    EXPECT_NEAR(driver.yaw, 2.5f, .001f);
+    for (int i = 0; i < 60; ++i)
+        driver.look(100);
+    EXPECT_FLOAT_EQ(driver.yaw, 70);
+    EXPECT_TRUE(driver.includes({ 8, 0, 3 }));
+    EXPECT_FALSE(driver.includes({ -8, 0, -1 }));
+    EXPECT_THROW(driver.look(NAN), std::invalid_argument);
+    driver.look(0);
+    EXPECT_LT(driver.yaw, 70);
+    WalkerBarrier wall { { -2, -3 }, { 2, -3 }, 0, 2, .03f };
+    EXPECT_TRUE(driver.blocked({ 0, 1, 0 }, { 0, 1, -8 }, wall));
+    EXPECT_FALSE(driver.blocked({ 0, 1, 0 }, { 0, 1, -2 }, wall));
+    EXPECT_FALSE(driver.blocked({ 0, 1, 0 }, { 0, 5, -8 }, wall));
+    wall.a = wall.b = { .2f, -3 };
+    wall.radius = .4f;
+    EXPECT_TRUE(driver.blocked({ 0, 1, 0 }, { 0, 1, -8 }, wall));
+}

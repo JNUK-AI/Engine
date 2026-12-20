@@ -1,8 +1,122 @@
 #pragma once
 #include <array>
 #include <glm/glm.hpp>
+#include <orion/Navigation.h>
+#include <span>
+#include <vector>
 
 namespace Orion {
+/// @brief Fixed-tick head and geometric field of view for a seated driver.
+/// @details Local forward is negative Z. Positive gaze turns right.
+struct DriverVision {
+    float yaw = 0; ///< Head angle relative to the cabin in degrees.
+    float horizontal = 180; ///< Full horizontal field in degrees.
+    float vertical = 110; ///< Full vertical field in degrees.
+    float range = 120; ///< Maximum sight distance in metres.
+    float turnLimit = 70; ///< Maximum yaw on either side in degrees.
+    float turnRate = 150; ///< Head rotation speed in degrees per second.
+
+    /// @brief Turn toward an intended bearing.
+    /// @details Advances one simulation tick and rejects nonfinite requests.
+    /// @param degrees Desired cabin-relative bearing.
+    void look(float degrees);
+
+    /// @brief Check angular and range limits.
+    /// @details Test before casting rays against scene geometry.
+    /// @param delta Target relative to the eyes in cabin axes, metres.
+    /// @return True inside the current view.
+    bool includes(glm::vec3 delta) const;
+
+    /// @brief Test a sight segment against a vertical capsule footprint.
+    /// @details Clip the ray to the obstacle height before testing its plan view.
+    /// @param eye World origin in metres.
+    /// @param target World endpoint in metres.
+    /// @param wall Height-bounded obstacle in world metres.
+    /// @return True if the obstacle interrupts the sight line.
+    static bool blocked(glm::vec3 eye, glm::vec3 target, const WalkerBarrier& wall);
+};
+
+/// @brief One directed route segment.
+/// @details A self-link ends a path. Other links may merge or form cycles.
+struct LaneNode {
+    glm::vec2 point; ///< Horizontal world coordinates in metres.
+    size_t next; ///< Index of the downstream station.
+    float limit; ///< Local cruise speed in metres per second.
+    float setback = 0; ///< Positive holding distance upstream of this junction link in metres.
+};
+
+/// @brief A vehicle's location along a directed segment.
+/// @details Values belong to the network that created them.
+struct LanePosition {
+    size_t node = 0; ///< Start of current segment.
+    float offset = 0; ///< Forward displacement in metres.
+};
+
+/// @brief Snapshot of a possible conflicting vehicle.
+/// @details Lane followers use the route graph. Free vehicles use a horizontal velocity.
+struct LaneTraffic {
+    LanePosition at; ///< Network station for lane followers.
+    float speed; ///< Forward speed in metres per second.
+    glm::vec2 origin { }; ///< Free vehicle position in metres.
+    glm::vec2 direction { }; ///< Unit heading for free travel, zero for lane followers.
+};
+
+/// @brief Immutable lane geometry shared by independent drivers.
+/// @details Sampling and speed planning use horizontal metres and fixed simulation ticks.
+class LaneNetwork {
+public:
+    /// @brief Validate and own a directed graph.
+    /// @details Throws invalid_argument on empty, invalid or degenerate links.
+    /// @param nodes Positions, speed limits and outgoing links.
+    explicit LaneNetwork(std::vector<LaneNode> nodes);
+
+    /// @brief Return the number of potential starting stations.
+    /// @details Indices are stable for this network's lifetime.
+    /// @return Number of nodes.
+    size_t size() const { return m_nodes.size(); }
+
+    /// @brief Advance along links, clamping at a path end.
+    /// @details Reject invalid distances or offsets before walking the graph.
+    /// @param from Starting position.
+    /// @param metres Nonnegative forward distance in metres.
+    /// @return Downstream station and residual distance.
+    LanePosition ahead(LanePosition from, float metres) const;
+
+    /// @brief Interpolate the horizontal path.
+    /// @details Uses bounds-checked links with linear interpolation.
+    /// @param at Valid network position.
+    /// @return Horizontal position in metres.
+    glm::vec2 point(LanePosition at) const;
+
+    /// @brief Find the next upstream hold within the planning horizon.
+    /// @details Skip crossings already entered by this vehicle.
+    /// @param at Current lane station.
+    /// @return Distance in metres or infinity when no hold is ahead.
+    float nextHold(LanePosition at) const;
+
+    /// @brief Limit travel before a priority crossing or merge.
+    /// @details Test the swept paths of approaching vehicles and leave space
+    /// to clear the junction. A driver past the holding point continues.
+    /// @param at Yielding vehicle's station.
+    /// @param current Forward speed in metres per second.
+    /// @param clear Unobstructed distance on the intended route in metres.
+    /// @param others Nearby vehicles on the same level, excluding the caller.
+    /// @return Travel in metres to the holding point or the original clearance.
+    float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others) const;
+
+    /// @brief Plan speed for the next fixed tick.
+    /// @details Anticipate bends and speed limits, brake for a stop and cap travel at clearance.
+    /// @param at Current position.
+    /// @param current Nonnegative forward speed in metres per second.
+    /// @param clear Unoccupied travel in metres after allowing for vehicle size.
+    /// @return New forward speed in metres per second.
+    float speed(LanePosition at, float current, float clear) const;
+
+private:
+    std::vector<LaneNode> m_nodes; ///< Validated immutable lane data.
+    std::vector<float> m_lengths; ///< Segment lengths, zero at terminal nodes.
+};
+
 /// @brief Describe the ground directly below one tyre.
 /// @details Samples share a world height datum. Zero grip gives no tyre force.
 struct TyreContact {

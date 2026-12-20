@@ -1125,3 +1125,69 @@ def apply_corrections(
         for cell in affected:
             ground[cell] = before[cell]
             del proposals[cell]
+
+
+def yield_setbacks(controls, clearance):
+    """Measure upstream holding distances to the edge of each priority corridor.
+
+    Supply incoming Approach and polygon pairs. Key the result by the directed
+    final axis edge so a two-way street's departing traffic stays unaffected.
+    """
+    if not 0 < clearance < np.inf:
+        raise ValueError("Invalid junction clearance")
+    result = {}
+    for arm, corridor in controls:
+        vertices = list(arm.line.coords)
+        joint = arm.line.interpolate(arm.station)
+        index = min(range(len(vertices)), key=lambda i: joint.distance(sh.Point(vertices[i])))
+        end = vertices[index]
+        start = vertices[index - arm.direction]
+        edge = sh.LineString([start, end])
+        if not corridor.covers(sh.Point(end)):
+            continue
+        # Use the connected overlap at the mouth even when another bend of
+        # the same road also intersects the upstream lane.
+        for part in sh.get_parts(edge & corridor):
+            if part.distance(sh.Point(end)) < 1e-6:
+                result[start, end] = part.length + clearance
+    return result
+
+
+def lane_links(lanes, setbacks=None):
+    """Join directed offset lanes at shared survey nodes, favouring through travel.
+
+    Inputs are axis endpoints, signed left-normal offset and speed, in SI units.
+    Return X, Z, speed, next index and upstream yield distance. Self-links end a route.
+    """
+    starts = {}
+    segments = []
+    nodes = []
+    for a, b, offset, speed in lanes:
+        axis = np.subtract(b, a)
+        length = np.linalg.norm(axis)
+        if not (0.1 <= length < np.inf and 0 < speed < np.inf and np.isfinite(offset)):
+            raise ValueError("Invalid directed lane")
+        tangent = axis / length
+        lateral = tangent[::-1] * [-offset, offset]
+        # Leave room on both sides of a junction to join offset centre lines.
+        trim = min(2.5, length / 3)
+        start = a + lateral + trim * tangent
+        end = b + lateral - trim * tangent
+        count = max(1, int(np.ceil((length - 2 * trim) / 4)))
+        first = len(nodes)
+        starts.setdefault(a, []).append((first, tangent, offset))
+        for x, z in np.linspace(start, end, count + 1):
+            nodes.append([float(x), float(z), speed, len(nodes) + 1, 0.0])
+        if setbacks and (a, b) in setbacks:
+            nodes[-1][4] = max(0.0, setbacks[a, b] - trim)
+        segments.append((len(nodes) - 1, b, tangent, offset))
+    for last, joint, tangent, offset in segments:
+        choices = []
+        for first, heading, side in starts.get(joint, ()):
+            delta = np.subtract(nodes[first][:2], nodes[last][:2])
+            alignment = tangent @ heading
+            if alignment < -0.15 or delta @ (tangent + heading) <= 0.05:
+                continue
+            choices.append((1 - alignment + 0.15 * abs(side - offset), first))
+        nodes[last][3] = min(choices)[1] if choices else last
+    return nodes
