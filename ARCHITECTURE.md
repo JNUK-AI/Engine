@@ -172,6 +172,8 @@ Supply transverse walking links, context and exclusions independently of the roa
 
 ### Pedestrian crossings
 
+For unmarked refuges, pass the road eligibility, path links, mapped sites, reserved geometry and project dimensions to [orion_crossings](tools/orion_crossings.py). Require a shared node, transverse access on both sides and uninterrupted lane clearance across the proposed footprint. Never infer through existing paint. A project may explicitly identify an unmarked island where the generated centre line needs interrupting. For split carriageways, require opposing one-way links sharing an endpoint and a path crossing an enclosed gap between them. Clip raised ends to the gap, preserve the flush passage and keep both carriageways intact. Record unresolved mapped cases for review.
+
 [orion_crossings](tools/orion_crossings.py) resolves stand-alone signal controls on a local metre grid. Supply centreline, width and exclusion flag for each road, explicit crossing positions, signal direction signs, pedestrian lines, competing controls and fixed obstacles. A shared signal vertex can represent both approaches. Two compatible stop positions 4–18 m apart on the same uninterrupted line can also define one site. Ambiguous partners stay separate.
 
 Process explicit sites first. For inference, exclude competing controls and junctions within 10 m. Require two opposed through approaches and pedestrian links approaching both kerbs transversely within 2 m along the road. A parallel footway or an unexplained signal alone is insufficient. Only merge source controls after a complete layout fits.
@@ -254,7 +256,7 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R60 | [JunctionYield](tests/test_geometry.py) — Incoming widths, short approaches, sign and paint validation. |
 | R53 | [BoundaryValidation](tests/test_geometry.py) — Exercise clearance, invalid profiles, duplicate removal and recovery. |
 | R49 | [CrossingInference](tests/test_geometry.py) — Opposed signals, split alignments, conflicting purposes and walking evidence. |
-| R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection and missing controls. |
+| R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection, missing controls and unmarked refuges. |
 | R46 | [ParcelNetwork](tests/test_geometry.py) — Shared edges, crop limits, holes and invalid rings. |
 | R47 | [BoundaryEvidence](tests/test_geometry.py) — Ridge support, mapped priority, canopy spacing and bare terrain. |
 | R48 | [BoundaryClearance](tests/test_geometry.py) — Obstructions, duplicate and conflicting panels, gaps and fragments. |

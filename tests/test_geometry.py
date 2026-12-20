@@ -1032,6 +1032,77 @@ class CrossingInference(unittest.TestCase):
 
 
 class CrossingLayout(unittest.TestCase):
+    def test_splitter(self):
+        from orion_crossings import splitters
+
+        p, q = (6, 10), (14, 10)
+        roads = [
+            (sh.LineString([(6, 0), p, (10, 20)]), 1),
+            (sh.LineString([(10, 20), q, (14, 0)]), 1),
+        ]
+        link = sh.LineString([(0, 10), p, q, (20, 10)])
+        road = sh.box(3, 0, 17, 20) - sh.box(8, 3, 12, 15)
+
+        def fit(roads, road=road, blocked=()):
+            return list(
+                splitters(
+                    roads,
+                    [link],
+                    road,
+                    sh.STRtree(blocked),
+                    GeometryAudit(),
+                    gap=3,
+                    nose=2,
+                )
+            )
+
+        self.assertFalse(fit(roads, sh.box(3, 0, 17, 20)))
+        self.assertFalse(fit(roads, blocked=[sh.Point(10, 10)]))
+        self.assertFalse(fit([roads[0], (roads[1][0], -1)]))
+        ends, middle = fit(roads)[0]
+        self.assertTrue(middle.contains(sh.Point(10, 10)))
+        self.assertFalse(ends.intersects(sh.Point(10, 10).buffer(1.4)))
+        self.assertTrue(ends.contains(sh.Point(10, 12)))
+
+    def test_refuge(self):
+        from orion_crossings import refuges
+
+        p = (20, 20)
+        lines = [sh.LineString([p, (20, z)]) for z in (0, 40)]
+        paths = [sh.LineString([p, (x, 20)]) for x in (10, 30)]
+        road = sh.box(16, 0, 24, 40)
+
+        def fit(links=paths, width=8, obstacles=(), paint=sh.Polygon(), explicit=False):
+            return list(
+                refuges(
+                    [(line, width, True) for line in lines],
+                    links,
+                    {p} if explicit else set(),
+                    road,
+                    paint,
+                    sh.STRtree(obstacles),
+                    GeometryAudit(),
+                    lane=3,
+                    island=1.4,
+                    gap=3,
+                    nose=2,
+                )
+            )
+
+        self.assertFalse(fit(paths[:1]))
+        self.assertFalse(fit(width=7))
+        self.assertFalse(fit(obstacles=[sh.Point(20, 22)]))
+        self.assertFalse(fit(paint=sh.box(19.9, 17, 20.1, 19)))
+        self.assertFalse(fit([sh.LineString([(20, 10), p, (20, 30)])]))
+        for result in [fit(), fit(explicit=True, paint=sh.box(19.9, 17, 20.1, 19))]:
+            self.assertEqual(len(result), 1)
+            ends, middle, clear, crossing = result[0]
+            self.assertTrue(crossing.covers(middle))
+            self.assertTrue(middle.contains(sh.Point(p)))
+            self.assertEqual(len(ends.geoms), 2)
+            self.assertTrue(ends.disjoint(sh.box(16, 18.6, 24, 21.4)))
+            self.assertTrue(clear.covers(ends))
+
     def test_fit(self):
         from orion_crossings import resolve, layout, validate
         from orion_roadside import approaches

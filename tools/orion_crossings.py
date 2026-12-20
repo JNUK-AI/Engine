@@ -280,3 +280,174 @@ def generate(
             continue
         used.append(plan.corridor)
         yield plan, arms[0].road, ends
+
+
+def refuges(
+    roads, paths, mapped, asphalt, paint, obstacles, audit, *, lane, island, gap, nose
+):
+    """Yield raised ends, flush waiting space and transverse clearance at shared nodes."""
+    from orion_roadside import approaches
+
+    if (
+        not all(0 < v < math.inf for v in (lane, island, gap, nose))
+        or nose <= island / 2
+    ):
+        raise ValueError("Invalid refuge dimensions")
+    network = approaches(line for line, _, _ in roads)
+    links = approaches(paths)
+    reserved = []
+    for point in sorted((network.keys() & links.keys()) | mapped):
+        explicit = point in mapped
+        arms = network.get(point, [])
+        extent = gap / 2 + nose
+        if len(arms) != 2 or any(
+            not roads[a.road][2] or a.length < extent for a in arms
+        ):
+            if explicit:
+                audit.record(
+                    "review",
+                    "crossing.refuge",
+                    point,
+                    "Check road continuity and lane directions.",
+                )
+            continue
+        radius = min(roads[a.road][1] for a in arms) / 2
+        a, b = (arm.at(extent / 2)[1] for arm in arms)
+        if a @ b > -0.95 or radius < lane + island / 2:
+            if explicit:
+                audit.record(
+                    "review",
+                    "crossing.refuge",
+                    point,
+                    "Check bend and clear lane widths.",
+                )
+            continue
+        p = np.asarray(point)
+        along = (a - b) / np.linalg.norm(a - b)
+        across = along[::-1] * [1, -1]
+        # Require two actual connections continuing beyond the carriageway.
+        # Parallel paths and geometrically intersecting overpasses do not count.
+        sides = set()
+        for arm in links.get(point, []):
+            reach = radius + 1.5
+            if arm.length >= reach:
+                delta = arm.at(reach)[0] - p
+                if abs(delta @ across) > radius and abs(delta @ along) < gap * 0.75:
+                    sides.add(np.sign(delta @ across))
+        axis = sh.LineString([p - extent * along, p + extent * along])
+        clear = axis.buffer(island / 2, cap_style="flat")
+        lanes = axis.buffer(lane + island / 2, cap_style="flat")
+        crossing = sh.LineString(
+            [p - (radius + 1.5) * across, p + (radius + 1.5) * across]
+        ).buffer(gap / 2, cap_style="flat")
+        if (
+            len(sides) != 2
+            or not asphalt.covers(lanes)
+            or len(obstacles.query(lanes | crossing, predicate="intersects"))
+            or any(lanes.intersects(other) for other in reserved)
+            or (not explicit and paint.intersects(clear))
+        ):
+            if explicit:
+                audit.record(
+                    "review",
+                    "crossing.refuge",
+                    point,
+                    "Check path access, obstructions and running width.",
+                )
+            continue
+        middle = sh.LineString([p - gap / 2 * along, p + gap / 2 * along]).buffer(
+            island / 2, cap_style="flat"
+        )
+        ends = (
+            sh.union_all(
+                [
+                    sh.LineString(
+                        [p + s * gap / 2 * along, p + s * (extent - island / 2) * along]
+                    ).buffer(island / 2)
+                    & clear
+                    for s in (-1, 1)
+                ]
+            )
+            - middle
+        )
+        ends = sh.set_precision(ends, 0.001)
+        middle = sh.set_precision(middle, 0.001)
+        if len(sh.get_parts(ends)) != 2 or middle.is_empty or ends.overlaps(middle):
+            audit.record(
+                "review",
+                "crossing.refuge",
+                point,
+                "Check rounded refuge and opening geometry.",
+            )
+            continue
+        reserved.append(lanes)
+        key = "mapped_refuges" if explicit else "inferred_refuges"
+        audit.metrics[key] = audit.metrics.get(key, 0) + 1
+        yield ends, middle, clear.buffer(0.01), crossing
+
+
+def splitters(roads, paths, asphalt, obstacles, audit, *, gap, nose):
+    """Find transverse links across an enclosed gap between diverging one-way arms."""
+    from orion_roadside import approaches
+
+    if not all(0 < v < math.inf for v in (gap, nose)):
+        raise ValueError("Invalid splitter dimensions")
+    network = approaches(line for line, _ in roads)
+    holes = sh.STRtree(
+        [
+            sh.Polygon(ring)
+            for part in sh.get_parts(asphalt)
+            if part.geom_type == "Polygon"
+            for ring in part.interiors
+        ]
+    )
+    used = set()
+    for path in paths:
+        coords = list(path.coords)
+        for p, q in zip(coords[1:-2], coords[2:-1]):
+            if len(network.get(p, ())) != 2 or len(network.get(q, ())) != 2:
+                continue
+            i, j = network[p][0].road, network[q][0].road
+            first, a = roads[i]
+            second, b = roads[j]
+            if (
+                i == j
+                or not a
+                or not b
+                or any(arm.road != i for arm in network[p])
+                or any(arm.road != j for arm in network[q])
+            ):
+                continue
+            # Both one-way links must meet at a common split, one arriving
+            # and one departing. Do not treat a pair of parallel roads as an island.
+            start, end = (first.coords[0], first.coords[-1])[::a]
+            other_start, other_end = (second.coords[0], second.coords[-1])[::b]
+            if end != other_start and other_end != start:
+                continue
+            link = sh.LineString([p, q])
+            centre = link.centroid
+            hits = holes.query(centre, predicate="within")
+            if len(hits) != 1 or hits[0] in used:
+                continue
+            area = holes.geometries[hits[0]]
+            opening = link.buffer(gap / 2, cap_style="flat")
+            # Follow the existing kerblines, retaining the planted core beyond
+            # the two raised ends. Leave both traffic surfaces untouched.
+            waiting = area & opening
+            raised = (area & link.buffer(gap / 2 + nose, cap_style="flat")) - opening
+            if (
+                waiting.geom_type != "Polygon"
+                or not waiting.covers(centre.buffer(0.5))
+                or len(sh.get_parts(raised)) != 2
+                or len(obstacles.query(opening | raised, predicate="intersects"))
+            ):
+                audit.record(
+                    "review",
+                    "crossing.splitter",
+                    centre.coords[0],
+                    "Check island clearance and both approaches.",
+                )
+                continue
+            used.add(hits[0])
+            audit.metrics["splitter_refuges"] = len(used)
+            yield raised, waiting

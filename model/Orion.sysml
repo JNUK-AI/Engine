@@ -543,7 +543,7 @@ package OrionDesign {
     }
     requirement <R50> crossingLayout {
         subject system : Orion;
-        doc /* Fit two transverse rows and two flush landings across a clear carriageway. Reject obstructed or incomplete crossings and report missing controls at the site. */
+        doc /* Fit two transverse rows and two flush landings across a clear carriageway. Reject obstructed or incomplete crossings and report missing controls at the site. Fit mapped or inferred unmarked refuges only with connected transverse paths, clear traffic lanes and a flush central opening. Preserve both carriageways at an existing splitter island. */
     }
     requirement <R46> parcelNetwork {
         subject system : Orion;
@@ -827,7 +827,7 @@ package OrionDesign {
     }
     verification def CrossingLayout {
         subject sut : Orion;
-        doc /* Check rotation, width, clearance, failed placements and recovery. */
+        doc /* Check rotation, width, clearance, failed placements and recovery. Test split road and path links, blocked islands and narrow lanes. */
         objective { verify crossingLayout; }
     }
     verification def ParcelNetwork {
