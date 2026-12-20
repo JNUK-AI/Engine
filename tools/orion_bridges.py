@@ -1,10 +1,11 @@
 """Separate measured deck profiles, connected approaches and lower roads."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
 import shapely as sh
+from shapely.ops import substring
 
 from orion_geography import elevation, terrain_vertices, knots, road_slopes
 
@@ -18,6 +19,8 @@ class Deck:
     width: float
     source: str
     road_lift: Optional[float] = None
+    open_sides: dict = field(default_factory=dict)
+    landings: set = field(default_factory=set)
 
 
 def lower_deck_trace(line, width, ground, surface, points, heights, lengths, limit):
@@ -251,13 +254,216 @@ def path_landing(deck, i, edge, ground, surface):
         stable = tied
 
 
-def connect_paths(audit, deck, line, paths, ground, surface):
+def traced_landing(deck, i, path, ground, surface, companions):
+    """Follow a gently bending path to a measured bank or along a parallel span."""
+    origin = deck.points[i]
+    h = deck.heights[i]
+    axis = origin - deck.points[1 if i == 0 else -2]
+    axis /= np.linalg.norm(axis)
+    traces = []
+    for other in companions:
+        if other.width < 2 * deck.width:
+            continue
+        line = sh.LineString(other.points)
+        station = line.project(sh.Point(origin))
+        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(other.points, axis=0), axis=1))]
+        if (
+            line.distance(sh.Point(origin)) <= other.width / 2 + deck.width
+            and abs(np.interp(station, run, other.heights) - h) < 0.20
+        ):
+            traces.append((other, line, run))
+    parallel = len(traces) == 1
+    limit = 26
+    if parallel:
+        other, line, run = traces[0]
+        limit = min(150, line.length + 6)
+    points = [origin]
+    levels = [h]
+    tied = False
+    missing = 0
+    for distance in np.arange(1, min(limit, path.length) + 0.001):
+        p = np.array(path.interpolate(distance).coords[0]).round(3)
+        direction = p - points[-1]
+        if np.linalg.norm(direction) < 0.95:
+            return
+        direction /= np.linalg.norm(direction)
+        if direction @ axis < 0.97:
+            return
+        normal = direction[::-1] * [1, -1] * deck.width / 2
+        cross = p + np.array([-normal, [0, 0], normal])
+        if (cross < 0).any() or (cross >= ground.shape[::-1]).any():
+            return
+        bank = np.array([elevation(ground, q) for q in cross])
+        if parallel:
+            point = sh.Point(p)
+            station = line.project(point)
+            if line.distance(point) > other.width / 2 + deck.width + 5:
+                return
+            goal = np.interp(station, run, other.heights)
+            if 0 < station < line.length:
+                tangent = (
+                    np.array(line.interpolate(station + 0.1).coords[0])
+                    - line.interpolate(station - 0.1).coords[0]
+                )
+                if (
+                    abs(tangent @ direction) < 0.95 * np.linalg.norm(tangent)
+                    or abs(line.distance(point) - other.width / 2) > deck.width + 0.25
+                ):
+                    return
+            z, x = np.mgrid[
+                int(p[1]) - 2 : int(p[1]) + 3, int(p[0]) - 2 : int(p[0]) + 3
+            ]
+            valid = (
+                (x >= 0)
+                & (z >= 0)
+                & (x < surface.shape[1])
+                & (z < len(surface))
+                & (np.hypot(x + 0.5 - p[0], z + 0.5 - p[1]) <= deck.width)
+            )
+            # A road return alone is not evidence of an adjacent footway.
+            valid &= sh.distance(sh.points(x + 0.5, z + 0.5), line) >= other.width / 2
+            vals = surface[z[valid], x[valid]]
+            # Rail returns can obscure a few stations but cannot establish a deck alone.
+            missing = 0 if (abs(vals - goal) <= 0.22).any() else missing + 1
+            if missing > 4 or (
+                missing and not ((vals - goal > 0.65) & (vals - goal < 1.35)).any()
+            ):
+                return
+            measured = goal
+        else:
+            x, z = (p + (cross - p) * 0.65).astype(int).T
+            measured = float(np.median(surface[z, x]))
+        if (
+            not np.isfinite([*bank, measured]).all()
+            or abs(measured - levels[-1]) > 0.16
+        ):
+            return
+        points.append(p)
+        levels.append(measured)
+        stable = max(abs(bank - measured)) < 0.16 and np.ptp(bank) < 0.14
+        if stable and tied:
+            pts = np.array(points)
+            target = max(bank) + 0.008
+            if parallel:
+                heights = np.array(levels)
+                heights[-3:] += np.linspace(0, target - heights[-1], 3)
+            else:
+                heights = np.linspace(h, target, len(pts))
+            heights = heights.round(3)
+            if (
+                max(abs(heights - levels)) <= 0.16
+                and clear_landing(pts, heights, deck.width, ground)
+                and max(abs(np.diff(heights))) <= 0.12
+            ):
+                return pts[1:], heights[1:]
+        tied = stable
+
+
+def shared_landing(deck, i, path, companions, ground):
+    """Find a co-level deck carrying a footway until it reaches a supported bank."""
+    origin = deck.points[i]
+    h = deck.heights[i]
+    matches = []
+    for road in companions:
+        if road.width < 2 * deck.width:
+            continue
+        line = sh.LineString(road.points)
+        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(road.points, axis=0), axis=1))]
+        station = line.project(sh.Point(origin))
+        level = np.interp(station, run, road.heights)
+        if (
+            line.distance(sh.Point(origin)) + deck.width / 2 > road.width / 2
+            or abs(level - h) > 0.18
+        ):
+            continue
+        footprint = line.buffer(road.width / 2, cap_style="flat")
+        if not footprint.covers(sh.Point(origin).buffer(deck.width / 2)):
+            continue
+        # Verify an overlapping parallel run, not a point crossing.
+        step = 1 if i == 0 else -1
+        points = deck.points[::step][:5]
+        along = sh.line_locate_point(line, sh.points(points))
+        if (
+            abs(along[-1] - station) < 0.98 * np.linalg.norm(points[-1] - origin)
+            or max(
+                abs(
+                    np.interp(along, run, road.heights)
+                    - deck.heights[::step][: len(points)]
+                )
+            )
+            > 0.18
+        ):
+            continue
+        # Check the walking corridor until two metres of supported ground
+        # and a centreline past the side of the companion span are available.
+        clear = 0
+        for d in np.arange(0.25, min(path.length, 20), 0.25):
+            p = np.array(path.interpolate(d).coords[0])
+            v = p - path.interpolate(d - 0.25).coords[0]
+            if np.linalg.norm(v) < 0.24:
+                break
+            side = v[::-1] * [1, -1] * deck.width / (2 * np.linalg.norm(v))
+            probes = np.array([p - side * 0.7, p, p + side * 0.7])
+            if (probes < 0).any() or (probes >= ground.shape[::-1]).any():
+                break
+            bank = np.array([elevation(ground, q) for q in probes])
+            locations = sh.points(probes)
+            dist = sh.distance(line, locations)
+            profile = np.interp(
+                sh.line_locate_point(line, locations), run, road.heights
+            )
+            stable = abs(bank - profile) < 0.23
+            if (
+                not (stable | sh.contains(footprint, locations)).all()
+                or max(bank - profile) > 0.28
+            ):
+                break
+            clear = clear + 1 if stable.all() else 0
+            if clear >= 8 and dist[1] > road.width / 2:
+                matches.append(
+                    (road, level, substring(path, 0, min(path.length, d + 2)))
+                )
+                break
+    if len(matches) == 1:
+        return matches[0]
+
+
+def shared_rails(deck, other, exit_path, ground):
+    """Omit generated rails inside a shared surface or across its level exit."""
+    line = sh.LineString(other.points)
+    run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(other.points, axis=0), axis=1))]
+    footprint = line.buffer(other.width / 2, cap_style="flat")
+    flags = np.zeros(len(deck.points) - 1, dtype=int)
+    for j, (a, b) in enumerate(zip(deck.points, deck.points[1:])):
+        axis = b - a
+        side = axis[::-1] * [-1, 1] * deck.width / (2 * np.linalg.norm(axis))
+        for sign, bit in [(-1, 2), (1, 4)]:
+            edge = np.linspace(a, b, 5) + sign * side
+            probes = sh.points(edge)
+            y = np.linspace(*deck.heights[j : j + 2], 5)
+            profile = np.interp(sh.line_locate_point(line, probes), run, other.heights)
+            if (
+                max(abs(profile - y)) < 0.20
+                and sh.contains_xy(footprint, edge[:, 0], edge[:, 1]).all()
+            ):
+                flags[j] |= bit
+            elif (
+                exit_path is not None
+                and exit_path.distance(sh.LineString(edge)) <= other.width / 2
+            ):
+                if all(abs(elevation(ground, p) - h) < 0.30 for p, h in zip(edge, y)):
+                    flags[j] |= bit
+    return flags
+
+
+def connect_paths(audit, deck, line, paths, ground, surface, companions=()):
     """Extend a walking deck in place and return end, path index, paint cut and seam.
 
     Paths carry a line and clear width. Only a unique shared endpoint can
     connect, so a nearby lower path cannot pull the deck onto another level.
     """
     cuts = []
+    shared = []
     for i in (0, -1):
         origin = deck.points[i]
         gap = float(deck.heights[i] - elevation(ground, origin))
@@ -278,7 +484,32 @@ def connect_paths(audit, deck, line, paths, ground, surface):
             path, width = paths[k]
             edge = np.array(path.coords[1 if j == 0 else -2]) - end
             if abs(width - deck.width) <= 0.25:
+                outward = path if j == 0 else sh.reverse(path)
+                support = shared_landing(deck, i, outward, companions, ground)
+                if support is not None:
+                    other, level, exit_path = support
+                    shared.append((other, exit_path))
+                    audit.record(
+                        "repaired",
+                        "bridge.path_join",
+                        origin,
+                        "Clear interior railings along the shared deck and supported path exit.",
+                        source=deck.source,
+                        before=gap,
+                        after=float(abs(level - deck.heights[i])),
+                        support=other.source,
+                    )
+                    continue
                 landing = path_landing(deck, i, edge, ground, surface)
+                if landing is None:
+                    landing = traced_landing(
+                        deck,
+                        i,
+                        outward,
+                        ground,
+                        surface,
+                        companions,
+                    )
         if landing is None:
             audit.record(
                 "review",
@@ -289,6 +520,7 @@ def connect_paths(audit, deck, line, paths, ground, surface):
                 gap_m=gap,
             )
             continue
+        deck.landings.add(i)
         points, heights = landing
         if i == 0:
             deck.points = np.vstack((points[::-1], deck.points))
@@ -308,13 +540,22 @@ def connect_paths(audit, deck, line, paths, ground, surface):
             extension_m=float(np.linalg.norm(points[-1] - origin)),
         )
         # Include the rounded cap at the old endpoint, stop flush at the bank.
-        cut = sh.LineString([end, points[-1]]).buffer(
-            width / 2 + 0.01, cap_style="flat"
+        length = path.project(sh.Point(points[-1]))
+        section = (
+            substring(path, 0, length)
+            if j == 0
+            else substring(path, length, path.length)
         )
+        cut = section.buffer(width / 2 + 0.01, cap_style="flat")
         axis = points[-1] - (points[-2] if len(points) > 1 else origin)
         side = axis[::-1] * [1, -1] * deck.width / (2 * np.linalg.norm(axis))
         seam = sh.LineString([points[-1] - side, points[-1] + side])
         cuts.append((i, k, cut | sh.Point(end).buffer(width / 2 + 0.01), seam))
+    for other, exit_path in shared:
+        for a, b, path in [(deck, other, None), (other, deck, exit_path)]:
+            for n, bits in enumerate(shared_rails(a, b, path, ground)):
+                if bits:
+                    a.open_sides[n] = a.open_sides.get(n, 0) | int(bits)
     return cuts
 
 
@@ -552,6 +793,12 @@ def bridge_masks(ground, surface, ways, blocked, mask, decks):
                 target[join] - ground[cells]
             )
             reserve &= ~join
+        # Keep the survey samples supporting a new landing when a nearby
+        # road grades its verge. Never reserve the lower carriageway.
+        for i in deck.landings:
+            end = deck.points[i]
+            near = np.hypot(x + 0.5 - end[0], z + 0.5 - end[1]) <= radius + 1.5
+            reserve |= near & ~below & (abs(ground[z, x] - deck.heights[i]) < 0.25)
         blocked[z, x] |= reserve
     return blocked, mask, joins
 

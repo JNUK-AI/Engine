@@ -1901,6 +1901,81 @@ class GeometryDecks(unittest.TestCase):
         np.testing.assert_allclose(deck.heights, 10)
         self.assertTrue(any(f["status"] == "repaired" for f in audit.findings))
 
+    def test_bent_path_landing(self):
+        from orion_bridges import connect_paths
+
+        ground = np.full((32, 46), 8.0)
+        ground[:, 10:30] = 3
+        surface = np.full_like(ground, 8)
+        line = sh.LineString([(18, 14), (32, 14)])
+        path = sh.LineString([(3, 15), (16.5, 14), (18, 14)])
+        audit = GeometryAudit()
+        deck = audit.deck(line, 2, ground, surface, "bent")
+        cuts = connect_paths(audit, deck, line, [(path, 2)], ground, surface)
+        self.assertEqual(len(cuts), 1)
+        self.assertLess(deck.points[0, 0], 10)
+        self.assertLess(path.distance(sh.Point(deck.points[0])), 0.001)
+        self.assertTrue(cuts[0][2].covers(path.interpolate(10)))
+
+    def test_parallel_path_requires_deck_evidence(self):
+        from orion_bridges import Deck, traced_landing
+
+        ground = np.full((30, 100), 12.0)
+        ground[:, 12:80] = 3
+        surface = np.full_like(ground, 12.0)
+        deck = Deck(np.array([[60.0, 10.0], [70.0, 10.0]]), np.full(2, 12.0), 2, "walk")
+        road = Deck(np.array([[9.0, 15.0], [85.0, 15.0]]), np.full(2, 12.0), 8, "road")
+        path = sh.LineString([(60, 10), (3, 10)])
+        self.assertIsNone(traced_landing(deck, 0, path, ground, surface, []))
+        surface[:, 32:34] = 13
+        points, heights = traced_landing(deck, 0, path, ground, surface, [road])
+        self.assertLess(points[-1, 0], 12)
+        self.assertLess(max(heights), 12.04)
+        surface[:, 32:40] = 13
+        self.assertIsNone(traced_landing(deck, 0, path, ground, surface, [road]))
+        surface[:, 32:40] = 3
+        surface[11:, 32:40] = 12  # Returns from the neighbouring road alone.
+        self.assertIsNone(traced_landing(deck, 0, path, ground, surface, [road]))
+
+    def test_same_level_footway_exit(self):
+        from orion_bridges import Deck, shared_landing, shared_rails
+
+        ground = np.full((32, 50), 10.0)
+        ground[:, :25] = 2
+        road = Deck(
+            np.array([[x, 15.0] for x in range(4, 41, 2)]), np.full(19, 10.0), 8, "road"
+        )
+        deck = Deck(
+            np.array([[x, 12.5] for x in range(6, 25, 2)]), np.full(10, 10.1), 2, "path"
+        )
+        path = sh.LineString([(24, 12.5), (37, 8)])
+        _, level, exit_path = shared_landing(deck, -1, path, [road], ground)
+        self.assertAlmostEqual(level, 10)
+        flags = shared_rails(road, deck, exit_path, ground)
+        self.assertTrue((flags == 2).any())
+        self.assertFalse((flags & 4).any())
+        self.assertEqual(flags[0], 0)
+        self.assertIsNone(shared_landing(deck, -1, path, [road], np.zeros_like(ground)))
+        road.heights += 3
+        self.assertIsNone(shared_landing(deck, -1, path, [road], ground))
+        self.assertFalse(shared_rails(deck, road, None, ground).any())
+
+    def test_parallel_wall_keeps_survey_line(self):
+        from orion_buildings import clear_bridge_wall
+
+        axis = sh.LineString([(2, 5), (14, 5)])
+        wall = axis.buffer(0.85)
+        audit = GeometryAudit()
+        path = sh.LineString([(3, 5.8), (13, 5.8)])
+        fitted = clear_bridge_wall(audit, wall, axis, [path], "strip")
+        self.assertTrue(fitted.covers(axis))
+        self.assertGreater(fitted.distance(path), 0.59)
+        conflict = sh.LineString([(3, 5.1), (13, 5.1)])
+        self.assertTrue(
+            clear_bridge_wall(audit, wall, axis, [conflict], "strip").equals(wall)
+        )
+        self.assertEqual(audit.findings[-1]["status"], "review")
+
     def test_footbridge_banks(self):
         from orion_bridges import connect_paths
 

@@ -107,6 +107,37 @@ def additional_outlines(
                     yield part, i
 
 
+def clear_bridge_wall(audit, wall, axis, spans, source):
+    """Trim only inferred wall thickness beside a deck, preserving the surveyed axis."""
+    for span in spans:
+        if wall.distance(span) >= 0.60:
+            continue
+        gap = axis.distance(span)
+        trial = wall - span.buffer(0.60)
+        safe = (
+            gap >= 0.70
+            and trial.geom_type == "Polygon"
+            and not trial.is_empty
+            and trial.covers(axis.intersection(wall))
+        )
+        audit.record(
+            "repaired" if safe else "review",
+            "bridge.wall",
+            sh.shortest_line(span, wall).coords[0],
+            (
+                "Trimmed inferred wall thickness beside the deck."
+                if safe
+                else "Check wall and deck alignment."
+            ),
+            source=source,
+            before=float(wall.distance(span)),
+            after=float(trial.distance(span) if safe else wall.distance(span)),
+        )
+        if safe:
+            wall = trial
+    return wall
+
+
 def resolve_outlines(
     buildings, clearance, primary_count, *, primary_area, secondary_area
 ):
