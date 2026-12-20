@@ -1,4 +1,5 @@
 #include "FrameProbe.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 #include <orion/Desktop.h>
@@ -462,6 +463,7 @@ TEST(Raster, ShadowViewsCullAndReuseIndependentCasters)
 /// @brief Check sunlight visibility across the cascade range.
 /// @details Move an opaque caster along and away from the light ray at several view depths.
 /// The nearest view places the caster outside the camera frustum.
+/// Hold the central pixel's footprint fixed when comparing shadow intensity across resizes.
 TEST(Raster, CascadesTrackMovingCastersAcrossSplits)
 {
     Desktop desktop("Shadow test", true);
@@ -504,9 +506,27 @@ TEST(Raster, CascadesTrackMovingCastersAcrossSplits)
     view.eye.x = view.target.x = 80;
     renderer.render(extract(world, view), 201, 151);
     EXPECT_NEAR(renderer.pixel(100, 75).g, nearShade, 1);
+    // At full field of view the single pixel spans both shade and sunlight.
+    // Compare against the same footprint with the caster moved clear.
     renderer.render(extract(world, view), 1, 1);
-    EXPECT_NEAR(renderer.pixel(0, 0).g, nearShade, 1);
     EXPECT_EQ(renderer.pick(0, 0), floor);
+    int wideShade = renderer.pixel(0, 0).g;
+    world.at(box).transform.position.x = view.target.x - 9;
+    renderer.render(extract(world, view), 1, 1);
+    EXPECT_EQ(renderer.pick(0, 0), floor);
+    EXPECT_GT(renderer.pixel(0, 0).g, wideShade);
+    world.at(box).transform.position.x = view.target.x + 2;
+
+    // Match the central pixel of the 151-row reference. At unit depth the
+    // half-height of one pixel is tan(verticalFov / 2) divided by row count.
+    float halfPixel = std::tan(glm::radians(view.verticalFov) * .5f) / 151;
+    for (int size : { 151, 7, 3, 1, 151 }) {
+        SCOPED_TRACE(size);
+        view.verticalFov = glm::degrees(2.f * std::atan(halfPixel * size));
+        renderer.render(extract(world, view), size, size);
+        EXPECT_NEAR(renderer.pixel(size / 2, size / 2).g, nearShade, 1);
+        EXPECT_EQ(renderer.pick(size / 2, size / 2), floor);
+    }
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
