@@ -184,6 +184,15 @@ public:
     /// @return Horizontal position in metres.
     glm::vec2 point(LanePosition at) const;
 
+    /// @brief Find a directed stop line on the route ahead.
+    /// @details Follow successors for up to 70 metres. Reject degenerate bars and directions.
+    /// @param at Current lane position.
+    /// @param a First stop line endpoint in metres.
+    /// @param b Second stop line endpoint in metres.
+    /// @param facing Direction towards controlled traffic.
+    /// @return Route metres to the crossing or infinity if absent.
+    float stopDistance(LanePosition at, glm::vec2 a, glm::vec2 b, glm::vec2 facing) const;
+
     /// @brief Find the next upstream hold within the planning horizon.
     /// @details Skip crossings already entered by this vehicle.
     /// @param at Current lane station.
@@ -201,13 +210,20 @@ public:
     /// @return Travel in metres to the holding point or the original clearance.
     float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict = nullptr) const;
 
+    /// @brief Estimate the remaining free-flow time on an ordered route.
+    /// @details Reject nonsequential successors and invalid lane positions.
+    /// @param at Start station and offset in metres.
+    /// @return Seconds at each segment's speed limit, excluding delays.
+    float travelTime(LanePosition at) const;
+
     /// @brief Plan speed for the next fixed tick.
     /// @details Anticipate bends and speed limits, brake for a stop and cap travel at clearance.
     /// @param at Current position.
     /// @param current Nonnegative forward speed in metres per second.
     /// @param clear Unoccupied travel in metres after allowing for vehicle size.
+    /// @param cruise Preferred fraction of the current lane limit in (0, 1].
     /// @return New forward speed in metres per second.
-    float speed(LanePosition at, float current, float clear) const;
+    float speed(LanePosition at, float current, float clear, float cruise = 1) const;
 
 private:
     /// @brief Traverse directed edges in increasing metric distance.
@@ -222,6 +238,61 @@ private:
     std::unordered_map<size_t, std::vector<size_t>> m_branches; ///< Non-default outgoing edges.
     std::vector<LaneNode> m_nodes; ///< Validated immutable lane data.
     std::vector<float> m_lengths; ///< Segment lengths, zero at terminal nodes.
+};
+
+/// @brief Evidence behind a driver's current braking decision.
+/// @details An unassociated face alone does not identify a controlled path.
+enum class SignalDecision { None,
+    Uncertain,
+    OtherPath,
+    Stop };
+
+/// @brief Interpret observed traffic signals for one driver.
+/// @details Retain independent observations in world metres without survey identities.
+class SignalMemory {
+public:
+    /// @brief Age remembered observations.
+    /// @details Call once per tick before collecting new sightings.
+    void advance();
+
+    /// @brief Record a visible signal face.
+    /// @details Replace the indication at this location. Reject invalid directions.
+    /// @param position Seen head location in horizontal metres.
+    /// @param facing Direction towards the approaching driver.
+    /// @param red Whether the aspect requests a stop.
+    void head(glm::vec2 position, glm::vec2 facing, bool red);
+
+    /// @brief Remember a visible transverse marking.
+    /// @details Reject degenerate observations.
+    /// @param a First visible end in horizontal metres.
+    /// @param b Second visible end in horizontal metres.
+    void paint(glm::vec2 a, glm::vec2 b);
+
+    /// @brief Decide whether a remembered stop indication applies.
+    /// @details Associate each face with the nearest aligned marking before considering the intended path.
+    /// @param intent Driver's intended path.
+    /// @param at Driver's position along that path.
+    /// @param decision Optional output for the driver’s assessment.
+    /// @return Metres to the nearest inferred stop or infinity if none applies.
+    float stop(const LaneNetwork& intent, LanePosition at, SignalDecision* decision = nullptr) const;
+
+private:
+    /// @brief One remembered signal face.
+    /// @details Age is measured in unseen simulation ticks.
+    struct Face {
+        glm::vec2 position; ///< Observed horizontal location.
+        glm::vec2 facing; ///< Unit direction from the face.
+        unsigned age = 0; ///< Ticks since last sighting.
+    };
+    /// @brief One remembered road marking.
+    /// @details Endpoints are independent of any signal observation.
+    struct Mark {
+        glm::vec2 a; ///< First observed endpoint.
+        glm::vec2 b; ///< Second observed endpoint.
+        unsigned age = 0; ///< Ticks since last sighting.
+    };
+    std::vector<Face> m_stops; ///< Recently seen stop indications.
+    std::vector<Mark> m_marks; ///< Recently seen transverse paint.
 };
 
 /// @brief Describe the ground directly below one tyre.

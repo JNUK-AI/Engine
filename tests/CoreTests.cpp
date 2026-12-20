@@ -2036,3 +2036,63 @@ TEST(LaneFollowing, Manoeuvres)
     EXPECT_NEAR(turns[0].degrees, 90, .01);
     EXPECT_THROW(LaneNetwork({ { { 0, 0 }, 1, 8 }, { { 0, 5 }, 0, 8 } }).manoeuvres(), std::invalid_argument);
 }
+
+/// @brief Measure remaining lane time and constrain cruising.
+/// @details Include partial segments, a cycle and an immediate obstruction.
+TEST(LaneFollowing, Timing)
+{
+    LaneNetwork path({ { { 0, 0 }, 1, 10 }, { { 100, 0 }, 2, 5 }, { { 120, 0 }, 2, 5 } });
+    EXPECT_FLOAT_EQ(path.travelTime({ 0, 20 }), 12);
+    EXPECT_EQ(path.travelTime({ 2 }), 0);
+    EXPECT_FLOAT_EQ(path.speed({ }, 8, 100, .8f), 8);
+    EXPECT_EQ(path.speed({ }, 8, 0, 1), 0);
+    EXPECT_THROW(path.speed({ }, 8, 100, 1.1f), std::invalid_argument);
+    EXPECT_THROW(path.speed({ }, 8, 100, 0), std::invalid_argument);
+    EXPECT_THROW(LaneNetwork({ { { 0, 0 }, 1, 8 }, { { 10, 0 }, 0, 8 } }).travelTime({ }), std::invalid_argument);
+}
+
+/// @brief Follow the route to the controlled part of a road.
+/// @details Include a bend, adjacent branch, opposite flow and a line already passed.
+TEST(LaneFollowing, StopLine)
+{
+    LaneNetwork left({ { { 0, 0 }, 1, 8 }, { { 10, 0 }, 2, 8 }, { { 16, -8 }, 2, 8 } });
+    LaneNetwork right({ { { 0, 0 }, 1, 8 }, { { 10, 0 }, 2, 8 }, { { 16, 8 }, 2, 8 } });
+    glm::vec2 a(11, -4), b(15, -4), facing(0, 1);
+    EXPECT_NEAR(left.stopDistance({ 0, 2 }, a, b, facing), 13, .001);
+    EXPECT_TRUE(std::isinf(right.stopDistance({ }, a, b, facing)));
+    EXPECT_TRUE(std::isinf(left.stopDistance({ }, a, b, -facing)));
+    EXPECT_TRUE(std::isinf(left.stopDistance({ 1, 6 }, a, b, facing)));
+    EXPECT_THROW(left.stopDistance({ }, a, a, facing), std::invalid_argument);
+    EXPECT_EQ(left.stopDistance({ 1, 5 }, a, b, facing), 0);
+}
+
+/// @brief Infer which observed signal controls a chosen route.
+/// @details A visible red alone cannot supply unseen paint. A fresh observation
+/// of one object cannot refresh the other or another driver's memory.
+TEST(LaneFollowing, SignalEvidence)
+{
+    LaneNetwork road({ { { 0, 0 }, 1, 8 }, { { 30, 0 }, 1, 8 } });
+    SignalMemory driver, other;
+    SignalDecision decision { };
+    driver.head({ 12, 5 }, { -1, 0 }, true);
+    EXPECT_TRUE(std::isinf(driver.stop(road, { }, &decision)));
+    EXPECT_EQ(decision, SignalDecision::Uncertain);
+    driver.paint({ 12, 2 }, { 12, 4 });
+    EXPECT_TRUE(std::isinf(driver.stop(road, { })));
+    driver.paint({ 12, -2 }, { 12, 2 });
+    EXPECT_TRUE(std::isinf(driver.stop(road, { })));
+    driver.head({ 12, -3 }, { -1, 0 }, true);
+    EXPECT_EQ(driver.stop(road, { 0, 3 }, &decision), 9);
+    EXPECT_EQ(decision, SignalDecision::Stop);
+    EXPECT_TRUE(std::isinf(other.stop(road, { })));
+    for (unsigned i = 0; i <= VisualTrack::retention; ++i) {
+        driver.advance();
+        driver.head({ 12, -3 }, { -1, 0 }, true);
+    }
+    EXPECT_TRUE(std::isinf(driver.stop(road, { })));
+    driver.paint({ 12, -2 }, { 12, 2 });
+    EXPECT_EQ(driver.stop(road, { }), 12);
+    driver.head({ 12, -3 }, { -1, 0 }, false);
+    EXPECT_TRUE(std::isinf(driver.stop(road, { })));
+    EXPECT_THROW(driver.paint({ 1, 1 }, { 1, 1 }), std::invalid_argument);
+}

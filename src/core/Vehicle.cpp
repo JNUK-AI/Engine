@@ -291,6 +291,119 @@ glm::vec2 LaneNetwork::point(LanePosition at) const
     return length ? glm::mix(node.point, m_nodes[node.next].point, at.offset / length) : node.point;
 }
 
+void SignalMemory::advance()
+{
+    for (Face& face : m_stops)
+        ++face.age;
+    for (Mark& mark : m_marks)
+        ++mark.age;
+    std::erase_if(m_stops, [](const Face& face) { return face.age > VisualTrack::retention; });
+    std::erase_if(m_marks, [](const Mark& mark) { return mark.age > VisualTrack::retention; });
+}
+
+void SignalMemory::head(glm::vec2 position, glm::vec2 facing, bool red)
+{
+    float length = glm::length(facing);
+    if (!(length > 0 && std::isfinite(length) && std::isfinite(glm::length(position))))
+        throw std::invalid_argument("Invalid signal sighting");
+    auto seen = std::ranges::find(m_stops, position, &Face::position);
+    if (!red) {
+        if (seen != m_stops.end())
+            m_stops.erase(seen);
+        return;
+    }
+    Face face { position, facing / length };
+    if (seen == m_stops.end())
+        m_stops.push_back(face);
+    else
+        *seen = face;
+}
+
+void SignalMemory::paint(glm::vec2 a, glm::vec2 b)
+{
+    float width = glm::distance(a, b);
+    if (!(width > 0 && std::isfinite(width)))
+        throw std::invalid_argument("Invalid paint sighting");
+    for (Mark& mark : m_marks) {
+        if ((mark.a == a && mark.b == b) || (mark.a == b && mark.b == a)) {
+            mark.age = 0;
+            return;
+        }
+    }
+    m_marks.push_back({ a, b });
+}
+
+float SignalMemory::stop(const LaneNetwork& intent, LanePosition at, SignalDecision* decision) const
+{
+    bool uncertain = false;
+    float distance = std::numeric_limits<float>::infinity();
+    for (const Face& face : m_stops) {
+        const Mark* selected = nullptr;
+        float best = std::numeric_limits<float>::infinity();
+        for (const Mark& mark : m_marks) {
+            glm::vec2 span = mark.b - mark.a;
+            float width = glm::length(span);
+            // The head should stand beside an end of the stripe, facing across it.
+            // Reject skew above 15 degrees and offsets along the road over a metre.
+            if (std::abs(glm::dot(span / width, face.facing)) > glm::sin(glm::radians(15.f)))
+                continue;
+            glm::vec2 end = glm::distance(face.position, mark.a) < glm::distance(face.position, mark.b) ? mark.a : mark.b;
+            glm::vec2 delta = face.position - end;
+            float gap = glm::length(delta);
+            if (std::abs(glm::dot(delta, face.facing)) > 1 || gap > width || gap >= best)
+                continue;
+            selected = &mark;
+            best = gap;
+        }
+        if (selected)
+            distance = std::min(distance, intent.stopDistance(at, selected->a, selected->b, face.facing));
+        else
+            uncertain = true;
+    }
+    if (decision) {
+        if (std::isfinite(distance))
+            *decision = SignalDecision::Stop;
+        else if (uncertain)
+            *decision = SignalDecision::Uncertain;
+        else
+            *decision = m_stops.empty() ? SignalDecision::None : SignalDecision::OtherPath;
+    }
+    return distance;
+}
+
+float LaneNetwork::stopDistance(LanePosition at, glm::vec2 a, glm::vec2 b, glm::vec2 facing) const
+{
+    glm::vec2 bar = b - a;
+    float width = glm::length(bar);
+    if (!(width > 0 && std::isfinite(width) && glm::length(facing) > 0 && std::isfinite(glm::length(facing))))
+        throw std::invalid_argument("Invalid directed stop line");
+    glm::vec2 normal(-bar.y / width, bar.x / width);
+    if (glm::dot(normal, facing) < 0)
+        normal = -normal;
+    if (glm::dot(normal, facing) == 0)
+        throw std::invalid_argument("Stop direction parallel to line");
+    at = ahead(at, 0);
+    float distance = -at.offset;
+    size_t node = at.node;
+    while (distance <= 70 && m_lengths[node] > 0) {
+        const LaneNode& start = m_nodes[node];
+        glm::vec2 delta = m_nodes[start.next].point - start.point;
+        float approach = -glm::dot(delta, normal);
+        if (approach > 0) {
+            float fraction = glm::dot(start.point - a, normal) / approach;
+            float along = distance + fraction * m_lengths[node];
+            if (fraction >= 0 && fraction <= 1 && along >= 0 && along <= 70) {
+                float across = glm::dot(start.point + fraction * delta - a, bar);
+                if (across >= 0 && across <= glm::dot(bar, bar))
+                    return along;
+            }
+        }
+        distance += m_lengths[node];
+        node = start.next;
+    }
+    return std::numeric_limits<float>::infinity();
+}
+
 float LaneNetwork::nextHold(LanePosition at) const
 {
     float distance = -at.offset;
@@ -372,12 +485,25 @@ float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::spa
     return clear;
 }
 
-float LaneNetwork::speed(LanePosition at, float current, float clear) const
+float LaneNetwork::travelTime(LanePosition at) const
 {
-    if (!(current >= 0 && std::isfinite(current) && clear >= 0 && std::isfinite(clear)))
+    at = ahead(at, 0);
+    float seconds = 0;
+    for (size_t i = at.node; i < size(); ++i) {
+        if (m_nodes[i].next != std::min(i + 1, size() - 1))
+            throw std::invalid_argument("Expected an ordered route");
+        seconds += (m_lengths[i] - at.offset) / m_nodes[i].limit;
+        at.offset = 0;
+    }
+    return seconds;
+}
+
+float LaneNetwork::speed(LanePosition at, float current, float clear, float cruise) const
+{
+    if (!(cruise > 0 && cruise <= 1 && current >= 0 && std::isfinite(current) && clear >= 0 && std::isfinite(clear)))
         throw std::invalid_argument("Invalid traffic speed or clearance");
     constexpr float dt = float(Step::seconds), brake = 4.f;
-    float target = m_nodes.at(at.node).limit;
+    float target = m_nodes.at(at.node).limit * cruise;
     float distance = m_lengths.at(at.node) - at.offset;
     size_t i = at.node;
     while (distance < 50) {

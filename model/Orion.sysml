@@ -1260,6 +1260,10 @@ package OrionDesign {
         doc /* Join directed lanes only at shared endpoints and follow metric segments across bends and loops.
                Preserve alternate turns at shared nodes. Plan finite shortest-distance routes
                between directed stations, rejecting unreachable destinations.
+               Sum remaining segment times at lane limits on ordered routes. Allow a cruise
+               fraction above zero up to one without relaxing stopping constraints.
+               Independently retain seen signal faces and markings for two seconds. Infer applicability from their relative positions, orientation and the intended path.
+               Measure forward route distance to a finite directed stop line, excluding adjacent and opposing paths.
                Identify junction changes of direction and roundabout arcs on a planned route,
                including the last exit passed before leaving. Limit gaze to a finite field, range and head turn rate. Prioritise observed
                conflicts over side checks. Age each check independently and return gaze forward
@@ -1273,7 +1277,7 @@ package OrionDesign {
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
         subject sut : Orion;
-        doc /* Check directed traversal, route choice, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, clear adjacent paths,
+        doc /* Check directed traversal, route choice, remaining time, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }
