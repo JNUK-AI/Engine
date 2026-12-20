@@ -101,6 +101,42 @@ def plan(roads, index, priority, audit, *, network=None):
     return Narrowing(line, width, priority, ends, widths, surface, taper)
 
 
+def opposite_frontage(site, asphalt, paths, buildings, barriers, *, reach):
+    """Look across the throat for a walking route opposite a building footprint.
+
+    The three spatial indices hold eligible paths, footprints and obstructions.
+    Measure reach out from each kerb and ignore evidence behind other surfaces.
+    """
+    if not 0 < reach < np.inf:
+        raise ValueError("Invalid frontage reach")
+    centre, _, normal = frame(site.line, site.line.length / 2)
+    routes, fronts = [], []
+    for side in (-1, 1):
+        edge = centre + normal * side * site.width / 2
+        ray = sh.LineString([edge, edge + normal * side * reach])
+        origin = sh.Point(edge)
+
+        def first(index):
+            return min(
+                (
+                    origin.distance(ray.intersection(index.geometries[i]))
+                    for i in index.query(ray, predicate="intersects")
+                ),
+                default=np.inf,
+            )
+
+        path, front = first(paths), first(buildings)
+        limit = first(barriers)
+        # Allow for rounding of the fitted carriageway edge.
+        if asphalt.intersects(ray):
+            for part in sh.get_parts(asphalt.intersection(ray)):
+                if part.length > 0.05:
+                    limit = min(limit, origin.distance(part))
+        routes.append(path < min(front, limit))
+        fronts.append(front < limit)
+    return (routes[0] and fronts[1]) or (routes[1] and fronts[0])
+
+
 def opening(
     site,
     asphalt,
@@ -112,6 +148,7 @@ def opening(
     audit,
     *,
     width,
+    opposed=False,
     mapped=()
 ):
     """Prefer transverse links. Context alone requires two usable footways."""
@@ -139,7 +176,7 @@ def opening(
                     candidates.append(s)
     if stations:
         candidates = stations
-    if not candidates and not context:
+    if not candidates and not (context or opposed):
         return None
     s = min(candidates, key=lambda v: abs(v - mid)) if candidates else mid
     p, along, across = frame(line, s)
@@ -194,7 +231,11 @@ def opening(
             if stations
             else "Inferred unmarked crossing from clear footways"
         ),
-        evidence="mapped" if stations else "link" if candidates else "context",
+        evidence=(
+            "mapped"
+            if stations
+            else "link" if candidates else "context" if context else "opposite_frontage"
+        ),
     )
     return Opening(p, along, across, corridor, landings, width)
 

@@ -212,6 +212,36 @@ class TrafficCalming(unittest.TestCase):
 
 
 class InformalCrossing(unittest.TestCase):
+    def test_opposite_frontage(self):
+        from orion_calming import opposite_frontage
+
+        audit = GeometryAudit()
+        site = pinch(audit)
+        path = sh.LineString([(20, 30), (50, 30)])
+        home = sh.box(34, 7, 43, 10)
+
+        def supports(paths, buildings, barriers=(), road=site.surface, reverse=False):
+            return opposite_frontage(
+                pinch(audit, reverse=reverse),
+                road,
+                sh.STRtree(paths),
+                sh.STRtree(buildings),
+                sh.STRtree(barriers),
+                reach=10,
+            )
+
+        self.assertTrue(supports([path], [home]))
+        self.assertTrue(supports([path], [home], reverse=True))
+        self.assertFalse(supports([path], []))
+        self.assertFalse(supports([path], [sh.box(34, 27, 43, 28)]))
+        self.assertFalse(supports([path], [sh.box(34, 3, 43, 7)]))
+        self.assertFalse(
+            supports([path], [home], [sh.LineString([(32, 26), (44, 26)])])
+        )
+        self.assertFalse(
+            supports([path], [home], road=site.surface | sh.box(32, 12, 44, 14))
+        )
+
     def test_access(self):
         from orion_calming import opening
 
