@@ -232,11 +232,11 @@ def boarding_edge(p, kerb, axis, walks, paths, roads):
     return None
 
 
-def edge_positions(edge, axis, kind, offsets):
+def edge_positions(edge, axis, kind, offsets, size=None):
     """Keep the entire front edge close to the path, with no solid overhang."""
     (x, z), surface = edge
     a, b = axis
-    w, d = SIZES[kind]
+    w, d = size or SIZES[kind]
     for u in offsets:
         for gap in (0.04, 0.12, 0.24):
             back = d / 2 + gap
@@ -247,6 +247,62 @@ def edge_positions(edge, axis, kind, offsets):
                 for t in (u - w / 2, u, u + w / 2)
             ) and not surface.intersects(rectangle(p, axis, w, d)):
                 yield p
+
+
+def terrain_levels(ground, points):
+    """Sample the rendered triangles of a cell-centred metre grid."""
+    xs, zs = points.T
+    x, z = xs.astype(int), zs.astype(int)
+    u, v = xs - x, zs - z
+
+    def corner(i, j):
+        return (
+            ground[j, i] + ground[j - 1, i] + ground[j, i - 1] + ground[j - 1, i - 1]
+        ) * 0.25
+
+    return (
+        (1 - np.maximum(u, v)) * corner(x, z)
+        + np.minimum(u, v) * corner(x + 1, z + 1)
+        + np.maximum(u - v, 0) * corner(x + 1, z)
+        + np.maximum(v - u, 0) * corner(x, z + 1)
+    )
+
+
+def stand_frontages(flag, paths, roads):
+    """Face the pedestrian route on either edge, independently of bay angle."""
+    if paths is None or paths.is_empty:
+        return
+    anchor = sh.Point(flag)
+    options = []
+    for line in sh.get_parts(paths.boundary.intersection(anchor.buffer(6))):
+        if line.geom_type != "LineString":
+            continue
+        coords = list(line.simplify(0.04).coords)
+        for start, end in zip(coords, coords[1:]):
+            segment = sh.LineString([start, end])
+            if segment.length < 1:
+                continue
+            a, b = (np.array(end) - start) / segment.length
+            x, z = nearest_points(anchor, segment)[1].coords[0]
+            if not paths.contains(
+                sh.Point(
+                    (start[0] + end[0]) / 2 - b * 0.1, (start[1] + end[1]) / 2 + a * 0.1
+                )
+            ):
+                a, b = -a, -b
+            for i in range(-10, 11):
+                u = i * 0.5
+                pos = (x + a * u, z + b * u)
+                link = sh.LineString([flag, pos])
+                if link.length > 6 or not paths.contains(
+                    sh.Point(pos[0] - b * 0.1, pos[1] + a * 0.1)
+                ):
+                    continue
+                if roads is not None and link.intersection(roads).length > 0.02:
+                    continue
+                options.append((link.length, pos, (a, b)))
+    for _, pos, axis in sorted(options):
+        yield (pos, paths), axis
 
 
 def layout(
@@ -289,7 +345,15 @@ def layout(
         )
 
     def fit(
-        kind, points, axis, source, area=None, size=None, mapped=False, reference=None
+        kind,
+        points,
+        axis,
+        source,
+        area=None,
+        size=None,
+        mapped=False,
+        reference=None,
+        on_mesh=False,
     ):
         w, d = size or SIZES[kind]
         for i, p in enumerate(points):
@@ -299,8 +363,12 @@ def layout(
             if not available(poly) or any(poly.distance(g) < 0.22 for g in objects):
                 continue
             samples = sh.get_coordinates(sh.segmentize(poly, 0.5))
-            x, z = np.rint(np.vstack([samples, p])).astype(int).T
-            levels = ground[z, x]
+            probes = np.vstack([samples, p])
+            if on_mesh:
+                levels = terrain_levels(ground, probes)
+            else:
+                x, z = np.rint(probes).astype(int).T
+                levels = ground[z, x]
             if not np.isfinite(levels).all() or np.ptp(levels) > 0.16 + 0.105 * max(
                 w, d
             ):
@@ -324,6 +392,7 @@ def layout(
             continue
         axis = (1.0, 0.0)
         edge = None
+        station = kind == "stop" and any(site.covers(p) for site in stations)
         route = roads if kind == "stop" else paths
         if route is not None and not route.is_empty:
             q = nearest_points(p, route.boundary)[1]
@@ -331,11 +400,7 @@ def layout(
             if 0 < dist < 12:
                 sign = -1 if route.contains(p) else 1
                 axis = (sign * (q.y - p.y) / dist, sign * (p.x - q.x) / dist)
-                if (
-                    kind == "stop"
-                    and walks is not None
-                    and not any(station.covers(p) for station in stations)
-                ):
+                if kind == "stop" and walks is not None and not station:
                     edge = boarding_edge(p, q, axis, walks, paths, roads)
         owner = next(
             (
@@ -355,19 +420,36 @@ def layout(
                 ):
                     yield pos
 
+        shifts = (0, 0.5, -0.5, 1, -1, 1.8, -1.8, 2.6, -2.6, 3.4, -3.4)
         candidates = (
-            positions()
-            if edge is None
-            else edge_positions(
-                edge, axis, kind, (0, 0.5, -0.5, 1, -1, 1.8, -1.8, 2.6, -2.6, 3.4, -3.4)
-            )
+            positions() if edge is None else edge_positions(edge, axis, kind, shifts)
         )
         row = fit(kind, candidates, axis, source, owner, mapped=True, reference=p)
+        # A second mapped path can occupy the entire strip behind a raised walk.
+        if row is None and edge is not None and edge[1] is walks and paths is not None:
+            outer = boarding_edge(p, q, axis, None, paths, roads)
+            if outer and sh.Point(outer[0]).distance(q) > sh.Point(edge[0]).distance(q):
+                row = fit(
+                    kind,
+                    edge_positions(
+                        outer,
+                        axis,
+                        kind,
+                        shifts,
+                    ),
+                    axis,
+                    source,
+                    owner,
+                    mapped=True,
+                    reference=p,
+                )
+                if row:
+                    edge = outer
         if row is None:
             note(source, p.coords[0], "Check obstructed or steep " + kind + ".")
             continue
         if kind == "stop":
-            stops.append((source, row, axis, tags, edge))
+            stops.append((source, row, axis, tags, station, edge))
     audit.metrics["stops_at_walk"] = sum(edge is not None for *_, edge in stops)
 
     def finish_part(part, material, source, origin):
@@ -385,11 +467,12 @@ def layout(
                 )
 
     occupied = sh.Polygon()
-    for source, row, axis, tags, edge in stops:
+    for source, row, axis, tags, station, edge in stops:
         group = [row.shape]
         for tag, model in (("shelter", "shelter"), ("bench", "bench")):
             if any(
                 r.kind == model
+                and (not station or r.origin != "inferred")
                 and hypot(r.centre[0] - row.centre[0], r.centre[1] - row.centre[1]) < 4
                 for r in rows
             ):
@@ -412,6 +495,28 @@ def layout(
                 )
                 candidates = edge_positions(edge, axis, model, along)
             fixture = fit(model, candidates, axis, source)
+            if not fixture and edge is not None and model == "bench":
+                along = (delta + s * i / 10 for i in range(14, 51) for s in (1, -1))
+                fixture = fit(
+                    model,
+                    edge_positions(edge, axis, model, along),
+                    axis,
+                    source,
+                    on_mesh=True,
+                )
+            if not fixture and station:
+                fronts = list(stand_frontages(row.centre, paths, roads))
+                sizes = [SIZES[model]]
+                if model == "shelter":
+                    sizes.append((3, 0.85))
+                for size in sizes:
+                    for frontage, direction in fronts:
+                        points = edge_positions(frontage, direction, model, (0,), size)
+                        fixture = fit(model, points, direction, source, size=size)
+                        if fixture:
+                            break
+                    if fixture:
+                        break
             if fixture:
                 group.append(fixture.shape)
             else:

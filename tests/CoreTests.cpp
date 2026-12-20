@@ -1718,3 +1718,13 @@ TEST(AmenityPlacement, Records)
         EXPECT_FALSE(item.barriers(ground).empty());
     }
 }
+
+/// @brief Constrain a shallow shelter to its declared footprint.
+/// @details Side rails and roof must clear the path along with the barrier model.
+TEST(AmenityPlacement, CompactShelter)
+{
+    Facility shelter { "shelter", { 10, 10 }, { 1, 0 }, { 3, .85f }, "inferred", "node/1" };
+    Mesh mesh = shelter.mesh([](glm::vec2) { return 0.f; });
+    ASSERT_FALSE(mesh->empty());
+    EXPECT_TRUE(std::ranges::all_of(*mesh, [](const Vertex& v) { return std::abs(v.position.z - 10) <= .426f; }));
+}

@@ -2958,6 +2958,61 @@ class AmenityPlacement(unittest.TestCase):
         self.assertFalse(rows)
         self.assertTrue(audit.findings)
 
+    def test_adjacent_path_and_constrained_station(self):
+        from orion_environment import layout
+
+        road = sh.box(2, 20, 90, 28)
+        walk = sh.box(2, 18, 42, 20)
+        path = sh.union_all([sh.box(2, 16, 90, 17.9), sh.box(45, 16, 80, 19.3)])
+        stop = {"highway": "bus_stop"}
+        items = [
+            ("node/1", sh.Point(20, 16), stop),
+            ("way/1", sh.box(45, 10, 80, 30), {"amenity": "bus_station"}),
+            ("node/2", sh.Point(60, 19.6), dict(stop, shelter="yes")),
+        ]
+        for depth in (0.95, 0.2):
+            wall = sh.box(45, 1, 80, 16 - depth)
+            audit = GeometryAudit()
+            rows = layout(
+                items,
+                [road, walk, path, wall],
+                np.zeros((100, 100)),
+                audit,
+                road,
+                path,
+                walks=walk,
+            )
+            flags = [r for r in rows if r.kind == "stop"]
+            self.assertEqual(len(flags), 2)
+            self.assertLess(flags[0].centre[1], 16)
+            self.assertEqual(flags[1].centre, (60, 19.6))
+            shelters = [r for r in rows if r.kind == "shelter"]
+            self.assertEqual(len(shelters), int(depth > 0.9))
+            if shelters:
+                self.assertLess(shelters[0].shape.distance(path), 0.30)
+                self.assertFalse(shelters[0].shape.intersects(wall))
+            else:
+                self.assertTrue(any("shelter" in str(f) for f in audit.findings))
+
+    def test_bench_support(self):
+        from orion_environment import layout, terrain_levels
+
+        # A linear slope through cell centres is exact on either triangle.
+        z, x = np.indices((100, 100))
+        ground = 0.2 * (x + 0.5) + 0.3 * (z + 0.5)
+        probes = np.array([[15.25, 16.75], [15.75, 16.25]])
+        np.testing.assert_allclose(terrain_levels(ground, probes), probes @ [0.2, 0.3])
+
+        road = sh.box(2, 20, 90, 28)
+        walk = sh.box(2, 18, 90, 20)
+        stop = ("node/1", sh.Point(50, 17.75), {"highway": "bus_stop", "bench": "yes"})
+        for slope in (0.1, 0.5):
+            rows = layout(
+                [stop], [road, walk], slope * x, GeometryAudit(), road, walks=walk
+            )
+            self.assertEqual(sum(r.kind == "stop" for r in rows), 1)
+            self.assertEqual(sum(r.kind == "bench" for r in rows), int(slope < 0.2))
+
     def test_stop_evidence(self):
         records, _ = layout(
             [

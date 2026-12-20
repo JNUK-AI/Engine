@@ -190,14 +190,15 @@ Mesh Facility::mesh(const SiteHeight& ground) const
                 bar(iron, point(x, 2.44f, .05f * s), point(x, 2.44f, .07f * s), .036f);
         }
     } else if (kind == "shelter") {
-        for (float x : { -1.42f, 1.42f })
-            for (float z : { -.66f, .66f })
+        float postX = w - .08f, postZ = d - .065f;
+        for (float x : { -postX, postX })
+            for (float z : { -postZ, postZ })
                 post(iron, x, z, 2.35f);
-        slab(iron, 0, 0, 2.31f, 3, 1.45f, .13f);
+        slab(iron, 0, 0, 2.31f, size.x, size.y, .13f);
         for (float h : { .24f, 1.11f, 2.19f }) {
-            slab(steel, 0, -.65f, h, 2.85f, .06f, .07f);
+            slab(steel, 0, .075f - d, h, size.x - .15f, .06f, .07f);
             for (float s : { -1.f, 1.f })
-                slab(steel, 1.42f * s, 0, h, .06f, 1.32f, .07f);
+                slab(steel, postX * s, 0, h, .06f, 2 * postZ, .07f);
         }
     } else if (kind == "swing") {
         for (float s : { -1.f, 1.f }) {
