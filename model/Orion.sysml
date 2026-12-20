@@ -690,6 +690,8 @@ package OrionDesign {
                elevations from centreline profiles while preserving constant
                grades, protected cells and terrain beyond the three metre margin.
                Blend intersecting roads independently of input order.
+               Limit edge rise on coarser road triangles without moving protected
+               vertices or modifying disconnected terrain.
                Resolve lane widths and boundaries from project profiles
                and mapped dimensions. Fit crossfall independently from
                longitudinal slopes and smooth abrupt grade changes while
@@ -934,7 +936,8 @@ package OrionDesign {
     verification def TerrainImport {
         subject sut : Orion;
         doc /* Check synthetic cropped tiles, registration, gaps, slope,
-               lane sections, crossfall, curvature, isolated height errors, exclusions and junctions. */
+               lane sections, crossfall, curvature, isolated height errors, exclusions,
+               junctions and fixed coarse-grid edges. */
         objective { verify terrainImport; }
     }
     verification def SourceChecks {

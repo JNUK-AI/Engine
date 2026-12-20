@@ -248,6 +248,8 @@ R53 indexes large obstacle polygons in overlapping 80 m squares. Check runs in h
 
 ### Terrain paging
 
+For road surfaces sampled at mesh vertices, R32 provides `grade_vertices` in [orion_geography.py](tools/orion_geography.py). Supply elevations in metres, a mask of occupied cells, protected vertices, grid spacing in metres and a rise/run limit. The solver bounds each selected cell’s horizontal and vertical edges and leaves the input unchanged if the fixed elevations prevent convergence.
+
 [Terrain](include/orion/Terrain.h) maps a read-only, north-first grid of three-byte vertices. Each stores a little-endian signed centimetre height and a cover byte. The caller supplies the signed origin, metric extent and vertex spacing. Height follows the northwest–southeast triangle diagonal. Cover uses the nearest vertex. For stitched tiles, fanHeight interpolates a subdivided edge and its opposite vertex, returning no override outside that fan. Distance to a tile rectangle selects the sample spacing or eviction. Projects own the band radii, geometry and scene lifetime.
 
 ### Transmission scenery

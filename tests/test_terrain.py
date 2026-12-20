@@ -21,6 +21,26 @@ from orion_geography import grade_roads, mosaic
 
 
 class TerrainTests(unittest.TestCase):
+
+    def test_vertex_grade(self):
+        from orion_geography import grade_vertices
+
+        heights = np.array([[0.0, 3.0, 0.0, 8.0], [0.0, 0.2, 0.4, 7.0]])
+        mask = np.array([[True, True, False]])
+        fixed = np.zeros_like(heights, dtype=bool)
+        fixed[:, 0] = True
+        grade_vertices(heights, mask, fixed, 5.0, 0.15)
+        self.assertLessEqual(abs(np.diff(heights[:, :3], axis=1)).max(), 0.75)
+        self.assertLessEqual(abs(np.diff(heights[:, :3], axis=0)).max(), 0.75)
+        np.testing.assert_array_equal(heights[:, [0, 3]], [[0.0, 8.0], [0.0, 7.0]])
+        before = heights.copy()
+        grade_vertices(heights, mask, fixed, 5.0, 0.15)
+        np.testing.assert_array_equal(before, heights)
+        fixed[:] = True
+        heights[0, 1] = 8.0
+        with self.assertRaises(ValueError):
+            grade_vertices(heights, mask, fixed, 5.0, 0.15)
+
     def test_lane_sections(self):
         from orion_roads import RoadProfile, resolve_section
 

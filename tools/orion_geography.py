@@ -264,11 +264,57 @@ def steady_slope(original, x, z):
     return steady
 
 
+def grade_vertices(heights, cells, fixed, spacing, limit):
+    """Constrain the axial edges of selected road cells in a metric vertex grid.
+
+    The cells mask is one smaller in each axis than the elevation grid. Keep
+    protected heights and reject an infeasible proposal before writing back.
+    """
+    if (
+        heights.ndim != 2
+        or heights.dtype.kind != "f"
+        or cells.shape != tuple(n - 1 for n in heights.shape)
+        or fixed.shape != heights.shape
+        or fixed.dtype != bool
+        or cells.dtype != bool
+        or not (spacing > 0 and limit > 0 and np.isfinite(spacing * limit))
+    ):
+        raise ValueError("Invalid road vertex grid")
+    cols = heights.shape[1]
+    z, x = np.nonzero(cells)
+    base = z * cols + x
+    horizontal = np.union1d(base, base + cols)
+    vertical = np.union1d(base, base + 1)
+    starts = np.r_[horizontal, vertical]
+    ends = np.r_[horizontal + 1, vertical + cols]
+    ids, edges = np.unique(np.column_stack((starts, ends)), return_inverse=True)
+    edges = edges.reshape(-1, 2)
+    values = heights.flat[ids].astype(float)
+    locked = fixed.flat[ids]
+    bounds = np.full(len(edges), spacing * limit)
+    project_edges(
+        values,
+        edges,
+        np.where(locked, values, -np.inf),
+        np.where(locked, values, np.inf),
+        bounds,
+        1200,
+    )
+    if (
+        not np.isfinite(values).all()
+        or (abs(np.diff(values[edges], axis=1)[:, 0]) > bounds).any()
+    ):
+        raise ValueError("Incompatible fixed heights on road grid")
+    heights.flat[ids] = values
+
+
 def project_edges(values, edges, lower, upper, bounds, iterations):
     """Share each excess rise between free samples, averaging competing corrections."""
-    signs = np.array([1, 1, -1, -1])
-    # Allow for centimetre rounding at both ends of the edge.
-    thresholds = 4 * np.maximum(0, bounds - 0.008)
+    # Direct vertex pairs use a difference. Metre-centre stencils use
+    # the difference between two four-sample corner averages.
+    direct = edges.shape[1] == 2
+    signs = np.array([1, -1] if direct else [1, 1, -1, -1])
+    thresholds = (1 if direct else 4) * np.maximum(0, bounds - 0.008)
     for _ in range(iterations):
         diff = values[edges] @ signs
         excess = abs(diff) - thresholds
