@@ -14,7 +14,9 @@ namespace Orion {
 /// @brief Retain the surface road over pedestrian passages.
 /// @details X records replace metre cells. F and T are open and covered
 /// walking surfaces, G restores uncut terrain, C is the soffit and W, R
-/// and L are retaining walls, risers and lintels. All coordinates are metres.
+/// and L are retaining walls, risers and lintels. P marks a paved continuation.
+/// B parapets and H handrails store two base points and the first post top.
+/// All coordinates are metres.
 class Underpass {
 public:
     /// @brief One surveyed or reconstructed triangle.
@@ -43,11 +45,13 @@ public:
                 continue;
             }
             Face f { kind, { }, { }, { } };
-            if (std::string_view("FTGCWRL").find(kind) == std::string_view::npos)
+            if (std::string_view("FTGCWRLPBH").find(kind) == std::string_view::npos)
                 throw std::runtime_error("Unknown pedestrian face");
             for (glm::vec3* v : { &f.a, &f.b, &f.c })
                 if (!(in >> v->x >> v->y >> v->z) || !std::isfinite(v->x + v->y + v->z))
                     throw std::runtime_error("Invalid pedestrian vertex");
+            if ((kind == 'B' || kind == 'H') && (f.a.x != f.c.x || f.a.z != f.c.z || f.c.y <= f.a.y || glm::distance(f.a, f.b) > 160))
+                throw std::runtime_error("Invalid pedestrian railing");
             if (kind == 'F' || kind == 'T') {
                 glm::vec3 lo = glm::floor(glm::min(f.a, glm::min(f.b, f.c)));
                 glm::vec3 hi = glm::floor(glm::max(f.a, glm::max(f.b, f.c)));

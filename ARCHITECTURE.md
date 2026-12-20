@@ -184,6 +184,10 @@ The project supplies crossing dimensions and stud spacing. Check carriageway con
 
 [Underpass](include/orion/Underpass.h) indexes walking triangles by metre cell. Only open approaches replace terrain. The covered section keeps the original upper support for traffic and provides a lower support for walkers entering from the landings. The same triangle records supply the renderer and collision queries. Synthetic tests in `PedestrianSubways` check surface conservation, roof clearance and rejection cases.
 
+The final access surface interpolates to every terrain edge and diagonal crossing at the path join. A stair flight reserves up to a metre for the transition while preserving its minimum tread depth. The fitter clips adjoining path paint (P) to the original terrain triangles and removes duplicate raster fragments along the old alignment.
+
+Upper guards (B) follow both portal tops and exposed retaining edges above the project drop threshold. Handrails (H) follow both sides of each flight with a 60 mm inset to keep them visible against the walls. Both records encode the two base points and the top of the first post. The project supplies heights and renders the rails with collision spans at the appropriate level. Tests check the continuity of both portal guards, clear access corridors and flush joins on sloping ground.
+
 ### Parcel boundaries
 
 [orion_boundaries](tools/orion_boundaries.py) uses local metre coordinates, with columns east and rows south. Pass polygons and a crop to `network`. It clips original rings, retains holes, splits intersections and merges shared linework on a millimetre grid. The result contains candidate edges. A parcel alone never creates an obstacle.

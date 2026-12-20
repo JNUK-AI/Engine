@@ -26,6 +26,9 @@ class Profile:
     rise: float
     going: float
     grade: float
+    parapet: float
+    handrail: float
+    drop: float
 
 
 def elevation(grid, p):
@@ -103,7 +106,7 @@ def approach(point, inward, access, blocked, grid, floor, profile):
     raise ValueError("No clear route from landing to surface")
 
 
-def fit(line, ends, grid, blocked, profile):
+def fit(line, ends, grid, blocked, profile, paths=()):
     """Return a cut mask and local faces. Never change the upper road heights."""
     if (
         len(line.coords) != 2
@@ -133,6 +136,8 @@ def fit(line, ends, grid, blocked, profile):
     floor = ceiling - profile.clearance
     faces = []
     openings = []
+    links = []
+    alignments = []
     grades = []
     steps = []
 
@@ -162,6 +167,10 @@ def fit(line, ends, grid, blocked, profile):
         face(kind, (x, l, z), (u, r, v), (x, h, z))
         face(kind, (x, h, z), (u, r, v), (u, k, v))
 
+    def rail(kind, p, q, a, b, height):
+        # One triangle encodes both feet and the top of the first post.
+        face(kind, (p[0], a, p[1]), (q[0], b, q[1]), (p[0], a + height, p[1]))
+
     def rim(poly, level, gaps):
         # Follow the edges of the opening, leaving all connecting sections clear.
         for edge in sh.get_parts(poly.boundary - gaps):
@@ -169,13 +178,14 @@ def fit(line, ends, grid, blocked, profile):
                 continue
             coords = list(knots(edge))
             for p, q in zip(coords, coords[1:]):
-                wall(
-                    "W",
-                    p,
-                    q,
-                    (level(p), level(q)),
-                    (elevation(grid, p), elevation(grid, q)),
-                )
+                retaining(p, q, level)
+
+    def retaining(p, q, level):
+        a, b = elevation(grid, p), elevation(grid, q)
+        low = level(p), level(q)
+        if max(a - low[0], b - low[1]) >= profile.drop:
+            rail("B", p, q, a, b, profile.parapet)
+        wall("W", p, q, low, (a, b))
 
     fill("T", roof, lambda p: floor)
     fill("C", roof, lambda p: ceiling)
@@ -197,6 +207,20 @@ def fit(line, ends, grid, blocked, profile):
             start, end, width, height, count = approach(
                 point, inward, arm, blocked, grid, floor, profile
             )
+            # Continue the fitted width across the unexcavated strip to
+            # the mapped path. Clip its paint against each terrain triangle.
+            mapped = np.array(arm.line.coords[1])
+            alignments.append(sh.LineString([point, mapped]).buffer(arm.width / 2))
+            # Bridge a lateral shift as well as a shortened access.
+            links.append(
+                sh.LineString([end - width, end + width])
+                .union(sh.Point(mapped).buffer(arm.width / 2))
+                .convex_hull
+            )
+            if len(arm.line.coords) > 2:
+                links.append(
+                    sh.LineString(list(arm.line.coords)[1:]).buffer(arm.width / 2)
+                )
             entry = sh.LineString([start - width, start + width])
             gaps.append(entry)
             landing = landing.union(entry).convex_hull
@@ -209,6 +233,7 @@ def fit(line, ends, grid, blocked, profile):
         # Concrete lintel closes the exposed terrain section over the passage.
         lintel = list(knots(gaps[0]))
         for p, q in zip(lintel, lintel[1:]):
+            rail("B", p, q, elevation(grid, p), elevation(grid, q), profile.parapet)
             wall(
                 "L", p, q, (ceiling, ceiling), (elevation(grid, p), elevation(grid, q))
             )
@@ -223,9 +248,25 @@ def fit(line, ends, grid, blocked, profile):
                 steps.append(count)
             else:
                 grades.append(abs(height - floor) / np.linalg.norm(end - start))
+            length = np.linalg.norm(end - start)
+            direction = (end - start) / length
+            # Reserve a flush apron. Retain the minimum going on short flights.
+            apron = min(1.0, length - count * profile.going) if stairs else 0.0
+            run = length - apron
+            flight = start + run * direction
+            inset = width * (1 - 0.06 / np.linalg.norm(width))
+            for sign in (-1, 1):
+                rail(
+                    "H",
+                    start + sign * inset,
+                    flight + sign * inset,
+                    floor,
+                    height,
+                    profile.handrail,
+                )
             for i in range(count):
-                p = start + (end - start) * i / count
-                q = start + (end - start) * (i + 1) / count
+                p = start + direction * (run * i / count)
+                q = start + direction * (run * (i + 1) / count)
                 low = floor + (height - floor) * i / count
                 high = floor + (height - floor) * (i + 1) / count
                 if stairs:
@@ -233,40 +274,76 @@ def fit(line, ends, grid, blocked, profile):
                     low = high
 
                 def level(v):
-                    return low + (high - low) * ((v - p) @ (q - p)) / (
-                        (q - p) @ (q - p)
+                    return low + (high - low) * ((v - p) @ direction) / np.linalg.norm(
+                        q - p
                     )
 
-                part = rectangle(p, q, width)
-                fill("F", part, level)
-                rim(
-                    part,
-                    level,
-                    sh.union_all(
-                        [sh.LineString([v - width, v + width]) for v in (p, q)]
-                    ).buffer(0.001),
-                )
-            lip = list(knots(sh.LineString([end - width, end + width])))
-            for p, q in zip(lip, lip[1:]):
-                wall(
-                    "R",
-                    p,
-                    q,
-                    (height, height),
-                    (elevation(grid, p), elevation(grid, q)),
-                )
+                if i + 1 < count:
+                    part = rectangle(p, q, width)
+                    fill("F", part, level)
+                    rim(
+                        part,
+                        level,
+                        sh.union_all(
+                            [sh.LineString([v - width, v + width]) for v in (p, q)]
+                        ).buffer(0.001),
+                    )
+                    continue
+                # Fit each point on the far edge to the original triangulation.
+                # Keep crossfall local to the final metre of a ramp.
+                seam = q - direction * min(1.0, length * 0.5) if not stairs else p
+                if not stairs:
+                    fill("F", rectangle(p, seam, width), level)
+                lip = list(knots(sh.LineString([end - width, end + width])))
+                join = sh.Polygon([seam - width, *lip, seam + width])
+
+                def transition(v):
+                    if (end - v) @ direction < 1.0e-6:
+                        return elevation(grid, v)
+                    return level(v)
+
+                fill("F", join, transition)
+                for sign in (-1, 1):
+                    offset = sign * width
+                    outer = level(seam)
+                    slope = (elevation(grid, end + offset) - outer) / np.linalg.norm(
+                        end - seam
+                    )
+
+                    def edge_level(v):
+                        d = (v - seam) @ direction
+                        return level(v) if d < 0 else outer + slope * d
+
+                    edge = sh.LineString(
+                        [p + offset, end + offset]
+                        if stairs
+                        else [p + offset, seam + offset, end + offset]
+                    )
+                    coords = list(knots(edge))
+                    for u, v in zip(coords, coords[1:]):
+                        retaining(u, v, edge_level)
     # Cut only open-air access. Restore the remainder of each metre triangle
     # on its original plane, preserving the entire carriageway above the tube.
     cut = sh.union_all(openings, grid_size=0.00001)
+    # Replace stale rasterised fragments of the original approaches. Repaint
+    # independent map ways only inside affected cells, including branches.
+    affected = sh.union_all([cut, *alignments], grid_size=0.00001)
+    nearby = affected.buffer(2)
+    links.extend(r.buffer(w / 2) for r, w in paths if r.intersects(nearby))
+    paint = (sh.union_all(links).intersection(nearby) - blocked).buffer(0)
     cells = set()
-    for poly in sh.get_parts(cut):
+    for poly in sh.get_parts(affected):
         x0, z0, x1, z1 = poly.bounds
         for x in range(math.floor(x0), math.ceil(x1)):
             for z in range(math.floor(z0), math.ceil(z1)):
-                if (x, z) in cells or not cut.intersects(sh.box(x, z, x + 1, z + 1)):
+                if (x, z) in cells or not poly.intersects(sh.box(x, z, x + 1, z + 1)):
                     continue
                 cells.add((x, z))
                 for corner in [(x + 1, z), (x, z + 1)]:
                     tri = sh.Polygon([(x, z), corner, (x + 1, z + 1)])
-                    fill("G", tri - cut, lambda p: elevation(grid, p))
+                    rem = (tri - cut).buffer(0)
+                    if rem.is_empty:
+                        continue
+                    fill("G", rem - paint, lambda p: elevation(grid, p))
+                    fill("P", rem & paint, lambda p: elevation(grid, p))
     return sorted(cells), faces, grades, steps

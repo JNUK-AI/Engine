@@ -43,7 +43,7 @@ class PedestrianSubways(unittest.TestCase):
     def setUp(self):
         from orion_subways import Access, Profile
 
-        self.profile = Profile(2.6, 2.3, 0.22, 0.16, 0.28, 1 / 12)
+        self.profile = Profile(2.6, 2.3, 0.22, 0.16, 0.28, 1 / 12, 1.15, 0.90, 0.45)
         self.line = sh.LineString([(40, 30), (40, 46)])
         self.grid = np.full((80, 80), 12.0)
         self.ends = [
@@ -62,15 +62,53 @@ class PedestrianSubways(unittest.TestCase):
         self.assertEqual(len(grades), 2)
         self.assertTrue(all(z < 34 or z >= 42 for x, z in cells))
         self.assertTrue(np.all(self.grid == 12))
-        self.assertEqual(set(k for k, _ in faces), set("GFTCWLR"))
+        self.assertEqual(set(k for k, _ in faces), set("GFTCWLRBHP"))
         for kind, tri in faces:
             if kind in ("T", "C"):
                 np.testing.assert_allclose(tri[:, 1], 9.48 if kind == "T" else 11.78)
         # Every removed metre is covered by a replacement or an access face.
         area = sum(
-            sh.Polygon(tri[:, [0, 2]]).area for kind, tri in faces if kind in ("F", "G")
+            sh.Polygon(tri[:, [0, 2]]).area
+            for kind, tri in faces
+            if kind in ("F", "G", "P")
         )
         self.assertAlmostEqual(area, len(cells), places=3)
+
+    def test_flush_crossfall_and_protected_edges(self):
+        from orion_subways import fit, elevation
+
+        self.grid += np.arange(80)[:, None] * 0.05
+        branch = sh.LineString([(20, 30), (16, 30)])
+        _, faces, _, steps = fit(
+            self.line, self.ends, self.grid, sh.Polygon(), self.profile, [(branch, 1.6)]
+        )
+        # Every vertical face is a genuine riser. No extra strip at the lip.
+        self.assertEqual(sum(k == "R" for k, t in faces), 2 * sum(steps))
+        lips = [v for k, t in faces if k == "F" for v in t if v[0] in (20, 72)]
+        self.assertGreaterEqual(len(lips), 8)
+        for x, y, z in lips:
+            self.assertAlmostEqual(y, elevation(self.grid, np.array([x, z])), places=3)
+        self.assertTrue(
+            any(
+                k == "P" and sh.Polygon(t[:, [0, 2]]).covers(sh.Point(19.5, 30))
+                for k, t in faces
+            )
+        )
+        self.assertEqual(sum(k == "H" for k, t in faces), 8)
+        guards = sh.union_all(
+            [sh.LineString(t[:2, [0, 2]]) for k, t in faces if k == "B"]
+        )
+        for z in (32.5, 43.5):
+            self.assertTrue(guards.covers(sh.LineString([(38.7, z), (41.3, z)])))
+        for z in (30, 46):
+            self.assertFalse(guards.intersects(sh.LineString([(19, z), (73, z)])))
+        for k, (a, b, c) in faces:
+            if k in ("B", "H"):
+                self.assertAlmostEqual(
+                    c[1] - a[1],
+                    self.profile.parapet if k == "B" else self.profile.handrail,
+                    places=3,
+                )
 
     def test_refuse_obstructed_or_missing_portal(self):
         from orion_subways import fit
