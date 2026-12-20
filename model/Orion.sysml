@@ -519,7 +519,7 @@ package OrionDesign {
     }
     requirement <R55> informalCrossing {
         subject system : Orion;
-        doc /* Select a flush crossing inside a narrowing with explicit access or bilateral walking evidence. Suppress conflicting and obstructed sites. Check protective bollards against the supplied kerb distance at all four corners. */
+        doc /* Model dropped kerbs with a flush edge, a sloping approach and lateral tapers. Select a crossing inside a narrowing with explicit access or bilateral walking evidence. Suppress conflicting and obstructed sites. Check protective bollards against the supplied kerb distance at all four corners. */
     }
     requirement <R56> calmingValidation {
         subject system : Orion;
@@ -800,7 +800,7 @@ package OrionDesign {
     }
     verification def InformalCrossing {
         subject sut : Orion;
-        doc /* Check pedestrian links, contextual support, absent and prohibited access. */
+        doc /* Check ramp and warning strip geometry, pedestrian links, contextual support, absent and prohibited access. */
         objective { verify informalCrossing; }
     }
     verification def CalmingValidation {

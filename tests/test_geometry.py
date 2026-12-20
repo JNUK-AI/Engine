@@ -654,6 +654,47 @@ class TrafficCalming(unittest.TestCase):
 
 
 class InformalCrossing(unittest.TestCase):
+    def test_dropped_kerbs(self):
+        from orion_calming import dropped_kerbs, opening
+
+        audit = GeometryAudit()
+        site = pinch(audit)
+        paving = sh.box(30, 15, 46, 25) - site.surface
+        empty = sh.GeometryCollection()
+        access = opening(
+            site, site.surface, paving, [], True, False, empty, audit, width=2
+        )
+        self.assertIsNotNone(access)
+
+        def fit(candidate, pavement=paving, paint=empty):
+            return dropped_kerbs(
+                site,
+                candidate,
+                pavement,
+                paint,
+                audit,
+                run=1.5,
+                warning=0.6,
+                margin=0.1,
+            )
+
+        self.assertFalse(fit(None))
+        drops = fit(access)
+        self.assertEqual(len(drops), 2)
+        for drop in drops:
+            self.assertAlmostEqual(drop.warning.area, 1.2)
+            self.assertAlmostEqual(sh.union_all(drop.panels).area, 5 * 1.5)
+            self.assertAlmostEqual(sum(p.area for p in drop.panels), 5 * 1.5)
+            a, b, c = drop.frame
+            self.assertAlmostEqual(np.linalg.norm(c - (a + b) / 2), 1.5)
+            self.assertAlmostEqual(site.surface.distance(sh.Point(a)), 0)
+        access.tactile = False
+        self.assertTrue(all(d.warning.is_empty for d in fit(access)))
+        with self.assertRaises(ValueError):
+            fit(access, empty)
+        with self.assertRaises(ValueError):
+            fit(access, paint=access.corridor)
+
     def test_opposite_frontage(self):
         from orion_calming import opposite_frontage
 

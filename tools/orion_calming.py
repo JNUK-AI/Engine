@@ -26,7 +26,7 @@ class Narrowing:
 
 @dataclass
 class Opening:
-    """Unpainted transverse passage and its two flush landings."""
+    """Unpainted transverse passage and its two landing footprints."""
 
     centre: np.ndarray
     along: np.ndarray
@@ -34,6 +34,65 @@ class Opening:
     corridor: sh.Polygon
     landings: sh.Geometry
     width: float
+    tactile: bool = True
+
+
+@dataclass
+class Drop:
+    """Lip endpoints, rear midpoint and planar paving subdivisions."""
+
+    frame: np.ndarray
+    panels: list
+    warning: sh.Geometry
+
+
+def dropped_kerbs(site, access, paving, paint, audit, *, run, warning, margin):
+    """Fit two opposing ramps. Lateral flares rise at the same rate as the centre."""
+    if access is None:
+        return []
+    if not 0 < warning + margin <= run < np.inf or margin < 0 or warning <= 0:
+        raise ValueError("Invalid dropped kerb profile")
+    result = []
+    for side in (-1, 1):
+        n = side * access.across
+        lip = access.centre + n * (site.width / 2)
+        half = access.along * (access.width / 2)
+        a, b = lip - half, lip + half
+        back = run * n
+        # The line from each lip end to its outer rear corner separates
+        # the forward slope from the triangular side taper.
+        u, v = a - run * access.along, b + run * access.along
+        panels = [
+            sh.Polygon([a, b, v + back, u + back]),
+            sh.Polygon([a, u, u + back]),
+            sh.Polygon([b, v, v + back]),
+        ]
+        core = sh.Polygon([a, b, b + back, a + back])
+        if not paving.covers(core.buffer(-0.005)) or paint.intersects(
+            access.corridor.buffer(-0.005)
+        ):
+            audit.record(
+                "error",
+                "calming.finish",
+                lip,
+                "Check ramp support and clear crossing paint",
+            )
+            raise ValueError("Obstructed or unsupported dropped kerb")
+        pad = (
+            sh.Polygon(
+                [
+                    a + margin * n,
+                    b + margin * n,
+                    b + (margin + warning) * n,
+                    a + (margin + warning) * n,
+                ]
+            )
+            if access.tactile
+            else sh.Polygon()
+        )
+        result.append(Drop(np.array([a, b, lip + back]), panels, pad))
+    audit.metrics["dropped_kerbs"] = audit.metrics.get("dropped_kerbs", 0) + len(result)
+    return result
 
 
 def plan(roads, index, priority, audit, *, network=None):
