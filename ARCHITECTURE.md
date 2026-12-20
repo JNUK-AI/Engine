@@ -140,6 +140,12 @@ For junction controls (R45), `approaches` indexes arms at shared vertices, inclu
 
 [Roadside layout](tools/orion_roadside.py) takes project-selected dimensions in metres. Pass a line to `dashes` for complete marks along the curve or to `frame` for the travel and left vectors in the east/south grid. A direction of −1 reverses both vectors. Use `stations` to distribute posts between setbacks. Reserve mapped positions first with `PostIndex.accept`. It checks fixed geometry, junctions and earlier reservations, including those on other roads. Use `rail_panels` to clip a mapped alignment against exclusions before subdividing each straight section. The project decides what belongs on a road and supplies the assets, traffic rules and collision dimensions.
 
+### Traffic calming
+
+[Orion R54–R56](tools/orion_calming.py) take a metric road graph and one mapped narrowing at a time. Use +1 for priority along the source way, −1 against it and zero for unknown. Reversing the source way also reverses the sign. Unknown priority goes to review without invented controls. Require one wider aligned arm at each end, no interior branches and an 8–35 m simple centreline. Ease the half-width with the cubic 3t² − 2t³. Retain the centreline and surveyed elevations.
+
+Supply transverse walking links, context and exclusions independently of the road profile. A transverse link sets the crossing station. Otherwise supported context selects the midpoint. Both need continuous clear paving on each side. Check the reserved posts against the opening, validate approach roles and inspect the final flush surface and paint. Blocked travel, obstructing posts and unusable generated openings fail import. Missing controls or uncertain layout produce geolocated review findings.
+
 ### Pedestrian crossings
 
 [orion_crossings](tools/orion_crossings.py) resolves stand-alone signal controls on a local metre grid. Supply centreline, width and exclusion flag for each road, explicit crossing positions, signal direction signs, pedestrian lines, competing controls and fixed obstacles. A shared signal vertex can represent both approaches. Two compatible stop positions 4–18 m apart on the same uninterrupted line can also define one site. Ambiguous partners stay separate.
@@ -190,6 +196,9 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R42 | [GeometryBuildings](tests/test_geometry.py) — Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
 | R51 | [BoundaryContext](tests/test_geometry.py) — Verify matching plot support and rejection of unsupported edges. |
 | R52 | [BoundaryAccess](tests/test_geometry.py) — Check opening direction, fallback posts and end heights. |
+| R54 | [TrafficCalming](tests/test_geometry.py) — Taper, direction reversal and ambiguous arms. |
+| R55 | [InformalCrossing](tests/test_geometry.py) — Walking evidence and exclusion checks. |
+| R56 | [CalmingValidation](tests/test_geometry.py) — Control roles, clear travel, posts and final finishes. |
 | R53 | [BoundaryValidation](tests/test_geometry.py) — Exercise clearance, invalid profiles, duplicate removal and recovery. |
 | R49 | [CrossingInference](tests/test_geometry.py) — Opposed signals, split alignments, conflicting purposes and walking evidence. |
 | R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection and missing controls. |

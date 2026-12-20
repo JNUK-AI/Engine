@@ -513,6 +513,18 @@ package OrionDesign {
                with blocked routes. */
     }
 
+    requirement <R54> trafficCalming {
+        subject system : Orion;
+        doc /* Fit a continuous single-lane throat between two wider through approaches. Resolve priority against the source direction and keep missing priority unknown. */
+    }
+    requirement <R55> informalCrossing {
+        subject system : Orion;
+        doc /* Select a flush crossing inside a narrowing with explicit access or bilateral walking evidence. Suppress conflicting and obstructed sites. */
+    }
+    requirement <R56> calmingValidation {
+        subject system : Orion;
+        doc /* Verify clear travel, approach control direction, one yielding approach and an unobstructed opening. Report missing controls and reject blocked travel. */
+    }
     requirement <R51> boundaryContext {
         subject system : Orion;
         doc /* Select shared edges between qualifying plots with matching land use and required building support. Keep unshared fronts and excluded sites open. */
@@ -731,6 +743,9 @@ package OrionDesign {
     assert satisfy vehicleImpact by player;
     assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
+    assert satisfy trafficCalming by player;
+    assert satisfy informalCrossing by player;
+    assert satisfy calmingValidation by player;
     assert satisfy boundaryContext by player;
     assert satisfy boundaryAccess by player;
     assert satisfy boundaryValidation by player;
@@ -773,6 +788,21 @@ package OrionDesign {
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
+    }
+    verification def TrafficCalming {
+        subject sut : Orion;
+        doc /* Check tapered widths, reversal, ambiguous joins and short throats. */
+        objective { verify trafficCalming; }
+    }
+    verification def InformalCrossing {
+        subject sut : Orion;
+        doc /* Check pedestrian links, contextual support, absent and prohibited access. */
+        objective { verify informalCrossing; }
+    }
+    verification def CalmingValidation {
+        subject sut : Orion;
+        doc /* Exercise failed travel clearance, missing and reversed controls, and recovery. */
+        objective { verify calmingValidation; }
     }
     verification def BoundaryContext {
         subject sut : Orion;

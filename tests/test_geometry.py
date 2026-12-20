@@ -22,6 +22,136 @@ from orion_validation import GeometryAudit
 from orion_buildings import Building, RouteClearance
 
 
+def pinch(audit, priority=1, reverse=False, extra=(), length=16):
+    from orion_calming import plan
+
+    a, b = (30, 20), (30 + length, 20)
+    roads = [
+        (sh.LineString([(0, 20), a]), 6),
+        (sh.LineString([b, a] if reverse else [a, b]), 3.5),
+        (sh.LineString([(80, 20), b]), 6),
+        *extra,
+    ]
+    return plan(roads, 1, priority, audit)
+
+
+class TrafficCalming(unittest.TestCase):
+    def test_through(self):
+        audit = GeometryAudit()
+        site = pinch(audit)
+        self.assertTrue(site.surface.contains(sh.Point(31, 22.4)))
+        self.assertFalse(site.surface.contains(sh.Point(38, 22)))
+        self.assertTrue(site.surface.contains(sh.Point(38, 21.7)))
+        self.assertEqual(site.yielding().at(0)[0].tolist(), [46, 20])
+        self.assertEqual(pinch(audit, -1, True).yielding().at(0)[0].tolist(), [46, 20])
+        self.assertIsNone(pinch(audit, 0).yielding())
+        self.assertIsNone(pinch(audit, length=3))
+        self.assertIsNone(
+            pinch(audit, extra=[(sh.LineString([(30, 20), (30, 40)]), 5)])
+        )
+        self.assertTrue(all(f["status"] == "review" for f in audit.findings))
+
+
+class InformalCrossing(unittest.TestCase):
+    def test_access(self):
+        from orion_calming import opening
+
+        audit = GeometryAudit()
+        site = pinch(audit)
+        paving = sh.box(30, 15, 46, 25) - site.surface
+
+        def decide(
+            walk, context, links=(), blocked=sh.GeometryCollection(), prohibited=False
+        ):
+            return opening(
+                site,
+                site.surface,
+                walk,
+                links,
+                context,
+                prohibited,
+                blocked,
+                audit,
+                width=2.4,
+            )
+
+        self.assertIsNotNone(decide(paving, True))
+        self.assertIsNone(decide(paving, False))
+        self.assertIsNone(decide(paving, True, prohibited=True))
+        self.assertIsNone(decide(paving & sh.box(30, 20, 46, 25), True))
+        self.assertIsNone(decide(paving, True, blocked=sh.Point(38, 22.5)))
+        link = sh.LineString([(37, 10), (37, 30)])
+        result = decide(paving, False, [link])
+        self.assertAlmostEqual(result.centre[0], 37)
+        self.assertTrue(result.landings.contains(sh.Point(37, 22.4)))
+
+
+class CalmingValidation(unittest.TestCase):
+    def test_clearance(self):
+        from orion_calming import opening, validate, check_finish
+
+        audit = GeometryAudit()
+        site = pinch(audit, 0)
+        road = site.surface
+        paving = sh.box(30, 15, 46, 25) - road
+        access = opening(
+            site,
+            road,
+            paving,
+            [],
+            True,
+            False,
+            sh.GeometryCollection(),
+            audit,
+            width=2.4,
+        )
+        with self.assertRaises(ValueError):
+            validate(site, road, [], 0, access, [(38, 22.5)], audit)
+        self.assertFalse(validate(site, road, [], 0, access, [(40, 22.5)], audit))
+        self.assertTrue(
+            validate(site, road, [], 0, access, [(40, 22.5), (40, 17.5)], audit)
+        )
+        with self.assertRaises(ValueError):
+            check_finish(
+                access, access.landings, paving, sh.GeometryCollection(), audit
+            )
+        with self.assertRaises(ValueError):
+            check_finish(
+                access,
+                access.landings,
+                paving - access.landings,
+                sh.Point(38, 20).buffer(0.1),
+                audit,
+            )
+        check_finish(
+            access,
+            access.landings,
+            paving - access.landings,
+            sh.GeometryCollection(),
+            audit,
+        )
+
+    def test_conflict(self):
+        from orion_calming import validate
+
+        audit = GeometryAudit()
+        site = pinch(audit)
+        signs = [(1, (-1, 0), True), (-1, (1, 0), False)]
+        self.assertTrue(validate(site, site.surface, signs, -1, None, [], audit))
+        self.assertFalse(validate(site, site.surface, signs[:1], 1, None, [], audit))
+        self.assertFalse(
+            validate(
+                site, site.surface, [(1, (1, 0), True), signs[1]], -1, None, [], audit
+            )
+        )
+        with self.assertRaises(ValueError):
+            validate(
+                site, site.surface - sh.box(37, 18, 39, 20), signs, -1, None, [], audit
+            )
+        self.assertEqual(audit.findings[-1]["status"], "error")
+        self.assertTrue(validate(site, site.surface, signs, -1, None, [], audit))
+
+
 class BoundaryContext(unittest.TestCase):
     def test_uses(self):
         from orion_plots import Profile, shared

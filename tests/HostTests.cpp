@@ -138,6 +138,27 @@ void checkGeometry()
 }
 }
 
+/// @brief Exercise TrafficCalming outside a project map.
+/// @details Run the corresponding metric import fixtures.
+TEST(TrafficCalming, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Exercise InformalCrossing outside a project map.
+/// @details Run the corresponding metric import fixtures.
+TEST(InformalCrossing, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Exercise CalmingValidation outside a project map.
+/// @details Run the corresponding metric import fixtures.
+TEST(CalmingValidation, Survey)
+{
+    checkGeometry();
+}
+
 /// @brief Verify BoundaryContext for generated boundaries.
 /// @details Exercise the corresponding offline survey fixtures.
 TEST(BoundaryContext, Survey)
