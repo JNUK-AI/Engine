@@ -1342,6 +1342,42 @@ class RoadControls(unittest.TestCase):
 
 
 class RoadsideLayout(unittest.TestCase):
+    def test_deck_strokes(self):
+        from orion_roadside import deck_strokes
+        from orion_bridges import Deck
+
+        deck = Deck(np.array([[0, 0], [5, 0], [10, 0]]), np.array([1, 3, 2]), 7, "span")
+        strokes = list(deck_strokes(deck, sh.LineString([(2, 1), (8, 1)]), 0.15))
+        np.testing.assert_allclose(
+            strokes, [(2, 1, 1.8, 5, 1, 3, 0.15), (5, 1, 3, 8, 1, 2.4, 0.15)]
+        )
+        with self.assertRaises(ValueError):
+            list(deck_strokes(deck, sh.LineString([(2, 4), (8, 4)]), 0.15))
+
+    def test_alternating_lanes(self):
+        from orion_roadside import passing_lanes
+
+        # The middle section was digitised in reverse.
+        a = sh.LineString([(0, 0), (50, 0)])
+        b = sh.LineString([(100, 0), (50, 0)])
+        c = sh.LineString([(100, 0), (150, 0)])
+        links = [(a, -2), (b, 2), (c, 2)]
+        runs = passing_lanes(links, 20)
+        self.assertEqual(set(runs), {0, 1, 2})
+        first, middle, last = [runs[i][0] for i in range(3)]
+        self.assertEqual(first.coords[-1], middle.coords[-1])
+        self.assertEqual(middle.coords[0], last.coords[0])
+        self.assertEqual(middle.coords[0], (100, 0))
+        self.assertEqual(middle.coords[-1], (50, -2))
+        self.assertEqual(last.coords[-1], (150, 2))
+        self.assertEqual(runs[2][1].coords[0], (120, -2))
+        self.assertFalse(passing_lanes(links[:2], 20))
+        self.assertFalse(
+            passing_lanes(links + [(sh.LineString([(100, 0), (100, 20)]), None)], 20)
+        )
+        with self.assertRaises(ValueError):
+            passing_lanes(links, 0)
+
     def test_broken_lines(self):
         from orion_roadside import dashes
 

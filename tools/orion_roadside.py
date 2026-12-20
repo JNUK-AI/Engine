@@ -152,3 +152,105 @@ def bands(width, minimum, maximum):
         ((i - count / 2) * pitch, (i + 1 - count / 2) * pitch)
         for i in range(1, count, 2)
     ]
+
+
+def passing_lanes(roads, taper):
+    """Return solid and broken axes for connected, symmetric 2+1 sections.
+
+    Each road supplies a line and a signed offset to the opposing flow, or
+    None for an ineligible road. Only an actual change of lane allocation
+    establishes an alternating corridor. Taper is the run on each side.
+    """
+    if not 0 < taper < math.inf:
+        raise ValueError("Expected a positive taper length")
+    network = approaches(line for line, _ in roads)
+    neighbours = defaultdict(set)
+    switches = set()
+    joins = {}
+    for node, arms in network.items():
+        if len(arms) != 2:
+            continue
+        a, b = arms
+        i, j = a.road, b.road
+        first, x = roads[i]
+        second, y = roads[j]
+        if i == j or x is None or y is None or not math.isclose(abs(x), abs(y)):
+            continue
+        # Directions point into the node. Convert offsets to the same frame.
+        direction, other = a.at(0)[1], b.at(0)[1]
+        if direction @ other > -0.95:
+            continue
+        if math.isclose(x * a.direction, y * b.direction):
+            if min(first.length, second.length) <= 2 * taper:
+                continue
+            switches.add((i, node))
+            switches.add((j, node))
+        else:
+            # A common mitre keeps the offset continuous across a bend.
+            normal = (direction - other)[::-1] * [-1, 1]
+            joins[node] = np.asarray(node) + normal * x * a.direction / (
+                1 - direction @ other
+            )
+        neighbours[i].add(j)
+        neighbours[j].add(i)
+
+    pending = [i for i, _ in switches]
+    result = {}
+    while pending:
+        i = pending.pop()
+        if i in result:
+            continue
+        line, offset = roads[i]
+        coords = np.array(line.coords)
+        start = taper if (i, line.coords[0]) in switches else 0
+        end = taper if (i, line.coords[-1]) in switches else 0
+        # Insert the taper limits even on sparse, long straight segments.
+        interior = np.cumsum(np.linalg.norm(np.diff(coords, axis=0), axis=1))[:-1]
+        stations = np.unique(np.r_[0, interior, start, line.length - end, line.length])
+        axis = []
+        for s in stations:
+            point, _, left = frame(line, s)
+            fraction = min(
+                s / start if start else 1, (line.length - s) / end if end else 1, 1
+            )
+            axis.append(point - left * offset * fraction)
+        for k in (0, -1):
+            if line.coords[k] in joins:
+                axis[k] = joins[line.coords[k]]
+        solid = sh.LineString(axis)
+        broken = sh.offset_curve(substring(line, start, line.length - end), -offset)
+        if (
+            not solid.is_simple
+            or broken.is_empty
+            or not solid.disjoint(broken)
+            or not line.buffer(abs(offset) * 3).covers(solid)
+        ):
+            raise ValueError("Invalid passing lane geometry")
+        result[i] = (solid, broken)
+        pending.extend(neighbours[i])
+    return result
+
+
+def deck_strokes(deck, axis, width):
+    """Split an elevated paint axis at deck stations and interpolate surveyed heights."""
+    if not 0 < width < deck.width or not 0 < axis.length < math.inf:
+        raise ValueError("Invalid deck stroke")
+    centre = sh.LineString(deck.points)
+    if not centre.buffer((deck.width - width) / 2).covers(axis):
+        raise ValueError("Stroke outside deck")
+    samples = sh.points(deck.points)
+    stations = sh.line_locate_point(centre, samples)
+    cuts = sh.line_locate_point(axis, samples)
+    vertices = sh.line_locate_point(axis, sh.points(axis.coords))
+    distances = np.unique(np.r_[vertices, cuts])
+    points = sh.line_interpolate_point(axis, distances)
+    levels = np.interp(sh.line_locate_point(centre, points), stations, deck.heights)
+    for k in range(len(points) - 1):
+        if distances[k + 1] - distances[k] > 0.002:
+            yield (
+                *points[k].coords[0],
+                levels[k],
+                *points[k + 1].coords[0],
+                levels[k + 1],
+                width,
+            )

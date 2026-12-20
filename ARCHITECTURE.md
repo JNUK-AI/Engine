@@ -146,6 +146,8 @@ For junction controls (R45), `approaches` indexes arms at shared vertices, inclu
 
 At an endpoint, compare four consecutive slopes against the bare-earth survey. Require a consistent direction, a survey peak at least as steep as the fitted end and integrated rise agreement within 10 cm. At a side-road junction, a terminal crossfall can reflect the grade of the through road. Require a shared interior vertex, two opposing surveyed shoulder slopes and three valid through-road stations with matching projected grades in both terrain grids. Keep blocked or contradictory samples under review. These checks classify existing terrain without modifying its elevation.
 
+For alternating passing lanes, supply signed offsets and a half-taper length to `passing_lanes`. Include ineligible branches with a null offset to identify junctions. The solver follows connected sections through reversed digitisation, joins the separator at shared nodes and trims the broken divider at allocation changes. Use `deck_strokes` to split paint at bridge stations and interpolate deck elevations.
+
 ### Priority junctions
 
 [Orion R59–R60](tools/orion_junctions.py) use exact shared road vertices. A route with rank zero excludes its junctions. First look for opposed arms that permit through travel and are at least as important as the other arms. At tied crossroads require unique continuity by source way or route name. Exclude forks into paired one-way carriageways, protected nodes and outbound-only arms. Send ambiguous choices to review.

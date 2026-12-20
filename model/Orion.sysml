@@ -566,7 +566,7 @@ package OrionDesign {
 
     requirement <R44> roadsideLayout {
         subject system : Orion;
-        doc /* Fit supplied dash lengths, gaps and widths in metres.
+        doc /* Fit supplied dash lengths, gaps and widths in metres. Follow connected alternating lane allocations with a continuous separator and taper across the change of direction.
                Orient transverse markings and roadside offsets using the
                travel direction. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
@@ -853,7 +853,7 @@ package OrionDesign {
     }
     verification def RoadsideLayout {
         subject sut : Orion;
-        doc /* Check pitch, orientation reversal, rail gaps, clearances and invalid dimensions. */
+        doc /* Check pitch, reversed and split passing lanes, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
     }
     verification def GeometrySections {
