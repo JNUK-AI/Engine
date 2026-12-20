@@ -1573,6 +1573,27 @@ class RoadsideLayout(unittest.TestCase):
 
 
 class GeometrySections(unittest.TestCase):
+    def test_kerb_returns(self):
+        from orion_returns import kerb_returns
+
+        arms = [sh.box(-8, -4, 8, 0), sh.box(-2, -2, 2, 8)]
+        road = sh.union_all(arms)
+        walk = sh.box(-8, 0, 8, 1.6) - road
+        extra = kerb_returns(road, arms, walk, 1)
+        self.assertAlmostEqual(extra.area, 2 * (1 - np.pi / 4), delta=0.005)
+        self.assertTrue(walk.covers(extra))
+        # Both quarter circles must meet the straight runs tangentially.
+        for side in (-1, 1):
+            centre = sh.Point(3 * side, 1)
+            self.assertAlmostEqual(extra.distance(centre), 1, delta=.001)
+            self.assertTrue(extra.covers(sh.Point(2.2 * side, .2)))
+            self.assertFalse(extra.covers(sh.Point(2.4 * side, .4)))
+        self.assertTrue(kerb_returns(road, [road], walk, 1).is_empty)
+        narrow = walk & sh.box(-8, 0, 8, .4)
+        self.assertTrue(kerb_returns(road, arms, narrow, 1).is_empty)
+        with self.assertRaises(ValueError):
+            kerb_returns(road, arms, walk, 0)
+
     def test_path_finishes(self):
         from orion_roads import path_finishes
 

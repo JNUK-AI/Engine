@@ -586,6 +586,7 @@ package OrionDesign {
                through centreline when opposing arms cover its full end.
                Extend matching split carriageway edges to meet their one-way arms.
                Fit roadside walks to supplied urban areas with building support and preserve separately mapped paths. Partition path finishes at every width within the available ground footprint, respecting mapped surfaces before estimates.
+               Fit tangent arcs at angular joins of distinct road surfaces only where raised paving supports the full return.
                Protect closed roundabout islands from connected approach caps and inferred footways.
                Preserve round ends at unconnected roads and unsupported joins. */
     }
@@ -865,7 +866,7 @@ package OrionDesign {
     verification def GeometrySections {
         subject sut : Orion;
         doc /* Check mapped widths, shared approaches and asphalt extents at
-               urban and rural frontages, narrow path finishes, matched and ambiguous forks, crossings, closed and incomplete rings, split through roads, bends and dead ends. */
+               urban and rural frontages, narrow path finishes, supported and constrained kerb returns, matched and ambiguous forks, crossings, closed and incomplete rings, split through roads, bends and dead ends. */
         objective { verify geometrySections; }
     }
     verification def GeometryProfiles {
