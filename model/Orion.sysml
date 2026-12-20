@@ -1193,4 +1193,24 @@ package OrionDesign {
         doc /* Check obstructed islands, reversed boards, missing paint and recovery. */
         objective { verify roundaboutBoards; }
     }
+    requirement <R59> junctionPriority {
+        subject system : Orion;
+        doc /* Select a unique priority pair at connected three-arm and four-arm intersections using topology, alignment and project evidence. Exclude outgoing arms and report unresolved priority. */
+    }
+    assert satisfy junctionPriority by player;
+    verification def JunctionPriority {
+        subject sut : Orion;
+        doc /* Check split ways, reversed travel, tied axes, unconnected crossings and blocked nodes. */
+        objective { verify junctionPriority; }
+    }
+    requirement <R60> junctionYield {
+        subject system : Orion;
+        doc /* Fit broken rows, approach triangles and facing signs on eligible arms. Check clear travel, paint containment and sign orientation. Reject invalid geometry and report unavailable space. */
+    }
+    assert satisfy junctionYield by player;
+    verification def JunctionYield {
+        subject sut : Orion;
+        doc /* Test both driving sides, short roads, blocked placement, invalid export and recovery. */
+        objective { verify junctionYield; }
+    }
 }

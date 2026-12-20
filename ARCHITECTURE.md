@@ -142,6 +142,12 @@ For junction controls (R45), `approaches` indexes arms at shared vertices, inclu
 
 [Roadside layout](tools/orion_roadside.py) takes project-selected dimensions in metres. Pass a line to `dashes` for complete marks along the curve or to `frame` for the travel and left vectors in the east/south grid. A direction of −1 reverses both vectors. Use `stations` to distribute posts between setbacks. Reserve mapped positions first with `PostIndex.accept`. It checks fixed geometry, junctions and earlier reservations, including those on other roads. Use `rail_panels` to clip a mapped alignment against exclusions before subdividing each straight section. The project decides what belongs on a road and supplies the assets, traffic rules and collision dimensions.
 
+### Priority junctions
+
+[Orion R59–R60](tools/orion_junctions.py) use exact shared road vertices. A route with rank zero excludes its junctions. Consider a through pair only when its arms are opposed, permit travel across the junction and are at least as important as the other arms. At tied crossroads require unique continuity by source way or route name. Exclude forks into paired one-way carriageways, protected nodes and outbound-only arms. Send ambiguous choices to review.
+
+Supply incoming width, driving side and a metric profile. Intersect two offsets of the priority road edge with the incoming lane to fit complete dashes. Limit the approach to the next junction or protected point. Fit a hollow triangle only inside that envelope. Search the verge for a clear upstream-facing sign. Check the final paint against the lane, the main carriageway and the exported surface. An unavailable position goes to review. Incorrect facing or missing supporting geometry fails import.
+
 ### Roundabout controls
 
 [Orion R57–R58](tools/orion_roundabouts.py) enumerate the two ends of each approach separately. Supply the road lines and widths, indices of circulating sections and travel directions (+1 forward, −1 backward, 0 both). Closed rings define the outer envelope and the unpaved island. Only connected incoming arms qualify.
@@ -209,6 +215,8 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R56 | [CalmingValidation](tests/test_geometry.py) — Control roles, clear travel, posts and final finishes. |
 | R57 | [RoundaboutEntries](tests/test_geometry.py) — Connected arms, travel direction, lane side and curved entry markings. |
 | R58 | [RoundaboutBoards](tests/test_geometry.py) — Placement fallback, clearance, facing and paint validation. |
+| R59 | [JunctionPriority](tests/test_geometry.py) — Topology, split ways, travel and ambiguous priority. |
+| R60 | [JunctionYield](tests/test_geometry.py) — Incoming widths, short approaches, sign and paint validation. |
 | R53 | [BoundaryValidation](tests/test_geometry.py) — Exercise clearance, invalid profiles, duplicate removal and recovery. |
 | R49 | [CrossingInference](tests/test_geometry.py) — Opposed signals, split alignments, conflicting purposes and walking evidence. |
 | R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection and missing controls. |

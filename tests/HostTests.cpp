@@ -305,3 +305,17 @@ TEST(RoundaboutBoards, Survey)
 {
     checkGeometry();
 }
+
+/// @brief Determine priority at ordinary road junctions.
+/// @details Run the independent graph fixtures.
+TEST(JunctionPriority, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Validate automatic give-way geometry.
+/// @details Exercise placement, exclusion and invalid export cases.
+TEST(JunctionYield, Survey)
+{
+    checkGeometry();
+}

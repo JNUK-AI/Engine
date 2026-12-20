@@ -22,6 +22,93 @@ from orion_validation import GeometryAudit
 from orion_buildings import Building, RouteClearance
 
 
+def junction_fixture(
+    audit, cross=False, rank=2, flow=0, reverse=False, blocked=(), length=25
+):
+    from orion_junctions import Road, junctions
+
+    p = (30, 30)
+    branch = sh.LineString([(30, 30 - length), p])
+    roads = [
+        Road(sh.LineString([(0, 30), p]), 6, rank, 0, "A"),
+        Road(sh.LineString([(60, 30), p]), 6, rank, 0, "A"),
+        Road(branch.reverse() if reverse else branch, 6, 1, flow, "B"),
+    ]
+    if cross:
+        roads.append(Road(sh.LineString([p, (30, 60)]), 6, 1, 0, "B"))
+    return list(junctions(roads, set(blocked), audit))
+
+
+class JunctionPriority(unittest.TestCase):
+    def test_endpoint_roundoff_and_split(self):
+        from orion_roadside import approaches
+        from orion_junctions import Road, junctions
+
+        # Accumulated segment length may exceed the GEOS length by one ULP.
+        line = sh.LineString([(0, 0), (0.37, 13)])
+        arm = approaches([line])[(0.37, 13)][0]
+        np.testing.assert_allclose(arm.at(0)[0], [0.37, 13])
+        p = (30, 30)
+        roads = [
+            Road(sh.LineString([point, p]), 6, 1, flow, "A")
+            for point, flow in [((30, 10), 0), ((10, 30), 1), ((50, 30), -1)]
+        ]
+        audit = GeometryAudit()
+        self.assertFalse(list(junctions(roads, set(), audit)))
+        self.assertFalse(audit.findings)
+
+    def test_graph(self):
+        from orion_junctions import Road, junctions
+
+        audit = GeometryAudit()
+        self.assertEqual(len(junction_fixture(audit, rank=1)), 1)
+        self.assertEqual(len(junction_fixture(audit, True)), 2)
+        self.assertEqual(len(junction_fixture(audit, True, flow=-1)), 1)
+        self.assertEqual(len(junction_fixture(audit, flow=-1, reverse=True)), 1)
+        self.assertFalse(junction_fixture(audit, blocked=[(30, 30)]))
+        self.assertFalse(junction_fixture(audit, True, rank=1))
+        self.assertEqual(audit.findings[-1]["status"], "review")
+        roads = [
+            Road(sh.LineString([(0, 0), (20, 0)]), 6, 2),
+            Road(sh.LineString([(10, -10), (10, 10)]), 6, 1),
+        ]
+        self.assertFalse(list(junctions(roads, set(), audit)))
+
+
+class JunctionYield(unittest.TestCase):
+    def test_geometry(self):
+        from orion_junctions import Profile, fit, sign_position, validate
+
+        profile = Profile(0.6, 0.3, 0.2, 0.3, 2.7, 3.75, 1.25, 0.1)
+        audit = GeometryAudit()
+        (site,) = junction_fixture(audit)
+        asphalt = sh.box(27, 5, 33, 30) | sh.box(0, 27, 60, 33)
+        for side in (-1, 1):
+            result = fit(site, profile, side, 3)
+            self.assertTrue(asphalt.covers(result.paint))
+            self.assertLess(result.paint.bounds[3], 27)
+            self.assertGreater((result.paint.centroid.x - 30) * side, 0)
+            self.assertIsNotNone(result.triangle)
+            self.assertIsNone(sign_position(result, [0.8], [1], lambda p: False))
+            sign = sign_position(result, [0.8], [1], lambda p: True)
+            self.assertGreater((sign[0][0] - 30) * side, 3)
+            self.assertFalse(validate(result, asphalt, result.paint, None, True, audit))
+            for finish, bad in [
+                (sh.GeometryCollection(), sign),
+                (result.paint, (sign[0], -sign[1])),
+                (result.paint, (np.array([30, 20]), sign[1])),
+            ]:
+                with self.assertRaises(ValueError):
+                    validate(result, asphalt, finish, bad, True, audit)
+            self.assertTrue(validate(result, asphalt, result.paint, sign, True, audit))
+        self.assertIsNone(fit(junction_fixture(audit, length=2)[0], profile, 1, 3))
+        self.assertIsNone(
+            fit(junction_fixture(audit, length=6)[0], profile, 1, 3).triangle
+        )
+        with self.assertRaises(ValueError):
+            fit(site, profile, 1, 7)
+
+
 def pinch(audit, priority=1, reverse=False, extra=(), length=16):
     from orion_calming import plan
 

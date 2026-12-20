@@ -119,11 +119,13 @@ def approaches(lines):
     for i, line in enumerate(lines):
         points = list(line.coords)
         station = 0
+        total = line.length
         for a, b in zip(points, points[1:]):
             length = math.dist(a, b)
             if length:
                 result[a].append(Approach(i, line, station, -1))
-                station += length
+                # Segment sums can exceed GEOS length by a few floating-point units.
+                station = min(total, station + length)
                 result[b].append(Approach(i, line, station, 1))
     return result
 
