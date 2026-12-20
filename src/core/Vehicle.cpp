@@ -51,6 +51,86 @@ bool DriverVision::blocked(glm::vec3 eye, glm::vec3 target, const WalkerBarrier&
     return touches(a, wall.a, edge) || touches(b, wall.a, edge) || touches(wall.a, a, ray) || touches(wall.b, a, ray);
 }
 
+std::optional<glm::vec3> VisualTrack::update(std::optional<glm::vec3> sighting)
+{
+    if (sighting) {
+        glm::vec3 p = *sighting;
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+            throw std::invalid_argument("Invalid visual observation");
+        if (m_seen) {
+            glm::vec3 delta = p - *m_seen;
+            m_velocity = glm::vec2(delta.x, delta.z) / float((m_age + 1) * Step::seconds);
+        }
+        m_seen = p;
+        m_age = 0;
+        return p;
+    }
+    if (!m_seen)
+        return std::nullopt;
+    if (++m_age > retention) {
+        *this = { };
+        return std::nullopt;
+    }
+    return *m_seen + glm::vec3(m_velocity.x, 0, m_velocity.y) * float(m_age * Step::seconds);
+}
+
+bool DriverAttention::advance(DriverVision& eyes, bool approaching, bool blocked, std::optional<float> bearing)
+{
+    if (!approaching) {
+        *this = { };
+        eyes.look(0);
+        return true;
+    }
+    if (m_left)
+        --m_left;
+    if (m_right)
+        --m_right;
+    // Looking at crossing traffic already covers that side. Only credit
+    // observations made after the head actually turned toward the threat.
+    if (bearing && eyes.yaw >= 25 && *bearing > 0)
+        m_watch = std::clamp(m_watch + 1, 1, 9);
+    else if (bearing && eyes.yaw <= -25 && *bearing < 0)
+        m_watch = std::clamp(m_watch - 1, -9, -1);
+    else
+        m_watch = 0;
+    if (std::abs(m_watch) == 9)
+        (m_watch > 0 ? m_right : m_left) = VisualTrack::retention;
+    if (bearing || blocked) {
+        m_side = 0;
+        m_dwell = 0;
+        if (std::abs(m_watch) == 9)
+            m_forward = 12;
+        else if (m_forward && eyes.yaw == 0)
+            --m_forward;
+        // The eyes can follow the last part of a turn without rotating the head fully.
+        float target = bearing.value_or(0);
+        eyes.look(std::clamp(.75f * target, -55.f, 55.f));
+        return false;
+    }
+    if (m_forward) {
+        if (eyes.yaw == 0)
+            --m_forward;
+        eyes.look(0);
+        return false;
+    }
+    if (!m_side && (!m_left || !m_right))
+        m_side = m_right ? -1 : 1;
+    if (!m_side) {
+        eyes.look(0);
+        return eyes.yaw == 0;
+    }
+    float target = m_side * std::min(45.f, eyes.turnLimit);
+    if (eyes.yaw == target && ++m_dwell >= 9) {
+        (m_side > 0 ? m_right : m_left) = VisualTrack::retention;
+        m_side = 0;
+        m_dwell = 0;
+        m_forward = m_left && m_right ? 0 : 12;
+        target = 0;
+    }
+    eyes.look(target);
+    return false;
+}
+
 LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes)
     : m_nodes(std::move(nodes))
 {
@@ -99,8 +179,10 @@ float LaneNetwork::nextHold(LanePosition at) const
     return std::numeric_limits<float>::infinity();
 }
 
-float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others) const
+float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict) const
 {
+    if (conflict)
+        conflict->reset();
     if (!(current >= 0 && std::isfinite(current) && clear >= 0 && std::isfinite(clear)))
         throw std::invalid_argument("Invalid traffic speed or clearance");
     for (const LaneTraffic& other : others)
@@ -148,8 +230,11 @@ float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::spa
                     if (glm::distance(p, joint) > m_lengths[node] + 7)
                         continue;
                     for (float d = distance; d <= exit + .5f; d += 1) {
-                        if (glm::distance(p, point(ahead(at, d))) < 3.25f)
+                        if (glm::distance(p, point(ahead(at, d))) < 3.25f) {
+                            if (conflict)
+                                *conflict = start;
                             return hold;
+                        }
                     }
                 }
             }

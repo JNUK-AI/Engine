@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <glm/glm.hpp>
+#include <optional>
 #include <orion/Navigation.h>
 #include <span>
 #include <vector>
@@ -34,6 +35,52 @@ struct DriverVision {
     /// @param wall Height-bounded obstacle in world metres.
     /// @return True if the obstacle interrupts the sight line.
     static bool blocked(glm::vec3 eye, glm::vec3 target, const WalkerBarrier& wall);
+};
+
+/// @brief Short-lived estimate of one observed road user.
+/// @details Own one track per observer and target. Missing samples never read target state.
+class VisualTrack {
+public:
+    static constexpr unsigned retention = 120; ///< Two seconds at 60 simulation ticks per second.
+
+    /// @brief Record one tick of sight or occlusion.
+    /// @details Reject nonfinite positions. Estimate horizontal velocity across actual
+    /// observation intervals and project from the last sighting until expiry.
+    /// @param sighting Observed world position in metres or null when unseen.
+    /// @return Observed or predicted centre, empty before first sight or after expiry.
+    std::optional<glm::vec3> update(std::optional<glm::vec3> sighting);
+
+    /// @brief Read estimated travel in the horizontal plane.
+    /// @details A single observation or expired track gives zero.
+    /// @return X and Z velocity in metres per second.
+    glm::vec2 velocity() const { return m_velocity; }
+
+private:
+    std::optional<glm::vec3> m_seen; ///< Last actual world position.
+    glm::vec2 m_velocity { }; ///< Measured horizontal velocity.
+    unsigned m_age = 0; ///< Elapsed unseen ticks.
+};
+
+/// @brief Schedule a seated driver's attention at priority approaches.
+/// @details Recent side checks expire independently. A conflict preempts a glance.
+class DriverAttention {
+public:
+    /// @brief Choose the next gaze after processing the current view.
+    /// @details Call once per fixed tick. Turn forward between checks and after departure.
+    /// @param eyes Driver's current gaze, advanced by one tick.
+    /// @param approaching True when preparing to enter a priority junction.
+    /// @param blocked True when a queue or occupied exit prevents entry.
+    /// @param bearing Optional observed or remembered threat angle in degrees, positive right.
+    /// @return True outside the approach or ready to proceed after both checks.
+    bool advance(DriverVision& eyes, bool approaching, bool blocked, std::optional<float> bearing);
+
+private:
+    unsigned m_left = 0; ///< Remaining ticks of a recent left check.
+    unsigned m_right = 0; ///< Remaining ticks of a recent right check.
+    unsigned m_dwell = 0; ///< Consecutive observations at the intended side.
+    unsigned m_forward = 0; ///< Forward observations required before the next check.
+    int m_watch = 0; ///< Signed consecutive ticks tracking traffic to one side.
+    int m_side = 0; ///< Current glance, negative left or positive right.
 };
 
 /// @brief One directed route segment.
@@ -101,8 +148,9 @@ public:
     /// @param current Forward speed in metres per second.
     /// @param clear Unobstructed distance on the intended route in metres.
     /// @param others Nearby vehicles on the same level, excluding the caller.
+    /// @param conflict Optional output for the current centre of the conflicting vehicle, empty for queues or clear travel.
     /// @return Travel in metres to the holding point or the original clearance.
-    float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others) const;
+    float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict = nullptr) const;
 
     /// @brief Plan speed for the next fixed tick.
     /// @details Anticipate bends and speed limits, brake for a stop and cap travel at clearance.

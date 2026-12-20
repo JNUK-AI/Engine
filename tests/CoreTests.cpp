@@ -1803,7 +1803,12 @@ TEST(LaneFollowing, GiveWay)
         { { 50, 0 }, 5, 12 }, { { -50, 0 }, 5, 12 },
         { { -50, 2 }, 2, 10 }, { { 0, 12 }, 8, 10 }, { { 50, 12 }, 8, 10 } });
     std::array<LaneTraffic, 1> others { LaneTraffic { { 4, 26 }, 10 } };
-    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others), 9);
+    std::optional<glm::vec2> conflict;
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others, &conflict), 9);
+    ASSERT_TRUE(conflict);
+    EXPECT_EQ(*conflict, glm::vec2(24, 0));
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, { }, &conflict), 50);
+    EXPECT_FALSE(conflict);
     EXPECT_FLOAT_EQ(lanes.giveWay({ 0, 9 }, 0, 50, others), 0);
     EXPECT_FLOAT_EQ(lanes.giveWay({ 4, 26 }, 10, 50, others), 50);
     others[0] = { { 6, 25 }, 10 };
@@ -1848,4 +1853,116 @@ TEST(LaneFollowing, DriverSight)
     wall.a = wall.b = { .2f, -3 };
     wall.radius = .4f;
     EXPECT_TRUE(driver.blocked({ 0, 1, 0 }, { 0, 1, -8 }, wall));
+}
+
+/// @brief Recall observed motion across a blind interval.
+/// @details Check initial uncertainty, prediction, correction, expiry and fresh starts.
+TEST(LaneFollowing, VisualMemory)
+{
+    VisualTrack track;
+    EXPECT_FALSE(track.update(std::nullopt));
+    ASSERT_TRUE(track.update(glm::vec3(10, 3, 4)));
+    EXPECT_EQ(track.velocity(), glm::vec2(0));
+    ASSERT_TRUE(track.update(glm::vec3(10.125, 3, 4)));
+    EXPECT_NEAR(track.velocity().x, 7.5f, .001f);
+    for (int i = 0; i < 59; ++i)
+        ASSERT_TRUE(track.update(std::nullopt));
+    EXPECT_EQ(*track.update(glm::vec3(14.125, 3, 4)), glm::vec3(14.125, 3, 4));
+    EXPECT_NEAR(track.velocity().x, 4.f, .001f);
+    for (int i = 0; i < 60; ++i)
+        ASSERT_TRUE(track.update(std::nullopt));
+    EXPECT_NEAR(track.update(std::nullopt)->x, 18.19167f, .001f);
+    for (int i = 61; i < 120; ++i)
+        EXPECT_TRUE(track.update(std::nullopt));
+    EXPECT_FALSE(track.update(std::nullopt));
+    EXPECT_EQ(track.velocity(), glm::vec2(0));
+    EXPECT_THROW(track.update(glm::vec3(NAN)), std::invalid_argument);
+    EXPECT_EQ(*track.update(glm::vec3(100, 3, 4)), glm::vec3(100, 3, 4));
+    EXPECT_EQ(*track.update(std::nullopt), glm::vec3(100, 3, 4));
+}
+
+/// @brief Keep giving way while an approaching vehicle leaves the driver's gaze.
+/// @details The predicted crossing clears before the observation expires.
+TEST(LaneFollowing, RememberCrossing)
+{
+    LaneNetwork lanes({ { { 0, -15 }, 1, 10 }, { { 0, -2 }, 2, 10, 4 },
+        { { 0, 2 }, 3, 10 }, { { 50, 2 }, 3, 10 } });
+    VisualTrack traffic;
+    traffic.update(glm::vec3(10.125, 0, 0));
+    traffic.update(glm::vec3(10, 0, 0));
+    auto permitted = [&] {
+        glm::vec3 p = traffic.update(std::nullopt).value();
+        glm::vec2 v = traffic.velocity();
+        LaneTraffic other { { }, glm::length(v), { p.x, p.z }, glm::normalize(v) };
+        return lanes.giveWay({ 0, 9 }, 0, 50, std::span(&other, 1));
+    };
+    for (int i = 0; i < 60; ++i)
+        EXPECT_FLOAT_EQ(permitted(), 0);
+    for (int i = 60; i < 119; ++i)
+        permitted();
+    EXPECT_FLOAT_EQ(permitted(), 50);
+}
+
+/// @brief Give crossing threats priority over routine side checks.
+/// @details Check queueing, a moving target, fresh checks, expiry and departure.
+TEST(LaneFollowing, Attention)
+{
+    DriverVision eyes;
+    DriverAttention driver;
+    for (int i = 0; i < 180; ++i) {
+        EXPECT_FALSE(driver.advance(eyes, true, true, std::nullopt));
+        EXPECT_EQ(eyes.yaw, 0);
+    }
+    for (int i = 0; i < 35; ++i)
+        EXPECT_FALSE(driver.advance(eyes, true, true, 65));
+    EXPECT_GT(eyes.yaw, 40);
+    for (int i = 0; i < 20; ++i)
+        driver.advance(eyes, true, true, 20);
+    EXPECT_NEAR(eyes.yaw, 15, 1);
+    // Leave this approach and start a fresh one without a conflicting target.
+    for (int i = 0; i < 10; ++i)
+        driver.advance(eyes, false, false, std::nullopt);
+    bool ready = false;
+    float left = 0, right = 0;
+    for (int i = 0; !ready && i < 150; ++i) {
+        ready = driver.advance(eyes, true, false, std::nullopt);
+        left = std::min(left, eyes.yaw);
+        right = std::max(right, eyes.yaw);
+    }
+    EXPECT_TRUE(ready);
+    EXPECT_LT(left, -40);
+    EXPECT_GT(right, 40);
+    EXPECT_EQ(eyes.yaw, 0);
+    for (int i = 0; i < 20; ++i) {
+        EXPECT_TRUE(driver.advance(eyes, true, false, std::nullopt));
+        EXPECT_EQ(eyes.yaw, 0);
+    }
+    for (int i = 0; i < 140; ++i)
+        driver.advance(eyes, true, true, std::nullopt);
+    EXPECT_FALSE(driver.advance(eyes, true, false, std::nullopt));
+    EXPECT_GT(eyes.yaw, 0);
+    for (int i = 0; i < 30; ++i)
+        EXPECT_TRUE(driver.advance(eyes, false, false, std::nullopt));
+    EXPECT_EQ(eyes.yaw, 0);
+    EXPECT_FALSE(driver.advance(eyes, true, false, std::nullopt));
+}
+
+/// @brief Count sustained attention to approaching traffic as a check on that side.
+/// @details Once it passes, check the opposite side without looking back at empty space.
+TEST(LaneFollowing, TrackedGlance)
+{
+    DriverVision eyes;
+    DriverAttention driver;
+    for (int i = 0; i < 60; ++i)
+        driver.advance(eyes, true, true, 60);
+    bool ready = false;
+    int forward = 0;
+    for (int i = 0; i < 90 && !ready; ++i) {
+        ready = driver.advance(eyes, true, false, std::nullopt);
+        if (eyes.yaw == 0)
+            ++forward;
+    }
+    EXPECT_GE(forward, 12);
+    EXPECT_TRUE(ready);
+    EXPECT_EQ(eyes.yaw, 0);
 }
