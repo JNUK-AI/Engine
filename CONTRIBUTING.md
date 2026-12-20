@@ -19,6 +19,10 @@ Top-level builds run `check-source` automatically. The [checker](cmake/CheckSour
 
 The `sanitize` preset uses `/usr/bin/clang++`. The optional SysML CLI enables two more model checks. See [verification](docs/Verification.md) for details.
 
+## Document external sources
+
+Document every guidance document, standard and specification used to implement or validate a feature. Cite the issuing body, title, applicable edition or date and relevant section beside the behaviour it informs. Link to the primary source where available. Explain which rules the software applies, which values are project estimates and what the checks leave unverified. Update these references in the same change as the behaviour.
+
 ## Commit messages
 
 Use Conventional Commits. Keep each commit focused on one change and include its tests and documentation. Write an imperative subject and aim for 72 characters or fewer.

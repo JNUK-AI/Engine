@@ -39,6 +39,55 @@ def junction_fixture(
     return list(junctions(roads, set(blocked), audit))
 
 
+class PedestrianSubways(unittest.TestCase):
+    def setUp(self):
+        from orion_subways import Access, Profile
+
+        self.profile = Profile(2.6, 2.3, 0.22, 0.16, 0.28, 1 / 12)
+        self.line = sh.LineString([(40, 30), (40, 46)])
+        self.grid = np.full((80, 80), 12.0)
+        self.ends = [
+            [Access(sh.LineString([p, (x, p[1])]), 1.6, x < 40) for x in (20, 72)]
+            for p in self.line.coords
+        ]
+
+    def test_openings_and_road(self):
+        from orion_subways import fit
+
+        road = sh.box(0, 34, 80, 42)
+        cells, faces, grades, steps = fit(
+            self.line, self.ends, self.grid, road, self.profile
+        )
+        self.assertEqual(steps, [16, 16])
+        self.assertEqual(len(grades), 2)
+        self.assertTrue(all(z < 34 or z >= 42 for x, z in cells))
+        self.assertTrue(np.all(self.grid == 12))
+        self.assertEqual(set(k for k, _ in faces), set("GFTCWLR"))
+        for kind, tri in faces:
+            if kind in ("T", "C"):
+                np.testing.assert_allclose(tri[:, 1], 9.48 if kind == "T" else 11.78)
+        # Every removed metre is covered by a replacement or an access face.
+        area = sum(
+            sh.Polygon(tri[:, [0, 2]]).area for kind, tri in faces if kind in ("F", "G")
+        )
+        self.assertAlmostEqual(area, len(cells), places=3)
+
+    def test_refuse_obstructed_or_missing_portal(self):
+        from orion_subways import fit
+
+        with self.assertRaisesRegex(ValueError, "obstructed"):
+            fit(self.line, self.ends, self.grid, sh.box(39, 29, 41, 31), self.profile)
+        self.ends[1] = []
+        with self.assertRaises(ValueError):
+            fit(self.line, self.ends, self.grid, sh.Polygon(), self.profile)
+
+    def test_ceiling_uses_low_interior_terrain_vertex(self):
+        from orion_subways import underside
+
+        self.grid[36:38, 39:41] = 9
+        self.assertAlmostEqual(underside(sh.box(35, 35, 46, 46), self.grid, 0.2), 8.8)
+
+
 class JunctionPriority(unittest.TestCase):
     def test_diagonal_connector(self):
         from orion_junctions import Road, junctions

@@ -178,6 +178,12 @@ Process explicit sites first. For inference, exclude competing controls and junc
 
 The project supplies crossing dimensions and stud spacing. Check carriageway continuity, both landings, fixed obstacles, crop limits, earlier crossings and final control counts. Successful inferences and unresolved sites have coordinate records in the geometry audit. Use the returned landing and corridor polygons before populating vegetation or roadside objects.
 
+### Pedestrian underpasses
+
+[The subway fitter](tools/orion_subways.py) accepts a straight covered centreline, outward approach lines, a project profile, surface exclusions and the final metre terrain. It finds the minimum road elevation over the roof using the vertices of the clipped terrain triangles. After reserving the slab and clear height it fits level landings, ramp planes and discrete treads. Detached, obstructed and overlapping approaches reject the layout before any terrain is replaced.
+
+[Underpass](include/orion/Underpass.h) indexes walking triangles by metre cell. Only open approaches replace terrain. The covered section keeps the original upper support for traffic and provides a lower support for walkers entering from the landings. The same triangle records supply the renderer and collision queries. Synthetic tests in `PedestrianSubways` check surface conservation, roof clearance and rejection cases.
+
 ### Parcel boundaries
 
 [orion_boundaries](tools/orion_boundaries.py) uses local metre coordinates, with columns east and rows south. Pass polygons and a crop to `network`. It clips original rings, retains holes, splits intersections and merges shared linework on a millimetre grid. The result contains candidate edges. A parcel alone never creates an obstacle.
