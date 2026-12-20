@@ -1478,6 +1478,17 @@ class RoadsideLayout(unittest.TestCase):
         with self.assertRaises(ValueError):
             yield_setbacks([], -1)
 
+    def test_lane_features(self):
+        from orion_roads import lane_links, lane_features
+
+        a, b, c, d, e = (2, 1), (4, 1), (4, 4), (1, 4), (4, 8)
+        sections = []
+        lane_links([(u, v, 0, 6) for u, v in [(a, b), (b, c), (c, d), (c, e)]],
+                   sections=sections)
+        features = lane_features(sections, {(a, b), (b, c), (c, d)})
+        self.assertEqual(features, [(0, 1, 1), (2, 3, 7), (4, 5, 1)])
+        self.assertEqual(lane_features(sections, set()), [(2, 3, 2)])
+
     def test_lane_branches(self):
         from orion_roads import lane_links
 

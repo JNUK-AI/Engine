@@ -92,6 +92,19 @@ struct LaneNode {
     size_t next; ///< Index of the downstream station.
     float limit; ///< Local cruise speed in metres per second.
     float setback = 0; ///< Positive holding distance upstream of this junction link in metres.
+    bool circulating = false; ///< Station lies on a roundabout rim.
+    bool junction = false; ///< End of an approach to a multi-arm junction.
+    bool exit = false; ///< An outgoing road leaves the rim at this station.
+};
+
+/// @brief A direction change on an ordered route.
+/// @details Indices refer to the route that produced the manoeuvre.
+struct LaneManoeuvre {
+    size_t begin; ///< First station of the connecting link.
+    size_t end; ///< First station on the departing road.
+    std::optional<size_t> preceding; ///< Last unused exit before the chosen exit.
+    float degrees; ///< Signed heading change or accumulated rim sweep, positive clockwise in XZ.
+    bool roundabout; ///< True for a complete or already underway roundabout traversal.
 };
 
 /// @brief A vehicle's location along a directed segment.
@@ -142,6 +155,16 @@ public:
     /// @param onward Next ordered path from the current destination.
     /// @return An independent path with the overlapping endpoint included once.
     LaneNetwork followedBy(const LaneNetwork& onward) const;
+
+    /// @brief Extract junctions and roundabout departures in traversal order.
+    /// @details Requires a linear route. An unfinished rim has no known exit.
+    /// @return Geometry and indices for each manoeuvre, including straight continuations.
+    std::vector<LaneManoeuvre> manoeuvres() const;
+
+    /// @brief Check whether this route still needs an exit.
+    /// @details Use on an ordered route before scheduling its continuation.
+    /// @return True when the final station lies on a circulating lane.
+    bool endsOnRoundabout() const { return m_nodes.back().circulating; }
 
     /// @brief Return the number of potential starting stations.
     /// @details Indices are stable for this network's lifetime.

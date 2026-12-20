@@ -2008,3 +2008,31 @@ TEST(LaneFollowing, Handoff)
     EXPECT_LT(first->speed({ 0, 7.9f }, 5, 30), 5);
     EXPECT_THROW(second->followedBy(*first), std::invalid_argument);
 }
+
+/// @brief Identify an intermediate exit on a clockwise roundabout.
+/// @details Ignore unmarked bends and preserve exit order across a route join.
+TEST(LaneFollowing, Manoeuvres)
+{
+    LaneNetwork road({ { { -5, 0 }, 1, 8 }, { { 0, 0 }, 2, 8 },
+        { { 1, 0 }, 3, 8, 0, true }, { { 1, -4 }, 4, 8, 0, true, true, true },
+        { { 5, -4 }, 5, 8, 0, true }, { { 5, 0 }, 6, 8, 0, true, true, true },
+        { { 6, 0 }, 7, 8 }, { { 10, 0 }, 7, 8 } });
+    LaneNetwork joined = road.route(0, 4)->followedBy(*road.route(4, 7));
+    std::vector<LaneManoeuvre> turns = joined.manoeuvres();
+    ASSERT_EQ(turns.size(), 1u);
+    EXPECT_TRUE(turns[0].roundabout);
+    EXPECT_EQ(turns[0].begin, 1u);
+    EXPECT_EQ(turns[0].end, 6u);
+    EXPECT_EQ(turns[0].preceding, 3u);
+    EXPECT_NEAR(turns[0].degrees, 180, .01);
+    EXPECT_TRUE(road.route(0, 4)->manoeuvres().empty());
+    EXPECT_TRUE(road.route(0, 4)->endsOnRoundabout());
+    EXPECT_FALSE(joined.endsOnRoundabout());
+    LaneNetwork junction({ { { 0, 6 }, 1, 8 }, { { 0, 3 }, 2, 8, 0, false, true },
+        { { 1, 2 }, 3, 8 }, { { 5, 2 }, 4, 8 }, { { 5, 8 }, 4, 8 } });
+    turns = junction.manoeuvres();
+    ASSERT_EQ(turns.size(), 1u);
+    EXPECT_FALSE(turns[0].roundabout);
+    EXPECT_NEAR(turns[0].degrees, 90, .01);
+    EXPECT_THROW(LaneNetwork({ { { 0, 0 }, 1, 8 }, { { 0, 5 }, 0, 8 } }).manoeuvres(), std::invalid_argument);
+}

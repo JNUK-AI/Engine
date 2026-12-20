@@ -240,6 +240,38 @@ LaneNetwork LaneNetwork::followedBy(const LaneNetwork& onward) const
     return LaneNetwork(std::move(nodes));
 }
 
+std::vector<LaneManoeuvre> LaneNetwork::manoeuvres() const
+{
+    for (size_t i = 0; i < size(); ++i)
+        if (m_nodes[i].next != std::min(i + 1, size() - 1))
+            throw std::invalid_argument("Manoeuvres require an ordered route");
+    auto tangent = [&](size_t i) { return m_nodes[i + 1].point - m_nodes[i].point; };
+    auto turn = [](glm::vec2 a, glm::vec2 b) {
+        return glm::degrees(std::atan2(a.x * b.y - a.y * b.x, glm::dot(a, b)));
+    };
+    std::vector<LaneManoeuvre> result;
+    for (size_t i = 0; i + 1 < size(); ++i) {
+        if (!m_nodes[i].circulating) {
+            if (i && i + 2 < size() && m_nodes[i].junction && !m_nodes[i + 1].circulating)
+                result.push_back({ i, i + 1, std::nullopt, turn(tangent(i - 1), tangent(i + 1)), false });
+            continue;
+        }
+        size_t first = i;
+        std::optional<size_t> preceding;
+        float sweep = 0;
+        while (i + 1 < size() && m_nodes[i + 1].circulating) {
+            if (m_nodes[i].exit)
+                preceding = i;
+            if (i > first)
+                sweep += turn(tangent(i - 1), tangent(i));
+            ++i;
+        }
+        if (i + 1 < size())
+            result.push_back({ first ? first - 1 : 0, i + 1, preceding, sweep, true });
+    }
+    return result;
+}
+
 LanePosition LaneNetwork::ahead(LanePosition from, float metres) const
 {
     if (!(metres >= 0 && metres <= 10000 && from.offset >= 0 && from.offset <= m_lengths.at(from.node)))

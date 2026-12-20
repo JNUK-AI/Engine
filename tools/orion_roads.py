@@ -1153,13 +1153,36 @@ def yield_setbacks(controls, clearance):
     return result
 
 
-def lane_links(lanes, setbacks=None, branches=None):
+def lane_features(sections, rings):
+    """Index circulating segments, junctions and available exits by station range.
+
+    Ring membership uses directed axis endpoints. Count distinct physical arms,
+    so a second lane or the reverse direction alone never creates a junction.
+    """
+    neighbours = {}
+    departures = set()
+    for _, _, a, b in sections:
+        neighbours.setdefault(a, set()).add(b)
+        neighbours.setdefault(b, set()).add(a)
+        if (a, b) not in rings:
+            departures.add(a)
+    result = []
+    for first, last, a, b in sections:
+        ring = (a, b) in rings
+        flags = int(ring) + 2 * (len(neighbours[b]) >= 3) + 4 * (ring and b in departures)
+        if flags:
+            result.append((first, last, flags))
+    return result
+
+
+def lane_links(lanes, setbacks=None, branches=None, sections=None):
     """Join directed offset lanes at shared survey nodes, favouring through travel.
 
     Inputs are axis endpoints, signed left-normal offset and speed, in SI units.
     Return X, Z, speed, next index and upstream yield distance. Self-links end a route.
     If supplied, append alternate (source, target) indices to branches, selecting
-    the closest compatible lane on each distinct outgoing axis.
+    the closest compatible lane on each distinct outgoing axis. Optional sections
+    receive the first and last station indices and both directed axis endpoints.
     """
     starts = {}
     segments = []
@@ -1182,6 +1205,8 @@ def lane_links(lanes, setbacks=None, branches=None):
             nodes.append([float(x), float(z), speed, len(nodes) + 1, 0.0])
         if setbacks and (a, b) in setbacks:
             nodes[-1][4] = max(0.0, setbacks[a, b] - trim)
+        if sections is not None:
+            sections.append((first, len(nodes) - 1, a, b))
         segments.append((len(nodes) - 1, b, tangent, offset))
     for last, joint, tangent, offset in segments:
         choices = {}
