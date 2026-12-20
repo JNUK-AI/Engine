@@ -1413,6 +1413,20 @@ class RoadsideLayout(unittest.TestCase):
         with self.assertRaises(ValueError):
             passing_lanes(links, 0)
 
+    def test_footway_posts(self):
+        from orion_roadside import FootwayPosts
+
+        walks = sh.union_all(
+            [sh.box(0, 0, 10, 2), sh.box(12, 0, 18, 1.1), sh.box(0, 2.3, 10, 3)]
+        )
+        fit = FootwayPosts(walks, 0.12, 0.16, 1)
+        np.testing.assert_allclose(fit.position((5, 0), (0, 1), 0.9), (5, 1.84))
+        self.assertIsNone(fit.position((15, 0), (0, 1), 0.9))
+        self.assertIsNone(fit.position((0.05, 0), (0, 1), 0.9))
+        np.testing.assert_allclose(fit.position((25, 0), (0, -1), 0.9), (25, -0.9))
+        with self.assertRaises(ValueError):
+            FootwayPosts(walks, 0.2, 0.1, 1)
+
     def test_broken_lines(self):
         from orion_roadside import dashes
 

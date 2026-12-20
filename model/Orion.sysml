@@ -569,7 +569,7 @@ package OrionDesign {
         doc /* Fit supplied dash lengths, gaps and widths in metres. Follow connected alternating lane allocations with a continuous separator and taper across the change of direction.
                Continue the separator to the island tip at matched one-way forks.
                Orient transverse markings and roadside offsets using the
-               travel direction. Space posts deterministically, excluding
+               travel direction. Fit estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
                rails at exclusions and bound panel length by the supplied pitch. */
     }
@@ -856,7 +856,7 @@ package OrionDesign {
     }
     verification def RoadsideLayout {
         subject sut : Orion;
-        doc /* Check pitch, reversed and split passing lanes, island tips, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
+        doc /* Check rear-edge placement, narrow paths, pitch, reversed and split passing lanes, island tips, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
     }
     verification def GeometrySections {

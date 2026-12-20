@@ -45,6 +45,52 @@ def stations(line, spacing, setback):
             yield distance
 
 
+class FootwayPosts:
+    """Fit a circular post base to the rear of the first adjacent walk."""
+
+    def __init__(self, walks, radius, inset, clear):
+        if not (0 < radius <= inset < math.inf and 0 < clear < math.inf):
+            raise ValueError("Invalid post or footway clearance")
+        self.walks = sh.STRtree(sh.get_parts(walks))
+        self.radius = radius
+        self.inset = inset
+        self.clear = clear
+
+    def position(self, kerb, outward, verge, limit=3.0):
+        """Trace a unit outward normal. A clipped or narrow walk vetoes this side."""
+        if not (0 < verge < limit < math.inf):
+            raise ValueError("Invalid verge or search distance")
+        p = np.asarray(kerb)
+        n = np.asarray(outward)
+        ray = sh.LineString([p - self.radius * n, p + limit * n])
+        ids = self.walks.query(ray, predicate="intersects")
+        candidate = p + verge * n
+        if not len(ids):
+            # Avoid grazing the end of a walk on a bare verge.
+            if len(
+                self.walks.query(
+                    sh.Point(candidate), predicate="dwithin", distance=self.radius
+                )
+            ):
+                return None
+            return candidate
+        parts = sh.get_parts(sh.intersection(self.walks.geometries.take(ids), ray))
+        start, end = min(
+            (min(dist), max(dist))
+            for part in parts
+            if len(dist := (sh.get_coordinates(part) - p) @ n)
+        )
+        if start > self.radius:
+            return candidate if start > verge + self.radius else None
+        if end >= limit or end - max(0, start) < self.inset + self.radius + self.clear:
+            return None
+        candidate = p + (end - self.inset) * n
+        base = sh.Point(candidate).buffer(self.radius)
+        if not any(self.walks.geometries[i].covers(base) for i in ids):
+            return None
+        return candidate
+
+
 class PostIndex:
     """Reserve clear locations against fixed obstacles, junctions and earlier posts."""
 
