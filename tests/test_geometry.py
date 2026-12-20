@@ -2095,6 +2095,40 @@ class GeometryUnderpasses(unittest.TestCase):
         self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
         np.testing.assert_equal(ground, 6)
 
+    def test_road_abutment_full_width(self):
+        from orion_bridges import Deck, fit_road_ends
+        from orion_geography import elevation
+
+        deck = Deck(
+            np.array([[x, 12.0] for x in range(8, 29, 2)]),
+            np.full(11, 10.0),
+            6,
+            "crossing",
+            0.018,
+        )
+        grid = np.full((25, 40), 9.98)
+        grid[:, 12:24] = 4
+        grid[9:11, 7:10] = 10.08
+        grid[13:16, 27:29] = 9.86
+        fixed = np.zeros_like(grid, bool)
+        fixed[:, 12:24] = True
+        before = grid.copy()
+        audit = GeometryAudit()
+        fit_road_ends(audit, [(deck, 0), (deck, -1)], grid, fixed, ~fixed, 0.30)
+        self.assertEqual(
+            [f["status"] for f in audit.findings], ["repaired", "repaired"]
+        )
+        for x in [8, 28]:
+            for z in np.linspace(9, 15, 25):
+                self.assertAlmostEqual(
+                    elevation(grid, np.array([x, z])) + 0.018, 10, delta=0.02
+                )
+        np.testing.assert_array_equal(grid[fixed], before[fixed])
+        blocked = before.copy()
+        fit_road_ends(audit, [(deck, 0)], blocked, ~fixed, fixed, 0.30)
+        self.assertEqual(audit.findings[-1]["status"], "review")
+        np.testing.assert_array_equal(blocked, before)
+
     def test_deck_and_underpass(self):
         z, x = np.indices((41, 51))
         surface = 12 + (x - 10) * 0.04

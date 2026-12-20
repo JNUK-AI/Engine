@@ -1,11 +1,12 @@
 """Separate measured deck profiles, connected approaches and lower roads."""
 
 from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 import shapely as sh
 
-from orion_geography import elevation, terrain_vertices
+from orion_geography import elevation, terrain_vertices, knots, road_slopes
 
 
 @dataclass
@@ -16,6 +17,7 @@ class Deck:
     heights: np.ndarray
     width: float
     source: str
+    road_lift: Optional[float] = None
 
 
 def lower_deck_trace(line, width, ground, surface, points, heights, lengths, limit):
@@ -552,6 +554,122 @@ def bridge_masks(ground, surface, ways, blocked, mask, decks):
             reserve &= ~join
         blocked[z, x] |= reserve
     return blocked, mask, joins
+
+
+def seat_road(deck, i, ground, fixed, mask, limit, lift):
+    """Fit the bank to a flat-cut road end. Return worst errors before and after in metres."""
+    step = 1 if i == 0 else -1
+    pts, levels = deck.points[::step], deck.heights[::step]
+    # A metre cell depends on nine survey samples. Each of the four
+    # vertices averages the four samples surrounding that vertex.
+    rows = []
+
+    def constrain(p, target, seam):
+        x, z = np.floor(p).astype(int)
+        u, v = p - [x, z]
+        weights = np.zeros((3, 3))
+        weights[:2, :2] += 1 - max(u, v)
+        weights[:2, 1:] += max(u - v, 0)
+        weights[1:, :2] += max(v - u, 0)
+        weights[1:, 1:] += min(u, v)
+        rows.append((z, x, weights / 4, target, seam))
+
+    for k in range(min(3, (len(pts) - 1) // 2)):
+        a, b = pts[k : k + 2]
+        axis = b - a
+        side = axis[::-1] * [1, -1] * deck.width / (2 * np.linalg.norm(axis))
+        if k == 0:
+            for p in knots(sh.LineString([a - side, a + side])):
+                constrain(p, levels[0] - lift, True)
+        for p in terrain_vertices(sh.Polygon([a - side, a + side, b + side, b - side])):
+            t = (p - a) @ axis / (axis @ axis)
+            constrain(p, levels[k] + t * (levels[k + 1] - levels[k]), False)
+    if not rows:
+        return 0.0, 0.0
+    z, x, w, target, seam = map(np.asarray, zip(*rows))
+    if (
+        min(x.min(), z.min()) < 2
+        or x.max() + 2 >= ground.shape[1]
+        or z.max() + 2 >= len(ground)
+    ):
+        return None
+    area = np.s_[z.min() - 2 : z.max() + 3, x.min() - 2 : x.max() + 3]
+    patch = ground[area]
+    dz, dx = np.indices((3, 3))
+    ids = (
+        ((z - z.min() + 1)[:, None, None] + dz) * patch.shape[1]
+        + (x - x.min() + 1)[:, None, None]
+        + dx
+    )
+    ids, w = ids.reshape(-1, 9), w.reshape(-1, 9)
+    start = np.rint(patch.ravel().astype(float) * 100) / 100
+
+    def error(values):
+        diff = np.sum(values[ids] * w, axis=1) - target
+        return float(max(abs(diff[seam]).max(), diff[~seam].max() + 0.012))
+
+    before = error(start)
+    if before <= 0.01 or before > 0.25:
+        return before, before
+    values = start.copy()
+    # Project each contact onto the approach surface. Inside the span
+    # impose only an upper bound so that the lower road stays below.
+    free = w * (~fixed[area].ravel()[ids])
+    norm = np.sum(free**2, axis=1)
+    for _ in range(80):
+        for j in np.flatnonzero(norm > 1e-8):
+            delta = target[j] - (0.001 if seam[j] else 0.012) - values[ids[j]] @ w[j]
+            if seam[j] or delta < 0:
+                values[ids[j]] += 0.6 * free[j] * (delta / norm[j])
+        values = np.clip(values, start - 0.25, start + 0.25)
+        if error(values) < 0.005:
+            break
+    rounded = values.round(2)
+    after = error(rounded)
+    separation = target[~seam] - np.sum(rounded[ids[~seam]] * w[~seam], axis=1)
+    if after > 0.020 or after >= before or separation.min() < 0.005:
+        return before, before
+    trial = rounded.reshape(patch.shape)
+    old = road_slopes(patch, mask[area])[2]
+    new = road_slopes(trial, mask[area])[2]
+    if (new > np.maximum(old, limit)).any():
+        return before, before
+    changed = trial != start.reshape(patch.shape)
+    patch[changed] = trial[changed]
+    return before, after
+
+
+def fit_road_ends(audit, joins, ground, fixed, mask, limit):
+    """Check flat-cut abutments on the final centimetre grid, keeping unsafe fits for review."""
+    for deck, i in joins:
+        if deck.road_lift is None:
+            continue
+        result = seat_road(deck, i, ground, fixed, mask, limit, deck.road_lift)
+        if result is None:
+            audit.record(
+                "review",
+                "bridge.abutment",
+                deck.points[i],
+                "Check incomplete survey at bridge edge.",
+                source=deck.source,
+            )
+            continue
+        before, after = result
+        if before > 0.01:
+            repaired = after < before
+            audit.record(
+                "repaired" if repaired else "review",
+                "bridge.abutment",
+                deck.points[i],
+                (
+                    "Matched the full approach width and cleared the deck."
+                    if repaired
+                    else "Check road edge support and terrain below the deck."
+                ),
+                source=deck.source,
+                before=before,
+                after=after,
+            )
 
 
 def check_joins(audit, joins, original, ground):

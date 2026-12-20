@@ -10,7 +10,13 @@ import shapely as sh
 
 from orion_roads import validate_sections
 from orion_buildings import Building, polygons
-from orion_bridges import fit_deck, bridge_masks, check_joins, fit_underpasses
+from orion_bridges import (
+    fit_road_ends,
+    fit_deck,
+    bridge_masks,
+    check_joins,
+    fit_underpasses,
+)
 from orion_geography import corners, grade_roads, road_slopes, reconcile_walls
 
 
@@ -469,6 +475,7 @@ class GeometryAudit:
                 raise ValueError("Expected one matching road section per way")
             blocked = blocked.copy()
             fit_underpasses(self, ground, ways, blocked, decks, sections)
+            protected = blocked
             blocked, road_mask, joins = bridge_masks(
                 ground, surface, ways, blocked, road_mask, decks
             )
@@ -506,6 +513,7 @@ class GeometryAudit:
                 limit=limit,
             )
         if decks:
+            fit_road_ends(self, joins, ground, protected, road_mask, limit)
             check_joins(self, joins, original, ground)
         _, _, after = road_slopes(ground, road_mask)
         self.metrics.update(
