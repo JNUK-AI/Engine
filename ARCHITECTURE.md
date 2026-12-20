@@ -192,6 +192,8 @@ The final access surface interpolates to every terrain edge and diagonal crossin
 
 Upper guards (B) follow both portal tops and exposed retaining edges above the project drop threshold. Handrails (H) follow both sides of each flight with a 60 mm inset to keep them visible against the walls. Both records encode the two base points and the top of the first post. The project supplies heights and renders the rails with collision spans at the appropriate level. Tests check the continuity of both portal guards, clear access corridors and flush joins on sloping ground.
 
+At a ramp head, inspect both continuations of the access way and separate paths sharing its upper node. Where a path runs into a handrail, end that rail and its retaining wall together. Fit the side of the ramp to the original terrain triangles across the opening while retaining the centreline grade. The fitter first reserves the path half-width plus 80 mm and can reduce that clearance to 0.60, 0.45 or 0.36 m to avoid an exposed bank. These are simulation allowances for posts and walker collision. No opening can consume more than half the ramp or reach the project's drop threshold. Stair handrails and paths without a shared node are excluded.
+
 ### Parcel boundaries
 
 [orion_boundaries](tools/orion_boundaries.py) uses local metre coordinates, with columns east and rows south. Pass polygons and a crop to `network`. It clips original rings, retains holes, splits intersections and merges shared linework on a millimetre grid. The result contains candidate edges. A parcel alone never creates an obstacle.

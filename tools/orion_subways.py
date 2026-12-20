@@ -257,6 +257,51 @@ def rim_paths(landing, gate, paths, cut, blocked, anchors):
         yield route, width, lo, hi, arc.buffer(radius)
 
 
+def path_opening(arm, paths, start, end, offset, floor, height, grid, profile):
+    """Find the shallow terminal strip shared with a connected footway."""
+    if arm.stairs:
+        return 0.0
+    node = arm.line.coords[1]
+    branches = list(paths)
+    if len(arm.line.coords) > 2:
+        branches.append((sh.LineString(list(arm.line.coords)[1:]), arm.width))
+    side = sh.LineString([start + offset, end + offset])
+    entries = []
+    for route, width in branches:
+        for p, q in zip(route.coords, list(route.coords)[1:]):
+            if node not in (p, q):
+                continue
+            branch = sh.LineString([p, q])
+            # Allow for the post radius and survey rounding. A continuation
+            # straight ahead does not require an opening along the side.
+            if branch.distance(side) > 0.42:
+                continue
+            entries.append((branch, width / 2 + 0.08))
+    if not entries:
+        return 0.0
+    normal = offset / np.linalg.norm(offset)
+    tip = end + normal * arm.width / 2
+    direction = (end - start) / side.length
+    # Prefer the whole mapped width. If it reaches an exposed bank,
+    # try a narrower opening with clearance for the walker and post.
+    for maximum in (math.inf, 0.60, 0.45, 0.36):
+        trim = 0.0
+        for branch, radius in entries:
+            shared = side.intersection(branch.buffer(min(radius, maximum)))
+            for v in sh.get_coordinates(shared):
+                trim = max(trim, side.length - side.project(sh.Point(v)))
+        if not 0 < trim <= side.length / 2:
+            continue
+        # Both profiles are linear between grid/diagonal intersections.
+        for v in knots(sh.LineString([tip - direction * trim, tip])):
+            level = height - (height - floor) * ((tip - v) @ direction) / side.length
+            if abs(elevation(grid, v) - level) >= profile.drop:
+                break
+        else:
+            return trim
+    return 0.0
+
+
 def fit(line, ends, grid, blocked, profile, paths=(), *, diagnostics=None):
     """Return a cut mask and local faces. Never change the upper road heights."""
     if (
@@ -395,13 +440,18 @@ def fit(line, ends, grid, blocked, profile, paths=(), *, diagnostics=None):
             run = length - apron
             flight = start + run * direction
             inset = width * (1 - 0.06 / np.linalg.norm(width))
+            trims = {}
             for sign in (-1, 1):
+                trim = path_opening(
+                    arm, paths, start, end, sign * inset, floor, height, grid, profile
+                )
+                trims[sign] = trim
                 rail(
                     "H",
                     start + sign * inset,
-                    flight + sign * inset,
+                    flight + sign * inset - direction * trim,
                     floor,
-                    height,
+                    height - (height - floor) * trim / run,
                     profile.handrail,
                 )
             for i in range(count):
@@ -428,6 +478,40 @@ def fit(line, ends, grid, blocked, profile, paths=(), *, diagnostics=None):
                             [sh.LineString([v - width, v + width]) for v in (p, q)]
                         ).buffer(0.001),
                     )
+                    continue
+                if any(trims.values()):
+                    # Split at the centreline so a side entrance changes only
+                    # the crossfall. End each wall at its own handrail post.
+                    seam = end - direction * (max(trims.values()) + 1.0)
+                    fill("F", rectangle(p, seam, width), level)
+                    for sign, trim in trims.items():
+                        offset = sign * width
+                        toe = end - direction * trim + offset
+                        top = level(seam)
+                        slope = (elevation(grid, toe) - top) / np.linalg.norm(
+                            toe - offset - seam
+                        )
+
+                        def side_level(v):
+                            d = (v - seam) @ direction
+                            return level(v) if d < 0 else top + slope * d
+
+                        edge = list(
+                            knots(sh.LineString([p + offset, seam + offset, toe]))
+                        )
+                        for u, v in zip(edge, edge[1:]):
+                            retaining(u, v, side_level)
+                        boundary = [toe, end + offset, end] if trim else [toe, end]
+                        lip = list(knots(sh.LineString(boundary)))
+                        fill(
+                            "F",
+                            sh.Polygon([seam, seam + offset, *lip]),
+                            lambda v: (
+                                top
+                                if (v - seam) @ direction < 1.0e-6
+                                else elevation(grid, v)
+                            ),
+                        )
                     continue
                 # Fit each point on the far edge to the original triangulation.
                 # Keep crossfall local to the final metre of a ramp.

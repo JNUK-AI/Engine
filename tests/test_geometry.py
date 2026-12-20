@@ -177,6 +177,78 @@ class PedestrianSubways(unittest.TestCase):
         paint = sh.union_all([sh.Polygon(t[:, [0, 2]]) for k, t in faces if k == "P"])
         self.assertTrue(paint.covers(sh.Point(40, 33)))
 
+    def test_ramp_rail_yields_to_same_way_and_separate_branches(self):
+        from orion_subways import Access, fit
+
+        # Both representations have a path joining the north side of a ramp.
+        node = (72, 30)
+        branch = sh.LineString([(65, 25), node])
+        for same_way in (True, False):
+            with self.subTest(same_way=same_way):
+                points = [(40, 30), node]
+                if same_way:
+                    points.append((65, 25))
+                self.ends[0][1] = Access(sh.LineString(points), 1.6, False)
+                _, faces, _, _ = fit(
+                    self.line,
+                    self.ends,
+                    self.grid,
+                    sh.Polygon(),
+                    self.profile,
+                    [] if same_way else [(branch, 1.6)],
+                )
+                rails = [
+                    sh.LineString(t[:2, [0, 2]])
+                    for k, t in faces
+                    if k == "H" and t[0, 0] > 40 and t[0, 2] < 35
+                ]
+                self.assertEqual(len(rails), 2)
+                self.assertGreater(min(r.distance(branch) for r in rails), 0.4)
+                self.assertEqual(max(r.length for r in rails), 30)
+                self.assertLess(min(r.length for r in rails), 29)
+                self.assertFalse(
+                    any(
+                        sh.LineString(t[:2, [0, 2]]).intersects(branch)
+                        for k, t in faces
+                        if k in ("W", "B")
+                    )
+                )
+                self.assertTrue(
+                    any(
+                        k == "F"
+                        and abs(x - 71) < 1.0e-5
+                        and abs(z - 29.2) < 1.0e-5
+                        and abs(y - 12) < 1.0e-5
+                        for k, t in faces
+                        for x, y, z in t
+                    )
+                )
+
+    def test_no_opening_at_unconnected_path_stairs_or_exposed_drop(self):
+        from orion_subways import Access, path_opening
+
+        start, end, offset = np.array([[42.0, 30.0], [72.0, 30.0], [0.0, -0.74]])
+
+        def opening(stairs, branch):
+            arm = Access(sh.LineString([(40, 30), (72, 30)]), 1.6, stairs)
+            return path_opening(
+                arm,
+                [(branch, 1.6)],
+                start,
+                end,
+                offset,
+                10,
+                12,
+                self.grid,
+                self.profile,
+            )
+
+        branch = sh.LineString([(65, 25), (72, 30)])
+        self.assertEqual(opening(True, branch), 0)
+        self.assertEqual(opening(False, sh.LineString([(65, 25), (72, 31)])), 0)
+        self.grid[:, 69:73] = 13.0
+        self.assertEqual(opening(False, branch), 0)
+
     def test_never_bypass_a_surface_junction(self):
         from orion_subways import fit
 
