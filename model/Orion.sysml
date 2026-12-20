@@ -1205,12 +1205,12 @@ package OrionDesign {
     }
     requirement <R60> junctionYield {
         subject system : Orion;
-        doc /* Fit broken rows, approach triangles and facing signs on eligible arms. Check clear travel, paint containment and sign orientation. Reject invalid geometry and report unavailable space. */
+        doc /* Fit broken rows, approach triangles and facing signs on eligible arms. Support a single exit row and approach divider where opposing lanes remain. Check clear travel, paint containment and sign orientation. Reject invalid geometry and report unavailable space. */
     }
     assert satisfy junctionYield by player;
     verification def JunctionYield {
         subject sut : Orion;
-        doc /* Test both driving sides, short roads, blocked placement, invalid export and recovery. */
+        doc /* Test both driving sides, exit and divider coverage, full-width exclusions, short roads, blocked placement, invalid export and recovery. */
         objective { verify junctionYield; }
     }
 }

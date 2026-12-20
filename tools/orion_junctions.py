@@ -1,6 +1,6 @@
 """Priority inference and metric control geometry at ordinary road junctions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 import numpy as np
 import shapely as sh
@@ -69,10 +69,16 @@ class Layout:
     triangle: sh.Geometry | None
     station: float
     cropped: bool = False
+    exit_row: sh.Geometry | None = None
+    divider: sh.Geometry | None = None
 
     @property
     def paint(self):
-        return self.rows if self.triangle is None else self.rows | self.triangle
+        paint = self.rows
+        for part in (self.triangle, self.exit_row, self.divider):
+            if part is not None:
+                paint = paint | part
+        return paint
 
 
 def _priority(arms, roads, *, skew=False):
@@ -535,6 +541,58 @@ def fit(site, profile, side, incoming, *, window=None):
     return Layout(site, side, lane, bars, triangle, station, rows is not original)
 
 
+def approach_marks(layout, profile, incoming, edge_width, warning, count, clear):
+    """Extend a fitted mouth into the outgoing lane and back along its divider."""
+    site = layout.site
+    if not 0 < incoming <= site.width or not 0 < edge_width < np.inf:
+        raise ValueError("Invalid approach dimensions")
+    if incoming == site.width or layout.cropped:
+        return layout
+    line = _upstream(site.arm, min(20, site.limit))
+    half = site.width / 2
+    corridor = line.buffer(half, cap_style="flat")
+    outgoing = (corridor - layout.lane).buffer(-edge_width * 0.55)
+    offset = profile.thickness / 2 + 0.05
+    edge = _row(
+        site.main,
+        outgoing,
+        offset,
+        replace(profile, thickness=edge_width),
+        site.width - incoming,
+    )
+    if (
+        edge is not None
+        and outgoing.buffer(edge_width * 0.55).covers(edge)
+        and edge.disjoint(site.main)
+        and clear(edge)
+    ):
+        layout = replace(layout, exit_row=edge)
+
+    # Start at the actual intersection with the forward row. The incoming
+    # row centroid is offset from this station on skew approaches.
+    divider = sh.offset_curve(line, layout.side * (incoming - half))
+    if divider.geom_type != "LineString" or divider.is_empty:
+        return layout
+    start = divider.intersection(site.main.buffer(offset).boundary)
+    if start.geom_type != "Point" or start.is_empty:
+        return layout
+    axis = substring(divider, divider.project(start), 0)
+    if axis.geom_type != "LineString":
+        return layout
+    marks = []
+    for mark in dashes(axis, *warning):
+        if (
+            len(marks) >= count
+            or not corridor.covers(mark)
+            or mark.intersects(site.main)
+            or mark.intersects(layout.paint)
+            or not clear(mark)
+        ):
+            break
+        marks.append(mark)
+    return replace(layout, divider=sh.union_all(marks)) if marks else layout
+
+
 def sign_position(layout, offsets, setbacks, reserve):
     """Try upstream verge locations in preference order, reserving only one."""
     site = layout.site
@@ -560,9 +618,10 @@ def validate(layout, asphalt, finish, sign, requested, audit):
         raise ValueError(reason)
 
     core = layout.paint.buffer(-0.003)
+    incoming = replace(layout, exit_row=None, divider=None).paint.buffer(-0.003)
     if (
         core.is_empty
-        or not layout.lane.covers(core)
+        or not layout.lane.covers(incoming)
         or core.intersects(layout.site.main)
         or not asphalt.covers(core)
         or not finish.covers(core)

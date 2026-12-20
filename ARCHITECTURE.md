@@ -158,6 +158,8 @@ If the first pass is ambiguous, look for a continuous source way or a distinct r
 
 Supply incoming width, driving side and a metric profile. Intersect two offsets of the priority road edge with the incoming lane to fit complete dashes. At a survey edge, keep only complete dashes with matching counts on both rows, at least two per row and at least two thirds of each original row. Limit the approach to the next junction or protected point. A single private driveway ending on a continuous public street does not interrupt its approach. Fit a hollow triangle only inside that envelope. Search the verge for a clear upstream-facing sign. Check the final paint against the lane, the main carriageway and the exported surface. An unavailable position goes to review. Incorrect facing or missing supporting geometry fails import.
 
+After reserving the primary controls, use `approach_marks` to fit the project’s single row on the outgoing side. Follow the same major-road offset as the forward row. Start longitudinal warning strokes where that offset intersects the lane divider and follow the divider upstream. Stop at the first incomplete or conflicting stroke. Keep full-width and cropped layouts unchanged. Check the incoming markings against their lane and all paint against the final road and export. Supplementary markings do not request an upright sign.
+
 ### Roundabout controls
 
 [Orion R57–R58](tools/orion_roundabouts.py) enumerate the two ends of each approach separately. Supply the road lines and widths, indices of circulating sections and travel directions (+1 forward, −1 backward, 0 both). Closed rings define the outer envelope and the unpaved island. Only connected incoming arms qualify.

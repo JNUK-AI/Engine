@@ -463,6 +463,35 @@ class JunctionPriority(unittest.TestCase):
 
 
 class JunctionYield(unittest.TestCase):
+    def test_two_way_mouth(self):
+        from orion_junctions import Profile, fit, approach_marks, validate
+
+        profile = Profile(0.6, 0.3, 0.2, 0.3, 2.7, 3.75, 1.25, 0.1)
+        audit = GeometryAudit()
+        (site,) = junction_fixture(audit)
+        asphalt = sh.box(27, 5, 33, 30)
+        for side in (-1, 1):
+            layout = fit(site, profile, side, 3)
+            complete = approach_marks(
+                layout, profile, 3, 0.1, (4, 2, 0.1), 2, asphalt.covers
+            )
+            self.assertEqual(len(sh.get_parts(complete.exit_row)), 3)
+            self.assertTrue(complete.exit_row.disjoint(layout.lane))
+            self.assertTrue(complete.divider.contains(sh.Point(30, 25)))
+            self.assertFalse(complete.divider.contains(sh.Point(30, 22)))
+            self.assertTrue(complete.divider.contains(sh.Point(30, 19)))
+            self.assertTrue(
+                validate(complete, asphalt, complete.paint, None, False, audit)
+            )
+            with self.assertRaises(ValueError):
+                validate(complete, asphalt, layout.paint, None, False, audit)
+            for width, clear in [(6, asphalt.covers), (3, lambda shape: False)]:
+                original = fit(site, profile, side, width)
+                result = approach_marks(
+                    original, profile, width, 0.1, (4, 2, 0.1), 2, clear
+                )
+                self.assertTrue(original.paint.equals(result.paint))
+
     def test_tile_edge_rows(self):
         from orion_junctions import Profile, fit
 
