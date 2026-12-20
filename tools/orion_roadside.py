@@ -48,13 +48,15 @@ def stations(line, spacing, setback):
 class FootwayPosts:
     """Fit a circular post base to the rear of the first adjacent walk."""
 
-    def __init__(self, walks, radius, inset, clear):
+    def __init__(self, walks, radius, inset, clear, *, audit=None, limit=3.0):
         if not (0 < radius <= inset < math.inf and 0 < clear < math.inf):
             raise ValueError("Invalid post or footway clearance")
         self.walks = sh.STRtree(sh.get_parts(walks))
         self.radius = radius
         self.inset = inset
         self.clear = clear
+        self.audit = audit
+        self.limit = limit
 
     def position(self, kerb, outward, verge, limit=3.0):
         """Trace a unit outward normal. A clipped or narrow walk vetoes this side."""
@@ -82,13 +84,57 @@ class FootwayPosts:
         )
         if start > self.radius:
             return candidate if start > verge + self.radius else None
-        if end >= limit or end - max(0, start) < self.inset + self.radius + self.clear:
+        if (
+            end >= limit - 0.001
+            or end - max(0, start) < self.inset + self.radius + self.clear
+        ):
             return None
         candidate = p + (end - self.inset) * n
         base = sh.Point(candidate).buffer(self.radius)
         if not any(self.walks.geometries[i].covers(base) for i in ids):
             return None
         return candidate
+
+    def validate(self, point, outward, *, trial=False):
+        """Check the exported base and the clear route back towards the kerb."""
+        p = np.round(point, 3)
+        n = np.asarray(outward)
+        base = sh.Point(p).buffer(self.radius)
+        ids = self.walks.query(base, predicate="intersects")
+        if not len(ids):
+            return "verge"
+        # Allow for millimetre coordinates on both polygon and post.
+        probe = sh.LineString(
+            [p - n * (self.clear + self.radius - 0.002), p + n * (self.inset - 0.002)]
+        )
+        beyond = sh.Point(p + n * (self.inset + 0.002))
+        for walk in self.walks.geometries.take(ids):
+            if walk.covers(base) and walk.covers(probe) and not walk.covers(beyond):
+                return "footway"
+        if trial:
+            return None
+        if self.audit is not None:
+            self.audit.record(
+                "error",
+                "furniture.footway",
+                p,
+                "Check rear edge, post footprint and pedestrian clearance",
+            )
+        raise ValueError("Invalid footway post clearance")
+
+    def reserve(self, kerb, outward, verge, accept):
+        """Try one side, preserving all project-specific clearance and spacing tests."""
+        p = self.position(kerb, outward, verge, self.limit)
+        if p is None:
+            return None
+        p = np.round(p, 3)
+        surface = self.validate(p, outward, trial=True)
+        if surface is None or not accept(p):
+            return None
+        if self.audit is not None:
+            key = f"validated_{surface}_posts"
+            self.audit.metrics[key] = self.audit.metrics.get(key, 0) + 1
+        return p
 
 
 class PostIndex:

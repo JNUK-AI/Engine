@@ -593,18 +593,40 @@ def approach_marks(layout, profile, incoming, edge_width, warning, count, clear)
     return replace(layout, divider=sh.union_all(marks)) if marks else layout
 
 
-def sign_position(layout, offsets, setbacks, reserve):
+def sign_position(layout, offsets, setbacks, reserve, *, posts=None, refinement=None):
     """Try upstream verge locations in preference order, reserving only one."""
     site = layout.site
-    for d in setbacks:
+
+    if refinement is not None:
+        if not 0 < refinement < np.inf:
+            raise ValueError("Invalid sign refinement")
+        setbacks = tuple(setbacks)
+
+    def candidates():
+        yield from setbacks
+        if refinement is not None:
+            # A short gap between two exclusions can fall between samples.
+            ordered = sorted(set(setbacks))
+            for a, b in zip(ordered, ordered[1:]):
+                for step in range(1, int(np.ceil((b - a) / refinement))):
+                    yield a + step * refinement
+
+    for d in candidates():
         station = layout.station + d
         if station > site.limit:
             continue
         p, along, left = site.arm.at(station)
         for offset in offsets:
-            spot = p + left * layout.side * (site.width / 2 + offset)
-            if reserve(spot):
-                return spot, -along
+            normal = left * layout.side
+            kerb = p + normal * (site.width / 2)
+            if posts is not None:
+                spot = posts.reserve(kerb, normal, offset, reserve)
+                if spot is not None:
+                    return spot, -along
+            else:
+                spot = kerb + normal * offset
+                if reserve(spot):
+                    return spot, -along
     return None
 
 

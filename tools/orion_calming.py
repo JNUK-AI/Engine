@@ -240,7 +240,9 @@ def opening(
     return Opening(p, along, across, corridor, landings, width)
 
 
-def validate(site, asphalt, signs, giveway_direction, access, bollards, audit):
+def validate(
+    site, asphalt, signs, giveway_direction, access, bollards, audit, *, max_kerb=None
+):
     """Reject blocked travel and report incomplete or inconsistent furniture."""
     centre = site.line.interpolate(0.5, normalized=True).coords[0]
     lane = substring(site.line, 0.5, site.line.length - 0.5).buffer(
@@ -270,7 +272,22 @@ def validate(site, asphalt, signs, giveway_direction, access, bollards, audit):
         )
     if access:
         sides = set()
+        corners = set()
         for p in bollards:
+            if max_kerb is not None:
+                point = np.round(p, 3)
+                if sh.Point(point).distance(asphalt) > max_kerb + 0.001:
+                    audit.record(
+                        "error",
+                        "calming.bollard",
+                        point,
+                        "Keep protective bollard near the kerb",
+                    )
+                    raise ValueError("Protective bollard too far from kerb")
+                delta = point - access.centre
+                corners.add(
+                    (np.sign(delta @ access.across), np.sign(delta @ access.along))
+                )
             if asphalt.intersects(
                 sh.Point(p).buffer(0.2)
             ) or access.corridor.intersects(sh.Point(p).buffer(0.2)):
@@ -279,7 +296,11 @@ def validate(site, asphalt, signs, giveway_direction, access, bollards, audit):
                 )
                 raise ValueError("Obstructed crossing")
             sides.add(np.sign((p - access.centre) @ access.across))
-        if sides != {-1, 1}:
+        if max_kerb is not None:
+            audit.metrics["validated_kerb_bollards"] = audit.metrics.get(
+                "validated_kerb_bollards", 0
+            ) + len(corners)
+        if sides != {-1, 1} or (max_kerb is not None and len(corners) != 4):
             audit.record(
                 "review", "calming.posts", centre, "Check missing crossing bollards"
             )
@@ -314,10 +335,13 @@ def post_positions(site, access, paving, offsets, setback, clearance, reserve):
     for side in (-1, 1):
         for end in (-1, 1):
             for offset in offsets:
-                p = (
-                    access.centre
-                    + access.across * side * (site.width / 2 + offset)
-                    + access.along * end * (access.width / 2 + setback)
+                p = np.round(
+                    (
+                        access.centre
+                        + access.across * side * (site.width / 2 + offset)
+                        + access.along * end * (access.width / 2 + setback)
+                    ),
+                    3,
                 )
                 footprint = sh.Point(p).buffer(clearance)
                 if (

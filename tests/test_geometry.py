@@ -522,6 +522,17 @@ class JunctionYield(unittest.TestCase):
             self.assertIsNotNone(result.triangle)
             self.assertIsNone(sign_position(result, [0.8], [1], lambda p: False))
             sign = sign_position(result, [0.8], [1], lambda p: True)
+            target = sign[0] + sign[1] * 0.23
+            refined = sign_position(
+                result,
+                [0.8],
+                iter([1, 1.5]),
+                lambda p: np.linalg.norm(p - target) < 0.004,
+                refinement=0.01,
+            )
+            np.testing.assert_allclose(refined[0], target)
+            with self.assertRaises(ValueError):
+                sign_position(result, [0.8], [1], lambda p: True, refinement=0)
             self.assertGreater((sign[0][0] - 30) * side, 3)
             self.assertFalse(validate(result, asphalt, result.paint, None, True, audit))
             for finish, bad in [
@@ -728,6 +739,17 @@ class CalmingValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(site, road, [], 0, access, [(38, 22.5)], audit)
         self.assertFalse(validate(site, road, [], 0, access, [(40, 22.5)], audit))
+        with self.assertRaisesRegex(ValueError, "kerb"):
+            validate(site, road, [], 0, access, [(40, 24)], audit, max_kerb=0.65)
+        corners = [(x, y) for x in (36, 40) for y in (17.7, 22.3)]
+        self.assertTrue(
+            validate(site, road, [], 0, access, corners, audit, max_kerb=0.65)
+        )
+        self.assertEqual(audit.metrics["validated_kerb_bollards"], 4)
+        self.assertFalse(
+            validate(site, road, [], 0, access, corners[:-1], audit, max_kerb=0.65)
+        )
+
         self.assertTrue(
             validate(site, road, [], 0, access, [(40, 22.5), (40, 17.5)], audit)
         )
@@ -1426,6 +1448,22 @@ class RoadsideLayout(unittest.TestCase):
         np.testing.assert_allclose(fit.position((25, 0), (0, -1), 0.9), (25, -0.9))
         with self.assertRaises(ValueError):
             FootwayPosts(walks, 0.2, 0.1, 1)
+
+    def test_furniture_validation(self):
+        from orion_roadside import FootwayPosts
+        from orion_validation import GeometryAudit
+
+        audit = GeometryAudit()
+        fit = FootwayPosts(sh.box(0, 0, 10, 1.6), 0.12, 0.16, 1, audit=audit)
+        p = fit.reserve((5, 0), (0, 1), 0.8, lambda p: True)
+        np.testing.assert_allclose(p, [5, 1.44])
+        self.assertIsNone(fit.reserve((5, 0), (0, 1), 0.8, lambda p: False))
+        self.assertEqual(audit.metrics["validated_footway_posts"], 1)
+        for point in [(5, 0.8), (5, 1.59)]:
+            with self.assertRaises(ValueError):
+                fit.validate(point, (0, 1))
+        self.assertEqual(len(audit.findings), 2)
+        self.assertTrue(all(f["status"] == "error" for f in audit.findings))
 
     def test_broken_lines(self):
         from orion_roadside import dashes
