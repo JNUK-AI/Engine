@@ -920,6 +920,8 @@ struct Renderer::Impl {
     std::map<std::weak_ptr<const DetailMaps>, DetailTexture, std::owner_less<>> tiles;
     /// Previous solid instances. Their uploads remain valid through the next shadow update.
     Casters previous;
+    size_t translucentDraws { 0 }; ///< Individual blended draws in the current frame.
+    GLuint layerBuffer; ///< Shared vertex indices in back-to-front order.
     /// Core profile requires a bound VAO even for generated fullscreen vertices.
     GLuint emptyArray;
     /// Offscreen framebuffer shared by colour and picking.
@@ -952,6 +954,7 @@ struct Renderer::Impl {
         glGenRenderbuffers(1, &depth);
         glGenFramebuffers(2, visibilityTargets);
         glGenTextures(3, visibilityTextures);
+        glGenBuffers(1, &layerBuffer);
         glGenBuffers(1, &lightBuffer);
         glGenTextures(1, &lightTexture);
         glGenTextures(1, &rainTexture);
@@ -968,6 +971,7 @@ struct Renderer::Impl {
         glDeleteFramebuffers(2, visibilityTargets);
         glDeleteTextures(3, visibilityTextures);
         glDeleteTextures(1, &lightTexture);
+        glDeleteBuffers(1, &layerBuffer);
         glDeleteBuffers(1, &lightBuffer);
         glDeleteTextures(1, &rainTexture);
     }
@@ -1163,6 +1167,7 @@ struct Renderer::Impl {
             const Geometry* geometry;
             GLint first;
         };
+        translucentDraws = 0;
         std::vector<Layer> layers;
         glUniform1i(material.location("translucent"), GL_FALSE);
         for (const Draw& item : frame.draws) {
@@ -1190,20 +1195,27 @@ struct Renderer::Impl {
         glEnablei(GL_BLEND, 0);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        // Preserve sorted order while submitting consecutive triangles of a
-        // single surface together. A wave grid can have thousands of them.
-        std::array<GLint, 512> starts;
-        std::array<GLsizei, 512> counts;
-        counts.fill(3);
+        // Multi-draw can expand to a hardware command per triangle. Stream
+        // the sorted order once so dense surfaces need only one draw per run.
+        std::vector<GLuint> indices;
+        indices.reserve(layers.size() * 3);
+        for (const Layer& layer : layers) {
+            GLuint first = static_cast<GLuint>(layer.first);
+            indices.insert(indices.end(), { first, first + 1, first + 2 });
+        }
+        glBindBuffer(GL_COPY_WRITE_BUFFER, layerBuffer);
+        glBufferData(GL_COPY_WRITE_BUFFER, GLsizeiptr(indices.size() * sizeof(GLuint)), indices.data(), GL_STREAM_DRAW);
+        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
         for (size_t i = 0; i < layers.size();) {
             const Layer& first = layers[i];
+            size_t begin = i++;
+            while (i < layers.size() && layers[i].item == first.item)
+                ++i;
             bindSurface(*first.item, *first.geometry);
-            do {
-                size_t count = 0;
-                while (count < starts.size() && i < layers.size() && layers[i].item == first.item)
-                    starts[count++] = layers[i++].first;
-                glMultiDrawArrays(GL_TRIANGLES, starts.data(), counts.data(), GLsizei(count));
-            } while (i < layers.size() && layers[i].item == first.item);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, layerBuffer);
+            size_t offset = begin * 3 * sizeof(GLuint);
+            glDrawElements(GL_TRIANGLES, GLsizei((i - begin) * 3), GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset));
+            ++translucentDraws;
         }
         glDisablei(GL_BLEND, 0);
     }
@@ -1449,6 +1461,11 @@ void Renderer::setSamples(int count)
     m_impl->msaa.samples = std::min(count, maxSamples());
     if (count != samples())
         std::clog << "Requested " << count << "x MSAA, using " << samples() << " sample(s) per pixel on this device\n";
+}
+
+std::size_t Renderer::translucentDraws() const
+{
+    return m_impl->translucentDraws;
 }
 
 int Renderer::samples() const

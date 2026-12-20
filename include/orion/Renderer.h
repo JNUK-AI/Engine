@@ -46,6 +46,11 @@ public:
     /// @param selected Entity to highlight, or zero for none.
     void render(const Frame& frame, int width, int height, bool grid = false, Id selected = 0);
 
+    /// @brief Inspect translucent submission work.
+    /// @details Counts individual draws within multi-draw commands. Excludes opaque and shadow passes.
+    /// @return Translucent draws in the last rendered frame, or zero before rendering.
+    std::size_t translucentDraws() const;
+
     /// @brief Read the picking attachment.
     /// @details Coordinates start at the top left. The nearest covered sample wins even at a
     /// partially covered edge. Zero-opacity fragments do not take part in picking.

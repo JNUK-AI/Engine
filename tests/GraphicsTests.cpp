@@ -253,6 +253,50 @@ TEST(Raster, GridHasNoIdentityAndPickingUsesTopLeft)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+/// @brief Stress a single dense translucent surface across successive frames.
+/// @details Small peripheral triangles exercise submission without heavy overdraw.
+/// A near red and far green triangle over opaque blue check sorting and picking.
+TEST(Raster, DenseTranslucentSurface)
+{
+    Desktop desktop("Dense transparency", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view.eye = { 0, 0, 4 };
+    auto vertices = std::make_shared<std::vector<Vertex>>();
+    auto triangle = [&](float x, float z, float radius, glm::vec3 tint, float opacity) {
+        for (glm::vec2 offset : { glm::vec2(-1, -1), glm::vec2(1, -1), glm::vec2(0, 1) })
+            vertices->push_back({ { x + offset.x * radius, offset.y * radius, z }, { 0, 0, 1 }, tint, 1, opacity });
+    };
+    triangle(0, 0, 1, { 1, 0, 0 }, .5f);
+    triangle(0, -2, 1, { 0, 0, 1 }, 1);
+    for (int i = 0; i < 65536; ++i)
+        triangle(1, -float(i) / 65536, .01f, { 1, 1, 1 }, .5f);
+    triangle(0, -1, 1, { 0, 1, 0 }, .5f);
+    Surface surface;
+    surface.mesh = vertices;
+    surface.color = glm::vec3(1);
+    frame.draws.push_back({ 7, glm::mat4(1), surface });
+    // Interleave another surface at varying depths to exercise unequal runs.
+    vertices = std::make_shared<std::vector<Vertex>>();
+    for (int i = 1; i < 65536; i += 769)
+        triangle(-1, -float(i) / 65536, .01f, { 1, 1, 1 }, .5f);
+    size_t separators = vertices->size() / 3;
+    surface.mesh = vertices;
+    frame.draws.push_back({ 8, glm::mat4(1), surface });
+    for (int size : { 65, 97, 129 }) {
+        renderer.render(frame, size, size);
+        EXPECT_EQ(renderer.translucentDraws(), 2 * separators + 1);
+        glm::u8vec4 pixel = renderer.pixel(size / 2, size / 2);
+        EXPECT_NEAR(pixel.r, 128, 1);
+        EXPECT_NEAR(pixel.g, 64, 1);
+        EXPECT_NEAR(pixel.b, 64, 1);
+        EXPECT_EQ(renderer.pick(size / 2, size / 2), 7u);
+    }
+    frame.draws.clear();
+    renderer.render(frame, 65, 65);
+    EXPECT_EQ(renderer.translucentDraws(), 0u);
+}
+
 /// @brief Check transparent colour and identity.
 /// @details Draws overlapping layers and compares blended colour with the nearest visible picking result.
 TEST(Raster, TranslucentLayersBlendAndPickInDepthOrder)

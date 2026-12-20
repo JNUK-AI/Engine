@@ -291,6 +291,8 @@ package OrionDesign {
                skip lighting for fragments with no covered samples.
                Interpolate registered vertex RGB multipliers, unlit weights and
                opacity. Blend translucent layers back to front over opaque geometry.
+               Submit each consecutive run of sorted triangles from one instance
+               as one draw and expose the translucent draw count per frame.
                Allow runtime waves to displace translucent surfaces and scroll their detail independently.
                Lit translucent surfaces shall reflect the studio sky with viewing angle.
                An optional water detail layer shall combine filtered wave slopes
@@ -1154,6 +1156,7 @@ package OrionDesign {
                grid pixels, vertex colour interpolation, unlit weights and the
                colour change from a point light. Verify wave displacement and picking, translucent layers,
                sky reflection, occlusion, picking and zero opacity in different draw orders.
+               Check draw counts and colour for dense interleaved translucent surfaces.
                Compare mapped colour and highlights across layers, transforms
                and minification. Check plain surfaces and IDs alongside them.
                Move a caster over a receiver at near, split and far distances.
