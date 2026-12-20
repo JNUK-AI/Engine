@@ -327,6 +327,7 @@ package OrionDesign {
                tips with fixed roots and leave other layers unchanged.
                Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
+               Retroreflective vertices shall return more point light towards its source than off axis without adding emission.
                Selected finishes shall reflect a registered panoramic environment
                with roughness filtering and visible screen-space geometry.
                The shared renderer shall filter and blend cascaded shadow maps
@@ -571,6 +572,7 @@ package OrionDesign {
         subject system : Orion;
         doc /* Fit supplied dash lengths, gaps and widths in metres. Follow connected alternating lane allocations with a continuous separator and taper across the change of direction.
                Continue the separator to the island tip at matched one-way forks.
+               Offset paired strokes symmetrically and distribute markers across connected spans within supplied pitch limits.
                Orient transverse markings and roadside offsets using the
                travel direction. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
@@ -860,7 +862,7 @@ package OrionDesign {
     }
     verification def RoadsideLayout {
         subject sut : Orion;
-        doc /* Check rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, reversed and split passing lanes, island tips, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
+        doc /* Check rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, reversed and split passing lanes, paired strokes and marker pitch, island tips, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
     }
     verification def GeometrySections {
@@ -1157,7 +1159,7 @@ package OrionDesign {
                counts. Check nearest IDs at mixed edges, misses, invalid settings,
                resizes and changes of sample count at a fixed size. Compare
                frame times, resolved colours and IDs with and without the
-               empty-mask check on a detailed scene. */
+               empty-mask check on a detailed scene. Compare on-axis and displaced light returns with an ordinary surface. */
         objective { verify raster; }
     }
     verification def Interaction {

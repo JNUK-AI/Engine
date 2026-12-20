@@ -721,6 +721,35 @@ TEST(Raster, AdditionalPointLightChangesTheVisibleMaterial)
     EXPECT_THROW(renderer.render({ }, 0, 10), std::invalid_argument);
 }
 
+/// @brief Compare a retroreflector with diffuse paint.
+/// @details Move a point source away from the eye while holding the camera fixed.
+TEST(Raster, Retroreflection)
+{
+    Desktop desktop("Retroreflection", true);
+    Renderer renderer;
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Cube"));
+    for (Vertex& vertex : *mesh)
+        vertex.retroreflection = 1;
+    registry.addMesh("Reflector", mesh);
+    World world;
+    Id box = world.create("target");
+    Id lamp = world.create("lamp");
+    View view;
+    view.eye = { 0, 0, 4 };
+    auto sample = [&](const char* name, float offset) {
+        world.at(box).surface = registry.surface(name);
+        world.at(box).surface->color = glm::vec3(.35f);
+        world.at(lamp).transform.position = { offset, 0, 3 };
+        renderer.render(extract(world, view), 101, 101);
+        return int(renderer.pixel(50, 50).r);
+    };
+    EXPECT_EQ(sample("Cube", 0), sample("Reflector", 0));
+    world.at(lamp).light = Light { { 1, 1, 1 }, 2 };
+    EXPECT_GT(sample("Reflector", 0), sample("Cube", 0) + 25);
+    EXPECT_NEAR(sample("Reflector", 3), sample("Cube", 3), 1);
+}
+
 /// @brief Check interpolation and lighting bypass.
 /// @details Samples registered vertex colours and compares the unlit response under different lights.
 TEST(Raster, RegisteredTintsInterpolateAndUnlitIgnoresLight)

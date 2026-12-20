@@ -158,6 +158,10 @@ At an endpoint, compare four consecutive slopes against the bare-earth survey. R
 
 For alternating passing lanes, supply signed offsets and a half-taper length to `passing_lanes`. Include ineligible branches with a null offset to identify junctions. The solver follows connected sections through reversed digitisation, joins the separator at shared nodes and trims the broken divider at allocation changes. At a fork, pass the fitted split edges and any existing solid axes to `fork_separators`. The distance from the separator to each outer edge must match that branch’s width within 1 mm. Extend the axis to the unique intersection of the two inner offsets on the immediate branch segments. Leave incomplete or conflicting forks unchanged. Use `deck_strokes` to split paint at bridge stations and interpolate deck elevations.
 
+Use `paired_strokes` for parallel paint axes with a clear gap. `marker_row` merges connected sections before fitting a uniform pitch. `edge_markers` steps along the left side of the supplied travel direction, halving the pitch below a supplied bend radius. Projects choose placement rules and lens colours.
+
+Set `Vertex::retroreflection` to one on front-facing reflector lenses. The material pass adds a narrow, tinted return from visible point lights, attenuated by distance, incidence and source-to-eye angle. The default zero leaves ordinary shaded surfaces unchanged. Rebuild consumers after the vertex layout change.
+
 ### Priority junctions
 
 [Orion R59–R60](tools/orion_junctions.py) use exact shared road vertices. A route with rank zero excludes its junctions. First look for opposed arms that permit through travel and are at least as important as the other arms. At tied crossroads require unique continuity by source way or route name. Exclude forks into paired one-way carriageways, protected nodes and outbound-only arms. Send ambiguous choices to review.

@@ -92,6 +92,8 @@ layout(location=3) in float unlit;
 layout(location=4) in float opacity;
 layout(location=5) in vec2 uv;
 layout(location=6) in uint detail;
+layout(location=7) in float retroreflection;
+centroid out float returnStrength;
 uniform vec3 swell, chop;
 uniform vec2 amplitudes, drift;
 uniform uint waterLayer;
@@ -140,6 +142,7 @@ void main()
     }
     vec4 p = model * vec4(local, 1);
     paint = vec4(tint, unlit);
+    returnStrength = retroreflection;
     coverage = opacity;
     layerIndex = detail;
     world = p.xyz;
@@ -244,6 +247,7 @@ const char meshFragment[] = R"glsl(#version 330 core
 #extension GL_ARB_gpu_shader5 : enable
 #endif
 centroid in vec4 paint;
+centroid in float returnStrength;
 centroid in float coverage;
 centroid in vec2 coordinates;
 flat in uint layerIndex;
@@ -963,8 +967,13 @@ void main()
         float d = max(dot(r,r), .001);
         vec3 l = r * inversesqrt(d);
         float cosine = dot(geometric, l);
-        if (cosine > 0.0)
-            lit += energies[i] * shade(n,v,l,diffuse,highlight) * (pointShadow(i, -r, geometric, cosine) / d);
+        if (cosine > 0.0) {
+            vec3 response = shade(n,v,l,diffuse,highlight);
+            // Retroreflectors return incident energy in a narrow cone around the source.
+            if (returnStrength > 0.0 && dot(direction,v) > 0.0)
+                response += base * (1200.0 * returnStrength * cosine * pow(clamp(dot(l,v),0.0,1.0),128.0));
+            lit += energies[i] * response * (pointShadow(i, -r, geometric, cosine) / d);
+        }
     }
     lit = mist + lit*transmission;
     vec3 mapped = pow(lit / (lit + vec3(.75)), vec3(1.0 / 2.2));

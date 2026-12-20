@@ -1432,6 +1432,34 @@ class RoadControls(unittest.TestCase):
 
 
 class RoadsideLayout(unittest.TestCase):
+    def test_edge_markers(self):
+        from orion_roadside import edge_markers
+
+        line = sh.LineString([(0, 0), (80, 0)])
+        for sign in (-1, 1):
+            row = list(edge_markers(line, 3, sign, 18, 450))
+            np.testing.assert_allclose(row[0], [[9, -3 * sign], [sign, 0]])
+            self.assertEqual(row[1][0][0], 27)
+        bend = sh.LineString([(0, 0), (12, 0), (12, 40)])
+        self.assertEqual(list(edge_markers(bend, 3, 1, 18, 450))[1][0][1], 6)
+        with self.assertRaises(ValueError):
+            list(edge_markers(line, 3, 1, 0, 450))
+
+    def test_paired_markings(self):
+        from orion_roadside import paired_strokes, marker_row
+
+        line = sh.LineString([(0, 0), (12, 0)])
+        a, b = paired_strokes(line, 0.15, 0.175)
+        self.assertAlmostEqual(a.distance(b), 0.325)
+        parts = [line, sh.LineString([(25, 0), (12, 0)])]
+        points = [p[0] for p, _ in marker_row(parts, 3, 4.5)]
+        np.testing.assert_allclose(np.diff(sorted(points)), 25 / 6)
+        self.assertEqual(list(marker_row([], 3, 4.5)), [])
+        with self.assertRaises(ValueError):
+            list(marker_row(parts, 5, 4))
+        with self.assertRaises(ValueError):
+            paired_strokes(line, 0.15, -1)
+
     def test_deck_strokes(self):
         from orion_roadside import deck_strokes
         from orion_bridges import Deck

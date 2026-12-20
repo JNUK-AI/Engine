@@ -385,3 +385,39 @@ def deck_strokes(deck, axis, width):
                 levels[k + 1],
                 width,
             )
+
+
+def paired_strokes(axis, width, gap):
+    """Offset two stroke centrelines by half the summed width and clear gap."""
+    if not all(0 < value < math.inf for value in (width, gap, axis.length)):
+        raise ValueError("Invalid paired stroke dimensions")
+    return tuple(sh.offset_curve(axis, side * (width + gap) / 2) for side in (-1, 1))
+
+
+def marker_row(axes, minimum, maximum):
+    """Yield positions and unit tangents at uniform pitch across connected spans."""
+    if not 0 < minimum <= maximum < math.inf:
+        raise ValueError("Invalid marker pitch")
+    for line in sh.get_parts(sh.line_merge(sh.MultiLineString(axes))):
+        count = math.ceil(line.length / maximum)
+        pitch = max(minimum, line.length / count)
+        if (count - 1) * pitch >= line.length:
+            count -= 1
+        for i in range(count):
+            station = line.length / 2 + (i - (count - 1) / 2) * pitch
+            point, along, _ = frame(line, station)
+            yield point, along
+
+
+def edge_markers(line, offset, direction, pitch, bend_radius):
+    """Yield travel-oriented nearside markers, halving pitch on tight bends."""
+    if not all(0 < v < math.inf for v in (offset, pitch, bend_radius)):
+        raise ValueError("Invalid edge marker dimensions")
+    station = pitch / 2
+    while station < line.length:
+        point, along, left = frame(line, station, direction)
+        yield point + left * offset, along
+        a = max(0, station - pitch / 2)
+        b = min(line.length, station + pitch / 2)
+        turn = np.linalg.norm(frame(line, a)[1] - frame(line, b)[1])
+        station += pitch / 2 if turn * bend_radius > b - a else pitch

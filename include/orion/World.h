@@ -55,6 +55,8 @@ struct Vertex {
     glm::vec2 uv { 0 };
     /// One-based detail layer shared by all three corners, or zero for no map.
     std::uint32_t detail { 0 };
+    /// Point-light return towards the source, from zero to full strength.
+    float retroreflection { 0 };
 };
 
 /// @brief Share an immutable triangle list.
