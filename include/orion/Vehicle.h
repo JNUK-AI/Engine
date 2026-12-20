@@ -41,9 +41,11 @@ struct DriverVision {
 
 /// @brief Direction suggested by an observed indicator.
 /// @details Relative to the observed vehicle's heading, independent of traffic handedness.
-enum class ObservedTurn { None,
-    Left,
-    Right };
+enum class ObservedTurn {
+    None, ///< No recent indication.
+    Left, ///< Left indication.
+    Right, ///< Right indication.
+};
 
 /// @brief Short-lived estimate of one observed road user.
 /// @details Own one track per observer and target. Missing samples never read target state.
@@ -225,6 +227,13 @@ public:
     /// @return Travel in metres to the holding point or the original clearance.
     float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict = nullptr) const;
 
+    /// @brief Advance along an ordered route at each segment's limit.
+    /// @details Clamp at the destination. Reject invalid positions, times and traversed branches or loops.
+    /// @param at Starting station and offset in metres.
+    /// @param seconds Nonnegative elapsed free-flow seconds.
+    /// @return Station and offset at the end of the interval.
+    LanePosition afterSeconds(LanePosition at, double seconds) const;
+
     /// @brief Estimate the remaining free-flow time on an ordered route.
     /// @details Reject nonsequential successors and invalid lane positions.
     /// @param at Start station and offset in metres.
@@ -257,10 +266,12 @@ private:
 
 /// @brief Evidence behind a driver's current braking decision.
 /// @details An unassociated face alone does not identify a controlled path.
-enum class SignalDecision { None,
-    Uncertain,
-    OtherPath,
-    Stop };
+enum class SignalDecision {
+    None, ///< No stop aspect in memory.
+    Uncertain, ///< Unmatched observation.
+    OtherPath, ///< Stop line on a different path.
+    Stop, ///< Stop on the intended path.
+};
 
 /// @brief Interpret observed traffic signals for one driver.
 /// @details Retain independent observations in world metres without survey identities.

@@ -2124,3 +2124,16 @@ TEST(LaneFollowing, IndicatedConflict)
     traffic[0].turn = ObservedTurn::Left;
     EXPECT_EQ(road.giveWay({ 0, 14 }, 0, 50, traffic), 0);
 }
+
+/// @brief Advance a remote traveller in route time.
+/// @details Start mid-segment, change limits, clamp at arrival and reject invalid time.
+TEST(LaneFollowing, Elapsed)
+{
+    LaneNetwork path({ { { 0, 0 }, 1, 10 }, { { 100, 0 }, 2, 5 }, { { 120, 0 }, 2, 5 } });
+    LanePosition at = path.afterSeconds({ 0, 20 }, 10);
+    EXPECT_EQ(at.node, 1u);
+    EXPECT_FLOAT_EQ(at.offset, 10);
+    EXPECT_EQ(path.afterSeconds(at, 99).node, 2u);
+    EXPECT_THROW(path.afterSeconds({ }, -1), std::invalid_argument);
+    EXPECT_THROW(LaneNetwork({ { { 0, 0 }, 1, 8 }, { { 10, 0 }, 0, 8 } }).afterSeconds({ }, 10), std::invalid_argument);
+}

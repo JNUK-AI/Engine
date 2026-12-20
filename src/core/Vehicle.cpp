@@ -509,6 +509,26 @@ float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::spa
     return clear;
 }
 
+LanePosition LaneNetwork::afterSeconds(LanePosition at, double seconds) const
+{
+    if (!(seconds >= 0 && std::isfinite(seconds)))
+        throw std::invalid_argument("Invalid elapsed travel time");
+    at = ahead(at, 0);
+    while (at.node < size()) {
+        const LaneNode& segment = m_nodes[at.node];
+        if (segment.next != std::min(at.node + 1, size() - 1))
+            throw std::invalid_argument("Expected an ordered route");
+        if (segment.next == at.node)
+            break;
+        double duration = (double(m_lengths[at.node]) - at.offset) / segment.limit;
+        if (seconds < duration)
+            return { at.node, float(at.offset + seconds * segment.limit) };
+        seconds -= duration;
+        at = { segment.next };
+    }
+    return at;
+}
+
 float LaneNetwork::travelTime(LanePosition at) const
 {
     at = ahead(at, 0);
