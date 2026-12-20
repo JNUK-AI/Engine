@@ -138,6 +138,27 @@ void checkGeometry()
 }
 }
 
+/// @brief Verify BoundaryContext for generated boundaries.
+/// @details Exercise the corresponding offline survey fixtures.
+TEST(BoundaryContext, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Verify BoundaryAccess for generated boundaries.
+/// @details Exercise the corresponding offline survey fixtures.
+TEST(BoundaryAccess, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Verify BoundaryValidation for generated boundaries.
+/// @details Exercise the corresponding offline survey fixtures.
+TEST(BoundaryValidation, Survey)
+{
+    checkGeometry();
+}
+
 /// @brief Check CrossingInference independently of geographic inputs.
 /// @details Execute the matching synthetic import cases.
 TEST(CrossingInference, Survey)

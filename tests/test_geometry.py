@@ -22,6 +22,153 @@ from orion_validation import GeometryAudit
 from orion_buildings import Building, RouteClearance
 
 
+class BoundaryContext(unittest.TestCase):
+    def test_uses(self):
+        from orion_plots import Profile, shared
+
+        a, b = sh.box(0, 0, 10, 20), sh.box(10, 0, 20, 20)
+        houses = [sh.box(2, 2, 7, 8), sh.box(12, 2, 17, 8)]
+
+        def candidates(plots, zones, buildings):
+            return list(shared(plots, zones, buildings, GeometryAudit()))
+
+        profile = Profile(1, 100, 500, 1.6, True)
+        field = Profile(2, 100, 500, 1.1, False)
+        both = sh.box(0, 0, 20, 20)
+        result = candidates([a, b], [(both, profile)], houses)
+        self.assertEqual(len(result), 1)
+        self.assertTrue(result[0][0].equals(sh.LineString([(10, 0), (10, 20)])))
+        self.assertFalse(candidates([a, b], [(both, profile)], houses[:1]))
+        self.assertFalse(candidates([a, b], [(a, profile), (b, field)], houses))
+        self.assertFalse(candidates([a], [(both, field)], []))
+        self.assertEqual(len(candidates([a, b], [(both, field)], [])), 1)
+
+
+class BoundaryAccess(unittest.TestCase):
+    def test_gate(self):
+        from orion_plots import gate
+
+        audit = GeometryAudit()
+        route = sh.box(9, 0, 11, 20)
+
+        def fit(obstacles):
+            return gate(
+                (10, 10),
+                (1, 0),
+                3.4,
+                True,
+                sh.STRtree([route, *obstacles]),
+                sh.box(0, 0, 20, 20),
+                audit,
+            )
+
+        a, b, leaf = fit([])
+        self.assertTrue(leaf)
+        self.assertAlmostEqual(a[1], 10)
+        self.assertLess(min(a[0], b[0]), 9)
+        self.assertGreater(max(a[0], b[0]), 11)
+        self.assertFalse(fit([sh.box(1, 8, 19, 9.5), sh.box(1, 10.5, 19, 12)])[2])
+        self.assertIsNone(fit([sh.box(1, 1, 19, 19)]))
+        self.assertEqual([f["status"] for f in audit.findings], ["repaired", "review"])
+
+    def test_existing_returns(self):
+        from orion_plots import entrances
+
+        # A narrow mapped walk stops between two existing fence ends.
+        walk = sh.LineString([(5, 10), (15, 10)])
+        fixed = [walk.buffer(0.9), sh.box(9, 0, 11, 8.55), sh.box(9, 11.45, 11, 20)]
+        result = list(
+            entrances(
+                [((10, 10), 1.6, True)],
+                [(walk, 1.8)],
+                [],
+                [],
+                fixed,
+                sh.box(0, 0, 20, 20),
+                GeometryAudit(),
+            )
+        )
+        self.assertEqual(len(result), 1)
+        a, b, folded, sweep = result[0]
+        self.assertTrue(folded)
+        self.assertAlmostEqual(a[0], b[0])
+        self.assertGreater(abs(b[1] - a[1]), 2.25)
+
+    def test_short_end(self):
+        from orion_plots import fences, Profile
+
+        line = sh.LineString([(1, 4), (1.2, 4.1), (7, 4)])
+        joins = [(sh.Point(1, 4), 3.0)]
+        panels = list(
+            fences([(line, Profile(1, 0, 500, 1.4, True))], [], joins, GeometryAudit())
+        )
+        self.assertTrue(panels)
+        for p, kind, h, k in panels:
+            self.assertLessEqual(abs(h - k), 0.3 * p.length + 0.001)
+
+    def test_transition(self):
+        from orion_plots import fences, Profile
+
+        line = sh.LineString([(1, 4), (11, 4)])
+        parts = list(
+            fences(
+                [(line, Profile(1, 0, 500, 1.7, True))],
+                [],
+                [(sh.Point(1, 4), 1.0)],
+                GeometryAudit(),
+            )
+        )
+        self.assertLess(parts[0][2], 1.7)
+        self.assertEqual(parts[-1][3], 1.7)
+        for a, b in zip(parts, parts[1:]):
+            self.assertEqual(a[3], b[2])
+
+
+class BoundaryValidation(unittest.TestCase):
+    def test_preserve_passage(self):
+        from orion_plots import verify
+
+        corners = [(0, 0), (2, 0), (2, 2), (0, 2), (0, 0)]
+        loop = [(sh.LineString([a, b]), 2, 1, 1) for a, b in zip(corners, corners[1:])]
+        audit = GeometryAudit()
+        self.assertEqual(len(list(verify(loop, [], audit))), 3)
+        self.assertEqual(audit.findings[0]["issue"], "boundary.final")
+
+    def test_final_review(self):
+        from orion_plots import verify
+
+        audit = GeometryAudit()
+        panel = (sh.LineString([(1, 2), (3, 2)]), 1, 1.4, 1.5)
+        self.assertEqual(list(verify([panel, panel], [], audit)), [panel])
+        self.assertEqual(list(verify([panel], [sh.Point(2, 2)], audit)), [])
+        self.assertEqual(len(audit.findings), 2)
+        self.assertEqual(list(verify([panel], [], audit)), [panel])
+
+    def test_clip(self):
+        from orion_plots import fences, Profile
+
+        line = sh.LineString([(0, 8), (30, 8)])
+        blocked = sh.box(9, 4, 13, 12)
+        audit = GeometryAudit()
+
+        def build(height):
+            return list(
+                fences(
+                    [(line, Profile(1, 0, 500, height, True))] * 2, [blocked], [], audit
+                )
+            )
+
+        with self.assertRaises(ValueError):
+            build(float("nan"))
+        panels = build(1.5)
+        self.assertTrue(panels)
+        self.assertTrue(
+            all(p.distance(blocked) > 0.2 and p.length <= 2.002 for p, *_ in panels)
+        )
+        self.assertLess(sum(p.length for p, *_ in panels), 26)
+        self.assertTrue(audit.metrics["context_clipped_m"] > 0)
+
+
 class CrossingInference(unittest.TestCase):
     def test_network(self):
         from orion_crossings import generate

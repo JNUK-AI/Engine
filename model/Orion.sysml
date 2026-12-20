@@ -513,6 +513,18 @@ package OrionDesign {
                with blocked routes. */
     }
 
+    requirement <R51> boundaryContext {
+        subject system : Orion;
+        doc /* Select shared edges between qualifying plots with matching land use and required building support. Keep unshared fronts and excluded sites open. */
+    }
+    requirement <R52> boundaryAccess {
+        subject system : Orion;
+        doc /* Fit paired entrance posts and folded gate leaves outside travel corridors. Blend panel ends towards surveyed neighbours within the supplied transition distance. */
+    }
+    requirement <R53> boundaryValidation {
+        subject system : Orion;
+        doc /* Clip context runs to exclusions, suppress fragments and reject conflicting or malformed generated panels. Report adjustments and unresolved sites in local metres. */
+    }
     requirement <R49> crossingInference {
         subject system : Orion;
         doc /* Identify stand-alone pedestrian signals using explicit evidence or opposing approaches with aligned walking access on both sides. Suppress inference near conflicting controls and report unexplained signals. */
@@ -719,6 +731,9 @@ package OrionDesign {
     assert satisfy vehicleImpact by player;
     assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
+    assert satisfy boundaryContext by player;
+    assert satisfy boundaryAccess by player;
+    assert satisfy boundaryValidation by player;
     assert satisfy crossingInference by player;
     assert satisfy crossingLayout by player;
     assert satisfy parcelNetwork by player;
@@ -758,6 +773,21 @@ package OrionDesign {
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
+    }
+    verification def BoundaryContext {
+        subject sut : Orion;
+        doc /* Check mixed uses, missing buildings, adjacent fields and unsupported edges. */
+        objective { verify boundaryContext; }
+    }
+    verification def BoundaryAccess {
+        subject sut : Orion;
+        doc /* Check approach orientation, clear passage, transitions, fallback posts and rejected entrances. */
+        objective { verify boundaryAccess; }
+    }
+    verification def BoundaryValidation {
+        subject sut : Orion;
+        doc /* Check blocked routes, duplicate candidates, height bounds, rejected geometry and recovery. */
+        objective { verify boundaryValidation; }
     }
     verification def CrossingInference {
         subject sut : Orion;

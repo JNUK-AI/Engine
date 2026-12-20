@@ -156,6 +156,14 @@ The project supplies crossing dimensions and stud spacing. Check carriageway con
 - Pass the metre ground and surface grids and a vector vegetation callback to `evidence`. It requires five consecutive metre stations with independent greenness, away from explicit features. For hedge candidates the surface must rise 0.8–3 m above ground and exceed both flanks at 2.5 m by over 0.55 m. For tree candidates require 4–30 m with both flanks at 4 m below 65% of the centre height. These heuristic cutoffs favour narrow ridges over continuous woodland or roofs.
 - Combine mapped `row_sites` and canopy candidates through [supported_crowns](tools/orion_vegetation.py), sharing crown support and 7 m spacing with other trees. Pass retained trunk centres, the metre exclusion mask and half-metre land eligibility to `plantings`. It separates hedge samples from trunks and drops isolated singles and pairs after clipping. Audit metrics count retained and rejected candidates. Invalid parcel outlines and conflicting mapped materials carry review coordinates.
 
+### Contextual dividers and entrances
+
+[orion_plots](tools/orion_plots.py) consumes local polygons, land-use zones paired with project profiles and actual building footprints. Supply original plots before cropping. R51 requires at least 75% coverage by one profile and its specified size range. Built profiles require at least 20 m² of footprint overlap per plot. Only touching plots with the same profile contribute shared runs of at least 3 m. Different or ambiguous uses leave gaps.
+
+R52 orients entrances across the nearest route, falling back to an adjacent surveyed alignment or parcel edge within 1.5 m. Fit each jamb independently in 0.25 m increments, try a folded leaf at either end and fall back to posts if needed. Preserve a clear opening and report the location if neither arrangement fits. A folded leaf points along the left-hand normal in Cartesian coordinates, with length 45% of the span capped at 1.55 m. Blend panel ends toward neighbouring measured heights within 1.6 m, limiting the change to 0.45 m over 1.5 m.
+
+R53 indexes large obstacle polygons in overlapping 80 m squares. Check runs in half-metre pieces, discard short fragments, subdivide and recheck at export precision. Audit duplicate or crossing dividers and open closed inferred loops. The report includes clipped length, panel counts, entrance counts and coordinates for unresolved entrances. Only supplementary geometry is disposable. The inference cannot establish legal access or detect unmapped gates.
+
 ## Geometry validation
 
 Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](tools/orion_validation.py). Pass a JSON path. The context writes a sibling CSV containing errors and review items in descending measurement order within each issue. Exceptions propagate after the report records the failure. Stage project outputs until all checks pass. Each geometry requirement has its own GoogleTest suite and matching [Python test class](tests/test_geometry.py). Run all of them with the geographic dependencies available using `ctest --preset headless -R "^Geometry"`, or select a single suite such as `^GeometryUnderpasses[.]`.
@@ -180,6 +188,9 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R40 | [GeometryDecks](tests/test_geometry.py) — Check rail returns, steps, uncertain joins, malformed spans and sustained deck inclines. |
 | R41 | [GeometryUnderpasses](tests/test_geometry.py) — Check skew spans, split ways, branches, lower road isolation, insufficient separation and survey edges. |
 | R42 | [GeometryBuildings](tests/test_geometry.py) — Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
+| R51 | [BoundaryContext](tests/test_geometry.py) — Verify matching plot support and rejection of unsupported edges. |
+| R52 | [BoundaryAccess](tests/test_geometry.py) — Check opening direction, fallback posts and end heights. |
+| R53 | [BoundaryValidation](tests/test_geometry.py) — Exercise clearance, invalid profiles, duplicate removal and recovery. |
 | R49 | [CrossingInference](tests/test_geometry.py) — Opposed signals, split alignments, conflicting purposes and walking evidence. |
 | R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection and missing controls. |
 | R46 | [ParcelNetwork](tests/test_geometry.py) — Shared edges, crop limits, holes and invalid rings. |
