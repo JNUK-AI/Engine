@@ -246,6 +246,10 @@ R52 orients entrances across the nearest route, falling back to an adjacent surv
 
 R53 indexes large obstacle polygons in overlapping 80 m squares. Check runs in half-metre pieces, discard short fragments, subdivide and recheck at export precision. Audit duplicate or crossing dividers and open closed inferred loops. The report includes clipped length, panel counts, entrance counts and coordinates for unresolved entrances. Only supplementary geometry is disposable. The inference cannot establish legal access or detect unmapped gates.
 
+### Electricity distribution
+
+R65 fits [distribution equipment](tools/orion_power.py) to explicit support topology, projected station sites and metre elevation grids. The shared [environment contract](docs/Environment.md#electricity-distribution) covers the import, rendering and collision rules.
+
 ## Geometry validation
 
 Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](tools/orion_validation.py). Pass a JSON path. The context writes a sibling CSV containing errors and review items in descending measurement order within each issue. Exceptions propagate after the report records the failure. Stage project outputs until all checks pass. Each geometry requirement has its own GoogleTest suite and matching [Python test class](tests/test_geometry.py). Run all of them with the geographic dependencies available using `ctest --preset headless -R "^Geometry"`, or select a single suite such as `^GeometryUnderpasses[.]`.
@@ -310,6 +314,7 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R09–R10 and R16 | [Editor interaction, independent player processes and launcher arguments](tests/HostTests.cpp) |
 | R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
 | R18 | [Desktop mouse capture](src/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
+| R65 | [Support topology and terrain clearance](tests/test_geometry.py) and [record validation, wires and solids](tests/CoreTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 [Trace.cmake](cmake/Trace.cmake) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.

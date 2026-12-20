@@ -340,3 +340,10 @@ TEST(AmenityPlacement, Survey)
 {
     checkGeometry();
 }
+
+/// @brief Exercise power network fitting on synthetic sites.
+/// @details Run the offline geometry suite with optional survey packages.
+TEST(PowerDistribution, Survey)
+{
+    checkGeometry();
+}

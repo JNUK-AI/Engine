@@ -2137,3 +2137,31 @@ TEST(LaneFollowing, Elapsed)
     EXPECT_THROW(path.afterSeconds({ }, -1), std::invalid_argument);
     EXPECT_THROW(LaneNetwork({ { { 0, 0 }, 1, 8 }, { { 10, 0 }, 0, 8 } }).afterSeconds({ }, 10), std::invalid_argument);
 }
+
+/// @brief Check conductor support, sag and utility barriers.
+/// @details Read an unordered network on rising ground after rejecting bad frames.
+TEST(PowerDistribution, Equipment)
+{
+    for (const char* record : { "pole 10 10 1 0 2.4 2 mapped p", "conductor 10 10 40 10 -1 3 mapped w", "conductor 10 10 40 10 .75 3 mapped w\nconductor 40 10 10 10 .75 3 mapped q", "conductor 10 10 40 10 .75 3 mapped w", "transformer 10 10 1 1 2 1 mapped t", "substation 10 10 1 0 0 1 mapped s" }) {
+        std::istringstream bad(record);
+        EXPECT_THROW(readEnvironment(bad, { 60, 60 }), std::invalid_argument);
+    }
+    std::istringstream good("conductor 10 10 40 10 .75 3 mapped w\npole 10 10 0 1 2.4 10 mapped p\npole_transformer 40 10 0 -1 2.4 11 mapped q\ntransformer 20 30 1 0 1.6 1.2 mapped t\nsubstation 40 35 1 0 2.4 1.6 mapped s\npalisade 30 40 1 0 5 .15 mapped f\nservice_gate 30 45 1 0 3 .15 inferred g\n");
+    const std::vector<Facility> items = readEnvironment(good, { 60, 60 });
+    ASSERT_EQ(items.size(), 7u);
+    auto height = [](glm::vec2 p) { return .1f * p.x; };
+    Registry registry;
+    for (const Facility& item : items) {
+        const Mesh mesh = item.mesh(height);
+        registry.addMesh(item.kind, mesh);
+        EXPECT_EQ(item.barriers(height).empty(), item.kind == "conductor");
+        if (item.kind == "conductor") {
+            // At half span the chord is at 13 m, with 0.75 m of sag.
+            for (float z : { 9.f, 10.f, 11.f }) {
+                EXPECT_TRUE(std::ranges::any_of(*mesh, [z](const Vertex& vertex) {
+                    return glm::distance(vertex.position, glm::vec3(25, 12.25f, z)) < .04f;
+                }));
+            }
+        }
+    }
+}

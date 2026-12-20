@@ -38,3 +38,24 @@ These references describe data semantics. All dimensions in SIZES, colours, line
 Each line contains `kind x z a b width depth origin source`. A solid or marking has a centre, unit width axis, perpendicular depth axis (-b, a) and positive dimensions in metres. A finish stores three XZ points instead. The source is a single survey key. Origin indicates evidence quality. `mapped` preserves an explicit position or surface, `adjusted` records a nearby alternative for a mapped object, and `inferred` denotes a generated detail. These categories describe placement evidence, not measured confidence probabilities. Even mapped objects use generic models.
 
 Read once with `readEnvironment`. Rasterise finishes or clip them to the host terrain. Supply the same height sampler to `Facility::mesh` and `Facility::barriers`. Install barriers before navigation and render each fitting only in its owning tile. The meshes are static scenery with approximate collision, without equipment animation or skating physics.
+
+## Electricity distribution
+
+R65 uses [orion_power.py](../tools/orion_power.py). Supply named support points with an explicit transformer flag, ordered overhead support references, station polygons and equipment points in local XZ metres. The project selects the sources and default height. Only consecutive supported nodes can form a span. Reverse duplicates coalesce. A missing or blocked support breaks the chain. The dominant direction of the incident segments orients the crossarm. Where an isolated surface peak of 8–15 m lies within the central three by three metre samples and at most four surrounding samples in a seven by seven window approach it within 2 m, use the peak. Else use the project estimate.
+
+The environment reader retains six numbers, origin and source per record. Electricity uses the following layouts.
+
+| Kind | First pair | Second pair | Last pair |
+|---|---|---|---|
+| pole, pole_transformer | base XZ | unit crossarm direction | width 2.4 m and attachment height 6–18 m |
+| conductor | first pole XZ | last pole XZ | midpoint sag in metres and wire count 3 |
+| transformer, substation | centre XZ | unit width direction | 1.6 × 1.2 or 2.4 × 1.6 m |
+| palisade, service_gate | midpoint XZ | unit edge direction | length and thickness 0.15 m |
+
+The reader resolves both ends against unique pole centres after loading all records. It rejects duplicate spans and missing supports. Align the outer conductors to avoid crossing at a reversal. For a span of 2–300 m, start with a sag of 2.5% of its length capped at 3 m. Subtract `4 × sag × t × (1 − t)` from the chord at fractional distance t. Sample all three tracks at each terrain triangle crossing and at intervals of at most one metre, reducing sag to leave 4.55 m above the terrain including a 5 cm rounding margin. Omit the span if less than 3 cm of sag fits. These are scenery estimates. The check covers terrain only and does not establish electrical safety.
+
+A mapped transformer within a yard replaces its default cabinet. Preserve reserved geometry, omit conflicting equipment and report the position. Infer a closed service gate on the nearest available edge of at least 2 m facing the road network. Fence only available edges. Keep support and ground equipment barriers resident independently of tile streaming. Conductors are visual only. All physical dimensions, colours, wire counts and fittings are procedural estimates.
+
+### Crown fitting
+
+Pass inferred crown bases and tops, the final grid, the utility records and a monotone radius estimate to `clear_crowns`. The radius must cover all visible branches, leaf planes and wind displacement. The fitter resolves all three sagging paths and mounted connections in three dimensions. Sampled spheres cover each segment at intervals up to 0.2 m with 0.11 m padding for sampling and rounding. Respect project clearance at exposed terminals and wires. Reserve the physical envelopes of poles and enclosed cabinets separately. Use a height search only where an envelope conflicts, leaving clear trees intact. Report each shorter crown and any return that cannot accommodate even 1.5 m of inferred growth under `tree.power`. This pass is for inferred vegetation only.

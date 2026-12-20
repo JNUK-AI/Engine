@@ -9,6 +9,8 @@ from shapely.ops import nearest_points
 
 # Model envelopes in metres, not regulatory dimensions.
 SIZES = dict(
+    substation=(2.4, 1.6),
+    transformer=(1.6, 1.2),
     bench=(1.9, 0.7),
     bin=(0.55, 0.55),
     rack=(2, 1),
@@ -78,13 +80,31 @@ class Record:
         ):
             raise ValueError("Invalid environment record")
         _, _, a, b, w, d = self.values
-        if self.floor:
+        if self.kind in ("pole", "pole_transformer") and (w != 2.4 or not 6 <= d <= 18):
+            raise ValueError("Invalid pole dimensions")
+        if self.kind in ("transformer", "substation") and (w, d) != SIZES[self.kind]:
+            raise ValueError("Invalid equipment dimensions")
+        if self.kind in ("palisade", "service_gate") and (w < 0.29 or d != 0.15):
+            raise ValueError("Invalid enclosure dimensions")
+        if self.kind == "conductor":
+            x, z = self.centre
+            if not (2 <= hypot(a - x, b - z) <= 300 and 0 < w <= 3 and d == 3):
+                raise ValueError("Invalid overhead span")
+        elif self.floor:
             if self.shape.area < 0.0001:
                 raise ValueError("Degenerate environment triangle")
         elif (
             self.kind not in SIZES
             and self.kind not in LINES
-            and self.kind not in ("net", "coping")
+            and self.kind
+            not in (
+                "net",
+                "coping",
+                "pole",
+                "pole_transformer",
+                "palisade",
+                "service_gate",
+            )
             or abs(hypot(a, b) - 1) > 0.0001
             or min(w, d) <= 0
         ):
@@ -100,6 +120,10 @@ class Record:
 
     @property
     def shape(self):
+        if self.kind == "conductor":
+            return sh.LineString([self.centre, self.values[2:4]])
+        if self.kind in ("pole", "pole_transformer"):
+            return sh.Point(self.centre).buffer(.14)
         if self.floor:
             return sh.Polygon(np.reshape(self.values, (3, 2)))
         return rectangle(self.centre, self.values[2:4], *self.values[4:])

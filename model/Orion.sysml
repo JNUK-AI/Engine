@@ -1290,4 +1290,21 @@ package OrionDesign {
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }
+    requirement <R65> powerDistribution {
+        subject system : Orion;
+        doc /* Fit oriented poles and station equipment to surveyed sites. Join explicit
+               support pairs once with three sagging conductors attached to crossarms.
+               Limit sag to retain 4.5 metres of sampled terrain clearance.
+               Limit inferred crown envelopes using project clearances to
+               sagging outer and centre conductors and equipment. Preserve
+               unaffected trees. Report obstructed sites and low spans. Reject invalid or unsupported
+               spans. Reserve poles, cabinets and enclosures while keeping wires clear
+               of ground navigation. */
+    }
+    assert satisfy powerDistribution by player;
+    verification def PowerDistribution {
+        subject sut : Orion;
+        doc /* Check synthetic networks, sloping supports, mesh sag, vegetation clearance, barriers and invalid records. */
+        objective { verify powerDistribution; }
+    }
 }

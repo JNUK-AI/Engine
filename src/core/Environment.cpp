@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <orion/Environment.h>
 #include <orion/MeshBuilder.h>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -32,20 +34,39 @@ bool Facility::floor() const
 std::vector<Facility> readEnvironment(std::istream& input, glm::vec2 extent)
 {
     std::vector<Facility> result;
+    /// @brief Index a support by its exported location.
+    /// @details Both wire endpoints reuse the exact XZ fields in metres.
+    using Key = std::pair<float, float>;
+    std::map<Key, size_t> supports;
+    std::set<std::pair<Key, Key>> spans;
     std::string line;
     while (std::getline(input, line)) {
         std::istringstream row(line);
         Facility f;
-        auto& [kind, p, a, s, origin, source] = f;
+        auto& [kind, p, a, s, origin, source, firstArm, lastArm] = f;
         if (!(row >> kind >> p.x >> p.y >> a.x >> a.y >> s.x >> s.y >> origin >> source) || !(row >> std::ws).eof() || (origin != "mapped" && origin != "adjusted" && origin != "inferred"))
             throw std::invalid_argument("Invalid facility record");
         auto inside = [&](P v) { return v.x >= 0 && v.y >= 0 && v.x < extent.x && v.y < extent.y; };
-        if (f.floor()) {
+        if (kind == "conductor") {
+            const float length = glm::distance(p, a);
+            if (!inside(p) || !inside(a) || !(length >= 2 && length <= 300 && s.x > 0 && s.x <= 3 && s.y == 3))
+                throw std::invalid_argument("Invalid overhead span: " + source);
+            const Key start { p.x, p.y }, end { a.x, a.y };
+            if (!spans.emplace(std::min(start, end), std::max(start, end)).second)
+                throw std::invalid_argument("Duplicate overhead span: " + source);
+        } else if (kind == "pole" || kind == "pole_transformer") {
+            if (!(std::abs(glm::length(a) - 1) < .0001f && s.x == 2.4f && s.y >= 6 && s.y <= 18)
+                || !inside(p - P(1.2f)) || !inside(p + P(1.2f)) || !supports.emplace(Key { p.x, p.y }, result.size()).second)
+                throw std::invalid_argument("Invalid pole: " + source);
+        } else if (f.floor()) {
             P u = a - p, v = s - p;
             if (!inside(p) || !inside(a) || !inside(s) || std::abs(u.x * v.y - u.y * v.x) < .00001f)
                 throw std::invalid_argument("Invalid surface: " + source);
         } else {
-            constexpr std::array names = { "coping", "stop", "shelter", "bench", "bin", "table", "rack", "swing", "slide", "spinner", "climber", "ramp", "rail", "box", "net", "goal", "rugby", "basket" };
+            if ((kind == "transformer" && s != P(1.6f, 1.2f)) || (kind == "substation" && s != P(2.4f, 1.6f))
+                || ((kind == "service_gate" || kind == "palisade") && (s.y != .15f || s.x < .29f)))
+                throw std::invalid_argument("Invalid electrical equipment: " + source);
+            constexpr std::array names = { "transformer", "substation", "palisade", "service_gate", "coping", "stop", "shelter", "bench", "bin", "table", "rack", "swing", "slide", "spinner", "climber", "ramp", "rail", "box", "net", "goal", "rugby", "basket" };
             if ((!pitch(kind) && std::ranges::find(names, kind) == names.end()) || !(std::abs(glm::length(a) - 1) < .0001f && s.x > (kind == "coping" ? .009f : .1f) && s.y > .1f))
                 throw std::invalid_argument("Invalid facility: " + source);
             for (float i : { -.5f, .5f })
@@ -57,13 +78,28 @@ std::vector<Facility> readEnvironment(std::istream& input, glm::vec2 extent)
     }
     if (input.bad() || !input.eof())
         throw std::invalid_argument("Unreadable environment");
+    for (Facility& span : result) {
+        if (span.kind != "conductor")
+            continue;
+        auto arm = [&](P point) {
+            auto it = supports.find({ point.x, point.y });
+            if (it == supports.end())
+                throw std::invalid_argument("Unmatched overhead support: " + span.source);
+            const Facility& pole = result[it->second];
+            return V(pole.axis, pole.size.y);
+        };
+        span.firstArm = arm(span.centre);
+        span.lastArm = arm(span.axis);
+        if (glm::dot(P(span.firstArm), P(span.lastArm)) < 0)
+            span.lastArm = V(-P(span.lastArm), span.lastArm.z);
+    }
     return result;
 }
 
 std::vector<WalkerBarrier> Facility::barriers(const SiteHeight& ground) const
 {
     std::vector<WalkerBarrier> result;
-    if (floor() || pitch(kind) || kind == "coping")
+    if (floor() || pitch(kind) || kind == "coping" || kind == "conductor")
         return result;
     P front(-axis.y, axis.x);
     float w = size.x * .5f, d = size.y * .5f;
@@ -71,7 +107,17 @@ std::vector<WalkerBarrier> Facility::barriers(const SiteHeight& ground) const
         float low = std::min(ground(a), ground(b)), high = std::max(ground(a), ground(b));
         result.push_back({ a, b, low - .1f, high + height, radius });
     };
-    if (kind == "goal" || kind == "rugby" || kind == "shelter" || kind == "basket") {
+    if (kind == "pole" || kind == "pole_transformer") {
+        add(centre, centre, .14f, size.y);
+    } else if (kind == "palisade" || kind == "service_gate") {
+        add(centre - w * axis, centre + w * axis, .075f, 2);
+    } else if (kind == "transformer" || kind == "substation") {
+        for (float sign : { -1.f, 1.f }) {
+            const P edge = centre + sign * (d - .05f) * front;
+            add(edge - (w - .05f) * axis, edge + (w - .05f) * axis, .05f, 2);
+        }
+        add(centre - axis * (w - d), centre + axis * (w - d), d, 2);
+    } else if (kind == "goal" || kind == "rugby" || kind == "shelter" || kind == "basket") {
         for (float s : { -1.f, 1.f }) {
             P post = centre + s * (w - .08f) * axis;
             if (kind == "shelter" || kind == "goal")
@@ -98,11 +144,32 @@ Mesh Facility::mesh(const SiteHeight& ground) const
     MeshBuilder<> m;
     if (floor())
         return m.release();
+    if (kind == "conductor") {
+        const float span = glm::distance(centre, axis);
+        const int steps = 2 * std::max(3, int(std::ceil(span / 10)));
+        const float sag = size.x;
+        for (float offset : { -1.f, 0.f, 1.f }) {
+            const P start = centre + offset * P(firstArm), end = axis + offset * P(lastArm);
+            const V a(start.x, ground(centre) + firstArm.z, start.y);
+            const V b(end.x, ground(axis) + lastArm.z, end.y);
+            V last = a;
+            for (int i = 1; i <= steps; ++i) {
+                const float t = float(i) / steps;
+                const V next = glm::mix(a, b, t) - V(0, 4 * sag * t * (1 - t), 0);
+                m.tube(V(.065f, .064f, .06f), last, next, .018f, 5);
+                last = next;
+            }
+        }
+        return m.release();
+    }
+    const bool pole = kind == "pole" || kind == "pole_transformer";
+    const bool equipment = pole || kind == "transformer" || kind == "substation";
+    const float datum = equipment ? ground(centre) : 0;
     P front(-axis.y, axis.x);
     float w = size.x * .5f, d = size.y * .5f;
     auto point = [&](float x, float y, float z) {
         P q = centre + axis * x + front * z;
-        return V(q.x, ground(q) + y, q.y);
+        return V(q.x, (equipment ? datum : ground(q)) + y, q.y);
     };
     auto bar = [&](V colour, V a, V b, float r = .035f) { m.tube(colour, a, b, r, 8); };
     auto post = [&](V colour, float x, float z, float top, float r = .045f) { bar(colour, point(x, -.06f, z), point(x, top, z), r); };
@@ -114,7 +181,74 @@ Mesh Facility::mesh(const SiteHeight& ground) const
         for (auto [i, j] : { std::pair { a, u }, std::pair { u, v }, std::pair { v, e }, std::pair { e, a } })
             m.quad(colour, i, j, j + h, i + h);
     };
-    if (pitch(kind)) {
+    if (equipment) {
+        constexpr V enamel { .18f, .29f, .24f }, timber { .32f, .22f, .14f };
+        auto insulator = [&](float x, float y, float z) {
+            bar(steel, point(x, y, z), point(x, y + .34f, z), .028f);
+            for (float lift : { .09f, .17f, .25f })
+                bar(white, point(x, y + lift, z), point(x, y + lift + .045f, z), .085f);
+        };
+        auto warning = [&](float y, float z) {
+            slab(yellow, 0, z, y, .24f, .014f, .29f);
+            bar(iron, point(.05f, y + .25f, z + .012f), point(-.045f, y + .14f, z + .012f), .013f);
+            bar(iron, point(-.045f, y + .14f, z + .012f), point(.045f, y + .14f, z + .012f), .013f);
+            bar(iron, point(.045f, y + .14f, z + .012f), point(-.04f, y + .035f, z + .012f), .013f);
+        };
+        if (pole) {
+            m.tube(timber, point(0, -.18f, 0), point(0, size.y - .37f, 0), .14f, 10, .089f);
+            slab(steel, 0, 0, size.y - .46f, size.x, .14f, .12f);
+            for (float side : { -1.f, 1.f })
+                bar(steel, point(0, size.y - 1.18f, 0), point(side * .85f, size.y - .46f, 0), .026f);
+            for (float x : { -1.f, 0.f, 1.f })
+                insulator(x, size.y - .34f, 0);
+            warning(2.25f, .14f);
+        }
+        if (kind == "transformer" || kind == "pole_transformer") {
+            const float base = pole ? size.y - 3.2f : .18f;
+            const float z = pole ? .54f : 0;
+            slab(pole ? steel : stone, 0, z, base - (pole ? .1f : .4f), 1.6f, pole ? 1.15f : 1.2f, pole ? .1f : .4f);
+            slab(enamel, 0, z, base, 1.12f, .74f, .95f);
+            slab(steel, 0, z, base + .95f, 1.23f, .86f, .07f);
+            for (float side : { -1.f, 1.f }) {
+                for (int i = -3; i <= 3; ++i)
+                    slab(iron, side * .65f, z + .1f * i, base + .1f, .22f, .035f, .75f);
+                if (pole)
+                    bar(steel, point(0, base - .78f, 0), point(side * .6f, base - .1f, z + .3f));
+            }
+            for (float x : { -.38f, 0.f, .38f }) {
+                insulator(x, base + 1.02f, z);
+                if (pole)
+                    bar(iron, point(x, base + 1.36f, z), point(x / .38f, size.y, 0), .016f);
+            }
+            warning(base + .32f, z + .38f);
+        } else if (kind == "substation") {
+            slab(stone, 0, 0, -.28f, size.x, size.y, .48f);
+            slab(enamel, 0, 0, .2f, size.x - .14f, size.y - .18f, 1.64f);
+            slab(iron, 0, 0, 1.84f, size.x, size.y, .1f);
+            for (float side : { -1.f, 1.f }) {
+                slab(steel, side * .55f, d - .06f, .28f, 1.06f, .06f, 1.48f);
+                for (int i = 0; i < 6; ++i)
+                    slab(iron, side * .55f, d - .02f, .42f + i * .055f, .75f, .024f, .025f);
+                bar(iron, point(side * .13f, .86f, d), point(side * .13f, 1.07f, d), .018f);
+            }
+            warning(1.24f, d - .018f);
+        }
+    } else if (kind == "palisade" || kind == "service_gate") {
+        const int bars = int(std::ceil(size.x / .15f));
+        for (int i = 0; i < bars; ++i) {
+            const float x = -w + (i + .5f) * size.x / bars;
+            post(steel, x, 0, 2, i % 14 ? .023f : .054f);
+        }
+        for (float height : { .24f, 1.73f })
+            bar(iron, point(-w, height, 0), point(w, height, 0), .042f);
+        if (kind == "service_gate") {
+            for (float side : { -1.f, 1.f }) {
+                post(iron, side * (w - .065f), 0, 2.08f, .065f);
+                bar(iron, point(side * w, .24f, 0), point(0, 1.73f, 0), .04f);
+            }
+            post(iron, 0, 0, 2, .046f);
+        }
+    } else if (pitch(kind)) {
         auto stripe = [&](P a, P b) {
             P v = glm::normalize(b - a);
             P n = P(-v.y, v.x) * .046f;

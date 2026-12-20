@@ -13,11 +13,14 @@ using SiteHeight = std::function<float(glm::vec2)>;
 /// @details Source identifiers and provenance remain available for inspection.
 struct Facility {
     std::string kind; ///< Model or surface selector.
-    glm::vec2 centre; ///< Object centre or first triangle corner.
-    glm::vec2 axis; ///< Unit horizontal axis or second triangle corner.
-    glm::vec2 size; ///< Width and depth in metres or third triangle corner.
+    glm::vec2 centre; ///< Object centre, first triangle corner or first pole.
+    glm::vec2 axis; ///< Unit horizontal axis, second triangle corner or second pole.
+    glm::vec2 size; ///< Width and depth, pole width and height, sag and conductor count or third triangle corner in metres.
     std::string origin; ///< Mapped, adjusted or inferred.
     std::string source; ///< Survey object key.
+
+    glm::vec3 firstArm { }; ///< Start crossarm XZ direction and attachment height in metres.
+    glm::vec3 lastArm { }; ///< End crossarm XZ direction and attachment height in metres.
 
     /// @brief Identify surface triangles.
     /// @details Surface records use all three coordinate pairs as points.
