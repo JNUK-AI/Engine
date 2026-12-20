@@ -163,6 +163,33 @@ def split_edges(roads):
     return result
 
 
+def frontage_walks(roads, districts, buildings, paths, width, reach, coverage):
+    """Yield paired verges on project-selected streets with developed frontage.
+
+    Require two nearby footprints and a minimum fraction of mapped urban
+    centreline. Keep the verges local to that land and clear of mapped paths.
+    """
+    if not (0 < width < np.inf and 0 < reach < np.inf and 0 < coverage <= 1):
+        raise ValueError("Invalid frontage dimensions")
+    urban = sh.union_all(districts)
+    footprints = sh.STRtree(buildings)
+    separate = sh.STRtree(paths)
+    for line, size in roads:
+        inside = line & urban
+        if not inside.length or inside.length < coverage * line.length:
+            continue
+        if len(footprints.query(inside, predicate="dwithin", distance=reach)) < 2:
+            continue
+        radius = size / 2
+        band = line.buffer(radius + width, cap_style="flat") - line.buffer(radius)
+        band &= inside.buffer(radius + width)
+        conflicts = separate.query(band, predicate="intersects")
+        if len(conflicts):
+            band -= sh.union_all(separate.geometries.take(conflicts))
+        if band.area > 0:
+            yield band
+
+
 def footway_surface(line, offset, *, approach=None, ring=None, explicit=False):
     """Keep approach walks outside rings and allow surveyed inner walks."""
     if ring is not None:

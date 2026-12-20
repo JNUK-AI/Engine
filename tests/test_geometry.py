@@ -1493,6 +1493,32 @@ class GeometrySections(unittest.TestCase):
         self.assertEqual(roundabout_limits([branch, first], [1]), ({}, {}))
         self.assertEqual(roundabout_limits([branch, first, second], []), ({}, {}))
 
+    def test_frontage_walks(self):
+        from orion_roads import frontage_walks
+
+        street = sh.LineString([(0, 0), (100, 0)])
+        rural = sh.LineString([(0, 60), (100, 60)])
+        houses = [sh.box(i, 8, i + 5, 15) for i in (5, 30, 50, 80)]
+        path = sh.box(10, 3, 20, 5)
+
+        def walks(buildings, area):
+            return list(
+                frontage_walks(
+                    [(street, 6), (rural, 6)], [area], buildings, [path], 1.6, 30, 0.75
+                )
+            )
+
+        district = sh.box(-10, -20, 85, 70)
+        (walk,) = walks(houses, district)
+        self.assertTrue(walk.contains(sh.Point(45, -4)))
+        self.assertTrue(walk.contains(sh.Point(45, 4)))
+        self.assertFalse(walk.intersects(sh.Point(98, 4)))
+        self.assertEqual((walk & path).area, 0)
+        with self.assertRaises(ValueError):
+            list(frontage_walks([], [], [], [], 1.6, 30, 1.1))
+        self.assertFalse(walks(houses[:1], district))
+        self.assertFalse(walks(houses, sh.box(0, -10, 25, 30)))
+
     def test_split_edges(self):
         from orion_roads import split_edges
 
