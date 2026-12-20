@@ -26,7 +26,7 @@ SIZES = dict(
     basket=(1.8, 1.3),
     rugby=(5.8, 0.35),
 )
-FLOORS = {"rubber", "concrete", "asphalt", "turf"}
+FLOORS = {"platform", "rubber", "concrete", "asphalt", "turf"}
 LINES = {"field", "court", "basketball", "rugby_field"}
 AMENITIES = {"bench": "bench", "waste_basket": "bin", "bicycle_parking": "rack"}
 PLAY = {
@@ -108,6 +108,8 @@ class Record:
 def classify(tags):
     if tags.get("indoor") == "yes" or tags.get("location") == "underground":
         return None
+    if tags.get("amenity") == "bus_station":
+        return "station"
     if tags.get("playground") in PLAY:
         return PLAY[tags["playground"]]
     if tags.get("leisure") == "picnic_table":
@@ -206,7 +208,50 @@ def bowls(area, ground):
             yield basin.buffer(0.8), float(drop), float(rim - 0.25)
 
 
-def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
+def boarding_edge(p, kerb, axis, walks, paths, roads):
+    """Trace outwards from the nearest kerb, stopping before another road."""
+    a, b = axis
+    start = np.array(kerb.coords[0])
+    away = np.array((b, -a))
+    ray = sh.LineString([start, start + 8 * away])
+    for surface in (walks, paths):
+        if surface is None or surface.is_empty:
+            continue
+        runs = []
+        for cut in sh.get_parts(surface.intersection(ray)):
+            if cut.length < 0.75 or cut.distance(kerb) > 3:
+                continue
+            rear = max(cut.coords, key=lambda q: ray.project(sh.Point(q)))
+            if sh.Point(rear).distance(p) > 7 or ray.project(sh.Point(rear)) >= 7.99:
+                continue
+            if sh.LineString([start, rear]).intersection(roads).length > 0.02:
+                continue
+            runs.append((cut.distance(kerb), rear))
+        if runs:
+            return min(runs)[1], surface
+    return None
+
+
+def edge_positions(edge, axis, kind, offsets):
+    """Keep the entire front edge close to the path, with no solid overhang."""
+    (x, z), surface = edge
+    a, b = axis
+    w, d = SIZES[kind]
+    for u in offsets:
+        for gap in (0.04, 0.12, 0.24):
+            back = d / 2 + gap
+            p = (x + a * u + b * back, z + b * u - a * back)
+            if all(
+                sh.Point(x + a * t + b * gap, z + b * t - a * gap).distance(surface)
+                < 0.30
+                for t in (u - w / 2, u, u + w / 2)
+            ) and not surface.intersects(rectangle(p, axis, w, d)):
+                yield p
+
+
+def layout(
+    items, blocked, ground, audit, roads=None, paths=None, aliases=None, walks=None
+):
     """Reserve explicit objects first. Never move a mapped site to make fittings fit."""
     audit.metrics["skate_bowls"] = 0
     rows = []
@@ -214,6 +259,7 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
     sites = []
     parks = []
     stops = []
+    stations = []
     limits = sh.box(1, 1, ground.shape[1] - 2, len(ground) - 2)
     index = sh.STRtree(
         [g.buffer(0.45, quad_segs=3) if g.geom_type == "Point" else g for g in blocked]
@@ -223,7 +269,10 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
         kind = classify(tags)
         if not kind or shape.is_empty or not shape.intersects(limits):
             continue
-        if kind == "park":
+        if kind == "station":
+            if shape.geom_type == "Polygon":
+                stations.append(shape)
+        elif kind == "park":
             if tags.get("access") not in ("no", "private"):
                 parks.append((source, shape, tags))
         elif kind in ("pitch", "playground", "skate_park"):
@@ -239,7 +288,9 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
             index.query(poly, predicate="intersects")
         )
 
-    def fit(kind, points, axis, source, area=None, size=None, mapped=False):
+    def fit(
+        kind, points, axis, source, area=None, size=None, mapped=False, reference=None
+    ):
         w, d = size or SIZES[kind]
         for i, p in enumerate(points):
             poly = rectangle(p, axis, w, d)
@@ -254,7 +305,8 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
                 w, d
             ):
                 continue
-            origin = ("adjusted" if i else "mapped") if mapped else "inferred"
+            moved = i if reference is None else reference.distance(sh.Point(p)) > 0.01
+            origin = ("adjusted" if moved else "mapped") if mapped else "inferred"
             row = Record(kind, (*p, *axis, w, d), origin, source)
             if origin == "adjusted":
                 note(
@@ -271,6 +323,7 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
         if not limits.contains(p):
             continue
         axis = (1.0, 0.0)
+        edge = None
         route = roads if kind == "stop" else paths
         if route is not None and not route.is_empty:
             q = nearest_points(p, route.boundary)[1]
@@ -278,6 +331,12 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
             if 0 < dist < 12:
                 sign = -1 if route.contains(p) else 1
                 axis = (sign * (q.y - p.y) / dist, sign * (p.x - q.x) / dist)
+                if (
+                    kind == "stop"
+                    and walks is not None
+                    and not any(station.covers(p) for station in stations)
+                ):
+                    edge = boarding_edge(p, q, axis, walks, paths, roads)
         owner = next(
             (
                 s
@@ -296,12 +355,20 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
                 ):
                     yield pos
 
-        row = fit(kind, positions(), axis, source, owner, mapped=True)
+        candidates = (
+            positions()
+            if edge is None
+            else edge_positions(
+                edge, axis, kind, (0, 0.5, -0.5, 1, -1, 1.8, -1.8, 2.6, -2.6, 3.4, -3.4)
+            )
+        )
+        row = fit(kind, candidates, axis, source, owner, mapped=True, reference=p)
         if row is None:
             note(source, p.coords[0], "Check obstructed or steep " + kind + ".")
             continue
         if kind == "stop":
-            stops.append((source, row, axis, tags))
+            stops.append((source, row, axis, tags, edge))
+    audit.metrics["stops_at_walk"] = sum(edge is not None for *_, edge in stops)
 
     def finish_part(part, material, source, origin):
         for tri in sh.get_parts(
@@ -318,7 +385,8 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
                 )
 
     occupied = sh.Polygon()
-    for source, row, axis, tags in stops:
+    for source, row, axis, tags, edge in stops:
+        group = [row.shape]
         for tag, model in (("shelter", "shelter"), ("bench", "bench")):
             if any(
                 r.kind == model
@@ -337,9 +405,38 @@ def layout(items, blocked, ground, audit, roads=None, paths=None, aliases=None):
                 for s in (1, -1)
             )
             candidates = ((x + a * u + b * v, z + b * u - a * v) for u, v in offsets)
-            if not fit(model, candidates, axis, source):
+            if edge is not None:
+                delta = (x - edge[0][0]) * a + (z - edge[0][1]) * b
+                along = (
+                    delta + s * t for t in (2.1, 2.5, 3, 3.5, 4.2, 5) for s in (1, -1)
+                )
+                candidates = edge_positions(edge, axis, model, along)
+            fixture = fit(model, candidates, axis, source)
+            if fixture:
+                group.append(fixture.shape)
+            else:
                 note(source, row.centre, "Check space for stop " + model + ".")
 
+        if edge is not None:
+            # Extend a waiting pad from the walk without painting over the through route.
+            apron = (
+                sh.union_all(group)
+                .convex_hull.buffer(0.36, join_style="mitre")
+                .intersection(limits)
+            )
+            masks = index.geometries.take(index.query(apron, predicate="intersects"))
+            free = apron.difference(sh.union_all(masks)).difference(occupied)
+            for part in sh.get_parts(free):
+                if part.geom_type == "Polygon" and any(
+                    part.intersects(shape) for shape in group
+                ):
+                    finish_part(
+                        part,
+                        "platform" if edge[1] is walks else "concrete",
+                        source,
+                        "inferred",
+                    )
+                    occupied = occupied.union(part)
     for source, kind, shape, tags in sorted(sites, key=lambda e: (e[2].area, e[0])):
         centre = shape.representative_point().coords[0]
         if shape.geom_type != "Polygon" or shape.area < 1:

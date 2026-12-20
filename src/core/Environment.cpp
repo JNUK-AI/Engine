@@ -26,7 +26,7 @@ namespace {
 }
 bool Facility::floor() const
 {
-    return kind == "concrete" || kind == "rubber" || kind == "asphalt" || kind == "turf";
+    return kind == "platform" || kind == "concrete" || kind == "rubber" || kind == "asphalt" || kind == "turf";
 }
 
 std::vector<Facility> readEnvironment(std::istream& input, glm::vec2 extent)

@@ -1237,7 +1237,7 @@ package OrionDesign {
     }
     requirement <R63> amenityPlacement {
         subject system : Orion;
-        doc /* Fit public seating, litter bins, bicycle stands and transit stops with clear access. Reject invalid geometry and report unresolved conflicts. */
+        doc /* Fit public seating, litter bins, bicycle stands and transit stops with clear access. Align stop furniture with the same-side rear footway edge when available. Reject invalid geometry and report unresolved conflicts. */
     }
     assert satisfy amenityPlacement by player;
     verification def AmenityPlacement {

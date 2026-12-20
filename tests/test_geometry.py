@@ -2909,6 +2909,55 @@ class AmenityPlacement(unittest.TestCase):
         self.assertTrue(any(r.kind == "table" for r in rows))
         self.assertTrue(all(not r.shape.intersects(paths) for r in rows))
 
+    def test_rear_edge(self):
+        from orion_environment import layout
+
+        road = sh.box(2, 44, 110, 52)
+        walks = sh.union_all([sh.box(2, 42, 110, 44), sh.box(2, 52, 110, 54)])
+        stop = {"highway": "bus_stop", "shelter": "yes", "bench": "yes"}
+        items = [("node/1", sh.Point(40, 38), stop), ("node/2", sh.Point(80, 51), stop)]
+        rows = layout(
+            items,
+            [road, walks],
+            np.zeros((120, 120)),
+            GeometryAudit(),
+            roads=road,
+            walks=walks,
+        )
+        pads = sh.union_all([r.shape for r in rows if r.kind == "platform"])
+        self.assertTrue(pads.touches(walks))
+        self.assertEqual(pads.intersection(walks).area, 0)
+        rows = [r for r in rows if not r.floor]
+        self.assertEqual(len(rows), 6)
+        for r in rows:
+            self.assertTrue(pads.covers(r.shape))
+            self.assertFalse(walks.intersects(r.shape))
+            self.assertLess(walks.distance(r.shape), 0.10)
+            self.assertEqual(r.centre[1] < 44, r.source == "node/1")
+            self.assertEqual(r.values[2], 1 if r.source == "node/1" else -1)
+        station = ("way/2", sh.box(20, 30, 55, 49), {"amenity": "bus_station"})
+        station_rows = layout(
+            [station, items[0]],
+            [road, walks],
+            np.zeros((120, 120)),
+            GeometryAudit(),
+            roads=road,
+            walks=walks,
+        )
+        self.assertEqual(station_rows[0].centre, (40, 38))
+        blocked = sh.box(36, 39, 44, 41.99)
+        audit = GeometryAudit()
+        rows = layout(
+            items[:1],
+            [road, walks, blocked],
+            np.zeros((120, 120)),
+            audit,
+            roads=road,
+            walks=walks,
+        )
+        self.assertFalse(rows)
+        self.assertTrue(audit.findings)
+
     def test_stop_evidence(self):
         records, _ = layout(
             [
