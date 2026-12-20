@@ -231,6 +231,45 @@ def passing_lanes(roads, taper):
     return result
 
 
+def fork_separators(roads):
+    """Join existing solid axes to island tips on fitted split carriageways.
+
+    Each record supplies a centreline, width, split_edges output and optional
+    solid axis. Only the two immediate branch segments can establish the tip.
+    """
+    arms = defaultdict(list)
+    anchors = defaultdict(list)
+    for line, width, splits, solid in roads:
+        if solid is not None:
+            for k in (0, -1):
+                anchors[line.coords[k]].append(solid.coords[k])
+        for side, edge, flare in splits:
+            # The apex of the fitted triangle is the common centreline node.
+            node = flare.exterior.coords[0]
+            if node == line.coords[0]:
+                segment = sh.LineString(line.coords[:2])
+                outside = edge.coords[0]
+            else:
+                segment = sh.LineString(line.coords[-2:])
+                outside = edge.coords[-1]
+            inner = sh.offset_curve(segment, -side * width / 2)
+            arms[node].append((inner, outside, width))
+
+    for node, pair in arms.items():
+        if len(pair) != 2 or len(anchors[node]) != 1:
+            continue
+        anchor = anchors[node][0]
+        # The directional allocation must agree with both branch widths.
+        if any(
+            abs(math.dist(anchor, outside) - width) > 0.001
+            for _, outside, width in pair
+        ):
+            continue
+        tip = pair[0][0] & pair[1][0]
+        if isinstance(tip, sh.Point) and not tip.is_empty:
+            yield sh.LineString([anchor, tip.coords[0]])
+
+
 def deck_strokes(deck, axis, width):
     """Split an elevated paint axis at deck stations and interpolate surveyed heights."""
     if not 0 < width < deck.width or not 0 < axis.length < math.inf:

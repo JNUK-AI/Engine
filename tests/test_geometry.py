@@ -1354,6 +1354,41 @@ class RoadsideLayout(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(deck_strokes(deck, sh.LineString([(2, 4), (8, 4)]), 0.15))
 
+    def test_fork_separator(self):
+        from orion_roads import split_edges
+        from orion_roadside import fork_separators
+
+        stem = sh.LineString([(-20, 0), (0, 0)])
+        upper = sh.LineString([(20, 8), (0, 0)])
+        lower = sh.LineString([(0, 0), (20, -8)])
+        roads = [(stem, 9, 0), (upper, 3, 1), (lower, 6, 1)]
+        splits = split_edges(roads)
+
+        def links(axis):
+            return list(
+                fork_separators(
+                    [
+                        (l, w, splits.get(i, ()), axis if i == 0 else None)
+                        for i, (l, w, _) in enumerate(roads)
+                    ]
+                )
+            )
+
+        axis = sh.LineString([(-20, 1.5), (0, 1.5)])
+        (extension,) = links(axis)
+        self.assertEqual(extension.coords[0], axis.coords[-1])
+        tip = sh.Point(extension.coords[-1])
+        self.assertAlmostEqual(tip.distance(upper), 1.5)
+        self.assertAlmostEqual(tip.distance(lower), 3)
+        self.assertFalse(links(None))
+        self.assertFalse(links(sh.LineString([(-20, -1.5), (0, -1.5)])))
+        roads[1] = (upper.reverse(), 3, -1)
+        roads[0] = (stem.reverse(), 9, 0)
+        splits = split_edges(roads)
+        self.assertTrue(links(axis.reverse())[0].equals(extension))
+        splits.pop(2)
+        self.assertFalse(links(axis))
+
     def test_alternating_lanes(self):
         from orion_roadside import passing_lanes
 
@@ -1457,6 +1492,29 @@ class GeometrySections(unittest.TestCase):
                 )
         self.assertEqual(roundabout_limits([branch, first], [1]), ({}, {}))
         self.assertEqual(roundabout_limits([branch, first, second], []), ({}, {}))
+
+    def test_split_edges(self):
+        from orion_roads import split_edges
+
+        stem = sh.LineString([(-20, 0), (0, 0)])
+        upper = sh.LineString([(20, 8), (0, 0)])
+        lower = sh.LineString([(0, 0), (20, -8)])
+        roads = [(stem, 9, 0), (upper, 3, 1), (lower, 6, 1)]
+        edges = split_edges(roads)
+        self.assertEqual(set(edges), {1, 2})
+        side, edge, flare = edges[1][0]
+        self.assertTrue(flare.contains(sh.Point(2, 4)))
+        self.assertEqual(side, -1)
+        self.assertEqual(edge.coords[-1], (0, 4.5))
+        self.assertAlmostEqual(sh.Point(edge.coords[0]).distance(upper), 1.5)
+        walk = edge.buffer(side, single_sided=True)
+        self.assertTrue(walk.contains(sh.Point(2, 5)))
+        flipped = split_edges([roads[0], (upper.reverse(), 3, -1), roads[2]])
+        sign, reverse, _ = flipped[1][0]
+        self.assertTrue(walk.equals(reverse.buffer(sign, single_sided=True)))
+        self.assertFalse(split_edges(roads[:2] + [(lower, 6, -1)]))
+        self.assertFalse(split_edges(roads[:2] + [(lower, 3, 1)]))
+        self.assertFalse(split_edges(roads + [(stem, 9, 0)]))
 
     def test_junction_caps(self):
         from orion_roads import junction_ends, road_surface

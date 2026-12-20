@@ -567,6 +567,7 @@ package OrionDesign {
     requirement <R44> roadsideLayout {
         subject system : Orion;
         doc /* Fit supplied dash lengths, gaps and widths in metres. Follow connected alternating lane allocations with a continuous separator and taper across the change of direction.
+               Continue the separator to the island tip at matched one-way forks.
                Orient transverse markings and roadside offsets using the
                travel direction. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
@@ -580,6 +581,7 @@ package OrionDesign {
                supplied profiles. End approach surfaces at decks over crossing
                roads. At a shared junction stop a wider side road at the
                through centreline when opposing arms cover its full end.
+               Extend matching split carriageway edges to meet their one-way arms.
                Protect closed roundabout islands from connected approach caps and inferred footways.
                Preserve round ends at unconnected roads and unsupported joins. */
     }
@@ -853,13 +855,13 @@ package OrionDesign {
     }
     verification def RoadsideLayout {
         subject sut : Orion;
-        doc /* Check pitch, reversed and split passing lanes, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
+        doc /* Check pitch, reversed and split passing lanes, island tips, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
     }
     verification def GeometrySections {
         subject sut : Orion;
         doc /* Check mapped widths, shared approaches and asphalt extents at
-               crossings, closed and incomplete rings, split through roads, bends and dead ends. */
+               matched and ambiguous forks, crossings, closed and incomplete rings, split through roads, bends and dead ends. */
         objective { verify geometrySections; }
     }
     verification def GeometryProfiles {

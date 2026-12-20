@@ -104,6 +104,65 @@ def roundabout_limits(lines, members):
     return rings, {i: sh.union_all(parts) for i, parts in cuts.items()}
 
 
+def split_edges(roads):
+    """Meet a two-way road with complementary one-way arms.
+
+    Supply (line, width, flow), with flow 0 for two-way, +/-1 for travel
+    along/against the line and None for excluded roads. Return edge extensions
+    by arm, signed for single-sided buffers in the original way direction.
+    """
+    from orion_roadside import approaches
+
+    result = {}
+    for node, arms in approaches(line for line, _, _ in roads).items():
+        if len(arms) != 3 or len({a.road for a in arms}) != 3:
+            continue
+        stems = [a for a in arms if roads[a.road][2] == 0]
+        branches = [a for a in arms if roads[a.road][2] in (-1, 1)]
+        if len(stems) != 1 or len(branches) != 2:
+            continue
+        if {a.direction * roads[a.road][2] for a in branches} != {-1, 1}:
+            continue
+        stem = stems[0]
+        width = roads[stem.road][1]
+        if abs(width - sum(roads[a.road][1] for a in branches)) > 0.001:
+            continue
+        if any(a.length != a.line.length for a in arms):
+            continue
+        origin, forward, _ = stem.at(0)
+        normal = forward[::-1] * [-1, 1]
+        fitted = {}
+        for a in branches:
+            # Intersect the extended stem edge with the outer offset of
+            # the first segment only. Never cut across a subsequent bend.
+            delta = np.subtract(a.line.coords[-2 if a.direction == 1 else 1], origin)
+            reach = np.linalg.norm(delta)
+            if reach < 1:
+                break
+            outward = delta / reach
+            along = forward @ outward
+            across = normal @ outward
+            if along < 0.8 or abs(across) < 0.05:
+                break
+            side = np.sign(across)
+            start = side * normal * width / 2
+            run = (width * along - roads[a.road][1]) / (2 * abs(across))
+            end = start + run * forward
+            if run <= 0 or end @ outward > reach:
+                break
+            edge = sh.LineString([origin + start, origin + end])
+            # The walk uses the signed side of the original digitised line.
+            if a.direction > 0:
+                edge = edge.reverse()
+            fitted[side] = (a.road, -side * a.direction, edge)
+        if len(fitted) == 2:
+            for i, sign, edge in fitted.values():
+                result.setdefault(i, []).append(
+                    (sign, edge, sh.Polygon([node, *edge.coords]))
+                )
+    return result
+
+
 def footway_surface(line, offset, *, approach=None, ring=None, explicit=False):
     """Keep approach walks outside rings and allow surveyed inner walks."""
     if ring is not None:
