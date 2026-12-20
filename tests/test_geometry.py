@@ -40,6 +40,86 @@ def junction_fixture(
 
 
 class JunctionPriority(unittest.TestCase):
+    def test_diagonal_connector(self):
+        from orion_junctions import Road, junctions
+
+        p, q, corner = (20, 30), (50, 43), (50, 30)
+        # The third road meets both continuous streets at a shallow angle.
+        main = Road(sh.LineString([(0, 30), p, corner, (75, 30)]), 5, 1)
+        diagonal = Road(sh.LineString([p, q]), 5, 1)
+        for connected in (True, False):
+            vertical = Road(
+                sh.LineString([(50, 0), *([corner] if connected else []), q, (50, 80)]),
+                5,
+                1,
+            )
+            entries = list(
+                junctions([main, vertical, diagonal], set(), GeometryAudit())
+            )
+            self.assertEqual(
+                any(tuple(e.arm.at(0)[0]) == p for e in entries), connected
+            )
+
+    def test_access_tail_and_unmarked_arms(self):
+        from dataclasses import replace
+        from orion_junctions import Road, junctions
+
+        p = (30, 30)
+        roads = [
+            Road(sh.LineString([(30, 0), p]), 5, 1),
+            Road(sh.LineString([(22, 30), p, (38, 30)]), 5, 1),
+            Road(sh.LineString([(38, 30), (48, 30)]), 3, 0, access_only=True),
+        ]
+        audit = GeometryAudit()
+        self.assertFalse(list(junctions(roads, set(), audit)))
+        self.assertEqual(audit.findings[-1]["issue"], "junction.turning_head")
+        roads.append(Road(sh.LineString([(48, 30), (60, 30)]), 6, 2))
+        self.assertEqual(len(list(junctions(roads, set(), audit))), 1)
+        self.assertFalse(
+            list(junctions([replace(r, markings=False) for r in roads], set(), audit))
+        )
+        self.assertEqual(audit.findings[-1]["issue"], "junction.unmarked")
+
+    def test_skew_and_divergence(self):
+        from orion_junctions import Road, junctions
+
+        p = (50, 50)
+        main = Road(sh.LineString([(0, 50), p, (100, 50)]), 7, 3, route="A")
+        side = Road(sh.LineString([(0, 25), p]), 5, 1, route="B")
+        audit = GeometryAudit()
+        self.assertEqual(len(list(junctions([main, side], set(), audit))), 1)
+        opposite = Road(sh.LineString([(100, 75), p]), 5, 1, route="C")
+        self.assertEqual(len(list(junctions([main, side, opposite], set(), audit))), 2)
+        # A nearly parallel road is not a conventional give-way approach.
+        parallel = Road(sh.LineString([(0, 46), p]), 5, 1)
+        self.assertFalse(list(junctions([main, parallel], set(), audit)))
+        self.assertEqual(audit.findings[-1]["status"], "review")
+        fork = [
+            Road(sh.LineString([q, p]), 4, 2, d)
+            for q, d in [((0, 50), 1), ((100, 50), -1), ((100, 42), -1)]
+        ]
+        self.assertFalse(list(junctions(fork, set(), audit)))
+        self.assertEqual(audit.findings[-1]["issue"], "junction.diverge")
+
+    def test_private_access_before_junction(self):
+        from orion_junctions import Road, junctions
+
+        p = (50, 50)
+        q = (50, 43)
+        roads = [
+            Road(sh.LineString([(0, 50), p, (100, 50)]), 7, 3),
+            Road(sh.LineString([(50, 0), q, p]), 5, 1),
+        ]
+
+        def limit(private, blocked=()):
+            drive = Road(sh.LineString([(30, 43), q]), 3, 0, driveway=private)
+            (entry,) = junctions(roads + [drive], blocked, GeometryAudit())
+            return entry.limit
+
+        self.assertEqual(limit(False), 7)
+        self.assertEqual(limit(True), 50)
+        self.assertEqual(limit(True, [q]), 7)
+
     def test_split_side_road(self):
         from orion_junctions import Road, junctions
 
@@ -449,6 +529,37 @@ class BoundaryContext(unittest.TestCase):
 
 
 class BoundaryAccess(unittest.TestCase):
+    def test_gate_at_road_mouth(self):
+        from orion_plots import entrances
+
+        line = sh.LineString([(10, 10), (10, 40)])
+        through = sh.LineString([(0, 10), (40, 10)])
+
+        def solve(connected):
+            audit = GeometryAudit()
+            routes = [(line, 3.5)]
+            if connected:
+                routes.append((through, 7))
+            result = list(
+                entrances(
+                    [((10, 12), 1.6, True)],
+                    routes,
+                    [],
+                    [],
+                    [line.buffer(1.75), through.buffer(4.6)],
+                    sh.box(0, 0, 40, 40),
+                    audit,
+                )
+            )
+            return result, audit.findings[-1]
+
+        self.assertFalse(solve(False)[0])
+        result, record = solve(True)
+        self.assertEqual(record["status"], "repaired")
+        self.assertEqual(len(result), 1)
+        self.assertGreater(result[0][0][1], 14.8)
+        self.assertLessEqual(result[0][0][1], 15.5)
+
     def test_built_jambs_and_setback(self):
         from orion_plots import entrances
 
@@ -1059,6 +1170,56 @@ class GeometrySections(unittest.TestCase):
 
 
 class GeometryProfiles(unittest.TestCase):
+    def test_terminal_slope(self):
+        from orion_roads import terminal_slope
+
+        hill = np.array([0.15, 0.16, 0.18, 0.21])
+        survey = np.array([0.19, 0.07, 0.18, 0.26])
+        self.assertTrue(terminal_slope(hill, survey, 3, 0.20))
+        self.assertTrue(terminal_slope(-hill, -survey, 3, 0.20))
+        self.assertFalse(
+            terminal_slope(hill, np.array([0.19, -0.07, 0.18, 0.26]), 3, 0.20)
+        )
+        self.assertFalse(
+            terminal_slope(hill, np.array([0.10, 0.10, 0.10, 0.42]), 3, 0.20)
+        )
+        self.assertFalse(terminal_slope(hill, -survey, 3, 0.20))
+
+    def test_junction_bank(self):
+        from orion_roads import RoadProfile, resolve_section, validate_sections
+
+        z, x = np.indices((40, 60))
+        road = resolve_section(RoadProfile(3, 2, 0.025, 0.18, 0.1, 0.03), {}, "side")
+        main = resolve_section(road.profile, {}, "main")
+        side = sh.LineString([(30, 5), (30, 20)])
+        # Only the terminal station is banked and it meets a steep through road.
+        grid = 10 + (x - 30) * 0.13 * np.clip((z - 9) / 7, 0, 1)
+        for connected, locked, expected in [
+            (True, False, "confirmed"),
+            (False, False, "review"),
+            (True, True, "review"),
+        ]:
+            through = sh.LineString(
+                [(3, 20), (30, 20), (57, 20)] if connected else [(3, 20), (57, 20)]
+            )
+            audit = GeometryAudit()
+            mask = (abs(z - 20) <= 3) | ((abs(x - 30) <= 3) & (z <= 20))
+            validate_sections(
+                audit,
+                grid.copy(),
+                [(side, 6), (through, 6)],
+                [road, main],
+                mask,
+                original=grid,
+                blocked=np.full_like(mask, locked),
+            )
+            entry = next(
+                f
+                for f in audit.findings
+                if f["source"] == "side" and f["issue"] == "road.crossfall"
+            )
+            self.assertEqual(entry["status"], expected)
+
     def test_sustained_excess(self):
         from orion_roads import RoadProfile, resolve_section, validate_sections
 

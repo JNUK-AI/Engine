@@ -120,8 +120,46 @@ def _built_opening(point, axis, span, buildings):
     return faces[0] != faces[1]
 
 
+def _mouth_offsets(point, route, width, paths, routes):
+    """Only leave a wider intersecting road along the narrower access."""
+    centre = sh.Point(point)
+    station = route.project(centre)
+    if route.distance(centre) > 0.01 or width <= 0 or route.length < 4 * width:
+        return ()
+    direction = 1 if station < route.length / 2 else -1
+    end = sh.Point(route.coords[0 if direction == 1 else -1])
+    if centre.distance(end) > width:
+        return ()
+    for i in paths.query(end, predicate="intersects"):
+        main, size = routes[i]
+        if size <= width or main.distance(centre) >= size / 2:
+            continue
+        junction = main.project(end)
+        if min(junction, main.length - junction) < size / 2:
+            continue
+        _, along, _ = frame(route, station)
+        if abs(along @ frame(main, junction)[1]) > 0.5:
+            continue
+        # The first metre is already tried by the normal gate search.
+        return tuple(
+            direction * d
+            for d in np.arange(1.25, min(width, size / 2 + 0.5) + 0.001, 0.25)
+        )
+    return ()
+
+
 def gate(
-    point, axis, span, leaf, obstacles, bounds, audit, *, route=None, buildings=None
+    point,
+    axis,
+    span,
+    leaf,
+    obstacles,
+    bounds,
+    audit,
+    *,
+    route=None,
+    buildings=None,
+    mouth=()
 ):
     """Prefer the mapped station, then a nearby clear section on the same route."""
     fallback = _fit_gate(point, axis, span, leaf, obstacles, bounds)
@@ -142,11 +180,14 @@ def gate(
             return None
         centre = sh.Point(point)
         station = route.project(centre)
-        for delta in (0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0):
+        for delta in (0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0, *mouth):
             if not 0 <= station + delta <= route.length:
                 continue
             p, _, normal = frame(route, station + delta)
-            if normal @ axis < 0.95 or centre.distance(sh.Point(p)) > 1.001:
+            if (
+                normal @ axis < 0.95
+                or centre.distance(sh.Point(p)) > max(1, abs(delta)) + 0.001
+            ):
                 continue
             result = _fit_gate(p, normal, span, leaf, obstacles, bounds)
             if result:
@@ -155,7 +196,7 @@ def gate(
                     "boundary.gate",
                     point,
                     "Set back entrance along its mapped route.",
-                    offset_m=delta,
+                    offset_m=float(delta),
                     leaf=result[2],
                 )
                 return result
@@ -219,6 +260,11 @@ def entrances(
             audit,
             route=route,
             buildings=structures,
+            mouth=(
+                _mouth_offsets(point, route, size, paths, routes)
+                if route is not None
+                else ()
+            ),
         )
         if result is None:
             continue

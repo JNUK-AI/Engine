@@ -313,6 +313,7 @@ class Stretch:
     points: np.ndarray
     valid: np.ndarray
     step: float
+    vertices: tuple = ()
 
     def measure(self, grid):
         """Return signed grade, grade change per metre and two crossfalls."""
@@ -405,6 +406,7 @@ def sample_stretches(ways, sections, mask):
                 np.stack([points[:-2], centre, points[2:], *edges], axis=1),
                 np.array([along, along, *sides]),
                 step,
+                tuple(line.coords[1:-1]),
             )
 
 
@@ -708,6 +710,11 @@ def validate_sections(
                 caps,
                 grade_baseline=baseline,
             )
+    through = {}
+    if original is not None and blocked is not None:
+        for s, values in zip(stretches, measured):
+            for node in s.vertices:
+                through.setdefault(node, []).append((s, values))
     for s, old, new in zip(stretches, initial, measured):
         for metric, issue in enumerate(("grade", "curvature", "crossfall")):
             before, after = [
@@ -732,6 +739,13 @@ def validate_sections(
                 if supported_grade(s, new, original, blocked):
                     status = "confirmed"
                     action = "Retained sustained grade corroborated by the bare-earth survey."
+            elif (
+                metric == 2
+                and through
+                and _junction_bank(s, new, original, blocked, through)
+            ):
+                status = "confirmed"
+                action = "Retained terminal crossfall supported by both shoulders and the intersecting road grade."
             audit.record(
                 status,
                 "road." + issue,
@@ -748,6 +762,81 @@ def validate_sections(
         profiled_roads=len(sections),
         profile_stations=sum(int(s.valid[0].sum()) for s in stretches),
     )
+
+
+def terminal_slope(fitted, survey, step, limit):
+    """Compare the last four signed slopes from the interior towards an end."""
+    if len(fitted) != 4 or len(survey) != 4:
+        return False
+    direction = np.sign(fitted[-1])
+    a, b = direction * fitted, direction * survey
+    # One noisy interval is acceptable only if both profiles climb throughout
+    # and their accumulated rises stay within the two-end fitting budget.
+    drift = np.cumsum((a - b) * step)
+    return bool(
+        b[-1] >= a[-1] >= limit
+        and np.min(a) >= 0.7 * limit
+        and np.min(b) >= 0.3 * limit
+        and np.mean(a) >= 0.8 * limit
+        and np.mean(b) >= 0.8 * limit
+        and np.max(abs(a - b)) <= 0.1
+        and abs(drift[-1]) <= 0.1
+        and np.ptp(np.r_[0, drift]) <= 0.4
+    )
+
+
+def _junction_bank(side, values, original, blocked, through):
+    """A terminal crossfall can follow the longitudinal slope of a through road."""
+    limit = side.limits[2, 0]
+    survey = side.measure(original)
+    for m, k in np.argwhere(abs(values[2:]) > limit + 1e-6):
+        if k not in (0, len(side.points) - 1) or len(side.points) < 2:
+            return False
+        m += 2
+        points = side.points[k]
+        node = tuple(points[0 if k == 0 else 2])
+        centre = points[1]
+        if not side.valid[2:, k].all():
+            return False
+        x, z = points[[1, 3, 4]].astype(int).T
+        if blocked[z, x].any():
+            return False
+        # Both surveyed shoulders must form a plane, not a single high return.
+        value = values[m, k]
+        if abs(value - survey[m, k]) > 0.025 or abs(sum(survey[2:, k])) > 0.04:
+            return False
+        direction = (points[m + 1] - centre) / side.reach
+        for other, measured in through.get(node, ()):
+            if other is side or other.section.source == side.section.source:
+                continue
+            i = np.linalg.norm(other.points[:, 1] - node, axis=1).argmin()
+            if (
+                i == 0
+                or i == len(other.points) - 1
+                or np.linalg.norm(other.points[i, 1] - node) > other.step
+            ):
+                continue
+            nearby = slice(i - 1, i + 2)
+            x, z = other.points[nearby, 1].astype(int).T
+            if not other.valid[0, nearby].all() or blocked[z, x].any():
+                continue
+            tangent = (other.points[i, 2] - other.points[i, 0]) / (2 * other.step)
+            projection = tangent @ direction
+            if abs(projection) < 0.9:
+                continue
+            slopes = (
+                np.array([other.measure(original)[0, nearby], measured[0, nearby]])
+                * projection
+            )
+            if (
+                np.min(slopes * np.sign(value)) >= abs(value)
+                and np.max(abs(slopes - value)) <= 0.07
+                and abs(slopes[0, 1] - survey[m, k]) <= 0.04
+            ):
+                break
+        else:
+            return False
+    return True
 
 
 def supported_grade(stretch, values, original, blocked):
@@ -779,6 +868,17 @@ def supported_grade(stretch, values, original, blocked):
             return False
         if k in supported_runs:
             continue
+        if k in (0, len(surveyed) - 1) and len(surveyed) >= 4:
+            window = slice(3, None, -1) if k == 0 else slice(-4, None)
+            x, z = stretch.points[window, 1].astype(int).T
+            if (
+                stretch.valid[0, window].all()
+                and not blocked[z, x].any()
+                and terminal_slope(
+                    values[0, window], surveyed[window], stretch.step, limit
+                )
+            ):
+                continue
         same = np.sign(values[0, k])
         nearby = slice(max(0, k - 2), k + 3)
         measured = surveyed[nearby] * same

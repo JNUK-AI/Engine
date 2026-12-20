@@ -19,6 +19,9 @@ class Road:
     route: str = ""
     # Only explicitly comparable classes can defer to a wider local route.
     group: str = ""
+    driveway: bool = False
+    markings: bool = True
+    access_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,18 +75,27 @@ class Layout:
         return self.rows if self.triangle is None else self.rows | self.triangle
 
 
-def _priority(arms, roads):
+def _priority(arms, roads, *, skew=False):
     """Find an opposed pair with a unique class or route advantage."""
     vectors = [a.at(min(3, a.length / 2))[1] for a in arms]
     candidates = []
     for i, j in combinations(range(len(arms)), 2):
-        if vectors[i] @ vectors[j] > -0.78:
+        if vectors[i] @ vectors[j] > (-0.70 if skew else -0.78):
             continue
         minor = [k for k in range(len(arms)) if k not in (i, j)]
-        if any(abs(vectors[k] @ vectors[m]) > 0.79 for k in minor for m in (i, j)):
+        # At a bend a side road can point directly away from one arm.
+        # Check separation from each physical arm, not its projected extension.
+        dots = [vectors[k] @ vectors[m] for k in minor for m in (i, j)]
+        if (skew and max(dots) > 0.95) or (not skew and max(map(abs, dots)) > 0.79):
             continue
-        if len(minor) == 2 and vectors[minor[0]] @ vectors[minor[1]] > -0.60:
-            continue
+        if len(minor) == 2:
+            separation = vectors[minor[0]] @ vectors[minor[1]]
+            directions = {roads[arms[k].road].flow * arms[k].direction for k in minor}
+            # An inlet and outlet do not compete for incoming priority.
+            if separation > (-0.4 if skew else -0.60) and not (
+                skew and directions == {-1, 1} and separation < 0.5
+            ):
+                continue
         a, b = arms[i], arms[j]
         first, second = roads[a.road], roads[b.road]
         # There must be a legal traversal across the priority pair.
@@ -100,6 +112,8 @@ def _priority(arms, roads):
         continuous = a.road == b.road or bool(
             first.route and first.route == second.route
         )
+        if skew and rank == other and not (len(minor) == 2 and continuous):
+            continue
         if (
             rank == other
             and (len(minor) == 2 or first.rank != second.rank)
@@ -141,7 +155,7 @@ def _continuation(arms, roads):
             same
             and named
             and branch.route
-            and alignment < -0.25
+            and alignment < -0.17
             and min(angles) > -0.78
             and max(angles) < 0
         )
@@ -152,7 +166,15 @@ def _continuation(arms, roads):
                 first.group
                 and first.group == second.group == branch.group
                 and min(first.width, second.width) >= branch.width
-                and alignment < -0.75
+                and (
+                    alignment < -0.75
+                    or (
+                        same
+                        and named
+                        and alignment < -0.70
+                        and first.width > branch.width
+                    )
+                )
                 and max(map(abs, angles)) < 0.79
             ):
                 continue
@@ -179,6 +201,22 @@ def _upstream(arm, distance):
     )
 
 
+def _access_tail(end, road, network, roads):
+    """Trace service links to rule out any return to the public network."""
+    seen = set()
+    pending = [end]
+    while pending:
+        node = pending.pop()
+        for arm in network[node]:
+            if arm.road in seen or (node == end and arm.road == road):
+                continue
+            if not roads[arm.road].access_only:
+                return False
+            seen.add(arm.road)
+            pending.extend(arm.line.coords)
+    return bool(seen)
+
+
 def _turning_head(arms, roads, network, stops):
     """Two short terminal spurs on a two-way street provide turning space."""
     if len(arms) != 3 or any(roads[a.road].flow for a in arms):
@@ -190,7 +228,10 @@ def _turning_head(arms, roads, network, stops):
         if a.length > 4 * roads[a.road].width:
             continue
         end = a.line.coords[0 if a.direction == 1 else -1]
-        if len(network[end]) == 1 and not any(
+        terminal = len(network[end]) == 1 or (
+            len(network[end]) == 2 and _access_tail(end, a.road, network, roads)
+        )
+        if terminal and not any(
             (a.station - s) * a.direction > 0.001 for s in stops[a.road]
         ):
             stubs.append(a)
@@ -236,12 +277,80 @@ def _split_mouth(arms, roads, network, stops):
     return False
 
 
+def _corner_link(arms, roads, network, stops):
+    """Recognise a short diagonal connecting two roads that meet nearby."""
+    if len(arms) != 3:
+        return None
+    for k, arm in enumerate(arms):
+        i, j = (k + 1) % 3, (k + 2) % 3
+        main = arms[i].road
+        if (
+            main != arms[j].road
+            or main == arm.road
+            or roads[main].rank < roads[arm.road].rank
+        ):
+            continue
+        link = roads[arm.road]
+        if (
+            link.line.is_ring
+            or arm.length > 12 * link.width
+            or arm.length < link.line.length - 0.001
+        ):
+            continue
+        if any(0.001 < s < arm.length - 0.001 for s in stops[arm.road]):
+            continue
+        end = arm.line.coords[0 if arm.direction == 1 else -1]
+        others = [m for m in network[end] if m.road != arm.road]
+        if (
+            len(others) != 2
+            or others[0].road != others[1].road
+            or others[0].road == main
+        ):
+            continue
+        other = others[0].road
+        if roads[other].rank < link.rank:
+            continue
+
+        # Both through roads must reach the same graph vertex within
+        # one link length. Geometric crossings alone are insufficient.
+        def nearby(a):
+            return {
+                p
+                for p in a.line.coords
+                if len(network[p]) >= 3
+                and abs(a.station - a.line.project(sh.Point(p))) <= arm.length
+            }
+
+        if not nearby(arms[i]) & nearby(others[0]):
+            continue
+        direction = arm.at(min(3, arm.length / 2))[1]
+        vectors = [a.at(min(3, a.length / 2))[1] for a in (arms[i], arms[j])]
+        if (
+            vectors[0] @ vectors[1] < -0.78
+            and max(v @ direction for v in vectors) < 0.95
+        ):
+            return i, j, [k], roads[main].rank
+    return None
+
+
 def junctions(roads, blocked, audit):
     """Use exact connected nodes and stop each approach at the next junction."""
     network = approaches(r.line for r in roads)
     stops = {}
     for node, arms in network.items():
         if len(arms) >= 3 or node in blocked:
+            # A private drive ending on an uninterrupted public way does
+            # not end its approach. Keep every protected station a hard stop.
+            drives = [a for a in arms if roads[a.road].driveway]
+            public = [a for a in arms if roads[a.road].rank > 0]
+            if (
+                node not in blocked
+                and len(arms) == 3
+                and len(drives) == 1
+                and len(public) == 2
+                and public[0].road == public[1].road
+            ):
+                continue
             for a in arms:
                 stops.setdefault(a.road, set()).add(a.station)
     for node, arms in network.items():
@@ -261,6 +370,26 @@ def junctions(roads, blocked, audit):
             and "" not in routes
             and flows == {-1, 0, 1}
         ):
+            continue
+        if sum(roads[a.road].flow * a.direction != -1 for a in arms) == 1 and all(
+            roads[a.road].flow for a in arms
+        ):
+            audit.record(
+                "confirmed",
+                "junction.diverge",
+                node,
+                "Single incoming one-way arm splits without competing traffic.",
+            )
+            continue
+        if not any(
+            roads[a.road].markings and roads[a.road].flow != -a.direction for a in arms
+        ):
+            audit.record(
+                "confirmed",
+                "junction.unmarked",
+                node,
+                "All incoming arms explicitly exclude inferred markings.",
+            )
             continue
         if _turning_head(arms, roads, network, stops):
             audit.record(
@@ -288,6 +417,17 @@ def junctions(roads, blocked, audit):
                     node,
                     "Inferred through route from continuity and arm alignment.",
                     minor_road=arms[pair[2][0]].road,
+                )
+        if pair is None:
+            pair = _priority(arms, roads, skew=True) or _corner_link(
+                arms, roads, network, stops
+            )
+            if pair:
+                audit.record(
+                    "confirmed",
+                    "junction.skew",
+                    node,
+                    "Inferred skew intersection from opposing approaches and unique priority.",
                 )
         if pair is None:
             audit.record(
@@ -318,7 +458,9 @@ def _row(main, lane, distance, profile, width):
     """Follow the through-road edge across the usable approach width."""
     parts = sh.get_parts(sh.line_merge(main.buffer(distance).boundary & lane))
     arcs = [part for part in parts if part.length >= max(profile.dash, width * 0.75)]
-    if len(arcs) != 1 or arcs[0].length > width * 1.8:
+    # A lane crossing the edge at 18 degrees spans 1/sin(18°) lane
+    # widths. Reject multiple intersections or a winding arc beyond that.
+    if len(arcs) != 1 or arcs[0].length > width * 3.4:
         return None
     arc = arcs[0]
     count = int((arc.length + profile.gap) / (profile.dash + profile.gap))
