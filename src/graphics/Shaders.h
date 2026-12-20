@@ -14,6 +14,9 @@ extern const char resolveFragment[];
 /// Normals use the inverse transpose to handle nonuniform parent scale.
 extern const char meshVertex[];
 
+/// Complementary screen coverage for mesh, visibility and shadow fragments.
+extern const char coverageTest[];
+
 /// Fixed-function depth testing records the nearest blocker without writing colour.
 extern const char shadowFragment[];
 

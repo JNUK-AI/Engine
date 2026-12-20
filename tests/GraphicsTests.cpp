@@ -380,6 +380,8 @@ TEST(Raster, ShadowViewsCullAndReuseIndependentCasters)
     constexpr GLuint cube = 12;
     EXPECT_EQ(shadowTriangles(), (4 * 6 + 1 + 8 * 7) * cube);
     std::swap(frame.draws[0], frame.draws[1]);
+    std::swap(frame.lights[1], frame.lights[2]);
+    EXPECT_EQ(shadowTriangles(), 0u);
     frame.lights.front().light.intensity *= 2;
     EXPECT_EQ(shadowTriangles(), 0u);
     frame.lights.front().position.x = .1f;
@@ -721,6 +723,36 @@ TEST(Raster, AdditionalPointLightChangesTheVisibleMaterial)
     EXPECT_THROW(renderer.render({ }, 0, 10), std::invalid_argument);
 }
 
+/// @brief Check the same pixels across a streamed surface replacement.
+/// @details Every pixel stays pickable as a dark material gives way to a bright one.
+TEST(Raster, SurfaceReplacement)
+{
+    Desktop desktop("Surface replacement", true);
+    Renderer renderer;
+    Registry registry;
+    World world;
+    Id id = world.create("Tile");
+    Entity& tile = world.at(id);
+    tile.surface = registry.surface("Cube");
+    tile.surface->color = { 0, 0, 0 };
+    Surface next = *tile.surface;
+    next.color = { 1, 1, 1 };
+    tile.replaceSurface(next, 1);
+    View view;
+    view.eye = { 0, 0, 2 };
+    for (int stage = 0; stage <= 4; ++stage) {
+        renderer.render(extract(world, view), 65, 65);
+        int bright = 0;
+        for (int y = 24; y < 40; ++y)
+            for (int x = 24; x < 40; ++x) {
+                ASSERT_EQ(renderer.pick(x, y), id);
+                bright += renderer.pixel(x, y).r > 100;
+            }
+        EXPECT_NEAR(bright, stage * 64, 12);
+        tile.advanceSurface(.25f);
+    }
+}
+
 /// @brief Compare a retroreflector with diffuse paint.
 /// @details Move a point source away from the eye while holding the camera fixed.
 TEST(Raster, Retroreflection)
@@ -748,6 +780,10 @@ TEST(Raster, Retroreflection)
     world.at(lamp).light = Light { { 1, 1, 1 }, 2 };
     EXPECT_GT(sample("Reflector", 0), sample("Cube", 0) + 25);
     EXPECT_NEAR(sample("Reflector", 3), sample("Cube", 3), 1);
+    world.at(lamp).light->halfAngle = 20;
+    int inside = sample("Reflector", 0);
+    world.at(lamp).transform.rotation.y = 90;
+    EXPECT_LT(sample("Reflector", 0), inside - 25);
 }
 
 /// @brief Check interpolation and lighting bypass.
@@ -1385,6 +1421,11 @@ TEST(Raster, DirectionalSky)
         EXPECT_LT(renderer.pixel(155, 100).r, 120);
         EXPECT_EQ(renderer.pick(100, 100), 42u);
     }
+    frame.draws.front().surface.weather = Weather { .night = 1 };
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, 45);
+    EXPECT_LT(renderer.pixel(155, 100).b, 80);
+    frame.draws.front().surface.weather.reset();
     auto covered = std::make_shared<DetailMaps>(*maps);
     covered->cloudCover = 1;
     frame.draws.front().surface.details = covered;
@@ -1424,6 +1465,32 @@ TEST(Raster, DirectionalSky)
     frame.draws.front().surface.details = direct;
     renderer.render(frame, 201, 201);
     int sunny = renderer.pixel(100, 100).r;
+    auto group = std::make_shared<Downlights>();
+    group->energy = { 30, 5, 0 };
+    for (int i = 1; i <= 12; ++i)
+        group->positions.push_back({ 0, 3, i * 4 });
+    group->positions.push_back({ 0, 3, 0 });
+    frame.draws.front().surface.downlights = group;
+    frame.draws.front().surface.weather = Weather { .night = 1 };
+    renderer.render(frame, 201, 201);
+    int dark = renderer.pixel(100, 100).r;
+    frame.draws.front().surface.weather->lampPower = 1;
+    renderer.render(frame, 201, 201);
+    int nearby = renderer.pixel(100, 100).r;
+    EXPECT_GT(nearby, dark + 60);
+    // Track the same receiver through repeated shadow-slot reassignments.
+    int previous = nearby;
+    for (int z = 0; z <= 50; z += 2) {
+        frame.view.eye = { 0, 12, z };
+        renderer.render(frame, 201, 201);
+        int current = renderer.pixel(100, 100).r;
+        EXPECT_GT(current, dark + 60);
+        EXPECT_NEAR(current, previous, 5);
+        previous = current;
+    }
+    frame.view.eye = { 0, 1, 0 };
+    frame.draws.front().surface.downlights.reset();
+    frame.draws.front().surface.weather.reset();
     auto muted = std::make_shared<DetailMaps>(*direct);
     muted->cloudCover = 1;
     frame.draws.front().surface.details = muted;
@@ -1728,10 +1795,28 @@ TEST(Raster, Foliage)
     Surface& leaf = frame.draws.front().surface;
     leaf.details = maps;
     EXPECT_EQ(pick(), 7u);
+    // Measure the same opaque leaf across a horizontal distance ramp.
+    auto covered = [&](float range) {
+        leaf.foliageFade = { 0, range, 2, 6 };
+        renderer.render(frame, 65, 65);
+        int count = 0;
+        for (int y = 30; y < 46; ++y)
+            for (int x = 29; x < 35; ++x)
+                count += renderer.pick(x, y) == 7;
+        return count;
+    };
+    int nearCount = covered(1);
+    ASSERT_GT(nearCount, 75);
+    EXPECT_NEAR(covered(4), nearCount * .5, 8);
+    EXPECT_EQ(covered(7), 0);
+    EXPECT_EQ(covered(1), nearCount);
+    leaf.foliageFade = { 0, 7, 2, 6 };
     leaf.wind = { 1, 0, 1.57f };
     EXPECT_EQ(pick(), 0u);
     leaf.wind = { };
+    leaf.foliageFade = { };
     EXPECT_EQ(pick(), 7u);
+    leaf.foliageFade = { 0, 7, 2, 6 };
     maps = std::make_shared<DetailMaps>(*maps);
     maps->foliageLayers = 0;
     maps->layers.front().colour.front().a = 0;
@@ -1774,6 +1859,10 @@ TEST(Raster, LeafShadow)
     maps = std::make_shared<DetailMaps>(*maps);
     maps->layers[0].colour[0].a = 255;
     leaf.details = maps;
+    EXPECT_LT(sample(), clear - 35);
+    leaf.foliageFade = { 0, 7, 2, 6 };
+    EXPECT_EQ(sample(), clear);
+    leaf.foliageFade = { };
     EXPECT_LT(sample(), clear - 35);
     leaf.wind = { -1, 0, 1.57f };
     EXPECT_EQ(sample(), clear);

@@ -20,10 +20,12 @@ Frame extract(const World& world, View fallback, bool useCamera)
             continue;
         glm::mat4 model = world.matrix(id);
         glm::vec3 position(model[3]);
-        if (entity.surface)
-            result.draws.push_back({ id, model, *entity.surface });
+        if (entity.outgoing)
+            result.draws.push_back({ id, model, *entity.outgoing, { entity.progress, 1 } });
+        if (entity.surface && entity.progress > 0)
+            result.draws.push_back({ id, model, *entity.surface, { 0, entity.progress } });
         if (entity.light)
-            result.lights.push_back({ position, *entity.light });
+            result.lights.push_back({ position, *entity.light, -glm::normalize(glm::vec3(model[2])) });
         if (useCamera && entity.camera) {
             const Lens& lens = *entity.camera;
             glm::mat3 basis = lens.viewRotation * glm::mat3(model);

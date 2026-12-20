@@ -31,16 +31,17 @@ namespace {
         return false;
     }
 
-    /// @brief Configure the camera fragment stage for the current context.
+    /// @brief Share replacement coverage across all geometry passes.
     /// @details Without clip control, keep conventional clipping but derive
     /// reciprocal depth directly from fragment W before precision is lost.
     /// @param source GLSL starting with a version line.
     /// @param native Whether zero-to-one clipping is available.
     /// @return Shader source for compilation.
-    std::string cameraFragment(std::string source, bool native)
+    std::string geometryFragment(std::string source, bool native)
     {
         if (!native)
             source.insert(source.find('\n') + 1, "#define CAMERA_NEAR " + std::to_string(View::nearPlane) + "\n");
+        source.insert(source.find("void main()"), Shader::coverageTest);
         return source;
     }
 
@@ -341,6 +342,8 @@ namespace {
             glVertexAttribIPointer(6, 1, GL_UNSIGNED_INT, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, detail)));
             glEnableVertexAttribArray(7);
             glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, retroreflection)));
+            glEnableVertexAttribArray(8);
+            glVertexAttribPointer(8, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, switched)));
             glBindBuffer(GL_ARRAY_BUFFER, 0);
         }
 
@@ -612,6 +615,9 @@ namespace {
         GLuint texture; ///< Borrowed array for the current draw.
         glm::vec3 wind; ///< Local leaf displacement amplitudes and phase.
 
+        glm::vec4 foliageFade; ///< World XZ centre and horizontal fade radii.
+        glm::vec2 coverageBand; ///< Same pixel interval as the material pass.
+
         /// @brief Bound moving tips for shadow culling.
         /// @details The vertex wave is bounded by one in either direction.
         /// @return Absolute excursion in local metres.
@@ -624,6 +630,8 @@ namespace {
         {
             shader.set("model", model);
             shader.set("wind", wind);
+            glUniform4fv(shader.location("foliageFade"), 1, glm::value_ptr(foliageFade));
+            glUniform2fv(shader.location("coverageBand"), 1, glm::value_ptr(coverageBand));
             glUniform1ui(shader.location("foliageLayers"), leaves);
             if (leaves)
                 glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
@@ -650,7 +658,7 @@ namespace {
                 changes.push_back(*old++);
             if (old != previous.end() && old->id == caster.id) {
                 const Caster& prior = *old++;
-                if (prior.geometry == caster.geometry && prior.model == caster.model && prior.wind == caster.wind && prior.leaves == caster.leaves && prior.texture == caster.texture)
+                if (prior.geometry == caster.geometry && prior.model == caster.model && prior.wind == caster.wind && prior.leaves == caster.leaves && prior.texture == caster.texture && prior.foliageFade == caster.foliageFade && prior.coverageBand == caster.coverageBand)
                     continue;
                 changes.push_back(prior);
             }
@@ -687,7 +695,7 @@ namespace {
         int cachedLights { 0 }; ///< Valid leading slots from the last frame with solid geometry.
         const glm::vec3 sun = glm::normalize(glm::vec3(.5f, .9f, .4f)); ///< Direction towards the sun.
         const glm::mat4 basis = glm::lookAt(glm::vec3(0), -sun, glm::vec3(0, 1, 0)); ///< World to light axes.
-        Program program { Shader::meshVertex, Shader::shadowFragment }; ///< Depth-only shader.
+        Program program { Shader::meshVertex, geometryFragment(Shader::shadowFragment, true).c_str() }; ///< Depth-only shader.
         GLuint target { 0 }; ///< Lazily allocated depth-only framebuffer.
         GLuint maps { 0 }; ///< Depth texture array with hardware comparison filtering.
         std::array<glm::mat4, 4> matrices { }; ///< Last world-to-clip transforms for the layers.
@@ -774,6 +782,19 @@ namespace {
             constexpr glm::vec3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
             constexpr glm::vec3 directions[] { x, -x, y, -y, z, -z };
             constexpr glm::vec3 up[] { -y, -y, z, -z, -y, -y };
+            // Reuse depth by position when lamp distance order changes.
+            // Complete the permutation before overwriting any departed light.
+            for (int i = 0; i < std::min(count, cachedLights); ++i) {
+                if (origins[i] == lights[i].position)
+                    continue;
+                for (int j = 0; j < cachedLights; ++j) {
+                    if (origins[j] == lights[i].position && (j >= count || origins[j] != lights[j].position)) {
+                        std::swap(origins[i], origins[j]);
+                        std::swap(cubes[i], cubes[j]);
+                        break;
+                    }
+                }
+            }
             glViewport(0, 0, lampResolution, lampResolution);
             for (int i = 0; i < count; ++i) {
                 glm::vec3 origin = lights[i].position;
@@ -819,11 +840,11 @@ namespace {
         /// @brief Refresh changed directional layers and lamp cubes.
         /// @details Reuse depth when the projection and the casters within it are unchanged.
         /// @param frame Camera and visible lamps.
-        /// @param count Number of lamps shaded by the material pass.
+        /// @param lights Dynamic lamps followed by nearby fixed shadow casters.
         /// @param projection Perspective transform of the viewport.
         /// @param casters Nonempty sequence of uploaded geometry and object-to-world transforms.
         /// @param previous Solid instances from the preceding frame, empty if no depth was drawn.
-        void update(const Frame& frame, int count, const glm::mat4& projection, const Casters& casters, const Casters& previous)
+        void update(const Frame& frame, const std::vector<PointLight>& lights, const glm::mat4& projection, const Casters& casters, const Casters& previous)
         {
             // An empty frame skips shadow rendering, so no old depth is valid on re-entry.
             Casters changes;
@@ -844,7 +865,7 @@ namespace {
                 drawDepth(matrix, casters);
                 matrices[layer] = matrix;
             }
-            updateLamps(frame.lights, count, casters, changes);
+            updateLamps(lights, int(lights.size()), casters, changes);
         }
 
         /// @brief Bind shadow sampling inputs to the material program.
@@ -884,9 +905,9 @@ struct Renderer::Impl {
     /// Fullscreen fill and optional analytic grid.
     Program background { Shader::backgroundVertex, Shader::backgroundFragment };
     /// Shared lighting and object identity for both geometry passes.
-    Program material { Shader::meshVertex, cameraFragment(Shader::meshFragment, nativeDepth).c_str() };
+    Program material { Shader::meshVertex, geometryFragment(Shader::meshFragment, nativeDepth).c_str() };
     /// Camera-space normals and depth for visible solids.
-    Program surfaces { Shader::meshVertex, cameraFragment(Shader::surfaceFragment, nativeDepth).c_str() };
+    Program surfaces { Shader::meshVertex, geometryFragment(Shader::surfaceFragment, nativeDepth).c_str() };
     /// Estimate ambient visibility from the camera-space surface texture.
     Program ambient { Shader::backgroundVertex, Shader::occlusionFragment };
     /// Multisample scene attachments and the colour and picking resolve.
@@ -911,6 +932,9 @@ struct Renderer::Impl {
     GLuint visibilityTargets[2];
     /// Normal with depth, followed by visibility with depth and reflected tint.
     GLuint visibilityTextures[3];
+    GLuint lightBuffer; ///< Cell headers and packed world positions.
+    GLuint lightTexture; ///< Buffer texture for receiver-based lookup.
+    std::weak_ptr<const Downlights> uploadedLights; ///< Last immutable lighting layout.
     GLuint rainTexture; ///< Local rain grid in XZ order.
     std::weak_ptr<const RainField> uploadedRain; ///< Skip uploads of unchanged immutable snapshots.
     /// Allocated width in device pixels.
@@ -928,6 +952,8 @@ struct Renderer::Impl {
         glGenRenderbuffers(1, &depth);
         glGenFramebuffers(2, visibilityTargets);
         glGenTextures(3, visibilityTextures);
+        glGenBuffers(1, &lightBuffer);
+        glGenTextures(1, &lightTexture);
         glGenTextures(1, &rainTexture);
     }
 
@@ -941,6 +967,8 @@ struct Renderer::Impl {
         glDeleteRenderbuffers(1, &depth);
         glDeleteFramebuffers(2, visibilityTargets);
         glDeleteTextures(3, visibilityTextures);
+        glDeleteTextures(1, &lightTexture);
+        glDeleteBuffers(1, &lightBuffer);
         glDeleteTextures(1, &rainTexture);
     }
 
@@ -1012,7 +1040,7 @@ struct Renderer::Impl {
                 const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
                 GLuint leaves = maps ? maps->foliageLayers : 0;
                 GLuint texture = leaves ? tiles.try_emplace(maps, *maps).first->second.name : 0;
-                current.push_back({ item.id, &geometry, item.model, item.surface.color, leaves, texture, leaves ? item.surface.wind : glm::vec3(0) });
+                current.push_back({ item.id, &geometry, item.model, item.surface.color, leaves, texture, leaves ? item.surface.wind : glm::vec3(0), item.surface.foliageFade, item.coverageBand });
             }
         }
         if (!std::ranges::is_sorted(current, { }, &Caster::id))
@@ -1065,6 +1093,8 @@ struct Renderer::Impl {
     void bindSurface(const Draw& item, const Geometry& geometry)
     {
         material.set("model", item.model);
+        glUniform4fv(material.location("foliageFade"), 1, glm::value_ptr(item.surface.foliageFade));
+        glUniform2fv(material.location("coverageBand"), 1, glm::value_ptr(item.coverageBand));
         material.set("albedo", item.surface.color);
         material.set("swell", item.surface.swell);
         glm::vec3 current(0);
@@ -1178,6 +1208,50 @@ struct Renderer::Impl {
         glDisablei(GL_BLEND, 0);
     }
 
+    /// @brief Index fixed emitters by receiver cell, independent of camera motion.
+    /// @details Each light overlaps at most nine cells. A wrapping 64 by 64 index
+    /// bounds storage for sparse worlds. The shader rejects distant aliases by range.
+    /// @param group Immutable layout. Throws on invalid dimensions or device overflow.
+    void bindDownlights(const std::shared_ptr<const Downlights>& group)
+    {
+        glUniform1i(material.location("fixedLights"), detailUnit + 5);
+        glUniform1i(material.location("hasFixedLights"), group != nullptr);
+        if (!group)
+            return;
+        glActiveTexture(GL_TEXTURE0 + detailUnit + 5);
+        glBindTexture(GL_TEXTURE_BUFFER, lightTexture);
+        if (uploadedLights.lock() != group) {
+            if (!(group->range > 0 && std::isfinite(group->range) && group->halfAngle >= 1 && group->halfAngle <= 89))
+                throw std::invalid_argument("Invalid fixed light profile");
+            std::vector<std::vector<glm::vec4>> cells(64 * 64);
+            for (glm::vec3 position : group->positions) {
+                glm::vec2 cell = glm::floor(glm::vec2(position.x, position.z) / group->range);
+                if (!(glm::abs(cell.x) < 1e7f && glm::abs(cell.y) < 1e7f && std::isfinite(position.y)))
+                    throw std::invalid_argument("Invalid fixed light position");
+                for (int z = int(cell.y) - 1; z <= int(cell.y) + 1; ++z)
+                    for (int x = int(cell.x) - 1; x <= int(cell.x) + 1; ++x)
+                        cells[(z & 63) * 64 + (x & 63)].emplace_back(position, 0);
+            }
+            std::vector<glm::vec4> data(cells.size());
+            for (size_t i = 0; i < cells.size(); ++i) {
+                data[i] = { float(data.size()), float(cells[i].size()), 0, 0 };
+                data.insert(data.end(), cells[i].begin(), cells[i].end());
+            }
+            GLint limit = 0;
+            glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
+            if (data.size() > size_t(std::min(limit, 1 << 24)))
+                throw std::length_error("Fixed light grid exceeds buffer capacity");
+            glBindBuffer(GL_TEXTURE_BUFFER, lightBuffer);
+            glBufferData(GL_TEXTURE_BUFFER, GLsizeiptr(data.size() * sizeof(glm::vec4)), data.data(), GL_STATIC_DRAW);
+            glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, lightBuffer);
+            glBindBuffer(GL_TEXTURE_BUFFER, 0);
+            uploadedLights = group;
+        }
+        material.set("fixedEnergy", group->energy);
+        glUniform1f(material.location("fixedRange"), group->range);
+        glUniform1f(material.location("fixedLimit"), glm::cos(glm::radians(group->halfAngle)));
+    }
+
     /// @brief Render the scene into the offscreen viewport.
     /// @details Updates shadow maps and ambient visibility before drawing the background and lighting
     /// the scene. Only the final pass writes picking IDs.
@@ -1188,6 +1262,41 @@ struct Renderer::Impl {
     {
         Casters casters = prepareGeometry(frame);
         int count = static_cast<int>(std::min<size_t>(ShadowMaps::maxLights, frame.lights.size()));
+        Weather weather;
+        std::shared_ptr<const Downlights> fixed;
+        std::shared_ptr<const RainField> field;
+        for (const Draw& item : frame.draws) {
+            const Surface& surface = item.surface;
+            if (!surface.mesh || !surface.details || !surface.details->skyLayer)
+                continue;
+            Weather sky = surface.weather.value_or(Weather { surface.details->cloudCover });
+            if (sky.cloudCover >= weather.cloudCover) {
+                weather = sky;
+                fixed = sky.lampPower > 0 ? surface.downlights : nullptr;
+                field = surface.rainField;
+            }
+        }
+        std::vector<PointLight> lights(frame.lights.begin(), frame.lights.begin() + count);
+        // Only occlusion uses the limited shadow pool. Fade shadows before
+        // reassignment without fading the fixture's direct illumination.
+        if (fixed && count < ShadowMaps::maxLights) {
+            int slots = std::min(4, ShadowMaps::maxLights - count);
+            std::vector<std::pair<float, size_t>> nearest(slots + 1, { 85.f, fixed->positions.size() });
+            for (size_t i = 0; i < fixed->positions.size(); ++i) {
+                float distance = glm::distance(frame.view.eye, fixed->positions[i]);
+                if (distance < nearest.back().first) {
+                    nearest.back() = { distance, i };
+                    std::ranges::sort(nearest);
+                }
+            }
+            for (int i = 0; i < slots; ++i) {
+                auto [distance, index] = nearest[i];
+                if (index < fixed->positions.size()) {
+                    float weight = glm::smoothstep(0.f, 8.f, nearest.back().first - distance);
+                    lights.push_back({ fixed->positions[index], Light { glm::vec3(1), weight } });
+                }
+            }
+        }
         glm::mat4 view = frame.view.view();
         glm::mat4 projection = frame.view.projection(float(width) / height);
         // Grid unprojection and shadow fitting use the public projection.
@@ -1205,7 +1314,7 @@ struct Renderer::Impl {
         glDepthFunc(GL_LESS);
         if (!casters.empty()) {
             glEnable(GL_DEPTH_TEST);
-            shadows.update(frame, count, projection, casters, previous);
+            shadows.update(frame, lights, projection, casters, previous);
         }
         CameraDepth depthState(nativeDepth);
         if (!casters.empty())
@@ -1225,18 +1334,8 @@ struct Renderer::Impl {
         material.use();
         shadows.bind(material, !casters.empty());
         glUniform1i(material.location("hasSolids"), !casters.empty());
-        Weather weather;
-        std::shared_ptr<const RainField> field;
-        for (const Draw& item : frame.draws) {
-            const Surface& surface = item.surface;
-            if (!surface.mesh || !surface.details || !surface.details->skyLayer)
-                continue;
-            Weather sky = surface.weather.value_or(Weather { surface.details->cloudCover });
-            if (sky.cloudCover >= weather.cloudCover) {
-                weather = sky;
-                field = surface.rainField;
-            }
-        }
+        bindDownlights(fixed);
+        glUniform1f(material.location("lampPower"), std::clamp(weather.lampPower, 0.f, 1.f));
         glUniform1i(material.location("rainGrid"), detailUnit + 4);
         glUniform1i(material.location("hasRainGrid"), field != nullptr);
         if (field) {
@@ -1258,6 +1357,7 @@ struct Renderer::Impl {
             material.set("rainOrigin", glm::vec3(field->origin, 1.f / RainField::spacing));
         }
         glUniform1f(material.location("cloudCover"), std::min(weather.cloudCover, 1.f));
+        glUniform1f(material.location("night"), std::clamp(weather.night, 0.f, 1.f));
         material.set("precipitation", glm::clamp(glm::vec3(weather.rain, weather.wetness, weather.phase), 0.f, 1.f));
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, visibilityTextures[1]);
@@ -1267,10 +1367,13 @@ struct Renderer::Impl {
         material.set("apertures", glm::clamp(frame.apertures, 0.f, 1.f));
         glUniform1ui(material.location("selected"), selected);
         glUniform1i(material.location("lightCount"), count);
-        for (int i = 0; i < count; ++i) {
-            const PointLight& light = frame.lights[i];
+        glUniform1i(material.location("shadowCount"), int(lights.size()));
+        for (size_t i = 0; i < lights.size(); ++i) {
+            const PointLight& light = lights[i];
             material.set("positions[" + std::to_string(i) + "]", light.position);
             material.set("energies[" + std::to_string(i) + "]", light.light.color * light.light.intensity);
+            material.set("beamDirection[" + std::to_string(i) + "]", light.direction);
+            glUniform1f(material.location("beamLimit[" + std::to_string(i) + "]"), glm::cos(glm::radians(light.light.halfAngle)));
         }
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
         glUniform1i(material.location("rooms"), detailUnit + 1);
@@ -1284,6 +1387,8 @@ struct Renderer::Impl {
         glUniform1i(material.location("detailMaps"), detailUnit);
         drawSurfaces(frame, view);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glActiveTexture(GL_TEXTURE0 + detailUnit + 5);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
         glActiveTexture(GL_TEXTURE0 + detailUnit + 4);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0 + detailUnit + 3);
@@ -1295,7 +1400,7 @@ struct Renderer::Impl {
         glActiveTexture(GL_TEXTURE1);
         glDisable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
         glBindTexture(GL_TEXTURE_2D, 0);
-        for (int i = 0; i < count; ++i) {
+        for (size_t i = 0; i < lights.size(); ++i) {
             glActiveTexture(GL_TEXTURE0 + ShadowMaps::firstUnit + i);
             glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
         }

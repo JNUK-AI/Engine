@@ -93,6 +93,8 @@ layout(location=4) in float opacity;
 layout(location=5) in vec2 uv;
 layout(location=6) in uint detail;
 layout(location=7) in float retroreflection;
+layout(location=8) in float switched;
+uniform float lampPower;
 centroid out float returnStrength;
 uniform vec3 swell, chop;
 uniform vec2 amplitudes, drift;
@@ -141,7 +143,7 @@ void main()
         facing.xz -= facing.y * (slope.x * swell.xy + slope.y * chop.xy);
     }
     vec4 p = model * vec4(local, 1);
-    paint = vec4(tint, unlit);
+    paint = vec4(mix(tint,vec3(.55),switched * (1.0-lampPower)), mix(unlit,lampPower,switched));
     returnStrength = retroreflection;
     coverage = opacity;
     layerIndex = detail;
@@ -151,7 +153,27 @@ void main()
 }
 )glsl";
 
+const char coverageTest[] = R"glsl(
+uniform vec2 coverageBand;
+uniform vec4 foliageFade;
+/// @brief Keep exactly one layer per pixel during an opaque replacement.
+/// @details Interleaved gradient noise is stable across frames and draw orders.
+void applyCoverage()
+{
+    float end = coverageBand.y;
+    if (leaf != 0 && foliageFade.w > foliageFade.z) {
+        float range = distance(world.xz, foliageFade.xy);
+        end = min(end, 1.0 - smoothstep(foliageFade.z, foliageFade.w, range));
+    }
+    if (coverageBand.x > 0.0 || end < 1.0) {
+        float t = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715))));
+        if (t < coverageBand.x || t >= end) discard;
+    }
+}
+)glsl";
+
 const char shadowFragment[] = R"glsl(#version 330 core
+centroid in vec3 world;
 centroid in vec2 coordinates;
 flat in uint layerIndex;
 flat in int leaf;
@@ -161,6 +183,7 @@ uniform sampler2DArray detailMaps;
 void main()
 {
     if (leaf != 0 && texture(detailMaps,vec3(coordinates,2.0*(float(layerIndex)-1.0))).a < .5) discard;
+    applyCoverage();
 }
 )glsl";
 
@@ -185,6 +208,7 @@ void main()
     gl_FragDepth = CAMERA_NEAR * gl_FragCoord.w;
 #endif
     if (leaf != 0 && texture(detailMaps,vec3(coordinates,2.0*(float(layerIndex)-1.0))).a < .5) discard;
+    applyCoverage();
     vec3 n = normalize(direction);
     if (dot(n, eye - world) < 0.0) n = -n;
     reflectedTint = vec4(tintScale * paint.rgb, paint.a);
@@ -276,6 +300,14 @@ uniform uint selected;
 uniform int lightCount;
 uniform vec3 positions[8];
 uniform vec3 energies[8];
+uniform vec3 beamDirection[8];
+uniform float beamLimit[8];
+uniform float night, lampPower;
+uniform samplerBuffer fixedLights;
+uniform bool hasFixedLights;
+uniform vec3 fixedEnergy;
+uniform float fixedRange, fixedLimit;
+uniform int shadowCount;
 uniform samplerCubeShadow lampMaps[8];
 uniform vec3 lampDepth;
 uniform bool translucent;
@@ -712,6 +744,7 @@ void main()
     // only when the first mask word describes every sample.
     if (gl_SampleMaskIn.length() == 1 && gl_SampleMaskIn[0] == 0) return;
 #endif
+    applyCoverage();
     if (coverage <= 0.0) discard;
     identity = id;
     vec3 pigment = albedo * paint.rgb;
@@ -740,6 +773,8 @@ void main()
             pigment = mix(pigment, vec3(1,1,.95), disc);
             if (cloudCover > 0.0)
                 pigment = clouds(normalize(ray), pigment);
+            vec3 darkSky = mix(vec3(.085,.112,.166),vec3(.008,.016,.043),smoothstep(0.0,.65,normalize(ray).y));
+            pigment = mix(pigment, darkSky, night);
         }
     }
     float shore = 0.0;
@@ -892,6 +927,7 @@ void main()
     vec3 mist = vec3(0);
     float transmission = 1.0;
     float exterior = 1.0;
+    lit *= mix(vec3(1),vec3(.012,.022,.047),night);
     vec3 outdoor = lit;
     int second = -1;
     float lowerWeight = 0.0;
@@ -961,18 +997,43 @@ void main()
         if (second < 0 || i == second) break;
     }
     if (exterior > 0.0 && dot(geometric, sun) > 0.0)
-        lit += shade(n, v, sun, diffuse, highlight) * (exterior * mix(1.35,.055,cloudCover) * sunlight(geometric, depth));
+        lit += shade(n, v, sun, diffuse, highlight) * ((1.0-night) * exterior * mix(1.35,.055,cloudCover) * sunlight(geometric, depth));
+    if (hasFixedLights) {
+        ivec2 cell = ivec2(floor(world.xz / fixedRange)) & ivec2(63);
+        ivec2 span = ivec2(texelFetch(fixedLights, cell.y * 64 + cell.x).xy);
+        for (int j = 0; j < span.y; ++j) {
+            vec3 source = texelFetch(fixedLights, span.x + j).xyz;
+            vec3 r = source - world;
+            float d = max(dot(r,r), .001);
+            if (d >= fixedRange * fixedRange || r.y <= 0.0) continue;
+            vec3 l = r * inversesqrt(d);
+            float cosine = dot(geometric,l);
+            if (cosine <= 0.0 || l.y <= fixedLimit) continue;
+            float beam = smoothstep(fixedLimit, mix(fixedLimit,1.0,.75), l.y);
+            beam *= 1.0 - smoothstep(.64,1.0,d/(fixedRange * fixedRange));
+            for (int i = lightCount; i < shadowCount; ++i) {
+                if (all(equal(positions[i],source))) {
+                    beam *= mix(1.0,pointShadow(i,-r,geometric,cosine),energies[i].r);
+                    break;
+                }
+            }
+            lit += fixedEnergy * (lampPower * beam / d) * shade(n,v,l,diffuse,highlight);
+        }
+    }
     for (int i = 0; i < lightCount; ++i) {
         vec3 r = positions[i] - world;
         float d = max(dot(r,r), .001);
         vec3 l = r * inversesqrt(d);
         float cosine = dot(geometric, l);
+        float limit = beamLimit[i];
+        float beam = limit < 0.0 ? 1.0 : smoothstep(limit, mix(limit,1.0,.75), dot(-l,beamDirection[i]));
+        if (beam == 0.0) continue;
         if (cosine > 0.0) {
             vec3 response = shade(n,v,l,diffuse,highlight);
             // Retroreflectors return incident energy in a narrow cone around the source.
             if (returnStrength > 0.0 && dot(direction,v) > 0.0)
                 response += base * (1200.0 * returnStrength * cosine * pow(clamp(dot(l,v),0.0,1.0),128.0));
-            lit += energies[i] * response * (pointShadow(i, -r, geometric, cosine) / d);
+            lit += energies[i] * beam * response * (pointShadow(i, -r, geometric, cosine) / d);
         }
     }
     lit = mist + lit*transmission;
@@ -987,7 +1048,7 @@ void main()
     }
     if (cloudCover > 0.0) {
         float distanceRatio = length(world - eye) / mix(680.0,360.0,precipitation.x);
-        mapped = mix(mapped,horizon,exterior * cloudCover * (1.0 - exp(-distanceRatio * distanceRatio)));
+        mapped = mix(mapped,mix(horizon,vec3(.085,.112,.166),night),exterior * cloudCover * (1.0 - exp(-distanceRatio * distanceRatio)));
     }
     mapped = mix(mapped,vec3(.92,.96,1),splash);
     mapped = mix(mapped, pigment, paint.a);

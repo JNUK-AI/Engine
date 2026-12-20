@@ -6,6 +6,29 @@
 #include <stdexcept>
 
 namespace Orion {
+void Entity::replaceSurface(std::optional<Surface> next, float seconds)
+{
+    if (!std::isfinite(seconds) || seconds < 0)
+        throw std::invalid_argument("Invalid surface transition duration");
+    outgoing = seconds > 0 && surface ? std::make_shared<const Surface>(std::move(*surface)) : nullptr;
+    surface = std::move(next);
+    transitionSeconds = seconds;
+    progress = seconds > 0 ? 0.f : 1.f;
+}
+
+void Entity::advanceSurface(float seconds)
+{
+    if (!std::isfinite(seconds) || seconds < 0)
+        throw std::invalid_argument("Invalid surface transition interval");
+    if (!transitionSeconds)
+        return;
+    progress = std::min(1.f, progress + seconds / transitionSeconds);
+    if (progress == 1) {
+        outgoing.reset();
+        transitionSeconds = 0;
+    }
+}
+
 void RainField::advance(float rain, float evaporation)
 {
     if (!std::isfinite(rain) || !std::isfinite(evaporation) || rain < 0 || evaporation < 0)

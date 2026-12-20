@@ -57,6 +57,8 @@ struct Vertex {
     std::uint32_t detail { 0 };
     /// Point-light return towards the source, from zero to full strength.
     float retroreflection { 0 };
+    /// Blend the unlit fraction with the shared lamp power on switched lenses.
+    float switched { 0 };
 };
 
 /// @brief Share an immutable triangle list.
@@ -156,6 +158,15 @@ struct RainField {
     float exposure(glm::vec3 point) const;
 };
 
+/// @brief Describe an immutable network of fixed downward lights.
+/// @details Positions are in world metres. All fixtures share one beam and power control.
+struct Downlights {
+    std::vector<glm::vec3> positions; ///< World-space emitter centres.
+    glm::vec3 energy { 1 }; ///< Linear RGB intensity at one metre.
+    float halfAngle { 72 }; ///< Outer half-angle in degrees between 1 and 89.
+    float range { 32 }; ///< Maximum influence distance in metres.
+};
+
 /// @brief Override the authored sky during simulation.
 /// @details All values are unit fractions. Rain phase wraps once per second.
 struct Weather {
@@ -163,9 +174,12 @@ struct Weather {
     float rain { 0 }; ///< Precipitation intensity.
     float wetness { 0 }; ///< Accumulated surface water.
     float phase { 0 }; ///< Position in the repeating rainfall animation.
+    float night { 0 }; ///< Blend from daylight to dark sky and cool ambient illumination.
+
+    float lampPower { 0 }; ///< Switched emitter and fixed downlight power.
 
     /// @brief Compare weather snapshots.
-    /// @details Compare all four fractions exactly.
+    /// @details Compare all fractions exactly.
     /// @param other Snapshot to compare.
     /// @return True for identical states.
     bool operator==(const Weather& other) const = default;
@@ -213,8 +227,12 @@ struct Surface {
     /// Runtime offset in repeating texture coordinates for translucent vertices and procedural sky clouds.
     glm::vec2 drift { 0 };
     std::shared_ptr<const RainField> rainField { }; ///< Optional local weather snapshot on the sky.
+    std::shared_ptr<const Downlights> downlights { }; ///< Fixed emitters on the active sky.
     std::optional<Weather> weather { }; ///< Runtime override for a registered sky only.
     glm::vec3 wind { 0 }; ///< Local XZ foliage displacement amplitudes in metres and phase in radians.
+
+    /// Runtime world XZ centre and inner/outer foliage radii in metres. Equal radii disable fading.
+    glm::vec4 foliageFade { 0 };
 
     /// @brief Compare surface snapshots.
     /// @details Mesh identity avoids a scan of the shared vertex data.
@@ -230,6 +248,8 @@ struct Light {
     glm::vec3 color { 1 };
     /// Relative energy before distance attenuation.
     float intensity { 15 };
+    /// Outer half-angle in degrees around local negative Z, or 180 for omnidirectional.
+    float halfAngle { 180 };
 
     /// @brief Compare light settings.
     /// @details Entity position is stored separately in the transform.
@@ -322,6 +342,22 @@ struct Entity {
 
     /// Optional Play-only sound, muted with the containing subtree.
     std::optional<AmbientLayer> ambience;
+
+    std::shared_ptr<const Surface> outgoing { }; ///< Previous appearance during a Play transition.
+    float progress { 1 }; ///< Fraction covered by the replacement.
+    float transitionSeconds { 0 }; ///< Total duration, zero when settled.
+
+    /// @brief Replace a runtime surface while keeping identity and pose.
+    /// @details Retain only the current appearance as the departing layer.
+    /// Invalid durations throw before either layer changes.
+    /// @param next Incoming surface or empty to fade out.
+    /// @param seconds Finite duration in seconds, zero for immediate installation.
+    void replaceSurface(std::optional<Surface> next, float seconds);
+
+    /// @brief Advance a runtime replacement and release its old appearance.
+    /// @details Invalid intervals throw without changing the transition.
+    /// @param seconds Finite nonnegative elapsed simulation seconds.
+    void advanceSurface(float seconds);
 
     /// @brief Compare editable entity state.
     /// @details Identity and parent links are compared separately by World.

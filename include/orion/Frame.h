@@ -38,6 +38,7 @@ struct Draw {
     glm::mat4 model;
     /// Material snapshot sharing geometry storage.
     Surface surface;
+    glm::vec2 coverageBand { 0, 1 }; ///< Half-open interval of stable pixel thresholds.
 };
 
 /// @brief Place a light in world space.
@@ -47,6 +48,7 @@ struct PointLight {
     glm::vec3 position;
     /// Colour and intensity for this frame.
     Light light;
+    glm::vec3 direction { 0, 0, -1 }; ///< Unit beam direction after parent transforms.
 };
 
 /// @brief Capture a self-contained rendering submission.

@@ -48,7 +48,7 @@ void validateEntity(const Entity& e)
         require(inRange(s.color, 0, 1) && s.metallic >= 0 && s.metallic <= 1 && s.roughness >= 0 && s.roughness <= 1, "Invalid material on " + e.name);
     }
     if (e.light)
-        require(inRange(e.light->color, 0, 1) && e.light->intensity >= 0 && e.light->intensity <= 1e6f, "Invalid light on " + e.name);
+        require(inRange(e.light->color, 0, 1) && e.light->intensity >= 0 && e.light->intensity <= 1e6f && (e.light->halfAngle == 180 || (e.light->halfAngle >= 1 && e.light->halfAngle < 90)), "Invalid light on " + e.name);
     if (e.camera)
         require(e.camera->verticalFov >= 5 && e.camera->verticalFov <= 150, "Invalid camera on " + e.name);
     for (const Script& script : e.scripts) {
@@ -112,6 +112,8 @@ namespace {
         if (e.light) {
             node["light"]["color"] = vectorNode(e.light->color);
             node["light"]["intensity"] = e.light->intensity;
+            if (e.light->halfAngle != 180)
+                node["light"]["halfAngle"] = e.light->halfAngle;
         }
         for (const Script& script : e.scripts) {
             Node attachment;
@@ -169,7 +171,7 @@ namespace {
         if (Node lens = node["verticalFov"])
             e.camera = Lens { lens.as<float>() };
         if (Node lamp = node["light"])
-            e.light = Light { readVector(lamp["color"]), lamp["intensity"].as<float>() };
+            e.light = Light { readVector(lamp["color"]), lamp["intensity"].as<float>(), lamp["halfAngle"] ? lamp["halfAngle"].as<float>() : 180.f };
         if (Node scripts = node["scripts"]) {
             require(scripts.IsSequence(), "Expected a list of behaviours");
             for (Node::iterator::value_type attachment : scripts) {

@@ -106,7 +106,7 @@ TEST_F(Persistence, RoundTripHierarchyComponentsAndLinkedAssets)
     original.surface->roughness = .25f;
     original.transform.rotation.x = 43;
     original.camera = Lens { 77 };
-    original.light = Light { { 1, .2f, .1f }, 4 };
+    original.light = Light { { 1, .2f, .1f }, 4, 25 };
     original.scripts.push_back(registry.script("Drive"));
     original.scripts.front().parameters.at("speed") = 19;
     Id child = world.create("asset");
@@ -147,6 +147,15 @@ TEST_F(Persistence, InvalidSavePreservesExistingFile)
     World world;
     Id id = world.create("keep");
     saveProject(file, world);
+    world.at(id).light = Light { };
+    for (float angle : { 0.f, 90.f, 181.f }) {
+        world.at(id).light->halfAngle = angle;
+        EXPECT_THROW(saveProject(file, world), std::exception);
+        EXPECT_FALSE(loadProject(file, registry).at(id).light);
+    }
+    world.at(id).light->halfAngle = 180;
+    saveProject(file, world);
+    EXPECT_EQ(loadProject(file, registry).at(id).light->halfAngle, 180);
     world.at(id).transform.scale.x = 0;
     EXPECT_THROW(saveProject(file, world), std::exception);
     EXPECT_EQ(loadProject(file, registry).at(id).transform.scale.x, 1);
@@ -166,6 +175,32 @@ TEST_F(Persistence, PublishReplacesTheDirectoryEntryAndPreservesTheOldFile)
     EXPECT_FALSE(std::filesystem::equivalent(file, old));
     EXPECT_EQ(loadProject(old, registry).at(id).name, "original");
     EXPECT_EQ(loadProject(file, registry).at(id).name, "updated");
+}
+
+/// @brief Verify replacement lifetime and time validation.
+/// @details Existing frame snapshots retain their content after the live transition.
+TEST(Extraction, SurfaceReplacement)
+{
+    World world;
+    Registry registry;
+    Id id = world.create("Tile");
+    Entity& tile = world.at(id);
+    tile.surface = registry.surface("Plane");
+    EXPECT_THROW(tile.replaceSurface({ }, -1), std::invalid_argument);
+    ASSERT_TRUE(tile.surface);
+    tile.replaceSurface(registry.surface("Cube"), .5f);
+    EXPECT_THROW(tile.advanceSurface(-1), std::invalid_argument);
+    tile.advanceSurface(.25f);
+    Frame halfway = extract(world, { });
+    ASSERT_EQ(halfway.draws.size(), 2u);
+    EXPECT_EQ(halfway.draws[0].id, halfway.draws[1].id);
+    EXPECT_EQ(tile.progress, .5f);
+    tile.advanceSurface(.25f);
+    EXPECT_FALSE(tile.outgoing);
+    EXPECT_EQ(extract(world, { }).draws.size(), 1u);
+    EXPECT_EQ(halfway.draws.front().surface.key, "Plane");
+    tile.replaceSurface({ }, 0);
+    EXPECT_TRUE(extract(world, { }).draws.empty());
 }
 
 /// @brief Check frame extraction through a hierarchy.

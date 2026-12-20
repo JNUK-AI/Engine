@@ -272,6 +272,7 @@ package OrionDesign {
         subject system : Orion;
         doc /* Extract visible model matrices, camera, surfaces and point lights
                and apply runtime camera orientation offsets in world axes without moving the eye. Apply optional runtime eye lift equally to eye and target.
+               Retain both surfaces under the same ID during timed replacements and release the outgoing mesh at completion.
                Snapshot runtime aperture fractions independently of the graphics API. Supply a fallback view. */
     }
     requirement <R08> raster {
@@ -327,6 +328,10 @@ package OrionDesign {
                tips with fixed roots and leave other layers unchanged.
                Material libraries shall
                support reduced exterior diffuse fill independently of direct light.
+               Apply optional smooth horizontal distance falloff to foliage coverage in all passes without affecting other materials.
+               Use complementary pixel coverage during surface replacement in material, visibility and shadow passes, retaining picking identity.
+               Switched lenses and fixed downlights shall share one output fraction. Evaluate lights at the receiver beyond the dynamic shadow set without changing their energy when the camera moves.
+               A night factor of one suppresses the solar disc and directional sunlight while retaining local lights. A light with a cone half-angle below 90 degrees illuminates only its local negative Z cone.
                Retroreflective vertices shall return more point light towards its source than off axis without adding emission.
                Selected finishes shall reflect a registered panoramic environment
                with roughness filtering and visible screen-space geometry.
@@ -1110,6 +1115,7 @@ package OrionDesign {
         doc /* Inspect the frame for inherited transforms, visible lights and
                camera selection. Check view rotation independently of camera pose. Disable the parent and check that its subtree
                disappears and the fallback view returns. Check aperture snapshot isolation. */
+        // Verify snapshot lifetime and completion during surface replacement.
         objective { verify extraction; }
     }
     verification def Raster {
@@ -1159,7 +1165,7 @@ package OrionDesign {
                counts. Check nearest IDs at mixed edges, misses, invalid settings,
                resizes and changes of sample count at a fixed size. Compare
                frame times, resolved colours and IDs with and without the
-               empty-mask check on a detailed scene. Compare on-axis and displaced light returns with an ordinary surface. */
+               empty-mask check on a detailed scene. Check near, intermediate and distant foliage coverage and shadow recovery. Check complementary replacement coverage. Check fixed downlights outside the shadow set, night sky brightness and light cone exclusion. Compare on-axis and displaced light returns with an ordinary surface. */
         objective { verify raster; }
     }
     verification def Interaction {
