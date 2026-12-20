@@ -27,6 +27,7 @@ Frame extract(const World& world, View fallback, bool useCamera)
         if (useCamera && entity.camera) {
             const Lens& lens = *entity.camera;
             glm::mat3 basis = lens.viewRotation * glm::mat3(model);
+            position.y += lens.eyeLift;
             result.view = { position, position - glm::normalize(basis[2]), glm::normalize(basis[1]), lens.verticalFov };
             useCamera = false;
         }

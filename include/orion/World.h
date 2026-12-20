@@ -244,6 +244,8 @@ struct Lens {
 
     /// Runtime world-space orientation offset applied about the eye after resolving the hierarchy.
     glm::mat3 viewRotation { 1 };
+    /// Runtime eye displacement in world metres along the vertical axis.
+    float eyeLift = 0;
 
     /// @brief Compare projection settings.
     /// @details The owning entity supplies the pose separately.

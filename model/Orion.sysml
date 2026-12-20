@@ -271,7 +271,7 @@ package OrionDesign {
     requirement <R07> extraction {
         subject system : Orion;
         doc /* Extract visible model matrices, camera, surfaces and point lights
-               and apply runtime camera orientation offsets in world axes without moving the eye.
+               and apply runtime camera orientation offsets in world axes without moving the eye. Apply optional runtime eye lift equally to eye and target.
                Snapshot runtime aperture fractions independently of the graphics API. Supply a fallback view. */
     }
     requirement <R08> raster {
@@ -452,7 +452,9 @@ package OrionDesign {
         subject system : Orion;
         doc /* Sweep a circular walker against finite walls and posts within body height.
                Stop at the first contact and slide along it. Integrate unsupported descent
-               under gravity in fixed ticks and stop on the supporting floor. */
+               under gravity in fixed ticks and stop on the supporting floor.
+               Provide critically damped visual step motion, settling faster at running
+               speed without changing physical support or adding oscillation. */
     }
 
     requirement <R27> walkerJump {

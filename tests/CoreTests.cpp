@@ -1728,3 +1728,42 @@ TEST(AmenityPlacement, CompactShelter)
     ASSERT_FALSE(mesh->empty());
     EXPECT_TRUE(std::ranges::all_of(*mesh, [](const Vertex& v) { return std::abs(v.position.z - 10) <= .426f; }));
 }
+
+/// @brief Ease eye elevation in both directions on single and repeated steps.
+/// @details Compare walking and running response, peak motion, reversals and settling.
+TEST(WalkerDynamics, StepView)
+{
+    for (float rise : { .12f, -.12f }) {
+        float walking = 0;
+        for (float speed : { 1.65f, 6.f }) {
+            WalkerView view;
+            float previous = 0;
+            for (int tick = 0; tick < 36; ++tick) {
+                float height = rise + view.advance(tick == 0 ? rise : 0, speed);
+                EXPECT_GE(height / rise, previous / rise);
+                EXPECT_LE(height / rise, 1);
+                EXPECT_LT(std::abs(height - previous), .025f);
+                if (tick == 5) {
+                    if (speed < 2)
+                        walking = height / rise;
+                    else
+                        EXPECT_GT(height / rise, walking + .1f);
+                }
+                previous = height;
+            }
+            EXPECT_FLOAT_EQ(previous, rise);
+        }
+    }
+    WalkerView stairs;
+    float support = 0, eye = 0;
+    for (int tick = 0; tick < 96; ++tick) {
+        float rise = tick % 8 == 0 ? (tick < 48 ? .15f : -.15f) : 0;
+        support += rise;
+        float next = support + stairs.advance(rise, 6);
+        EXPECT_LT(std::abs(next - eye), .04f);
+        eye = next;
+    }
+    for (int tick = 0; tick < 36; ++tick)
+        stairs.advance(0, 0);
+    EXPECT_EQ(stairs.advance(0, 0), 0);
+}

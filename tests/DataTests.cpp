@@ -298,3 +298,19 @@ TEST(Extraction, Apertures)
     world.apertures = { };
     EXPECT_EQ(frame.apertures, glm::vec3(.5f, .3f, 1));
 }
+
+/// @brief Shift the runtime eye without changing the player pose or aim.
+/// @details Eye lift is vertical in world space even with a pitched camera.
+TEST(Extraction, EyeLift)
+{
+    World world;
+    Entity& camera = world.at(world.create("Walker"));
+    camera.transform.rotation.x = 25;
+    camera.camera.emplace();
+    View before = extract(world, { }).view;
+    camera.camera->eyeLift = .12f;
+    View after = extract(world, { }).view;
+    EXPECT_EQ(after.eye, before.eye + glm::vec3(0, .12f, 0));
+    EXPECT_EQ(after.target, before.target + glm::vec3(0, .12f, 0));
+    EXPECT_EQ(camera.transform.position, before.eye);
+}

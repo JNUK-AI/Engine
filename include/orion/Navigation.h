@@ -96,6 +96,22 @@ bool walkerBlocked(std::span<const WalkerBarrier> barriers, WalkerShape body, gl
 /// @return Resolved world XZ centre in metres.
 glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor, glm::vec2 travel);
 
+/// @brief Smooth supported elevation changes for one walking camera.
+/// @details Reset on relocation. This state never affects collision or support.
+class WalkerView {
+public:
+    /// @brief Follow a step with a critically damped response.
+    /// @details Advance once per fixed tick, including when stationary.
+    /// @param rise Signed supported height change in metres, zero during free motion.
+    /// @param speed Horizontal speed in metres per second.
+    /// @return Vertical offset in metres relative to the physical eye.
+    float advance(float rise, float speed);
+
+private:
+    float offset = 0; ///< Remaining eye displacement in metres.
+    float velocity = 0; ///< Vertical response speed in metres per second.
+};
+
 /// @brief Track vertical motion for a supported walker.
 /// @details Keep one per character. Reset to a fresh value after teleportation.
 class WalkerFall {

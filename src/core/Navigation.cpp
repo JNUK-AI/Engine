@@ -180,6 +180,23 @@ glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body,
     return position;
 }
 
+float WalkerView::advance(float rise, float speed)
+{
+    constexpr float dt = float(Step::seconds);
+    float rate = 20.f + 2.f * std::clamp(speed, 0.f, 6.f);
+    float decay = std::exp(-rate * dt);
+    // Preserve eye height across the support change, then integrate the spring exactly.
+    float error = offset - rise;
+    float term = velocity + rate * error;
+    offset = (error + term * dt) * decay;
+    velocity = (velocity - rate * term * dt) * decay;
+    if (error * offset < 0 || (std::abs(offset) < .0001f && std::abs(velocity) < .002f)) {
+        offset = 0;
+        velocity = 0;
+    }
+    return offset;
+}
+
 bool WalkerFall::jump(float velocity)
 {
     if (inAir || !std::isfinite(velocity) || velocity <= 0)
