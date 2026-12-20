@@ -75,6 +75,55 @@ def crossing_ends(roads, spans):
     )
 
 
+def roundabout_limits(lines, members):
+    """Index simple closed rings and the external approaches that meet them.
+
+    Merge only exact endpoints of designated sections. A nearby road, a road
+    through the interior or an incomplete arc cannot establish an island cut.
+    The protected polygon ends at the centreline, inside the circulating lane.
+    """
+    members = set(members)
+    rings, cuts = {}, {}
+    endpoints = {}
+    for i, line in enumerate(lines):
+        for node in (line.coords[0], line.coords[-1]):
+            endpoints.setdefault(node, set()).add(i)
+    arcs = sh.MultiLineString([lines[i] for i in sorted(members)])
+    for loop in sh.get_parts(sh.line_merge(arcs)):
+        if not loop.is_ring:
+            continue
+        region = sh.Polygon(loop)
+        incident = set().union(*(endpoints.get(p, ()) for p in loop.coords))
+        for i in incident:
+            if i in members:
+                if loop.covers(lines[i]):
+                    rings[i] = region
+            elif region.relate_pattern(lines[i], "F********"):
+                # The approach centreline never enters the island.
+                cuts.setdefault(i, []).append(region)
+    return rings, {i: sh.union_all(parts) for i, parts in cuts.items()}
+
+
+def footway_surface(line, offset, *, approach=None, ring=None, explicit=False):
+    """Keep approach walks outside rings and allow surveyed inner walks."""
+    if ring is not None:
+        # Match the source arc to the merged ring even when it runs in
+        # reverse. Round caps close wedges where consecutive arcs meet.
+        start, end = next(
+            (a, b) for a, b in zip(line.coords, list(line.coords)[1:]) if a != b
+        )
+        boundary = ring.exterior
+        points = list(boundary.coords)
+        forward = points[points.index(start) + 1] == end
+        inside = (offset > 0) == (forward == boundary.is_ccw)
+        if inside and not explicit:
+            return sh.Polygon()
+        band = line.buffer(abs(offset))
+        return band & ring if inside else band - ring
+    walk = line.buffer(offset, single_sided=True)
+    return walk if approach is None else walk - approach
+
+
 def junction_ends(roads):
     """Return flat ends per ground road where the whole cut lies in a through road.
 
@@ -136,16 +185,17 @@ def junction_ends(roads):
     return ends
 
 
-def road_surface(line, width, ends):
+def road_surface(line, width, ends, approach=None):
     """Stop asphalt at supported junctions and decks. Round the remaining ends."""
     joined = [line.coords[i] in ends for i in (0, -1)]
     if not any(joined):
-        return line.buffer(width / 2)
-    surface = line.buffer(width / 2, cap_style="flat")
-    for index, connected in zip((0, -1), joined):
-        if not connected:
-            surface |= sh.Point(line.coords[index]).buffer(width / 2)
-    return surface
+        surface = line.buffer(width / 2)
+    else:
+        surface = line.buffer(width / 2, cap_style="flat")
+        for index, connected in zip((0, -1), joined):
+            if not connected:
+                surface |= sh.Point(line.coords[index]).buffer(width / 2)
+    return surface if approach is None else surface - approach
 
 
 def shared_deck_ends(ways):

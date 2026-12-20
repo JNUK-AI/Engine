@@ -580,6 +580,7 @@ package OrionDesign {
                supplied profiles. End approach surfaces at decks over crossing
                roads. At a shared junction stop a wider side road at the
                through centreline when opposing arms cover its full end.
+               Protect closed roundabout islands from connected approach caps and inferred footways.
                Preserve round ends at unconnected roads and unsupported joins. */
     }
 
@@ -858,7 +859,7 @@ package OrionDesign {
     verification def GeometrySections {
         subject sut : Orion;
         doc /* Check mapped widths, shared approaches and asphalt extents at
-               crossings, split through roads, bends and dead ends. */
+               crossings, closed and incomplete rings, split through roads, bends and dead ends. */
         objective { verify geometrySections; }
     }
     verification def GeometryProfiles {

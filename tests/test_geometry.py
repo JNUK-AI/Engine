@@ -627,6 +627,46 @@ class RoadsideLayout(unittest.TestCase):
 
 
 class GeometrySections(unittest.TestCase):
+    def test_roundabout(self):
+        from orion_roads import roundabout_limits, footway_surface, road_surface
+
+        a, b, c, d, e = (10, 0), (20, 0), (20, 20), (0, 20), (0, 0)
+        first = sh.LineString([a, b, c])
+        second = sh.LineString([a, e, d, c])
+        branch = sh.LineString([(5, -10), a])
+        disconnected = sh.LineString([(11, -10), (11, 0)])
+        through = sh.LineString([a, (10, 10)])
+        for parts in (
+            [first, second],
+            [second.reverse(), first],
+            [sh.LineString([a, b, c, d, e, a])],
+        ):
+            roads = [branch, disconnected, through, *parts]
+            rings, cuts = roundabout_limits(roads, range(3, len(roads)))
+            self.assertEqual(set(rings), set(range(3, len(roads))))
+            self.assertEqual(set(cuts), {0})
+            self.assertTrue(rings[3].equals(sh.box(0, 0, 20, 20)))
+            self.assertTrue(cuts[0].equals(rings[3]))
+            inner = sh.Point(11, 2)
+            self.assertTrue(road_surface(branch, 7, ()).covers(inner))
+            self.assertFalse(road_surface(branch, 7, (), cuts[0]).covers(inner))
+            for arc, offset in ((first, 3), (first.reverse(), -3)):
+                self.assertFalse(
+                    footway_surface(arc, offset, ring=rings[3]).covers(inner)
+                )
+                self.assertTrue(
+                    footway_surface(arc, offset, ring=rings[3], explicit=True).covers(
+                        inner
+                    )
+                )
+                self.assertTrue(
+                    footway_surface(arc, -offset, ring=rings[3]).covers(
+                        sh.Point(11, -2)
+                    )
+                )
+        self.assertEqual(roundabout_limits([branch, first], [1]), ({}, {}))
+        self.assertEqual(roundabout_limits([branch, first, second], []), ({}, {}))
+
     def test_junction_caps(self):
         from orion_roads import junction_ends, road_surface
 
