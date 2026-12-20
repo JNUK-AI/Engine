@@ -68,7 +68,7 @@ def leaf_end(a, b):
     return np.add(a, np.array([-z, x]) * min(0.45, 1.55 / math.hypot(x, z)))
 
 
-def gate(point, axis, span, leaf, obstacles, bounds, audit):
+def _fit_gate(point, axis, span, leaf, obstacles, bounds):
     """Try both hinges, then posts alone. Never span the access path."""
     length = math.hypot(*axis)
     if not 0 < length < math.inf or not 1.2 <= span <= 8:
@@ -99,6 +99,66 @@ def gate(point, axis, span, leaf, obstacles, bounds, audit):
                 return hinge, latch, True
         if fallback is None:
             fallback = a, b, False
+    return fallback
+
+
+def _built_opening(point, axis, span, buildings):
+    """Require two distinct building faces with an unobstructed gap between them."""
+    faces = []
+    for side in (-1, 1):
+        ray = sh.LineString([point, point + axis * side * (span / 2 + 0.1)])
+        hits = [
+            (sh.Point(point).distance(ray.intersection(buildings.geometries[i])), i)
+            for i in buildings.query(ray, predicate="intersects")
+        ]
+        if not hits:
+            return False
+        distance, index = min(hits)
+        if distance < span / 2 - 0.10:
+            return False
+        faces.append(index)
+    return faces[0] != faces[1]
+
+
+def gate(
+    point, axis, span, leaf, obstacles, bounds, audit, *, route=None, buildings=None
+):
+    """Prefer the mapped station, then a nearby clear section on the same route."""
+    fallback = _fit_gate(point, axis, span, leaf, obstacles, bounds)
+    if fallback and (fallback[2] or not leaf):
+        return fallback
+    if fallback is None and route is not None:
+        if (
+            not leaf
+            and buildings is not None
+            and _built_opening(point, axis, span, buildings)
+        ):
+            audit.record(
+                "confirmed",
+                "boundary.gate",
+                point,
+                "Retained paired building faces framing the mapped opening.",
+            )
+            return None
+        centre = sh.Point(point)
+        station = route.project(centre)
+        for delta in (0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0):
+            if not 0 <= station + delta <= route.length:
+                continue
+            p, _, normal = frame(route, station + delta)
+            if normal @ axis < 0.95 or centre.distance(sh.Point(p)) > 1.001:
+                continue
+            result = _fit_gate(p, normal, span, leaf, obstacles, bounds)
+            if result:
+                audit.record(
+                    "repaired",
+                    "boundary.gate",
+                    point,
+                    "Set back entrance along its mapped route.",
+                    offset_m=delta,
+                    leaf=result[2],
+                )
+                return result
     if fallback:
         audit.record(
             "repaired",
@@ -116,17 +176,20 @@ def gate(point, axis, span, leaf, obstacles, bounds, audit):
     return fallback
 
 
-def entrances(requests, routes, mapped, edges, obstacles, bounds, audit):
+def entrances(
+    requests, routes, mapped, edges, obstacles, bounds, audit, *, buildings=()
+):
     """Orient entrance posts across the access route, falling back to nearby dividers."""
     paths = sh.STRtree([line for line, _ in routes])
     surveys = [sh.STRtree(lines) for lines in (mapped, edges)]
     fixed = sh.STRtree(obstacles)
+    structures = sh.STRtree(buildings)
     reserved = []
     counts = Counter()
     for point, width, leaf in requests:
         centre = sh.Point(point)
         index = paths.nearest(centre)
-        axis = None
+        axis = route = None
         if index is not None and paths.geometries[index].distance(centre) < 1.5:
             route, size = routes[index]
             _, _, axis = frame(route, route.project(centre))
@@ -146,7 +209,17 @@ def entrances(requests, routes, mapped, edges, obstacles, bounds, audit):
                 "Check entrance alignment or width. Retained open gap.",
             )
             continue
-        result = gate(point, axis, width, leaf, fixed, bounds, audit)
+        result = gate(
+            point,
+            axis,
+            width,
+            leaf,
+            fixed,
+            bounds,
+            audit,
+            route=route,
+            buildings=structures,
+        )
         if result is None:
             continue
         a, b, folded = result

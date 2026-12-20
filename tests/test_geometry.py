@@ -40,6 +40,76 @@ def junction_fixture(
 
 
 class JunctionPriority(unittest.TestCase):
+    def test_split_side_road(self):
+        from orion_junctions import Road, junctions
+
+        p = (30, 20)
+        roads = [
+            Road(sh.LineString([(30, -10), p]), 5, 1, route="B"),
+            Road(sh.LineString([(24, 35), p, (36, 35)]), 5, 1, route="B"),
+            Road(
+                sh.LineString([(0, 35), (24, 35), (36, 35), (60, 35)]), 6, 2, route="A"
+            ),
+        ]
+        audit = GeometryAudit()
+        entries = list(junctions(roads, set(), audit))
+        self.assertEqual(len(entries), 2)
+        self.assertEqual([f["issue"] for f in audit.findings], ["junction.fork"])
+        # The same shape without a connection at one mouth is ambiguous.
+        roads[2] = Road(sh.LineString([(0, 35), (24, 35), (60, 35)]), 6, 2, route="A")
+        audit = GeometryAudit()
+        list(junctions(roads, set(), audit))
+        self.assertIn("junction.priority", [f["issue"] for f in audit.findings])
+
+    def test_dead_end_turning_head(self):
+        from orion_junctions import Road, junctions
+
+        p = (30, 30)
+        roads = [
+            Road(sh.LineString([(30, 0), p]), 5, 1, route="A"),
+            Road(sh.LineString([(21, 30), p, (39, 30)]), 5, 1, route="A"),
+        ]
+        audit = GeometryAudit()
+        self.assertFalse(list(junctions(roads, set(), audit)))
+        self.assertEqual(audit.findings[-1]["status"], "confirmed")
+        # A continuing link or an intermediate junction rules out a dead end.
+        for x in [39, 35]:
+            roads[1] = Road(
+                sh.LineString([(21, 30), p, (35, 30), (39, 30)]), 5, 1, route="A"
+            )
+            extension = Road(sh.LineString([(x, 30), (x, 60)]), 5, 1)
+            self.assertTrue(
+                any(
+                    tuple(s.arm.at(0)[0]) == p
+                    for s in junctions(roads + [extension], set(), audit)
+                )
+            )
+
+    def test_bending_through_road(self):
+        from orion_junctions import Road, junctions
+
+        p = (30, 30)
+
+        def solve(a, b, c, rank=1, group="", reverse=False):
+            through = sh.LineString([a, p, b])
+            spur = sh.LineString([c, p])
+            roads = [
+                Road(through.reverse() if reverse else through, 5.5, 1, group=group),
+                Road(spur, 5, rank, group=group),
+            ]
+            return list(junctions(roads, set(), GeometryAudit()))
+
+        for reverse in [False, True]:
+            (entry,) = solve((5, 20), (55, 20), (30, 55), reverse=reverse)
+            self.assertEqual(entry.arm.road, 1)
+        self.assertFalse(solve((5, 20), (55, 20), (30, 55), rank=2))
+        self.assertFalse(solve((5, 30), (55, 30), (54, 32)))
+        self.assertFalse(solve((5, 30), (30, 5), (55, 55)))
+        self.assertFalse(solve((5, 30), (55, 30), (30, 5), rank=2))
+        self.assertEqual(
+            len(solve((5, 30), (55, 30), (30, 5), rank=2, group="local")), 1
+        )
+
     def test_endpoint_roundoff_and_split(self):
         from orion_roadside import approaches
         from orion_junctions import Road, junctions
@@ -76,6 +146,21 @@ class JunctionPriority(unittest.TestCase):
 
 
 class JunctionYield(unittest.TestCase):
+    def test_tile_edge_rows(self):
+        from orion_junctions import Profile, fit
+
+        profile = Profile(0.6, 0.3, 0.2, 0.3, 2.7, 3.75, 1.25, 0.1)
+        (site,) = junction_fixture(GeometryAudit())
+        full = fit(site, profile, 1, 3)
+        window = sh.box(0, 0, 32, 60)
+        clipped = fit(site, profile, 1, 3, window=window)
+        self.assertTrue(clipped.cropped)
+        self.assertFalse(full.cropped)
+        self.assertTrue(window.covers(clipped.rows))
+        self.assertEqual(len(sh.get_parts(clipped.rows)), 4)
+        self.assertTrue(full.rows.covers(clipped.rows))
+        self.assertIsNone(fit(site, profile, 1, 3, window=sh.box(0, 0, 31, 60)))
+
     def test_geometry(self):
         from orion_junctions import Profile, fit, sign_position, validate
 
@@ -364,6 +449,39 @@ class BoundaryContext(unittest.TestCase):
 
 
 class BoundaryAccess(unittest.TestCase):
+    def test_built_jambs_and_setback(self):
+        from orion_plots import entrances
+
+        path = sh.LineString([(2, 10), (18, 10)])
+
+        def resolve(solids, leaf):
+            audit = GeometryAudit()
+            result = list(
+                entrances(
+                    [((10, 10), 1.6, leaf)],
+                    [(path, 1.8)],
+                    [],
+                    [],
+                    [path.buffer(0.9), *solids],
+                    sh.box(0, 0, 20, 20),
+                    audit,
+                    buildings=solids,
+                )
+            )
+            return result, audit.findings[-1]["status"]
+
+        returns = [sh.box(8, 2, 12, 8.85), sh.box(8, 11.15, 12, 18)]
+        self.assertEqual(resolve(returns, False), ([], "confirmed"))
+        self.assertEqual(resolve(returns, True), ([], "review"))
+        self.assertEqual(
+            resolve(returns + [sh.box(9, 9, 11, 11)], False), ([], "review")
+        )
+        result, status = resolve([sh.box(9.6, 11.2, 10.4, 18)], True)
+        self.assertEqual(status, "repaired")
+        self.assertEqual(len(result), 1)
+        self.assertLessEqual(abs(result[0][0][0] - 10), 1)
+        self.assertEqual(resolve([returns[0]], False), ([], "review"))
+
     def test_gate(self):
         from orion_plots import gate
 
