@@ -35,6 +35,78 @@ def pinch(audit, priority=1, reverse=False, extra=(), length=16):
     return plan(roads, 1, priority, audit)
 
 
+def ring_fixture(flow=0, reverse=False):
+    from orion_roundabouts import entries
+
+    a, b = (10, 20), (30, 20)
+    branch = sh.LineString([(0, 20), a])
+    roads = [
+        (sh.LineString([a, (10, 10), (30, 10), b]), 4),
+        (sh.LineString([b, (30, 30), (10, 30), a]), 4),
+        (branch.reverse() if reverse else branch, 6),
+        (sh.LineString([b, (50, 20)]), 6),
+    ]
+    return list(entries(roads, [0, 1], [1, 1, flow, 1]))
+
+
+class RoundaboutEntries(unittest.TestCase):
+    def test_directions(self):
+        from orion_roundabouts import marking, entries
+
+        self.assertFalse(ring_fixture(-1))
+        self.assertFalse(ring_fixture(1, True))
+        self.assertFalse(
+            list(entries([(sh.LineString([(0, 0), (2, 0)]), 3)], [0], [1]))
+        )
+        for reverse in (False, True):
+            (site,) = ring_fixture(0, reverse)
+            for side in (-1, 1):
+                ink = marking(site, side, 3, 0.6, 0.3, 0.2)
+                self.assertLess(ink.bounds[2], 8)
+                self.assertGreater((20 - ink.centroid.y) * side, 0)
+                self.assertGreater(ink.area, 0.3)
+        (site,) = ring_fixture(1)
+        ink = marking(site, 1, 6, 0.6, 0.3, 0.2)
+        self.assertLess(ink.bounds[1], 18)
+        self.assertGreater(ink.bounds[3], 22)
+        with self.assertRaises(ValueError):
+            marking(site, 1, 7, 0.6, 0.3, 0.2)
+        from dataclasses import replace
+
+        short = replace(site, arm=replace(site.arm, station=1))
+        self.assertIsNone(marking(short, 1, 3, 0.6, 0.3, 0.2))
+
+
+class RoundaboutBoards(unittest.TestCase):
+    def test_validation(self):
+        from orion_roundabouts import board, marking, validate
+
+        (site,) = ring_fixture()
+        audit = GeometryAudit()
+        ink = marking(site, 1, 3, 0.6, 0.3, 0.2)
+        empty = sh.GeometryCollection()
+        road = site.rim.boundary.buffer(0.01) | site.arm.line.buffer(
+            3, cap_style="flat"
+        )
+        self.assertIsNone(board(site, 2, site.island, lambda p: True))
+        positions = []
+
+        def reserve(p):
+            positions.append(p)
+            return len(positions) > 1
+
+        sign = board(site, 2, empty, reserve)
+        p, face = sign
+        self.assertLess(face[0], -0.9)
+        self.assertTrue(site.island.contains(sh.Point(p)))
+        self.assertGreater(len(positions), 1)
+        self.assertFalse(validate(site, road, ink, ink, None, 2, audit))
+        for visible, bad in [(empty, sign), (ink, (p, -face)), (ink, ([10, 20], face))]:
+            with self.assertRaises(ValueError):
+                validate(site, road, visible, ink, bad, 2, audit)
+        self.assertTrue(validate(site, road, ink, ink, sign, 2, audit))
+
+
 class TrafficCalming(unittest.TestCase):
     def test_through(self):
         audit = GeometryAudit()

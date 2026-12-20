@@ -291,3 +291,17 @@ TEST(GeometryTrees, CrownScreening)
 {
     checkGeometry();
 }
+
+/// @brief Check roundabout entry geometry.
+/// @details Exercise connected arm direction and paint fitting in metres.
+TEST(RoundaboutEntries, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Check island sign geometry.
+/// @details Exercise sign placement and export validation.
+TEST(RoundaboutBoards, Survey)
+{
+    checkGeometry();
+}

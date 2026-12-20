@@ -1173,4 +1173,24 @@ package OrionDesign {
                and check that the player reports failure. */
         objective { verify standalone; }
     }
+    requirement <R57> roundaboutEntries {
+        subject system : Orion;
+        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit broken markings across incoming lanes outside circulating traffic. */
+    }
+    assert satisfy roundaboutEntries by player;
+    verification def RoundaboutEntries {
+        subject sut : Orion;
+        doc /* Check split rings, reversed travel, one-way exits, both driving sides and short approaches. */
+        objective { verify roundaboutEntries; }
+    }
+    requirement <R58> roundaboutBoards {
+        subject system : Orion;
+        doc /* Fit island signs facing each approach. Validate paint and board clearance, reject invalid output and report unsupported placements. */
+    }
+    assert satisfy roundaboutBoards by player;
+    verification def RoundaboutBoards {
+        subject sut : Orion;
+        doc /* Check obstructed islands, reversed boards, missing paint and recovery. */
+        objective { verify roundaboutBoards; }
+    }
 }

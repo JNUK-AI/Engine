@@ -142,6 +142,12 @@ For junction controls (R45), `approaches` indexes arms at shared vertices, inclu
 
 [Roadside layout](tools/orion_roadside.py) takes project-selected dimensions in metres. Pass a line to `dashes` for complete marks along the curve or to `frame` for the travel and left vectors in the east/south grid. A direction of −1 reverses both vectors. Use `stations` to distribute posts between setbacks. Reserve mapped positions first with `PostIndex.accept`. It checks fixed geometry, junctions and earlier reservations, including those on other roads. Use `rail_panels` to clip a mapped alignment against exclusions before subdividing each straight section. The project decides what belongs on a road and supplies the assets, traffic rules and collision dimensions.
 
+### Roundabout controls
+
+[Orion R57–R58](tools/orion_roundabouts.py) enumerate the two ends of each approach separately. Supply the road lines and widths, indices of circulating sections and travel directions (+1 forward, −1 backward, 0 both). Closed rings define the outer envelope and the unpaved island. Only connected incoming arms qualify.
+
+Supply the driving side (+1 left, −1 right), inbound width and dash dimensions. Intersect the offset outer edge with the incoming lane band to centre complete marks on the arc. Test board positions progressively farther around and inside the island. The project supplies the blocked surfaces and reserves space against other posts. Validate the rounded sign position, full board extent, upstream facing and final paint coverage. Missing placements go to review. Invalid exported geometry fails import.
+
 ### Traffic calming
 
 [Orion R54–R56](tools/orion_calming.py) take a metric road graph and one mapped narrowing at a time. Use +1 for priority along the source way, −1 against it and zero for unknown. Reversing the source way also reverses the sign. Unknown priority goes to review without invented controls. Require one wider aligned arm at each end, no interior branches and an 8–35 m simple centreline. Ease the half-width with the cubic 3t² − 2t³. Retain the centreline and surveyed elevations.
@@ -201,6 +207,8 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R54 | [TrafficCalming](tests/test_geometry.py) — Taper, direction reversal and ambiguous arms. |
 | R55 | [InformalCrossing](tests/test_geometry.py) — Walking evidence and exclusion checks. |
 | R56 | [CalmingValidation](tests/test_geometry.py) — Control roles, clear travel, posts and final finishes. |
+| R57 | [RoundaboutEntries](tests/test_geometry.py) — Connected arms, travel direction, lane side and curved entry markings. |
+| R58 | [RoundaboutBoards](tests/test_geometry.py) — Placement fallback, clearance, facing and paint validation. |
 | R53 | [BoundaryValidation](tests/test_geometry.py) — Exercise clearance, invalid profiles, duplicate removal and recovery. |
 | R49 | [CrossingInference](tests/test_geometry.py) — Opposed signals, split alignments, conflicting purposes and walking evidence. |
 | R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection and missing controls. |
