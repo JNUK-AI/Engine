@@ -1273,6 +1273,10 @@ package OrionDesign {
                between directed stations, rejecting unreachable destinations.
                Sum remaining segment times and advance by elapsed free-flow seconds at lane limits on ordered routes. Allow a cruise
                fraction above zero up to one without relaxing stopping constraints.
+               Anticipate upcoming limits and route ends over at least the braking
+               distance from the current speed at four metres per second squared.
+               Ease off for a lower speed sign on the directed path while
+               ignoring reverse-facing and off-route signs.
                Independently retain seen signal faces and markings for two seconds. Infer applicability from their relative positions, orientation and the intended path.
                Measure forward route distance to a finite directed stop line, excluding adjacent and opposing paths.
                Identify junction changes of direction and roundabout arcs on a planned route,
@@ -1289,7 +1293,7 @@ package OrionDesign {
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
         subject sut : Orion;
-        doc /* Check directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, observed turns and expiry, clear adjacent paths,
+        doc /* Check braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, observed turns and expiry, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }

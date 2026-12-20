@@ -1772,6 +1772,31 @@ TEST(WalkerDynamics, StepView)
     EXPECT_EQ(stairs.advance(0, 0), 0);
 }
 
+/// @brief Observe a lower speed ahead on the chosen road.
+/// @details Ignore the same board facing away, on the next street or granting a higher limit.
+TEST(LaneFollowing, SpeedSigns)
+{
+    LaneNetwork route({ { { 0, 0 }, 1, 30 }, { { 200, 0 }, 1, 30 } });
+    EXPECT_LT(route.signPace({ }, { 40, -2 }, { 40, 3 }, { -1, 0 }, 15), .8f);
+    EXPECT_EQ(route.signPace({ }, { 40, -2 }, { 40, 3 }, { 1, 0 }, 15), 1);
+    EXPECT_EQ(route.signPace({ }, { 40, 2 }, { 40, 3 }, { -1, 0 }, 15), 1);
+    EXPECT_EQ(route.signPace({ }, { 40, -2 }, { 40, 3 }, { -1, 0 }, 40), 1);
+    EXPECT_THROW(route.signPace({ }, { 40, -2 }, { 40, 3 }, { -1, 0 }, 0), std::invalid_argument);
+}
+
+/// @brief Brake early for a slower segment on a fast approach.
+/// @details A 40 m/s vehicle needs 187.5 metres to slow to 10 m/s.
+TEST(LaneFollowing, BrakingDistance)
+{
+    LaneNetwork road({ { { 0, 0 }, 1, 45 }, { { 180, 0 }, 2, 10 }, { { 500, 0 }, 2, 10 } });
+    EXPECT_LT(road.targetSpeed({ }, 350), 40);
+    EXPECT_LT(road.speed({ }, 40, 350), 40);
+    EXPECT_GT(road.speed({ }, 15, 350), 15);
+    LaneNetwork open({ { { 0, 0 }, 1, 45 }, { { 500, 0 }, 1, 45 } });
+    EXPECT_GT(open.speed({ }, 40, 350), 40);
+    EXPECT_LT(open.speed({ 0, 320 }, 40, 350), 40);
+}
+
 /// @brief Verify distance travel around a directed loop and open ends.
 /// @details Reject broken topology and stop without crossing blocked space.
 TEST(LaneFollowing, Motion)

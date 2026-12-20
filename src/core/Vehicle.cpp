@@ -377,6 +377,14 @@ float SignalMemory::stop(const LaneNetwork& intent, LanePosition at, SignalDecis
     return distance;
 }
 
+float LaneNetwork::signPace(LanePosition at, glm::vec2 a, glm::vec2 b, glm::vec2 facing, float posted) const
+{
+    if (!(posted > 0 && std::isfinite(posted)))
+        throw std::invalid_argument("Invalid posted speed");
+    float distance = stopDistance(at, a, b, facing);
+    return std::min(1.f, std::sqrt(posted * posted + 4.f * distance) / m_nodes.at(at.node).limit);
+}
+
 float LaneNetwork::stopDistance(LanePosition at, glm::vec2 a, glm::vec2 b, glm::vec2 facing) const
 {
     glm::vec2 bar = b - a;
@@ -547,10 +555,26 @@ float LaneNetwork::speed(LanePosition at, float current, float clear, float crui
     if (!(cruise > 0 && cruise <= 1 && current >= 0 && std::isfinite(current) && clear >= 0 && std::isfinite(clear)))
         throw std::invalid_argument("Invalid traffic speed or clearance");
     constexpr float dt = float(Step::seconds), brake = 4.f;
+    float target = speedPlan(at, current, clear, cruise);
+    return std::min(clear / dt, std::clamp(target, current - brake * dt, current + 2.5f * dt));
+}
+
+float LaneNetwork::targetSpeed(LanePosition at, float clear, float cruise) const
+{
+    return speedPlan(at, 0, clear, cruise);
+}
+
+float LaneNetwork::speedPlan(LanePosition at, float current, float& clear, float cruise) const
+{
+    if (!(cruise > 0 && cruise <= 1 && std::isfinite(clear) && clear >= 0))
+        throw std::invalid_argument("Invalid traffic speed or clearance");
+    constexpr float brake = 4.f;
     float target = m_nodes.at(at.node).limit * cruise;
+    float approach = std::max(current, target);
+    float horizon = std::min(clear, std::max(50.f, approach * approach / (2 * brake) + 5));
     float distance = m_lengths.at(at.node) - at.offset;
     size_t i = at.node;
-    while (distance < 50) {
+    while (distance < horizon) {
         size_t next = m_nodes[i].next;
         if (!m_lengths[next]) {
             clear = std::min(clear, distance);
@@ -564,8 +588,7 @@ float LaneNetwork::speed(LanePosition at, float current, float clear, float crui
         i = next;
         distance += m_lengths[i];
     }
-    target = std::min({ target, clear / 1.2f, std::sqrt(2 * brake * clear) });
-    return std::min(clear / dt, std::clamp(target, current - brake * dt, current + 2.5f * dt));
+    return std::min({ target, clear / 1.2f, std::sqrt(2 * brake * clear) });
 }
 
 void FourWheelCar::stop()

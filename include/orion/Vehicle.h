@@ -209,6 +209,15 @@ public:
     /// @param facing Direction towards controlled traffic.
     /// @return Route metres to the crossing or infinity if absent.
     float stopDistance(LanePosition at, glm::vec2 a, glm::vec2 b, glm::vec2 facing) const;
+    /// @brief Anticipate a visible speed restriction on the planned route.
+    /// @details Allow comfortable braking at 2 m/s². Ignore unrelated or receding signs.
+    /// @param at Current lane position.
+    /// @param a First edge of the controlled span in metres.
+    /// @param b Other edge of the span in metres.
+    /// @param facing Direction towards approaching traffic.
+    /// @param posted Positive sign speed in m/s. Invalid values throw std::invalid_argument.
+    /// @return Fraction of current lane speed, at most one.
+    float signPace(LanePosition at, glm::vec2 a, glm::vec2 b, glm::vec2 facing, float posted) const;
 
     /// @brief Find the next upstream hold within the planning horizon.
     /// @details Skip crossings already entered by this vehicle.
@@ -240,6 +249,15 @@ public:
     /// @return Seconds at each segment's speed limit, excluding delays.
     float travelTime(LanePosition at) const;
 
+    /// @brief Find a rolling speed consistent with the visible road ahead.
+    /// @details Anticipate bends, lower limits and terminal stations within
+    /// braking range. Use for initial placement before integrating motion.
+    /// @param at Position along a directed route.
+    /// @param clear Unoccupied travel in metres after vehicle clearance.
+    /// @param cruise Preferred fraction of the current limit in (0, 1].
+    /// @return Target speed in metres per second.
+    float targetSpeed(LanePosition at, float clear, float cruise = 1) const;
+
     /// @brief Plan speed for the next fixed tick.
     /// @details Anticipate bends and speed limits, brake for a stop and cap travel at clearance.
     /// @param at Current position.
@@ -250,6 +268,15 @@ public:
     float speed(LanePosition at, float current, float clear, float cruise = 1) const;
 
 private:
+    /// @brief Combine road geometry, limits and unobstructed travel.
+    /// @details Reduce clearance at route ends before applying tick integration.
+    /// @param at Route position.
+    /// @param current Forward speed in metres per second.
+    /// @param clear Available metres on entry and after endpoint clipping.
+    /// @param cruise Preferred fraction of the lane limit.
+    /// @return Desired speed before acceleration and braking in metres per second.
+    float speedPlan(LanePosition at, float current, float& clear, float cruise) const;
+
     /// @brief Traverse directed edges in increasing metric distance.
     /// @details Stop at the requested destination or the distance bound.
     /// @param origin Source station.
