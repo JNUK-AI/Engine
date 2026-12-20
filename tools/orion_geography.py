@@ -8,11 +8,13 @@ import shapely as sh
 from shapely.ops import substring
 
 
-def mosaic(paths, *, west, north, width, depth, epsg):
+def mosaic(paths, *, west, north, width, depth, epsg, nodata=None):
     """Read aligned elevation tiles into a float32 grid in metres.
 
     West and north locate the outer corner in the projected CRS. Later paths
     replace earlier data on overlaps. Reject misregistration or uncovered cells.
+    An explicit datum can replace masked pixels inside tiles, for example tidal
+    water in a distant landscape. Uncovered tile gaps still fail.
     """
     grid = np.full((depth, width), np.nan, np.float32)
     for path in paths:
@@ -35,7 +37,7 @@ def mosaic(paths, *, west, north, width, depth, epsg):
             window = Window(left - x, top - z, right - left, bottom - top)
             grid[top:bottom, left:right] = src.read(
                 1, window=window, masked=True, out_dtype="float32"
-            ).filled(np.nan)
+            ).filled(np.nan if nodata is None else nodata)
     if not np.isfinite(grid).all():
         raise ValueError("Incomplete terrain coverage")
     return grid

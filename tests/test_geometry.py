@@ -3253,6 +3253,42 @@ class AmenityPlacement(unittest.TestCase):
         self.assertEqual([r.kind for r in records], ["stop"])
 
 
+class TransmissionScenery(unittest.TestCase):
+    def test_masked_tidal_surface(self):
+        import rasterio
+        from orion_geography import mosaic
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "coast.tif"
+            with rasterio.open(
+                path, "w", driver="GTiff", width=2, height=2, count=1,
+                dtype="float32", nodata=-999, crs="EPSG:27700",
+                transform=rasterio.transform.from_origin(100, 200, 1, 1),
+            ) as tile:
+                tile.write(np.array([[3, -999], [2, -2]], dtype="float32"), 1)
+            options = dict(west=100, north=200, width=2, depth=2, epsg=27700)
+            with self.assertRaises(ValueError):
+                mosaic([path], **options)
+            np.testing.assert_array_equal(mosaic([path], nodata=0, **options), [[3, 0], [2, -2]])
+            options["width"] = 3
+            with self.assertRaises(ValueError):
+                mosaic([path], nodata=0, **options)
+
+    def test_clipped_network(self):
+        from orion_power import transmission
+
+        towers = {1: (10, 40, None), 2: (310, 40, 60), 3: (600, 40, None)}
+        routes = [(11, [1, 2, 3], 220, 2), (12, [2, 1], 220, 2)]
+        profile = {220: (38, 7)}
+        bounds = (0, 0, 500, 100)
+        rows = transmission(towers, routes, profile, bounds)
+        self.assertEqual([r[0] for r in rows], ["T", "T", "T", "S", "S"])
+        self.assertEqual(rows[1][-2], 60)
+        self.assertEqual(rows[-1][2:4], (2, 3))
+        self.assertEqual(transmission(towers, [(1, [1, 9, 2], 220, 2)], profile, bounds), [])
+        self.assertEqual(transmission(towers, routes, profile, (0, 200, 500, 300)), [])
+
+
 class PowerDistribution(unittest.TestCase):
     def test_crown_clearance(self):
         from orion_power import clear_crowns

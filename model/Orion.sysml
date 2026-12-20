@@ -311,7 +311,7 @@ package OrionDesign {
                A registered sky layer shall show a single sun aligned with the
                directional light from any eye position. Cloud cover on sky layers shall
                range from zero (clear) to one (obscured sun, reduced direct
-               light, increased diffuse fill and distance haze). Runtime sky
+               light, increased diffuse fill and distance haze with a sky-specific dry range). Runtime sky
                weather shall animate rain in front of visible surfaces and
                change gloss and diffuse response only on opted-in wet layers
                independently of rainfall. On selected wet layers show pools
@@ -1136,7 +1136,7 @@ package OrionDesign {
                intermediate brightness, picking and invalid links.
                Compare sunward and off-axis sky pixels after moving the eye.
                Reject invalid cover and wet layer masks. Compare clear and
-               overcast lighting, animated rain, wet and dry pixels and picking.
+               overcast lighting, dry haze range, animated rain, wet and dry pixels and picking.
                Compare pooled and unpooled surfaces and change rain phase
                below the nearest airborne streak. Verify still pools after rain.
                Check runoff mass, kerb barriers, sink losses, shelter
@@ -1306,5 +1306,21 @@ package OrionDesign {
         subject sut : Orion;
         doc /* Check synthetic networks, sloping supports, mesh sag, vegetation clearance, barriers and invalid records. */
         objective { verify powerDistribution; }
+    }
+    requirement <R66> transmissionScenery {
+        subject system : Orion;
+        doc /* Form tapered lattice towers with three opposed pairs of arms and
+               suspended insulators. Connect explicitly linked supports with six
+               sagging phases and an earth wire. Clip spans to the scenery extent,
+               retain bundle counts at close detail and simplify distant runs.
+               Reject invalid profiles and dangling references. Allow visible skies
+               to extend the 2000 metre view range for distant scenery. */
+    }
+    assert satisfy transmissionScenery by player;
+    verification def TransmissionScenery {
+        subject sut : Orion;
+        doc /* Check synthetic links, edge clipping, bundle detail, malformed data,
+               and view range with a visible or hidden sky. */
+        objective { verify transmissionScenery; }
     }
 }

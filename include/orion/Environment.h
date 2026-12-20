@@ -44,4 +44,14 @@ struct Facility {
 /// @param extent Map width and depth in metres.
 /// @return Records in file order.
 std::vector<Facility> readEnvironment(std::istream& input, glm::vec2 extent);
+
+/// @brief Build a lattice network from mapped tower and span records.
+/// @details Rejects invalid profiles, missing endpoints and duplicate links with
+/// std::invalid_argument. Only in-bounds supports and conductor portions are visible.
+/// @param input T and S records in survey order, consumed during the call.
+/// @param bounds Minimum XZ followed by maximum XZ in metres.
+/// @param ground Borrowed terrain sampler in metres within bounds.
+/// @param detailed Separate bundle strands and add secondary steelwork.
+/// @return Immutable triangle list in world metres.
+Mesh transmissionMesh(std::istream& input, glm::vec4 bounds, const SiteHeight& ground, bool detailed);
 }

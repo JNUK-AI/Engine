@@ -347,3 +347,10 @@ TEST(PowerDistribution, Survey)
 {
     checkGeometry();
 }
+
+/// @brief Check clipped transmission route selection.
+/// @details Run the offline geometry suite with optional survey packages.
+TEST(TransmissionScenery, Survey)
+{
+    checkGeometry();
+}

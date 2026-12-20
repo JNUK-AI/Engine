@@ -59,3 +59,16 @@ A mapped transformer within a yard replaces its default cabinet. Preserve reserv
 ### Crown fitting
 
 Pass inferred crown bases and tops, the final grid, the utility records and a monotone radius estimate to `clear_crowns`. The radius must cover all visible branches, leaf planes and wind displacement. The fitter resolves all three sagging paths and mounted connections in three dimensions. Sampled spheres cover each segment at intervals up to 0.2 m with 0.11 m padding for sampling and rounding. Respect project clearance at exposed terminals and wires. Reserve the physical envelopes of poles and enclosed cabinets separately. Use a height search only where an envelope conflicts, leaving clear trees intact. Report each shorter crown and any return that cannot accommodate even 1.5 m of inferred growth under `tree.power`. This pass is for inferred vegetation only.
+
+## Transmission scenery
+
+Pass a source-keyed tower table, ordered routes, voltage profiles and rectangular XZ bounds to `orion_power.transmission`. The importer preserves both endpoints of intersecting spans, including external towers. Missing references break the chain. It estimates unloaded sag at 3.5% of plan length, capped at 24% of the lower support height. This is a scenery approximation.
+
+Write the tuples as space-separated lines, towers first. The stream passed to `transmissionMesh` uses two record forms.
+
+| Record | Fields in order |
+| --- | --- |
+| T | Numeric source ID, X, Z, tower height, maximum half-arm reach in metres |
+| S | Numeric route ID, first and last support IDs, voltage in kV, strands per phase, midspan sag in metres |
+
+The builder samples each foot and derives the crossarm direction from adjacent spans. Each tower has three pairs of suspended strings. Six phase paths follow parabolas and the earth wire uses 80% of their sag. The detailed mesh separates one to four strands per phase. The distant mesh uses a single thicker tube per phase and fewer braces. The clipping interval is evaluated on each complete wire, with the cut end tapered into the boundary. No external tower or navigation obstacle is emitted. The reader rejects unknown records, repeated spans, missing supports and invalid dimensions.

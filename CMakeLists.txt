@@ -20,7 +20,7 @@ add_library(orion_core STATIC
     src/core/World.cpp src/core/Simulation.cpp src/core/Mesh.cpp
     src/core/Project.cpp src/core/Frame.cpp
     src/core/Lettering.cpp src/core/Materials.cpp
-    src/core/Environment.cpp src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp src/core/Vehicle.cpp)
+    src/core/Environment.cpp src/core/Transmission.cpp src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp src/core/Vehicle.cpp)
 target_compile_features(orion_core PUBLIC cxx_std_23)
 target_include_directories(orion_core PUBLIC include)
 target_link_libraries(orion_core PUBLIC orion_math PRIVATE yaml-cpp::yaml-cpp orion_options)

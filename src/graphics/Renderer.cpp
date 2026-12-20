@@ -1275,6 +1275,7 @@ struct Renderer::Impl {
         Casters casters = prepareGeometry(frame);
         int count = static_cast<int>(std::min<size_t>(ShadowMaps::maxLights, frame.lights.size()));
         Weather weather;
+        float hazeDistance = 680;
         std::shared_ptr<const Downlights> fixed;
         std::shared_ptr<const RainField> field;
         for (const Draw& item : frame.draws) {
@@ -1284,6 +1285,7 @@ struct Renderer::Impl {
             Weather sky = surface.weather.value_or(Weather { surface.details->cloudCover });
             if (sky.cloudCover >= weather.cloudCover) {
                 weather = sky;
+                hazeDistance = surface.details->hazeDistance;
                 fixed = sky.lampPower > 0 ? surface.downlights : nullptr;
                 field = surface.rainField;
             }
@@ -1316,8 +1318,8 @@ struct Renderer::Impl {
         if (nativeDepth) {
             // Form the reverse coefficients directly. Subtracting conventional
             // projected Z from W would already have lost distant detail.
-            camera[2][2] = View::nearPlane / (View::farPlane - View::nearPlane);
-            camera[3][2] = View::farPlane * camera[2][2];
+            camera[2][2] = View::nearPlane / (frame.view.clipDistance - View::nearPlane);
+            camera[3][2] = frame.view.clipDistance * camera[2][2];
         }
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
@@ -1368,6 +1370,7 @@ struct Renderer::Impl {
             }
             material.set("rainOrigin", glm::vec3(field->origin, 1.f / RainField::spacing));
         }
+        glUniform1f(material.location("hazeDistance"), hazeDistance);
         glUniform1f(material.location("cloudCover"), std::min(weather.cloudCover, 1.f));
         glUniform1f(material.location("night"), std::clamp(weather.night, 0.f, 1.f));
         material.set("precipitation", glm::clamp(glm::vec3(weather.rain, weather.wetness, weather.phase), 0.f, 1.f));

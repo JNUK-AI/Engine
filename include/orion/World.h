@@ -113,6 +113,9 @@ struct DetailMaps {
     std::uint32_t foliageLayers { 0 }; ///< Layer bits selecting masked leaves with flexible tips.
     float shoreDepth { 0 }; ///< Solid contact fade distance for translucent water in metres, zero to disable.
 
+    float hazeDistance { 680 }; ///< Dry overcast attenuation length in metres.
+    float skyRange { 0 }; ///< Requested far distance in metres, zero keeps the camera range.
+
     /// @brief Check the dimensions of all images before registration or upload.
     /// @details Throws std::invalid_argument for empty or incomplete maps. Also protects
     /// frames assembled directly without the registry.

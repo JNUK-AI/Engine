@@ -89,7 +89,7 @@ On upload, the renderer bounds the solid triangles in mesh space. Each cascade a
 
 The ambient pass records normals, solid vertex tint and linear view depth at viewport resolution. World systems can drive three runtime opening fractions. Frame extraction snapshots these fractions for the shader to weight baked daylight contributions in the surface, reflection and haze calculations. Optional interior boxes combine baked face maps, parallax-corrected reflections and extinction. Short screen-space rays sample the solid tint and estimate hit lighting from the local maps. Shadow views reject invisible runs of up to 256 solid triangles within a mesh. A half-resolution spiral search estimates ambient occlusion within 1.2 metres, using visible surfaces only. Depth-aware upsampling applies it to sky fill. All three effects leave unlit colours unchanged.
 
-Camera passes use reversed 32-bit floating-point depth. The clear value is zero and larger values win. Native zero-to-one clipping on OpenGL 4.5 or ARB_clip_control keeps the depth calculation in the rasterizer. Older contexts use the standard clip volume and write the near distance times reciprocal view depth in the fragment shader. The fallback can cost early depth rejection. Both preserve the 0.03 m and 2000 m camera limits. Grid rays, public view projection and shadow maps keep the conventional transform. The renderer restores conventional depth state after the camera passes.
+Camera passes use reversed 32-bit floating-point depth. The clear value is zero and larger values win. Native zero-to-one clipping on OpenGL 4.5 or ARB_clip_control keeps the depth calculation in the rasterizer. Older contexts use the standard clip volume and write the near distance times reciprocal view depth in the fragment shader. The fallback can cost early depth rejection. Both preserve the 0.03 m near plane. Visible sky materials may extend the default 2000 m far plane through `DetailMaps::skyRange`. The active sky controls the dry overcast haze distance separately from rain. Grid rays, public view projection and shadow maps keep the conventional transform. The renderer restores conventional depth state after the camera passes.
 
 The scene pass writes colour and integer entity IDs against the same multisample depth buffer. It draws the opaque runs first, then sorts translucent triangles across instances by camera-space centre depth and blends their colours from far to near. A shared index buffer preserves that order with one indexed draw per consecutive run of the same instance. This avoids issuing a separate draw for every triangle on dense surfaces. Lit translucent surfaces include an approximate sky reflection. Fully transparent fragments leave both attachments and depth unchanged.
 
@@ -246,6 +246,10 @@ R52 orients entrances across the nearest route, falling back to an adjacent surv
 
 R53 indexes large obstacle polygons in overlapping 80 m squares. Check runs in half-metre pieces, discard short fragments, subdivide and recheck at export precision. Audit duplicate or crossing dividers and open closed inferred loops. The report includes clipped length, panel counts, entrance counts and coordinates for unresolved entrances. Only supplementary geometry is disposable. The inference cannot establish legal access or detect unmapped gates.
 
+### Transmission scenery
+
+R66 uses [survey topology](tools/orion_power.py) to select linked supports and [transmission geometry](src/core/Transmission.cpp) to form two detail levels. The [file contract](docs/Environment.md#transmission-scenery) keeps regional dimensions and visibility bounds in the project.
+
 ### Electricity distribution
 
 R65 fits [distribution equipment](tools/orion_power.py) to explicit support topology, projected station sites and metre elevation grids. The shared [environment contract](docs/Environment.md#electricity-distribution) covers the import, rendering and collision rules.
@@ -315,6 +319,7 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
 | R18 | [Desktop mouse capture](src/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
 | R65 | [Support topology and terrain clearance](tests/test_geometry.py) and [record validation, wires and solids](tests/CoreTests.cpp) |
+| R66 | [Transmission topology](tests/test_geometry.py), [tower and wire geometry](tests/CoreTests.cpp) and [sky range](tests/DataTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 [Trace.cmake](cmake/Trace.cmake) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.

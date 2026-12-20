@@ -9,7 +9,7 @@ glm::mat4 View::view() const
 
 glm::mat4 View::projection(float aspect) const
 {
-    return glm::perspective(glm::radians(verticalFov), aspect, nearPlane, farPlane);
+    return glm::perspective(glm::radians(verticalFov), aspect, nearPlane, clipDistance);
 }
 
 Frame extract(const World& world, View fallback, bool useCamera)
@@ -33,6 +33,11 @@ Frame extract(const World& world, View fallback, bool useCamera)
             result.view = { position, position - glm::normalize(basis[2]), glm::normalize(basis[1]), lens.verticalFov };
             useCamera = false;
         }
+    }
+    for (const Draw& draw : result.draws) {
+        const std::shared_ptr<const DetailMaps>& maps = draw.surface.details;
+        if (maps && maps->skyLayer && std::isfinite(maps->skyRange))
+            result.view.clipDistance = std::max(result.view.clipDistance, maps->skyRange);
     }
     return result;
 }

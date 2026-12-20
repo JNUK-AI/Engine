@@ -349,3 +349,26 @@ TEST(Extraction, EyeLift)
     EXPECT_EQ(after.target, before.target + glm::vec3(0, .12f, 0));
     EXPECT_EQ(camera.transform.position, before.eye);
 }
+
+/// @brief Extend the view only for active distant skies.
+/// @details Check default and hidden skies and reject nonfinite ranges.
+TEST(TransmissionScenery, SkyRange)
+{
+    World world;
+    Id sky = world.create("Distant sky");
+    auto details = std::make_shared<DetailMaps>();
+    details->size = 1;
+    details->layers.push_back({ { { 0, 0, 0, 255 } }, { { 128, 128, 0, 255 } } });
+    details->skyLayer = 1;
+    details->skyRange = 7500;
+    Surface surface;
+    surface.details = details;
+    world.at(sky).surface = surface;
+    EXPECT_EQ(extract(world, { }).view.clipDistance, 7500);
+    world.at(sky).enabled = false;
+    EXPECT_EQ(extract(world, { }).view.clipDistance, View::farPlane);
+    details->skyRange = std::numeric_limits<float>::infinity();
+    EXPECT_THROW(details->validate(), std::invalid_argument);
+    details->skyRange = 0;
+    EXPECT_NO_THROW(details->validate());
+}

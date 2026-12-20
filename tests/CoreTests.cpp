@@ -2165,3 +2165,29 @@ TEST(PowerDistribution, Equipment)
         }
     }
 }
+
+/// @brief Check lattice detail, sag, clipping and survey rejection.
+/// @details Two towers lie inside a flat site and a third anchors an outgoing span.
+TEST(TransmissionScenery, LatticeAndBundles)
+{
+    auto build = [](std::string text, bool detailed) {
+        std::istringstream input(text);
+        return transmissionMesh(input, { 0, 0, 500, 200 }, [](glm::vec2) { return 3.f; }, detailed);
+    };
+    std::string towers = "T 1 40 100 48 9\nT 2 340 100 48 9\nT 3 640 180 48 9\n";
+    std::string links = "S 12 1 2 400 4 10\nS 12 2 3 400 4 10\n";
+    Mesh far = build(towers + links, false);
+    Mesh near = build(towers + links, true);
+    ASSERT_FALSE(far->empty());
+    EXPECT_GT(near->size(), far->size());
+    EXPECT_TRUE(std::ranges::any_of(*near, [](const Vertex& v) { return v.position.x > 499.8f; }));
+    EXPECT_TRUE(std::ranges::all_of(*near, [](const Vertex& v) { return v.position.x < 500.002f; }));
+    EXPECT_TRUE(std::ranges::any_of(*near, [](const Vertex& v) {
+        return std::abs(v.position.x - 190) < .2f && std::abs(v.position.z - 100) < .2f && v.position.y < 46;
+    }));
+    EXPECT_THROW(build(towers + "S 1 1 9 400 2 5", true), std::invalid_argument);
+    EXPECT_THROW(build(towers + "S 1 1 2 400 0 5", true), std::invalid_argument);
+    EXPECT_THROW(build(towers + links + links, true), std::invalid_argument);
+    EXPECT_THROW(build("T 3 5 10 -2 1", false), std::invalid_argument);
+    EXPECT_TRUE(build("", false)->empty());
+}

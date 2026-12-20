@@ -380,3 +380,35 @@ def clear_crowns(crowns, rows, ground, audit, *, clearance, reach):
         ),
     )
     return result
+
+
+def transmission(towers, routes, profiles, bounds):
+    """Keep consecutive surveyed tower pairs whose span intersects the scene.
+
+    Profiles map kV to estimated (height, arm reach) in metres. Preserve full
+    endpoints for sag and clip the finished conductors in the mesh builder.
+    """
+    area = sh.box(*bounds)
+    supports, spans = {}, {}
+    for source, refs, voltage, strands in routes:
+        height, reach = profiles[voltage]
+        for a, b in zip(refs, refs[1:]):
+            if a == b or a not in towers or b not in towers:
+                continue
+            line = sh.LineString([towers[a][:2], towers[b][:2]])
+            if not line.intersects(area):
+                continue
+            key = tuple(sorted((a, b)))
+            if key in spans:
+                if spans[key][4:6] != (voltage, strands):
+                    raise ValueError(f"Conflicting transmission span {key}")
+                continue
+            for ref in (a, b):
+                x, z, measured = towers[ref]
+                if ref not in supports or supports[ref][-1] < reach:
+                    supports[ref] = ("T", ref, x, z, measured or height, reach)
+            # Estimate a midspan drop, bounded by the lower tower's headroom.
+            lower = min(supports[a][-2], supports[b][-2])
+            sag = min(.035 * line.length, lower * .24)
+            spans[key] = ("S", source, a, b, voltage, strands, round(sag, 3))
+    return [*supports.values(), *spans.values()]

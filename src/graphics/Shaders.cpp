@@ -313,6 +313,7 @@ uniform vec3 lampDepth;
 uniform bool translucent;
 uniform vec3 sun;
 uniform float cloudCover;
+uniform float hazeDistance;
 uniform uint wetLayers, puddleLayers;
 uniform sampler2D rainGrid;
 uniform bool hasRainGrid;
@@ -1047,7 +1048,7 @@ void main()
         mapped = mix(mapped, sky, (1.0 - coverage) * mix(.42, 1.0, grazing));
     }
     if (cloudCover > 0.0) {
-        float distanceRatio = length(world - eye) / mix(680.0,360.0,precipitation.x);
+        float distanceRatio = length(world - eye) / mix(hazeDistance,360.0,precipitation.x);
         mapped = mix(mapped,mix(horizon,vec3(.085,.112,.166),night),exterior * cloudCover * (1.0 - exp(-distanceRatio * distanceRatio)));
     }
     mapped = mix(mapped,vec3(.92,.96,1),splash);

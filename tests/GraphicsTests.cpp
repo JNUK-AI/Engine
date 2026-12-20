@@ -1565,6 +1565,12 @@ TEST(Raster, DirectionalSky)
     renderer.render(frame, 201, 201);
     EXPECT_GT(renderer.pixel(100, 100).r, 150);
     EXPECT_EQ(renderer.pick(100, 100), 42u);
+    muted->hazeDistance = 2400;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, 120);
+    EXPECT_EQ(renderer.pick(100, 100), 42u);
+    muted->hazeDistance = 0;
+    EXPECT_THROW(muted->validate(), std::invalid_argument);
 }
 
 /// @brief Check local drainage and overhead cover.

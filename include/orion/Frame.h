@@ -16,6 +16,7 @@ struct View {
     glm::vec3 up { 0, 1, 0 };
     /// Vertical field of view in degrees.
     float verticalFov { 55 };
+    float clipDistance { farPlane }; ///< Effective far plane in metres including distant sky.
 
     /// @brief Build the viewing transform.
     /// @details Eye and target must differ and the up vector must be independent of the viewing direction.
@@ -23,7 +24,7 @@ struct View {
     glm::mat4 view() const;
 
     /// @brief Build the OpenGL perspective transform.
-    /// @details Near and far clip distances are 0.03 and 2000 metres.
+    /// @details The near plane is 0.03 metres. Visible skies may extend the default 2000 metre range.
     /// @param aspect Positive drawable width divided by height.
     /// @return Eye-to-clip matrix.
     glm::mat4 projection(float aspect) const;

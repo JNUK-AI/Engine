@@ -210,6 +210,10 @@ void DetailMaps::validate() const
         throw std::invalid_argument("Empty detail maps");
     if (!(cloudCover >= 0 && cloudCover <= 1) || (!skyLayer && cloudCover != 0) || skyLayer > layers.size() || waterLayer > layers.size() || (waterLayer && waterLayer == skyLayer) || !(diffuseFill >= 0 && diffuseFill <= 1))
         throw std::invalid_argument("Invalid cloud cover, sky, water layer or diffuse fill");
+    if (!std::isfinite(hazeDistance) || hazeDistance <= 0)
+        throw std::invalid_argument("Invalid haze distance");
+    if (!std::isfinite(skyRange) || skyRange < 0 || (skyRange > 0 && !skyLayer))
+        throw std::invalid_argument("Invalid sky range or missing sky layer");
     if (!std::isfinite(shoreDepth) || shoreDepth < 0 || (shoreDepth > 0 && !waterLayer))
         throw std::invalid_argument("Invalid shore depth or missing water layer");
     if (layers.size() < 32 && (foliageLayers >> layers.size()))
