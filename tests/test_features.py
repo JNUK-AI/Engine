@@ -27,6 +27,57 @@ from orion_vegetation import additional_crowns, woodland_crowns, hedge_points
 
 
 class BuildingTests(unittest.TestCase):
+    def test_frontage(self):
+        from orion_roofs import frontage
+
+        cell = sh.box(20, 20, 25, 28)
+        axis = np.array([0.0, 1.0])
+        streets = sh.STRtree([sh.LineString([(10, z), (30, z)]) for z in (13, 32)])
+        top = ((20.0, 28.0), (25.0, 28.0))
+        self.assertEqual(frontage(cell, axis, set(), streets, 20), top)
+        blockers = sh.STRtree([sh.box(20, 29, 25, 30)])
+        self.assertIsNone(frontage(cell, axis, set(), streets, 6, blockers))
+        self.assertIsNone(frontage(cell, axis, {top}, streets, 6))
+        self.assertIsNone(frontage(cell, axis, set(), sh.STRtree([]), 20))
+
+    def test_property_sections(self):
+        import orion_roofs
+
+        row = sh.box(10, 12, 22, 20)
+        fit = np.array([16.0, 16.0]), np.array([0.0, 1.0]), 4.0, 0.5, 6.0
+        plots = sh.STRtree([sh.box(8, 8, 16, 24), sh.box(16, 8, 24, 24)])
+        sites = [sh.Point(19, 16), sh.Point(13, 16)]
+        z, x = np.mgrid[12:20, 10:22] + 0.5
+        points = np.column_stack((x.ravel(), z.ravel()))
+        levels = 8 - abs(points[:, 1] - 16) * 0.5
+
+        def divide(locations, heights, index=plots):
+            return orion_roofs.property_sections(
+                row, fit, locations, index, points, heights, 0
+            )
+
+        self.assertFalse(divide(sites, levels, sh.STRtree([])))
+        self.assertFalse(divide([sites[0], sites[0]], levels))
+        self.assertFalse(divide([*sites, sh.Point(14, 17)], levels))
+        conflict = sh.STRtree([sh.box(8, 8, 17, 24), sh.box(16, 8, 24, 24)])
+        self.assertFalse(divide(sites, levels, conflict))
+        steeper = 8.4 - abs(points[:, 1] - 16) * 0.6
+        corrected = divide(sites, steeper)
+        self.assertAlmostEqual(corrected[0][1][3], 0.6)
+        self.assertAlmostEqual(corrected[1][1][-1], 6.0)
+        one_side = levels + ((points[:, 0] > 16) & (points[:, 1] > 16)) * 1.2
+        unchanged = divide(sites, one_side)
+        self.assertEqual([f[-1] for _, f, _ in unchanged], [6, 6])
+        levels[12] += 4
+        pair = divide(sites, levels)
+        self.assertEqual(len(pair), 2)
+        self.assertTrue(sh.union_all([p for p, *_ in pair]).equals(row))
+        self.assertEqual(pair[0][2], pair[1][2])
+        self.assertEqual(len(pair[0][2]), 1)
+        self.assertEqual(sorted(f[-1] for _, f, _ in pair), [6, 6])
+        stepped = divide(sites[::-1], levels + (points[:, 0] > 16) * 1.2)
+        self.assertAlmostEqual(np.ptp([f[-1] for _, f, _ in stepped]), 1.2)
+
     def test_obstacle_audit_and_cap_coverage(self):
         road = sh.LineString([(2, 1), (2, 5)])
         clearance = RouteClearance([(road, 1, False)])

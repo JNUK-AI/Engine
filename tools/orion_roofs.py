@@ -234,6 +234,144 @@ def layout(poly, shape, points, heights, level, ground):
     if len(fits) == 1:
         return [(poly, fits[0][1], set())]
     fallback = [(poly, profile(poly, shape, heights, level, ground), set())]
+    return _paired_cells(fits, fallback)
+
+
+def _common_pitch(sides, distance, heights, half, slope, eave, ground):
+    """Refit one cross-section when both slopes improve across the row."""
+    original = slope, eave
+    estimates = []
+    for mask in sides:
+        inner = mask & (distance < 0.4 * half)
+        outer = mask & (distance >= 0.4 * half)
+        if min(inner.sum(), outer.sum()) < 3 or not np.isfinite(heights[mask]).all():
+            return original
+        run = np.median(distance[outer]) - np.median(distance[inner])
+        if run < 1:
+            return original
+        estimates.append((np.median(heights[inner]) - np.median(heights[outer])) / run)
+    pitch = np.median(estimates)
+    if not 0.25 <= pitch <= 0.8 or half * pitch > 4.5 or np.ptp(estimates) > 0.25:
+        return original
+    ridge = heights + distance * pitch
+    peak = np.median(ridge[np.logical_or.reduce(sides)])
+    level = peak - half * pitch
+    if level < ground + 2.2 or abs(level - eave) > 1.5:
+        return original
+    for mask in sides:
+        old = heights[mask] + distance[mask] * slope
+        new = ridge[mask]
+        if (
+            np.median(abs(new - np.median(new))) >= np.median(abs(old - np.median(old)))
+            or np.median(abs(new - peak)) > 0.55
+        ):
+            return original
+    return pitch, level
+
+
+def property_sections(poly, fit, sites, plots, points, heights, ground):
+    """Return paired roof cells for a simple row, or [] on ambiguous evidence.
+
+    Sites are independent interior points, plots an STRtree of freehold polygons.
+    Project only near-complete transverse joins onto the original ridge. All
+    coordinates, surface samples and the ground datum are in local metres.
+    """
+    centre, axis, half, slope, eave = fit
+    along = np.array([-axis[1], axis[0]])
+    if (
+        len(sites) < 2
+        or not slope
+        or poly.interiors
+        or not 2 <= half <= 8
+        or poly.area < 0.92 * poly.oriented_envelope.area
+    ):
+        return []
+    owners = []
+    for site in sites:
+        hits = plots.query(site, predicate="intersects")
+        if len(hits) != 1 or not poly.contains(site):
+            return []
+        plot = plots.geometries[hits[0]]
+        if not plot.is_valid or not plot.contains(site):
+            return []
+        owners.append(((np.array(site.coords[0]) - centre) @ along, plot))
+    owners.sort(key=lambda item: item[0])
+    span = (np.asarray(poly.exterior.coords) - centre) @ along
+    stops = [span.min()]
+    for (left, a), (right, b) in zip(owners, owners[1:]):
+        if right - left < 3 or (a & b & poly).area > 0.01:
+            return []
+        edge = sh.line_merge(a.boundary & b.boundary & poly)
+        if edge.geom_type != "LineString" or edge.is_empty:
+            return []
+        offsets = np.asarray(edge.coords) - centre
+        stations = offsets @ along
+        cut = (stations.min() + stations.max()) / 2
+        if (
+            np.ptp(offsets @ axis) < 1.7 * half
+            or np.ptp(stations) > 0.75
+            or not left + 1 <= cut <= right - 1
+        ):
+            return []
+        stops.append(cut)
+    stops.append(span.max())
+    if min(np.diff(stops)) < 3.5 or max(np.diff(stops)) > 14:
+        return []
+
+    cells = [poly]
+    for cut in stops[1:-1]:
+        mid = centre + along * cut
+        line = sh.LineString([mid - axis * (half + 1), mid + axis * (half + 1)])
+        cells = [piece for cell in cells for piece in split(cell, line).geoms]
+    if len(cells) != len(owners):
+        return []
+    cells.sort(key=lambda cell: np.array(cell.centroid.coords[0]) @ along)
+    for cell, (_, plot) in zip(cells, owners):
+        if cell.area < 20 or (cell & plot).area < 0.85 * cell.area:
+            return []
+
+    # Remove the common pitch. Both slopes must independently support the
+    # same step across the join. Weak evidence keeps the continuous roof.
+    x, y = (points - centre) @ along, (points - centre) @ axis
+    sides = []
+    for start, end in zip(stops, stops[1:]):
+        inside = (x > start + 0.4) & (x < end - 0.4) & (abs(y) < 0.8 * half)
+        sides.extend(inside & (y * sign > 0) for sign in (-1, 1))
+    slope, eave = _common_pitch(sides, abs(y), heights, half, slope, eave, ground)
+    ridge = heights + abs(y) * slope
+    bands = []
+    for mask in sides:
+        values = ridge[mask]
+        if (
+            len(values) < 5
+            or not np.isfinite(values).all()
+            or np.ptp(np.percentile(values, [20, 80])) > 0.8
+        ):
+            bands = []
+            break
+        bands.append(np.median(values))
+    levels = np.full(len(cells), float(eave))
+    if bands:
+        jumps = np.diff(np.reshape(bands, (-1, 2)), axis=0)
+        changes = jumps.mean(axis=1)
+        supported = (
+            (abs(changes) >= 0.85)
+            & (abs(changes) <= 4)
+            & (np.ptp(jumps, axis=1) <= 0.45)
+        )
+        offsets = np.r_[0, np.cumsum(np.where(supported, changes, 0))]
+        offsets -= np.average(offsets, weights=np.diff(stops))
+        if eave + offsets.min() >= ground + 2.2 and np.ptp(offsets) <= 4:
+            levels += offsets
+    fits = []
+    for cell, start, end, level in zip(cells, stops, stops[1:], levels):
+        origin = centre + along * ((start + end) / 2)
+        fits.append((cell, (origin, axis, half, slope, level)))
+    return _paired_cells(fits, [])
+
+
+def _paired_cells(fits, fallback):
+    """Node every section at export precision and pair internal wall runs."""
     lines = sh.union_all([part.boundary for part, _ in fits], grid_size=0.001)
     cells = list(sh.polygonize(sh.get_parts(lines)).geoms)
     if len(cells) != len(fits):
@@ -348,3 +486,31 @@ def mapped_rows(buildings):
                 )
             )
         yield row
+
+
+def frontage(cell, axis, shared, streets, reach, structures=None):
+    """Choose a non-shared eave with a clear outward ray to a street in metres."""
+    best = None
+    nearest = reach
+    ring = list(sh.orient_polygons(cell).exterior.coords)
+    for a, b in zip(ring, ring[1:]):
+        edge = tuple(sorted((a, b)))
+        direction = np.subtract(b, a)
+        length = np.linalg.norm(direction)
+        if edge in shared or length < 3.5 or abs(direction @ axis) > 0.25 * length:
+            continue
+        mid = np.add(a, b) / 2
+        outward = np.array([direction[1], -direction[0]]) / length
+        ray = sh.LineString([mid, mid + reach * outward])
+        for i in streets.query(ray, predicate="intersects"):
+            distance = sh.Point(mid).distance(ray & streets.geometries[i])
+            if 0.1 < distance < nearest:
+                if structures is not None:
+                    path = sh.LineString(
+                        [mid + 0.05 * outward, mid + distance * outward]
+                    )
+                    if structures.query(path, predicate="intersects").size:
+                        continue
+                nearest = distance
+                best = edge
+    return best

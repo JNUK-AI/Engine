@@ -670,6 +670,11 @@ package OrionDesign {
                Reconcile duplicate outlines and route clearance, keep covered
                passages open beneath continuous roofs, and fit pitched, flat,
                connected and stepped roofs from metre-grid elevations.
+               Divide simple pitched rows into exterior wall runs and paired
+               roof sections only with distinct sites and transverse plot joins.
+               Select at most one exterior eave facing a supplied approach.
+               Refine pitch only with consistent returns on both slopes.
+               Preserve the ridge unless sustained returns support a step.
                Choose crown peaks using project evidence and exclusions,
                enforce seven metre spacing for additional trees and omit
                protected hedge samples. Preserve local east and south axes. */
@@ -921,7 +926,7 @@ package OrionDesign {
     verification def FeatureImport {
         subject sut : Orion;
         doc /* Check synthetic overlaps, passages, height fallback, roof
-               geometry, crown selection, spacing and hedge exclusions. */
+               geometry, supported and ambiguous plot divisions, crown selection, spacing and hedge exclusions. */
         objective { verify featureImport; }
     }
     verification def TerrainImport {
