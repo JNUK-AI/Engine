@@ -1901,6 +1901,73 @@ class GeometryDecks(unittest.TestCase):
         np.testing.assert_allclose(deck.heights, 10)
         self.assertTrue(any(f["status"] == "repaired" for f in audit.findings))
 
+    def test_footbridge_banks(self):
+        from orion_bridges import connect_paths
+
+        ground = np.full((24, 50), 10.0)
+        ground[:, 11:39] = 4
+        original = ground.copy()
+        surface = np.full_like(ground, 10.0)
+        line = sh.LineString([(18, 12), (32, 12)])
+        paths = [
+            (sh.LineString([(2, 12), (18, 12)]), 2),
+            (sh.LineString([(32, 12), (48, 12)]), 2),
+        ]
+        audit = GeometryAudit()
+        deck = audit.deck(line, 2, ground, surface, "path")
+        cuts = connect_paths(audit, deck, line, paths, ground, surface)
+        self.assertEqual(len(cuts), 2)
+        for i, k, cut, seam in cuts:
+            self.assertAlmostEqual(seam.length, deck.width)
+            self.assertTrue(cut.covers(sh.Point(line.coords[i])))
+            self.assertFalse(cut.intersects(sh.Point(paths[k][0].coords[i])))
+            self.assertGreaterEqual(deck.heights[i], 10.006)
+            self.assertLessEqual(deck.heights[i], 10.03)
+        self.assertLess(deck.points[0, 0], 11)
+        self.assertGreater(deck.points[-1, 0], 39)
+        self.assertTrue((np.diff(deck.points[:, 0]) > 0).all())
+        self.assertEqual(len(deck.points) - 1, audit.metrics["deck_segments"])
+        np.testing.assert_array_equal(ground, original)
+
+    def test_footbridge_interior_bank_peak(self):
+        from orion_bridges import clear_landing
+
+        points = np.array([[4.0, 5.0], [6.0, 5.0], [8.0, 5.0]])
+        grid = np.zeros((12, 12))
+        grid[4:6, 6:8] = 10.012
+        heights = np.full(3, 10.0)
+        self.assertTrue(clear_landing(points, heights, 2, grid))
+        np.testing.assert_allclose(heights, [10, 10.016, 10.016])
+        grid[4:6, 6:8] = 10.1
+        original = heights.copy()
+        self.assertFalse(clear_landing(points, heights, 2, grid))
+        np.testing.assert_array_equal(heights, original)
+
+    def test_footbridge_ambiguous_approaches(self):
+        from orion_bridges import connect_paths
+
+        ground = np.full((24, 50), 10.0)
+        ground[:, 11:39] = 4
+        surface = np.full_like(ground, 10.0)
+        surface[:, 14] = 5
+        line = sh.LineString([(18, 12), (32, 12)])
+        paths = [
+            (sh.LineString([(18, 12), (2, 12)]), 2),
+            (sh.LineString([(32, 12), (48, 12)]), 2),
+            (sh.LineString([(32, 12), (40, 15)]), 2),
+        ]
+        audit = GeometryAudit()
+        deck = audit.deck(line, 2, ground, surface, "path")
+        self.assertFalse(connect_paths(audit, deck, line, paths, ground, surface))
+        np.testing.assert_array_equal(deck.points[[0, -1]], line.coords)
+        self.assertEqual(
+            sum(
+                f["issue"] == "bridge.path_join" and f["status"] == "review"
+                for f in audit.findings
+            ),
+            2,
+        )
+
     def test_confirmed_footbridge_steps(self):
         ground = np.zeros((20, 20))
         surface = ground + 8

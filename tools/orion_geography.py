@@ -1,5 +1,6 @@
 """Optional offline preparation of north-first, one-metre terrain grids."""
 
+import math
 import numpy as np
 import rasterio
 from rasterio.windows import Window
@@ -201,6 +202,40 @@ def corners(ground, x, z):
         )
 
     return corner(x, z), corner(x + 1, z), corner(x + 1, z + 1), corner(x, z + 1)
+
+
+def knots(edge):
+    """Split a rim wherever it crosses a grid edge or terrain diagonal."""
+    coords = sh.get_coordinates(edge)
+    yield coords[0]
+    for p, q in zip(coords, coords[1:]):
+        cuts = {1.0}
+        for a, b in zip((*p, p[0] - p[1]), (*q, q[0] - q[1])):
+            for k in range(math.floor(min(a, b)) + 1, math.ceil(max(a, b))):
+                cuts.add((k - a) / (b - a))
+        for t in sorted(cuts):
+            yield p + t * (q - p)
+
+
+def terrain_vertices(roof):
+    """Vertices of the metre terrain triangles clipped to a simple polygon."""
+    points = list(knots(roof.exterior))
+    x0, z0, x1, z1 = roof.bounds
+    points.extend(
+        np.array([x, z])
+        for x in range(math.ceil(x0), math.ceil(x1))
+        for z in range(math.ceil(z0), math.ceil(z1))
+        if roof.contains(sh.Point(x, z))
+    )
+    return points
+
+
+def elevation(grid, p):
+    """Sample the same diagonal and rounded corners as the rendered terrain."""
+    x, z = np.floor(p).astype(int)
+    u, v = p - [x, z]
+    a, b, c, d = corners(grid, x, z)
+    return float(a + (b - a) * u + (d - a) * v + (a + c - b - d) * min(u, v))
 
 
 def road_slopes(ground, mask):

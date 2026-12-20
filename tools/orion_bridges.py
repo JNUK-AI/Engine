@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import shapely as sh
 
-from orion_geography import corners
+from orion_geography import elevation, terrain_vertices
 
 
 @dataclass
@@ -180,6 +180,140 @@ def fit_deck(line, width, ground, surface, source, audit, limit):
         )
     audit.metrics["deck_segments"] = audit.metrics.get("deck_segments", 0) + count
     return Deck(points, h, width, source)
+
+
+def clear_landing(points, heights, width, ground):
+    """Clear every terrain triangle under an extension without changing the original span."""
+    lift = np.zeros_like(heights)
+    for k, (a, b) in enumerate(zip(points, points[1:])):
+        axis = b - a
+        side = axis[::-1] * [1, -1] * width / (2 * np.linalg.norm(axis))
+        footprint = sh.Polygon([a - side, a + side, b + side, b - side])
+        # Height difference is affine within each clipped triangle.
+        for p in terrain_vertices(footprint):
+            t = np.clip((p - a) @ axis / (axis @ axis), 0, 1)
+            level = heights[k] + t * (heights[k + 1] - heights[k])
+            deficit = elevation(ground, p) + 0.006 - level
+            if deficit > 0:
+                lift[k : k + 2] = np.maximum(lift[k : k + 2], deficit)
+    lift = np.ceil(lift * 1000 - 1e-8) / 1000
+    if lift[0] or max(lift) > 0.03:
+        return False
+    heights += lift
+    return True
+
+
+def path_landing(deck, i, edge, ground, surface):
+    """Find a straight survey-backed continuation to two stable bank sections."""
+    origin = deck.points[i]
+    axis = origin - deck.points[1 if i == 0 else -2]
+    axis /= np.linalg.norm(axis)
+    length = np.linalg.norm(edge)
+    if length < 2 or edge @ axis <= 0:
+        return
+    direction = edge / length
+    lateral = direction[::-1] * [1, -1] * deck.width / 2
+    heights = []
+    stable = False
+    for distance in range(0, min(26, int(length)) + 1):
+        if distance * np.linalg.norm(axis - direction) > 0.15:
+            return
+        p = (origin + distance * direction).round(3)
+        section = p + np.arange(-1, 2)[:, None] * lateral
+        if (section < 0).any() or (section >= ground.shape[::-1]).any():
+            return
+        x, z = (p + (section - p) * 0.65).astype(int).T
+        measured = float(np.median(surface[z, x]))
+        bank = np.array([elevation(ground, q) for q in section])
+        if not np.isfinite([measured, *bank]).all() or max(bank) > measured + 0.15:
+            return
+        heights.append(measured)
+        tied = max(abs(bank - measured)) <= 0.12 and np.ptp(bank) <= 0.12
+        if stable and tied:
+            # Join on the second supported section. A single high cell or
+            # an overhead return cannot justify spanning an entire approach.
+            target = round(float(bank[1]), 3)
+            if (
+                abs(target - deck.heights[i]) <= 0.12 * distance
+                and max(
+                    abs(np.linspace(deck.heights[i], target, distance + 1) - heights)
+                )
+                <= 0.15
+            ):
+                count = (distance + 1) // 2
+                points = np.linspace(origin, p, count + 1).round(3)
+                levels = np.linspace(deck.heights[i], target, count + 1).round(3)
+                if clear_landing(points, levels, deck.width, ground):
+                    return points[1:], levels[1:]
+            return
+        stable = tied
+
+
+def connect_paths(audit, deck, line, paths, ground, surface):
+    """Extend a walking deck in place and return end, path index, paint cut and seam.
+
+    Paths carry a line and clear width. Only a unique shared endpoint can
+    connect, so a nearby lower path cannot pull the deck onto another level.
+    """
+    cuts = []
+    for i in (0, -1):
+        origin = deck.points[i]
+        gap = float(deck.heights[i] - elevation(ground, origin))
+        if gap <= 0.30:
+            continue
+        end = line.coords[i]
+        links = [
+            (k, j)
+            for k, (path, _) in enumerate(paths)
+            for j in (0, -1)
+            if path.coords[j] == end
+        ]
+        if not links:
+            continue
+        landing = None
+        if len(links) == 1:
+            k, j = links[0]
+            path, width = paths[k]
+            edge = np.array(path.coords[1 if j == 0 else -2]) - end
+            if abs(width - deck.width) <= 0.25:
+                landing = path_landing(deck, i, edge, ground, surface)
+        if landing is None:
+            audit.record(
+                "review",
+                "bridge.path_join",
+                origin,
+                "Check path alignment and survey support for the elevated approach.",
+                source=deck.source,
+                gap_m=gap,
+            )
+            continue
+        points, heights = landing
+        if i == 0:
+            deck.points = np.vstack((points[::-1], deck.points))
+            deck.heights = np.r_[heights[::-1], deck.heights]
+        else:
+            deck.points = np.vstack((deck.points, points))
+            deck.heights = np.r_[deck.heights, heights]
+        audit.metrics["deck_segments"] += len(points)
+        audit.record(
+            "repaired",
+            "bridge.path_join",
+            origin,
+            "Extended measured walking deck to the connected bank.",
+            source=deck.source,
+            before=gap,
+            after=abs(float(heights[-1]) - elevation(ground, points[-1])),
+            extension_m=float(np.linalg.norm(points[-1] - origin)),
+        )
+        # Include the rounded cap at the old endpoint, stop flush at the bank.
+        cut = sh.LineString([end, points[-1]]).buffer(
+            width / 2 + 0.01, cap_style="flat"
+        )
+        axis = points[-1] - (points[-2] if len(points) > 1 else origin)
+        side = axis[::-1] * [1, -1] * deck.width / (2 * np.linalg.norm(axis))
+        seam = sh.LineString([points[-1] - side, points[-1] + side])
+        cuts.append((i, k, cut | sh.Point(end).buffer(width / 2 + 0.01), seam))
+    return cuts
 
 
 def approach(ground, surface, deck, i):
@@ -422,16 +556,15 @@ def bridge_masks(ground, surface, ways, blocked, mask, decks):
 
 def check_joins(audit, joins, original, ground):
     """Compare deck ends to the stored terrain triangles at connected roads."""
-    audit.metrics["connected_deck_ends"] = len(joins)
+    audit.metrics["connected_deck_ends"] = audit.metrics.get(
+        "connected_deck_ends", 0
+    ) + len(joins)
     for deck, i in joins:
         p = deck.points[i]
-        x, z = p.astype(int)
-        u, v = p - [x, z]
-        gaps = []
-        for grid in (original, ground):
-            a, b, c, d = corners(grid, x, z)
-            height = a + (b - a) * u + (d - a) * v + (a + c - b - d) * min(u, v)
-            gaps.append(float(abs(deck.heights[i] - height)))
+        gaps = [
+            float(abs(deck.heights[i] - elevation(grid, p)))
+            for grid in (original, ground)
+        ]
         if max(gaps) > 0.30:
             review = gaps[1] > 0.30
             audit.record(
