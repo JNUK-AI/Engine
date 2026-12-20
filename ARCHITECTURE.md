@@ -246,6 +246,10 @@ R52 orients entrances across the nearest route, falling back to an adjacent surv
 
 R53 indexes large obstacle polygons in overlapping 80 m squares. Check runs in half-metre pieces, discard short fragments, subdivide and recheck at export precision. Audit duplicate or crossing dividers and open closed inferred loops. The report includes clipped length, panel counts, entrance counts and coordinates for unresolved entrances. Only supplementary geometry is disposable. The inference cannot establish legal access or detect unmapped gates.
 
+### Terrain paging
+
+[Terrain](include/orion/Terrain.h) maps a read-only, north-first grid of three-byte vertices. Each stores a little-endian signed centimetre height and a cover byte. The caller supplies the signed origin, metric extent and vertex spacing. Height follows the northwest–southeast triangle diagonal. Cover uses the nearest vertex. For stitched tiles, fanHeight interpolates a subdivided edge and its opposite vertex, returning no override outside that fan. Distance to a tile rectangle selects the sample spacing or eviction. Projects own the band radii, geometry and scene lifetime.
+
 ### Transmission scenery
 
 R66 uses [survey topology](tools/orion_power.py) to select linked supports and [transmission geometry](src/core/Transmission.cpp) to form two detail levels. The [file contract](docs/Environment.md#transmission-scenery) keeps regional dimensions and visibility bounds in the project.
@@ -320,6 +324,7 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R18 | [Desktop mouse capture](src/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
 | R65 | [Support topology and terrain clearance](tests/test_geometry.py) and [record validation, wires and solids](tests/CoreTests.cpp) |
 | R66 | [Transmission topology](tests/test_geometry.py), [tower and wire geometry](tests/CoreTests.cpp) and [sky range](tests/DataTests.cpp) |
+| R67 | [Terrain paging, interpolation and distance bands](tests/DataTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 [Trace.cmake](cmake/Trace.cmake) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.

@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Frame.h>
 #include <orion/Project.h>
+#include <orion/Terrain.h>
 #include <sstream>
 #include <unistd.h>
 
@@ -371,4 +372,43 @@ TEST(TransmissionScenery, SkyRange)
     EXPECT_THROW(details->validate(), std::invalid_argument);
     details->skyRange = 0;
     EXPECT_NO_THROW(details->validate());
+}
+
+/// @brief Isolate synthetic terrain files.
+/// @details Reuse the temporary project directory for each check.
+class TerrainPaging : public Persistence { };
+
+/// @brief Exercise projected sampling, tile selection and invalid input.
+/// @details A raised southeast vertex identifies the grid diagonal. The first
+/// vertex below sea level checks signed decoding and the negative origin.
+TEST_F(TerrainPaging, OffsetGrid)
+{
+    std::ofstream(file, std::ios::binary).write("\x9c\xff\x01\x64\0\x02\0\0\x03\x90\x01\x04", 12);
+    Terrain grid(file, { -30, 17 }, { 10, 10 }, 10);
+    EXPECT_FLOAT_EQ(grid.height({ -30, 17 }), -1);
+    EXPECT_FLOAT_EQ(grid.height({ -25, 22 }), 1.5f);
+    EXPECT_FLOAT_EQ(grid.height({ -20, 27 }), 4);
+    EXPECT_EQ(grid.cover({ -20, 17 }), 2u);
+    EXPECT_EQ(grid.cover({ -30, 27 }), 3u);
+    EXPECT_EQ(grid.spacing({ -35, 40 }, { -100, 0 }, 100, { 10, 50 }, 20), 10);
+    EXPECT_EQ(grid.spacing({ 25, 40 }, { -100, 0 }, 100, { 10, 50 }, 20), 20);
+    EXPECT_EQ(grid.spacing({ 60, 40 }, { -100, 0 }, 100, { 10, 50 }, 20), 0);
+    EXPECT_THROW(Terrain(file, { }, { 15, 10 }, 10), std::invalid_argument);
+    EXPECT_THROW(Terrain(file, { }, { 20, 10 }, 10), std::invalid_argument);
+    EXPECT_THROW(Terrain(file, { }, { 10, 10 }, 0), std::invalid_argument);
+    EXPECT_FLOAT_EQ(grid.height({ -20, 17 }), 1);
+}
+
+/// @brief Keep foot support on a stitched triangle fan.
+/// @details Exercise a raised edge sample, interpolation and the unchanged
+/// regular surface beyond the fan. Reverse the edge to check orientation.
+TEST_F(TerrainPaging, SharedEdge)
+{
+    std::array<float, 3> levels { 0, 6, 2 };
+    glm::vec3 centre(-4, 2, 8);
+    EXPECT_EQ(Terrain::fanHeight({ -4, 6 }, centre, { -5, 6 }, { -3, 6 }, levels), 6);
+    EXPECT_EQ(Terrain::fanHeight({ -4, 7 }, centre, { -5, 6 }, { -3, 6 }, levels), 4);
+    EXPECT_EQ(Terrain::fanHeight({ -4.5f, 6 }, centre, { -3, 6 }, { -5, 6 }, levels), 4);
+    EXPECT_FALSE(Terrain::fanHeight({ -3, 7 }, centre, { -5, 6 }, { -3, 6 }, levels));
+    EXPECT_FALSE(Terrain::fanHeight({ -4, 9 }, centre, { -5, 6 }, { -3, 6 }, levels));
 }

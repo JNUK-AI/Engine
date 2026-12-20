@@ -1323,4 +1323,19 @@ package OrionDesign {
                and view range with a visible or hidden sky. */
         objective { verify transmissionScenery; }
     }
+    requirement <R67> terrainPaging {
+        subject system : Orion;
+        doc /* Page a north-first metric raster from disk. Interpolate the same
+               diagonal as the rendered terrain and follow subdivided edges
+               at joins between resolutions. Select nearby and distant
+               tile spacing using distance to the tile rectangle, including
+               negative origins. Reject incomplete grids and incompatible sizes. */
+    }
+    assert satisfy terrainPaging by player;
+    verification def TerrainPaging {
+        subject sut : Orion;
+        doc /* Check off-origin corners, height and cover, interpolation,
+               moving detail selection, eviction and malformed grids. */
+        objective { verify terrainPaging; }
+    }
 }
