@@ -1966,3 +1966,45 @@ TEST(LaneFollowing, TrackedGlance)
     EXPECT_TRUE(ready);
     EXPECT_EQ(eyes.yaw, 0);
 }
+
+/// @brief Plan a private path through a loop with two exits.
+/// @details Preserve the default loop, choose the shorter branch and reject an unreachable return.
+TEST(LaneFollowing, Route)
+{
+    LaneNetwork roads({ { { 0, 0 }, 1, 8 }, { { 10, 0 }, 2, 8, 3 }, { { 10, 10 }, 3, 8 },
+                          { { 0, 10 }, 0, 8 }, { { 20, 0 }, 4, 8 }, { { 0, 20 }, 5, 8 } },
+        { { 1, 4 }, { 3, 5 }, { 3, 4 } });
+    std::shared_ptr<const LaneNetwork> first = roads.route(0, 4);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->size(), 3u);
+    EXPECT_EQ(first->point(first->ahead({ }, 100)), glm::vec2(20, 0));
+    EXPECT_FLOAT_EQ(first->nextHold({ }), 7);
+    EXPECT_FLOAT_EQ(first->speed({ 2 }, 4, 50), 0);
+    EXPECT_FALSE(roads.route(4, 0));
+    EXPECT_THROW(roads.route(0, 7), std::out_of_range);
+    std::shared_ptr<const LaneNetwork> second = roads.route(0, 5);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->point(second->ahead({ }, 100)), glm::vec2(0, 20));
+    EXPECT_EQ(roads.point(roads.ahead({ }, 40)), glm::vec2(0));
+    EXPECT_THROW(LaneNetwork({ { { 0, 0 }, 0, 8 } }, { { 0, 1 } }), std::invalid_argument);
+}
+
+/// @brief Preserve motion through a destination with a planned continuation.
+/// @details The common endpoint occurs once and the original trip still stops there.
+TEST(LaneFollowing, Handoff)
+{
+    LaneNetwork road({ { { 0, 0 }, 1, 9 }, { { 8, 0 }, 2, 9 }, { { 16, 0 }, 3, 9 }, { { 24, 0 }, 3, 9 } });
+    EXPECT_EQ(road.destinations(0, 9, 20), std::vector<size_t> { 2 });
+    EXPECT_THROW(road.destinations(0, -1, 20), std::invalid_argument);
+    EXPECT_TRUE(road.destinations(3, 1, 20).empty());
+    EXPECT_FALSE(road.route(0, 0));
+    std::shared_ptr<const LaneNetwork> first = road.route(0, 1);
+    std::shared_ptr<const LaneNetwork> second = road.route(1, 3);
+    ASSERT_TRUE(first && second);
+    LaneNetwork joined = first->followedBy(*second);
+    EXPECT_EQ(joined.size(), 4u);
+    EXPECT_EQ(joined.point(joined.ahead({ 0, 7.9f }, .2f)), glm::vec2(8.1f, 0));
+    EXPECT_GT(joined.speed({ 0, 7.9f }, 5, 30), 5);
+    EXPECT_LT(first->speed({ 0, 7.9f }, 5, 30), 5);
+    EXPECT_THROW(second->followedBy(*first), std::invalid_argument);
+}

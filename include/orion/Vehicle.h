@@ -1,9 +1,11 @@
 #pragma once
 #include <array>
 #include <glm/glm.hpp>
+#include <memory>
 #include <optional>
 #include <orion/Navigation.h>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace Orion {
@@ -115,7 +117,31 @@ public:
     /// @brief Validate and own a directed graph.
     /// @details Throws invalid_argument on empty, invalid or degenerate links.
     /// @param nodes Positions, speed limits and outgoing links.
-    explicit LaneNetwork(std::vector<LaneNode> nodes);
+    /// @param branches Additional directed connections by station index.
+    explicit LaneNetwork(std::vector<LaneNode> nodes, std::vector<std::pair<size_t, size_t>> branches = { });
+
+    /// @brief Find reachable stations in a route distance interval.
+    /// @details Exclude the origin. Reject invalid ranges and out-of-range origins.
+    /// @param origin Starting station.
+    /// @param minimum Shortest allowed journey in metres.
+    /// @param maximum Longest allowed journey in metres.
+    /// @return Station indices in increasing shortest-path distance order.
+    std::vector<size_t> destinations(size_t origin, float minimum, float maximum) const;
+
+    /// @brief Extract a finite shortest path through directed branches.
+    /// @details Validate both indices and retain limits and yield distances. The
+    /// returned network owns its stations and terminates at the requested goal.
+    /// @param origin Starting station in the shared network.
+    /// @param destination Target station in the same network.
+    /// @return Independent path or null for an unreachable or identical destination.
+    std::shared_ptr<const LaneNetwork> route(size_t origin, size_t destination) const;
+
+    /// @brief Join consecutive routes for steering and braking lookahead.
+    /// @details Reject nonlinear networks and mismatched endpoints. The shared
+    /// station takes its limit and setback from the departing route.
+    /// @param onward Next ordered path from the current destination.
+    /// @return An independent path with the overlapping endpoint included once.
+    LaneNetwork followedBy(const LaneNetwork& onward) const;
 
     /// @brief Return the number of potential starting stations.
     /// @details Indices are stable for this network's lifetime.
@@ -161,6 +187,16 @@ public:
     float speed(LanePosition at, float current, float clear) const;
 
 private:
+    /// @brief Traverse directed edges in increasing metric distance.
+    /// @details Stop at the requested destination or the distance bound.
+    /// @param origin Source station.
+    /// @param destination Optional target station.
+    /// @param minimum Lower bound for collecting reachable stations in metres.
+    /// @param maximum Search radius in metres.
+    /// @return Ordered route when targeting a station, otherwise all reachable candidates in range.
+    std::vector<size_t> search(size_t origin, std::optional<size_t> destination, float minimum, float maximum) const;
+
+    std::unordered_map<size_t, std::vector<size_t>> m_branches; ///< Non-default outgoing edges.
     std::vector<LaneNode> m_nodes; ///< Validated immutable lane data.
     std::vector<float> m_lengths; ///< Segment lengths, zero at terminal nodes.
 };

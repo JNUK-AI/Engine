@@ -4,6 +4,7 @@
 #include <limits>
 #include <orion/Simulation.h>
 #include <orion/Vehicle.h>
+#include <queue>
 #include <stdexcept>
 
 namespace Orion {
@@ -131,7 +132,7 @@ bool DriverAttention::advance(DriverVision& eyes, bool approaching, bool blocked
     return false;
 }
 
-LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes)
+LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes, std::vector<std::pair<size_t, size_t>> branches)
     : m_nodes(std::move(nodes))
 {
     if (m_nodes.empty())
@@ -144,6 +145,99 @@ LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes)
             throw std::invalid_argument("Degenerate lane segment");
         m_lengths.push_back(length);
     }
+    for (auto [from, to] : branches) {
+        if (from >= size() || to >= size() || m_nodes[from].next == to || !m_lengths[from])
+            throw std::invalid_argument("Invalid lane branch");
+        float length = glm::distance(m_nodes[from].point, m_nodes[to].point);
+        if (!(length >= .01f && std::isfinite(length)) || std::ranges::find(m_branches[from], to) != m_branches[from].end())
+            throw std::invalid_argument("Degenerate or duplicate lane branch");
+        m_branches[from].push_back(to);
+    }
+}
+
+std::vector<size_t> LaneNetwork::search(size_t origin, std::optional<size_t> destination, float minimum, float maximum) const
+{
+    if (origin >= size() || (destination && *destination >= size()))
+        throw std::out_of_range("Unknown lane station");
+    std::vector<size_t> result;
+    if (destination == origin)
+        return result;
+    /// @brief Queue a station by distance.
+    /// @details The station index breaks equal-distance ties.
+    using Visit = std::pair<float, size_t>;
+    std::priority_queue<Visit, std::vector<Visit>, std::greater<>> pending;
+    std::vector<float> distances(size(), std::numeric_limits<float>::infinity());
+    std::vector<size_t> previous(size(), size());
+    distances[origin] = 0;
+    pending.emplace(0, origin);
+    while (!pending.empty()) {
+        auto [distance, at] = pending.top();
+        pending.pop();
+        if (distance != distances[at])
+            continue;
+        if (destination == at) {
+            for (size_t n = at; n != size(); n = previous[n])
+                result.push_back(n);
+            std::ranges::reverse(result);
+            break;
+        }
+        if (!destination && at != origin && distance >= minimum)
+            result.push_back(at);
+        auto visit = [&](size_t next) {
+            float cost = distance + glm::distance(m_nodes[at].point, m_nodes[next].point);
+            if (cost <= maximum && cost < distances[next]) {
+                distances[next] = cost;
+                previous[next] = at;
+                pending.emplace(cost, next);
+            }
+        };
+        visit(m_nodes[at].next);
+        if (auto found = m_branches.find(at); found != m_branches.end())
+            for (size_t next : found->second)
+                visit(next);
+    }
+    return result;
+}
+
+std::vector<size_t> LaneNetwork::destinations(size_t origin, float minimum, float maximum) const
+{
+    if (!(minimum >= 0 && minimum <= maximum && std::isfinite(maximum)))
+        throw std::invalid_argument("Invalid journey distance");
+    return search(origin, std::nullopt, minimum, maximum);
+}
+
+std::shared_ptr<const LaneNetwork> LaneNetwork::route(size_t origin, size_t destination) const
+{
+    std::vector<size_t> path = search(origin, destination, 0, std::numeric_limits<float>::infinity());
+    if (path.empty())
+        return { };
+    std::vector<LaneNode> nodes;
+    nodes.reserve(path.size());
+    for (size_t n : path) {
+        LaneNode node = m_nodes[n];
+        node.next = nodes.size() + 1;
+        nodes.push_back(node);
+    }
+    nodes.back().next = nodes.size() - 1;
+    return std::make_shared<LaneNetwork>(std::move(nodes));
+}
+
+LaneNetwork LaneNetwork::followedBy(const LaneNetwork& onward) const
+{
+    auto linear = [](const LaneNetwork& path) {
+        for (size_t i = 0; i < path.size(); ++i)
+            if (path.m_nodes[i].next != std::min(i + 1, path.size() - 1))
+                return false;
+        return path.m_branches.empty();
+    };
+    if (!linear(*this) || !linear(onward) || m_nodes.back().point != onward.m_nodes.front().point)
+        throw std::invalid_argument("Routes must meet at a shared endpoint");
+    std::vector<LaneNode> nodes(m_nodes.begin(), m_nodes.end() - 1);
+    for (LaneNode node : onward.m_nodes) {
+        node.next += size() - 1;
+        nodes.push_back(node);
+    }
+    return LaneNetwork(std::move(nodes));
 }
 
 LanePosition LaneNetwork::ahead(LanePosition from, float metres) const

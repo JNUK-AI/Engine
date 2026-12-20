@@ -1258,7 +1258,8 @@ package OrionDesign {
     requirement <R64> laneFollowing {
         subject system : Orion;
         doc /* Join directed lanes only at shared endpoints and follow metric segments across bends and loops.
-               Limit gaze to a finite field, range and head turn rate. Prioritise observed
+               Preserve alternate turns at shared nodes. Plan finite shortest-distance routes
+               between directed stations, rejecting unreachable destinations. Limit gaze to a finite field, range and head turn rate. Prioritise observed
                conflicts over side checks. Age each check independently and return gaze forward
                between glances and on leaving a junction. Reject sight lines through
                height-bounded barriers. Predict a lost sighting from measured motion for at most
@@ -1270,7 +1271,7 @@ package OrionDesign {
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
         subject sut : Orion;
-        doc /* Check directed traversal, invalid links, stopping, conflicting approaches, clear adjacent paths,
+        doc /* Check directed traversal, route choice, unreachable goals, invalid links, stopping, conflicting approaches, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }

@@ -1153,11 +1153,13 @@ def yield_setbacks(controls, clearance):
     return result
 
 
-def lane_links(lanes, setbacks=None):
+def lane_links(lanes, setbacks=None, branches=None):
     """Join directed offset lanes at shared survey nodes, favouring through travel.
 
     Inputs are axis endpoints, signed left-normal offset and speed, in SI units.
     Return X, Z, speed, next index and upstream yield distance. Self-links end a route.
+    If supplied, append alternate (source, target) indices to branches, selecting
+    the closest compatible lane on each distinct outgoing axis.
     """
     starts = {}
     segments = []
@@ -1175,19 +1177,24 @@ def lane_links(lanes, setbacks=None):
         end = b + lateral - trim * tangent
         count = max(1, int(np.ceil((length - 2 * trim) / 4)))
         first = len(nodes)
-        starts.setdefault(a, []).append((first, tangent, offset))
+        starts.setdefault(a, []).append((first, tangent, offset, b))
         for x, z in np.linspace(start, end, count + 1):
             nodes.append([float(x), float(z), speed, len(nodes) + 1, 0.0])
         if setbacks and (a, b) in setbacks:
             nodes[-1][4] = max(0.0, setbacks[a, b] - trim)
         segments.append((len(nodes) - 1, b, tangent, offset))
     for last, joint, tangent, offset in segments:
-        choices = []
-        for first, heading, side in starts.get(joint, ()):
+        choices = {}
+        for first, heading, side, end in starts.get(joint, ()):
             delta = np.subtract(nodes[first][:2], nodes[last][:2])
             alignment = tangent @ heading
             if alignment < -0.15 or delta @ (tangent + heading) <= 0.05:
                 continue
-            choices.append((1 - alignment + 0.15 * abs(side - offset), first))
-        nodes[last][3] = min(choices)[1] if choices else last
+            candidate = (1 - alignment + 0.15 * abs(side - offset), first)
+            if end not in choices or candidate < choices[end]:
+                choices[end] = candidate
+        ranked = sorted(choices.values())
+        nodes[last][3] = ranked[0][1] if ranked else last
+        if branches is not None:
+            branches.extend((last, first) for _, first in ranked[1:])
     return nodes
