@@ -12,6 +12,13 @@ Pass stable source keys, projected Shapely points or footprints and tags to `lay
 
 These references describe data semantics. All dimensions in SIZES, colours, line patterns and thresholds below are visual modelling assumptions. No construction, accessibility, playground safety or competition standard was used. The geometry checks do not certify real equipment.
 
+## Constrained sites
+
+- A [playground point](https://wiki.openstreetmap.org/wiki/Tag:leisure%3Dplayground) inside a mapped [recreation ground](https://wiki.openstreetmap.org/wiki/Tag:landuse%3Drecreation_ground) can support one inferred spinner. Require a clear 3 m radius inside the site, at most 1 m from the point, with no overlap with mapped facilities. Do not manufacture a perimeter or change the terrain. Exclude private and prohibited sites.
+- Keep a [bowls](https://wiki.openstreetmap.org/wiki/Tag:sport%3Dbowls) green as unstriped turf. An unsigned pitch shape alone cannot establish the sport.
+- Supply pedestrian route envelopes separately from hard exclusions. When a mapped bin or rack cannot fit outside a paved area, follow the actual boundary within 3.4 m of the source. Keep the back 80 mm inside the edge and reserve 2 m of clear passing space in front, extending 100 mm past both ends. Validate that reservation against other objects and hard exclusions. Retain the original review if this fails.
+- For an isolated picnic table over 6 m from a path, retry at 4, 5 and 6 m with the same relief limit on the rendered terrain. Retain the source identifier and mark any displacement as adjusted. These are model assumptions.
+
 ## Fitting and review
 
 - Sort by source key. Fit mapped objects first. Check the full rectangle against boundaries, existing solids and excluded surfaces. Try eight bearings at radii up to 3.4 m if necessary. The stop sign faces the nearby road edge. A mapped bench faces the path when a nearby edge is available.

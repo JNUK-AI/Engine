@@ -2870,6 +2870,23 @@ class FacilityLayout(unittest.TestCase):
 
 
 class RecreationGeometry(unittest.TestCase):
+    def test_point_playground_and_bowls_green(self):
+        play = ("node/1", sh.Point(25, 25), {"leisure": "playground"})
+        ground = ("way/1", sh.box(5, 5, 40, 40), {"landuse": "recreation_ground"})
+        green = (
+            "way/2",
+            sh.box(45, 45, 80, 80),
+            {"leisure": "pitch", "sport": "bowls"},
+        )
+        rows, audit = layout([play, ground, green])
+        self.assertEqual(sum(r.kind == "spinner" for r in rows), 1)
+        self.assertTrue(any(r.kind == "turf" for r in rows))
+        self.assertFalse(any(f["status"] == "review" for f in audit.findings))
+        for items in ([play], [play, (*ground[:2], dict(ground[2], access="private"))]):
+            rows, audit = layout(items)
+            self.assertFalse(rows)
+            self.assertTrue(audit.findings)
+
     def test_enclosed_bowl(self):
         ground = np.zeros((120, 120))
         ground[14:24, 12:23] = -1.5
@@ -3020,6 +3037,40 @@ class AmenityPlacement(unittest.TestCase):
                 self.assertFalse(shelters[0].shape.intersects(wall))
             else:
                 self.assertTrue(any("shelter" in str(f) for f in audit.findings))
+
+    def test_separated_table(self):
+        from orion_environment import layout
+
+        z, x = np.indices((100, 100))
+        grid = np.maximum(0, 25 - z).astype(float)
+        items = [("node/1", sh.Point(20, 21), {"leisure": "picnic_table"})]
+        before = grid.copy()
+        rows = layout(items, [], grid, GeometryAudit())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].origin, "adjusted")
+        road = sh.box(1, 24, 95, 25)
+        self.assertFalse(layout(items, [road], grid, GeometryAudit(), roads=road))
+        np.testing.assert_array_equal(grid, before)
+
+    def test_pedestrian_edge(self):
+        from orion_environment import layout
+
+        for width in (2, 5):
+            path = sh.box(10, 10, 80, 10 + width)
+            walls = [sh.box(5, 1, 85, 10), sh.box(5, 10 + width, 85, 25)]
+            items = [("node/1", sh.Point(30, 10.8), {"amenity": "bicycle_parking"})]
+            rows = layout(
+                items,
+                walls,
+                np.zeros((100, 100)),
+                GeometryAudit(),
+                paths=path,
+                pedestrian=[path],
+            )
+            self.assertEqual(len(rows), int(width == 5))
+            if rows:
+                self.assertTrue(path.covers(rows[0].shape))
+                self.assertFalse(rows[0].shape.intersects(sh.box(10, 12, 80, 14)))
 
     def test_bench_support(self):
         from orion_environment import layout, terrain_levels

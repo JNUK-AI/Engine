@@ -1228,7 +1228,7 @@ package OrionDesign {
     }
     requirement <R62> recreationGeometry {
         subject system : Orion;
-        doc /* Generate playgrounds, skate facilities and sport-specific pitches with terrain-following surfaces and fittings. Reserve enclosed skate bowls without levelling measured terrain. */
+        doc /* Generate playgrounds, skate facilities and sport-specific pitches with terrain-following surfaces and fittings. Use an unstriped surface for mapped bowls greens and constrain point playgrounds to clear public recreation land. Reserve enclosed skate bowls without levelling measured terrain. */
     }
     assert satisfy recreationGeometry by player;
     verification def RecreationGeometry {
@@ -1237,7 +1237,7 @@ package OrionDesign {
     }
     requirement <R63> amenityPlacement {
         subject system : Orion;
-        doc /* Fit public seating, litter bins, bicycle stands and transit stops with clear access. Align stop furniture with the same-side rear footway edge when available. Check adjoining paths and fit constrained station furniture to the pedestrian edge without moving stands or cutting into circulation space. Reject invalid geometry and report unresolved conflicts. */
+        doc /* Fit public seating, litter bins, bicycle stands and transit stops with clear access. Permit mapped bins and racks along pedestrian edges only with a clear passing strip. Align stop furniture with the same-side rear footway edge when available. Check adjoining paths and fit constrained station furniture to the pedestrian edge without moving stands or cutting into circulation space. Reject invalid geometry and report unresolved conflicts. */
     }
     assert satisfy amenityPlacement by player;
     verification def AmenityPlacement {

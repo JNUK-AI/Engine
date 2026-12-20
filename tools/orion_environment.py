@@ -121,6 +121,12 @@ def classify(tags):
         and tags.get("public_transport") != "stop_position"
     ):
         return "stop"
+    if (
+        tags.get("landuse") == "recreation_ground"
+        and "leisure" not in tags
+        and "amenity" not in tags
+    ):
+        return "recreation_ground"
     return AMENITIES.get(tags.get("amenity"))
 
 
@@ -268,11 +274,11 @@ def terrain_levels(ground, points):
     )
 
 
-def stand_frontages(flag, paths, roads):
+def pedestrian_frontages(anchor_point, paths, roads):
     """Face the pedestrian route on either edge, independently of bay angle."""
     if paths is None or paths.is_empty:
         return
-    anchor = sh.Point(flag)
+    anchor = sh.Point(anchor_point)
     options = []
     for line in sh.get_parts(paths.boundary.intersection(anchor.buffer(6))):
         if line.geom_type != "LineString":
@@ -293,7 +299,7 @@ def stand_frontages(flag, paths, roads):
             for i in range(-10, 11):
                 u = i * 0.5
                 pos = (x + a * u, z + b * u)
-                link = sh.LineString([flag, pos])
+                link = sh.LineString([anchor_point, pos])
                 if link.length > 6 or not paths.contains(
                     sh.Point(pos[0] - b * 0.1, pos[1] + a * 0.1)
                 ):
@@ -306,7 +312,15 @@ def stand_frontages(flag, paths, roads):
 
 
 def layout(
-    items, blocked, ground, audit, roads=None, paths=None, aliases=None, walks=None
+    items,
+    blocked,
+    ground,
+    audit,
+    roads=None,
+    paths=None,
+    aliases=None,
+    walks=None,
+    pedestrian=(),
 ):
     """Reserve explicit objects first. Never move a mapped site to make fittings fit."""
     audit.metrics["skate_bowls"] = 0
@@ -314,12 +328,17 @@ def layout(
     objects = []
     sites = []
     parks = []
+    grounds = []
     stops = []
     stations = []
     limits = sh.box(1, 1, ground.shape[1] - 2, len(ground) - 2)
-    index = sh.STRtree(
-        [g.buffer(0.45, quad_segs=3) if g.geom_type == "Point" else g for g in blocked]
-    )
+    hard = [
+        g.buffer(0.45, quad_segs=3) if g.geom_type == "Point" else g for g in blocked
+    ]
+    index = sh.STRtree(hard + list(pedestrian))
+    edge_index = sh.STRtree(hard) if len(pedestrian) else None
+    passing = {}
+
     entries = []
     for source, shape, tags in sorted(items, key=lambda item: item[0]):
         kind = classify(tags)
@@ -328,6 +347,13 @@ def layout(
         if kind == "station":
             if shape.geom_type == "Polygon":
                 stations.append(shape)
+        elif kind == "recreation_ground":
+            if (
+                shape.geom_type == "Polygon"
+                and shape.is_valid
+                and tags.get("access") not in ("private", "no")
+            ):
+                grounds.append(shape)
         elif kind == "park":
             if tags.get("access") not in ("no", "private"):
                 parks.append((source, shape, tags))
@@ -354,13 +380,26 @@ def layout(
         mapped=False,
         reference=None,
         on_mesh=False,
+        edge_fit=False,
     ):
         w, d = size or SIZES[kind]
         for i, p in enumerate(points):
             poly = rectangle(p, axis, w, d)
             if area is not None and not area.covers(poly):
                 continue
-            if not available(poly) or any(poly.distance(g) < 0.22 for g in objects):
+            if edge_fit:
+                a, b = axis
+                strip = rectangle((p[0] - b, p[1] + a), axis, w + 0.2, d + 2)
+                if (
+                    not limits.covers(strip)
+                    or not paths.covers(strip)
+                    or len(edge_index.query(strip, predicate="intersects"))
+                    or any(strip.intersects(g) for g in objects)
+                ):
+                    continue
+            elif not available(poly):
+                continue
+            if any(poly.distance(g) < 0.22 for g in objects):
                 continue
             samples = sh.get_coordinates(sh.segmentize(poly, 0.5))
             probes = np.vstack([samples, p])
@@ -381,7 +420,9 @@ def layout(
                     source, p, "Moved " + kind + " to nearby clear ground.", "repaired"
                 )
             rows.append(row)
-            objects.append(poly)
+            if edge_fit:
+                passing[row.source] = strip
+            objects.append(strip if edge_fit else poly)
             return row
         return None
 
@@ -445,6 +486,48 @@ def layout(
                 )
                 if row:
                     edge = outer
+        if (
+            row is None
+            and kind in ("rack", "bin")
+            and edge_index is not None
+            and paths is not None
+            and paths.distance(p) < 1
+        ):
+            # A paved plaza can extend all the way to a building or kerb.
+            # Place against its edge only with an uninterrupted passing strip.
+            for (edge, _), direction in pedestrian_frontages(p.coords[0], paths, roads):
+                a, b = direction
+                back = SIZES[kind][1] / 2 + 0.08
+                spot = (edge[0] - b * back, edge[1] + a * back)
+                if sh.Point(spot).distance(p) > 3.4:
+                    continue
+                row = fit(
+                    kind,
+                    [spot],
+                    direction,
+                    source,
+                    mapped=True,
+                    reference=p,
+                    on_mesh=True,
+                    edge_fit=True,
+                )
+                if row:
+                    break
+        if row is None and kind == "table" and (paths is None or paths.distance(p) > 6):
+            # Search a wider contour around an isolated picnic site, never across a road.
+            targets = (
+                pos
+                for pos in nearby(p.coords[0], (4, 5, 6), axis)
+                if not len(
+                    index.query(
+                        sh.LineString([p.coords[0], pos]), predicate="intersects"
+                    )
+                )
+                and (roads is None or sh.LineString([p.coords[0], pos]).disjoint(roads))
+            )
+            row = fit(
+                kind, targets, axis, source, mapped=True, reference=p, on_mesh=True
+            )
         if row is None:
             note(source, p.coords[0], "Check obstructed or steep " + kind + ".")
             continue
@@ -505,7 +588,7 @@ def layout(
                     on_mesh=True,
                 )
             if not fixture and station:
-                fronts = list(stand_frontages(row.centre, paths, roads))
+                fronts = list(pedestrian_frontages(row.centre, paths, roads))
                 sizes = [SIZES[model]]
                 if model == "shelter":
                     sizes.append((3, 0.85))
@@ -544,6 +627,37 @@ def layout(
                     occupied = occupied.union(part)
     for source, kind, shape, tags in sorted(sites, key=lambda e: (e[2].area, e[0])):
         centre = shape.representative_point().coords[0]
+        if (
+            kind == "playground"
+            and shape.geom_type == "Point"
+            and tags.get("access") not in ("private", "no")
+        ):
+            # Require clear space around one compact item. Do not invent a perimeter.
+            # Move only within the containing recreation polygon, by at most 1 m.
+            interior = sh.union_all(
+                [g.buffer(-3.05) for g in grounds if g.covers(shape)]
+            )
+            if not interior.is_empty and shape.distance(interior) <= 1:
+                centre = nearest_points(shape, interior)[1].coords[0]
+            pad = sh.Point(centre).buffer(3)
+            if (
+                any(g.covers(pad) for g in grounds)
+                and available(pad)
+                and not any(pad.intersects(o) for o in objects)
+                and not any(
+                    s.geom_type == "Polygon" and s.intersects(pad)
+                    for _, _, s, _ in sites
+                )
+            ):
+                if fit("spinner", [centre], (1, 0), source, pad):
+                    objects.append(pad)
+                    note(
+                        source,
+                        centre,
+                        "Fitted one inferred item inside clear recreation land.",
+                        "repaired",
+                    )
+                    continue
         if shape.geom_type != "Polygon" or shape.area < 1:
             note(
                 source, centre, "Survey facility perimeter before inferring equipment."
@@ -641,6 +755,14 @@ def layout(
             if not count and not present:
                 note(source, centre, "Check equipment layout or terrain.")
             continue
+        if sports == ["bowls"] and material == "turf":
+            note(
+                source,
+                centre,
+                "Kept the mapped bowls green free of field markings.",
+                "confirmed",
+            )
+            continue
         if not sport:
             note(source, centre, "Confirm pitch sport before adding markings.")
             continue
@@ -708,13 +830,13 @@ def layout(
                     )
                     if fit(kind, [p], axis, source, margin):
                         break
-    validate(rows, limits, index)
+    validate(rows, limits, index, passing=passing, hard=edge_index)
     audit.metrics["environment"] = dict(Counter(r.kind for r in rows if not r.floor))
     audit.metrics["environment_sources"] = len({r.source for r in rows})
     return rows
 
 
-def validate(records, limits, exclusions):
+def validate(records, limits, exclusions, *, passing=None, hard=None):
     """Reject overlapping solids, blocked clearances and invalid export footprints."""
     solids = []
     for row in records:
@@ -723,7 +845,14 @@ def validate(records, limits, exclusions):
             raise ValueError(f"Invalid {row.kind} footprint from {row.source}")
         if row.floor or row.kind in LINES or row.kind == "coping":
             continue
-        if len(exclusions.query(shape, predicate="intersects")):
+        checks = exclusions
+        if passing and row.source in passing and row.kind in ("rack", "bin"):
+            strip = passing[row.source]
+            if not strip.buffer(1e-7).covers(shape):
+                raise ValueError("Invalid pedestrian edge placement")
+            shape = strip
+            checks = hard
+        if len(checks.query(shape, predicate="intersects")):
             raise ValueError(f"Blocked {row.kind} from {row.source}")
         solids.append(shape)
     if not solids:
