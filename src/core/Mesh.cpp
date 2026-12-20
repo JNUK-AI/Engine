@@ -3,6 +3,7 @@
 #include <charconv>
 #include <fstream>
 #include <glm/gtc/constants.hpp>
+#include <limits>
 #include <orion/MeshBuilder.h>
 #include <orion/Project.h>
 #include <sstream>
@@ -176,6 +177,23 @@ namespace {
     }
 }
 
+Mesh combineMeshes(std::span<const Surface> parts)
+{
+    auto result = std::make_shared<std::vector<Vertex>>();
+    size_t total = 0;
+    for (const Surface& part : parts) {
+        if (!part.mesh || part.mesh->size() % 3 != 0)
+            throw std::invalid_argument("Expected complete triangle lists");
+        if (part.mesh->size() > result->max_size() - total)
+            throw std::length_error("Combined mesh too large");
+        total += part.mesh->size();
+    }
+    result->reserve(total);
+    for (const Surface& part : parts)
+        result->insert(result->end(), part.mesh->begin(), part.mesh->end());
+    return result;
+}
+
 Registry::Registry()
 {
     auto plane = std::make_shared<Triangles>();
@@ -243,11 +261,21 @@ void Registry::addMesh(std::string key, Mesh mesh, std::shared_ptr<const DetailM
         if (!std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)
             || vertex.detail > layers || vertex.detail != (*mesh)[i - i % 3].detail)
             throw std::invalid_argument("Invalid triangle detail mapping");
-        glm::vec4 paint(vertex.tint, vertex.unlit);
-        if (!glm::all(glm::greaterThanEqual(paint, glm::vec4(0))) || !glm::all(glm::lessThanEqual(paint, glm::vec4(1))))
-            throw std::invalid_argument("Invalid vertex colour");
-        if (!(vertex.opacity >= 0 && vertex.opacity <= 1))
-            throw std::invalid_argument("Invalid vertex opacity");
+        auto check = [&](float value, const char* channel) {
+            if (value >= 0 && value <= 1)
+                return;
+            std::ostringstream message;
+            message.precision(std::numeric_limits<float>::max_digits10);
+            message << "Invalid vertex paint in mesh '" << key << "', vertex " << i
+                    << ", " << channel << "=" << value << " outside [0,1] at ("
+                    << vertex.position.x << ", " << vertex.position.y << ", " << vertex.position.z << ")";
+            throw std::invalid_argument(message.str());
+        };
+        check(vertex.tint.r, "red");
+        check(vertex.tint.g, "green");
+        check(vertex.tint.b, "blue");
+        check(vertex.unlit, "unlit");
+        check(vertex.opacity, "opacity");
         float length = glm::length(vertex.normal);
         if (!std::isfinite(glm::length(vertex.position)) || !std::isfinite(length) || length < .0001f)
             throw std::invalid_argument("Invalid vertex");

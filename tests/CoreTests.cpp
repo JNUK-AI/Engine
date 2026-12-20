@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <orion/Character.h>
 #include <orion/Document.h>
 #include <orion/MeshBuilder.h>
@@ -348,6 +350,62 @@ TEST(Modules, RejectsInvalidVertexPaint)
     mesh->front().tint.g = 1;
     mesh->front().unlit = std::numeric_limits<float>::quiet_NaN();
     EXPECT_THROW(registry.addMesh("Bad light", mesh), std::invalid_argument);
+}
+
+/// @brief Combine complete tile triangles into independent storage.
+/// @details Preserve nonuniform paint and reject incomplete source meshes.
+TEST(Modules, CombinesSurfaceMeshes)
+{
+    Registry registry;
+    auto tile = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    tile->front().tint = { .5f, .25f, .125f };
+    tile->front().unlit = .75f;
+    std::array<Surface, 2> parts;
+    parts[0].mesh = registry.mesh("Plane");
+    EXPECT_THROW(combineMeshes(parts), std::invalid_argument);
+    parts[1].mesh = tile;
+    Mesh joined = combineMeshes(parts);
+    ASSERT_EQ(joined->size(), 2 * tile->size());
+    EXPECT_EQ(joined->front().tint, glm::vec3(1));
+    EXPECT_EQ(joined->at(tile->size()).tint, tile->front().tint);
+    EXPECT_EQ(joined->at(tile->size()).unlit, .75f);
+    tile->pop_back();
+    EXPECT_THROW(combineMeshes(parts), std::invalid_argument);
+    EXPECT_NO_THROW(registry.addMesh("Joined", joined));
+}
+
+/// @brief Locate invalid paint in a mesh without consuming its registry key.
+/// @details Exercise every channel, both endpoints and the next floats outside.
+TEST(Modules, LocatesInvalidVertexPaint)
+{
+    Registry registry;
+    auto mesh = std::make_shared<std::vector<Vertex>>(*registry.mesh("Plane"));
+    Vertex& v = mesh->at(4);
+    auto check = [&](float& channel, const char* name) {
+        for (float bad : { std::nextafter(0.f, -1.f), std::nextafter(1.f, 2.f),
+                 std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() }) {
+            channel = bad;
+            try {
+                registry.addMesh("Test tile", mesh);
+                FAIL() << "Accepted invalid " << name;
+            } catch (const std::invalid_argument& error) {
+                std::string message(error.what());
+                EXPECT_NE(message.find("Test tile"), std::string::npos) << message;
+                EXPECT_NE(message.find("vertex 4"), std::string::npos) << message;
+                EXPECT_NE(message.find(std::string(name) + "="), std::string::npos) << message;
+                if (bad > 1 && std::isfinite(bad)) {
+                    EXPECT_NE(message.find("1.0000001"), std::string::npos) << message;
+                }
+            }
+        }
+        channel = 0;
+    };
+    check(v.tint.r, "red");
+    check(v.tint.g, "green");
+    check(v.tint.b, "blue");
+    check(v.unlit, "unlit");
+    check(v.opacity, "opacity");
+    EXPECT_NO_THROW(registry.addMesh("Test tile", mesh));
 }
 
 /// @brief Check opacity validation and retry.

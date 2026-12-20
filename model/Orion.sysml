@@ -238,7 +238,8 @@ package OrionDesign {
         subject system : Orion;
         doc /* External C++ modules shall register named meshes and parameterised
                behaviours without editing engine code. Reject duplicate keys.
-               Reject vertex tint, unlit weights or opacity outside the unit interval.
+               Reject vertex tint, unlit weights or opacity outside the unit interval. Identify the mesh, vertex index, channel and rejected value.
+               Combine compatible surface meshes in order without changing vertex attributes or splitting triangles.
                Modules shall be able to compose triangles, patches, boxes, smooth lofts and tapered
                tubes into reusable translated assemblies with project-defined vertex paint.
                Provide vector lettering with proportional capitals, decimal digits, arrows and custom
@@ -1071,7 +1072,7 @@ package OrionDesign {
                and diffuse bounce. Reject invalid bake dimensions.
                Resolve a registered mesh with and without detail maps. Reject invalid
                vertex colours, opacity, map sizes, coordinates and layer indices,
-               duplicate keys and missing keys. Retry after failed registration.
+               duplicate keys and missing keys. Check channel diagnostics and retry after failed registration.
                Measure Move in world metres per second, Spin in degrees per
                second and Bob in local metres at its specified frequency. */
         objective { verify modules; }

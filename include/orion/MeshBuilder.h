@@ -3,10 +3,18 @@
 #include <glm/gtc/constants.hpp>
 #include <initializer_list>
 #include <orion/World.h>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
 namespace Orion {
+/// @brief Concatenate triangle lists in one allocation, preserving vertex attributes.
+/// @details The caller supplies a common coordinate frame and detail mapping.
+/// Throws invalid_argument for missing meshes or incomplete triangles.
+/// @param parts Surfaces in draw order. Surface material overrides are ignored.
+/// @return Independent immutable triangle storage.
+Mesh combineMeshes(std::span<const Surface> parts);
+
 /// @brief Choose the horizontal faces of a box.
 /// @details Omit caps where adjacent parts already close the assembly to avoid coincident surfaces.
 enum class Caps {

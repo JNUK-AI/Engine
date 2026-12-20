@@ -59,7 +59,8 @@ public:
 
     /// @brief Register an immutable mesh.
     /// @details Throws std::invalid_argument for invalid vertices, incomplete triangles, invalid
-    /// detail layers or invalid keys.
+    /// detail layers or invalid keys. Paint errors identify the mesh, zero-based vertex index,
+    /// position, affected channel and rejected value.
     /// @param key Unique nonempty asset name.
     /// @param mesh Shared, nonempty triangle list.
     /// @param details Optional immutable material tiles referenced by the vertices.
