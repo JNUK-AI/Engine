@@ -2788,5 +2788,139 @@ class GeometryTrees(unittest.TestCase):
         )
 
 
+def layout(items, blocked=(), terrain=None):
+    from orion_environment import layout
+
+    audit = GeometryAudit()
+    records = layout(
+        items, blocked, np.zeros((120, 120)) if terrain is None else terrain, audit
+    )
+    return records, audit
+
+
+class FacilityLayout(unittest.TestCase):
+    def test_priority_and_clearance(self):
+        items = [
+            ("way/3", sh.box(5, 5, 33, 32), {"leisure": "playground"}),
+            ("node/2", sh.Point(14, 14), {"playground": "swing"}),
+        ]
+        strip = sh.box(20, 0, 23, 40)
+        records, audit = layout(items, [strip])
+        self.assertEqual(records, layout(items[::-1], [strip])[0])
+        objects = [r for r in records if not r.floor]
+        self.assertTrue(objects)
+        self.assertEqual(objects[0].centre, (14, 14))
+        self.assertEqual(objects[0].origin, "mapped")
+        self.assertEqual(sum(r.kind == "swing" for r in objects), 1)
+        for i, r in enumerate(records):
+            self.assertTrue(items[0][1].covers(r.shape))
+            self.assertLess(r.shape.intersection(strip).area, 1e-6)
+            if not r.floor:
+                self.assertFalse(
+                    any(r.shape.intersects(b.shape) for b in records[:i] if not b.floor)
+                )
+
+    def test_export_overlap(self):
+        from orion_environment import Record, validate
+
+        r = Record("bench", (12, 12, 1, 0, 1.9, 0.7), "mapped", "node/1")
+        with self.assertRaises(ValueError):
+            validate([r, r], sh.box(0, 0, 30, 30), sh.STRtree([]))
+        with self.assertRaises(ValueError):
+            validate([r], sh.box(0, 0, 30, 30), sh.STRtree([r.shape]))
+        validate([r], sh.box(0, 0, 30, 30), sh.STRtree([]))
+
+    def test_reject_bad_geometry(self):
+        from orion_environment import Record
+
+        for fields in [
+            (2, 3, 0, 0, 1, 1),
+            (float("nan"), 2, 1, 0, 1, 1),
+            (2, 2, 1, 0, -1, 2),
+        ]:
+            with self.assertRaises(ValueError):
+                Record("bench", fields, "mapped", "node/1")
+
+
+class RecreationGeometry(unittest.TestCase):
+    def test_enclosed_bowl(self):
+        ground = np.zeros((120, 120))
+        ground[14:24, 12:23] = -1.5
+        items = [
+            ("way/1", sh.box(6, 6, 32, 33), {"leisure": "skate_park"})
+        ]
+        rows, audit = layout(items, terrain=ground)
+        self.assertEqual(audit.metrics["skate_bowls"], 1)
+        self.assertTrue(any(r.kind == "coping" for r in rows))
+        self.assertTrue(
+            all(
+                not r.shape.intersects(sh.box(12, 14, 22, 23))
+                for r in rows
+                if not r.floor and r.kind != "coping"
+            )
+        )
+        self.assertEqual(ground[19, 17], -1.5)
+        ground[14:24, :15] = -1.5
+        self.assertEqual(layout(items, terrain=ground)[1].metrics["skate_bowls"], 0)
+
+    def test_sports(self):
+        for sport, expected in [
+            ("skateboard", {"ramp", "rail"}),
+            ("tennis", {"net", "court"}),
+            ("soccer", {"goal", "field"}),
+        ]:
+            records, _ = layout(
+                [("way/4", sh.box(5, 5, 40, 65), {"leisure": "pitch", "sport": sport})]
+            )
+            self.assertTrue(expected.issubset({r.kind for r in records}))
+        records, audit = layout(
+            [("way/2", sh.box(2, 2, 15, 15), {"leisure": "playground"})],
+            [sh.box(0, 0, 40, 40)],
+        )
+        self.assertFalse(records)
+        self.assertTrue(audit.findings)
+
+
+class AmenityPlacement(unittest.TestCase):
+    def test_blocked_and_sloping(self):
+        items = [("node/1", sh.Point(20, 20), {"amenity": "bench"})]
+        rows, audit = layout(items, [sh.box(19, 19, 21, 21)])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].origin, "adjusted")
+        self.assertFalse(rows[0].shape.intersects(sh.box(19, 19, 21, 21)))
+        self.assertEqual(audit.findings[0]["status"], "repaired")
+        rows, audit = layout(items, terrain=np.indices((120, 120))[1] * 3)
+        self.assertFalse(rows)
+        self.assertEqual(audit.findings[0]["status"], "review")
+
+    def test_park_seating(self):
+        paths = sh.box(0, 44, 111, 46)
+        items = [
+            ("way/5", sh.box(2, 2, 110, 109), {"leisure": "park"}),
+            ("way/6", sh.box(40, 20, 65, 40), {"leisure": "playground"}),
+            ("node/3", sh.Point(65, 48), {"amenity": "bench"}),
+        ]
+        from orion_environment import layout
+
+        rows = layout(
+            items, [paths], np.zeros((120, 120)), GeometryAudit(), paths=paths
+        )
+        self.assertEqual(sum(r.kind == "bench" for r in rows), 1)
+        self.assertTrue(any(r.kind == "table" for r in rows))
+        self.assertTrue(all(not r.shape.intersects(paths) for r in rows))
+
+    def test_stop_evidence(self):
+        records, _ = layout(
+            [
+                (
+                    "node/1",
+                    sh.Point(20, 20),
+                    {"highway": "bus_stop", "shelter": "no", "bench": "no"},
+                )
+            ]
+        )
+        self.assertEqual([r.kind for r in records], ["stop"])
+
+
 if __name__ == "__main__":
     unittest.main()

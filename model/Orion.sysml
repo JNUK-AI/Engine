@@ -1217,4 +1217,31 @@ package OrionDesign {
         doc /* Test both driving sides, exit and divider coverage, full-width exclusions, short roads, blocked placement, invalid export and recovery. */
         objective { verify junctionYield; }
     }
+    requirement <R61> facilityLayout {
+        subject system : Orion;
+        doc /* Classify mapped facilities and equipment. Keep explicit evidence ahead of inferred layouts, fit oriented objects within available ground and retain provenance. */
+    }
+    assert satisfy facilityLayout by player;
+    verification def FacilityLayout {
+        subject sut : Orion;
+        objective { verify facilityLayout; }
+    }
+    requirement <R62> recreationGeometry {
+        subject system : Orion;
+        doc /* Generate playgrounds, skate facilities and sport-specific pitches with terrain-following surfaces and fittings. Reserve enclosed skate bowls without levelling measured terrain. */
+    }
+    assert satisfy recreationGeometry by player;
+    verification def RecreationGeometry {
+        subject sut : Orion;
+        objective { verify recreationGeometry; }
+    }
+    requirement <R63> amenityPlacement {
+        subject system : Orion;
+        doc /* Fit public seating, litter bins, bicycle stands and transit stops with clear access. Reject invalid geometry and report unresolved conflicts. */
+    }
+    assert satisfy amenityPlacement by player;
+    verification def AmenityPlacement {
+        subject sut : Orion;
+        objective { verify amenityPlacement; }
+    }
 }

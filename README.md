@@ -17,6 +17,8 @@ You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed
 
 [Priority junctions](tools/orion_junctions.py) resolve incoming minor arms at T-junctions and crossroads. Supply route ranks, permitted travel, protected nodes, driving side and paint dimensions. Unclear priority and missing space appear in the geometry report.
 
+[Procedural facilities](docs/Environment.md) fit playgrounds, skate bowls, sports pitches and mapped amenities to surveyed ground. The importer records placement evidence, repairs and review items.
+
 [Roundabout controls](tools/orion_roundabouts.py) use road connectivity, travel directions and project-supplied dimensions to fit entry markings and island signs. The import audit checks the resulting geometry.
 
 [Traffic calming](tools/orion_calming.py) fits mapped single-lane narrowings, resolves directional priority and checks inferred pedestrian openings. Supply local road policy, controls and walking evidence from the host project.

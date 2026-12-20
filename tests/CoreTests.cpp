@@ -5,11 +5,13 @@
 #include <limits>
 #include <orion/Character.h>
 #include <orion/Document.h>
+#include <orion/Environment.h>
 #include <orion/MeshBuilder.h>
 #include <orion/Motion.h>
 #include <orion/Navigation.h>
 #include <orion/Simulation.h>
 #include <orion/Vehicle.h>
+#include <sstream>
 
 /// @file
 /// @brief Verifies graph identity, edit transactions and extension dispatch.
@@ -1696,4 +1698,23 @@ TEST(VehicleImpact, SurveyNormals)
     EXPECT_EQ(barrierNormal(walls, body, { 0, 1 }, 0), glm::vec2(0, 1));
     EXPECT_FALSE(barrierNormal(walls, body, { 0, 1.2 }, 0));
     EXPECT_EQ(barrierNormal(walls, body, { 1, 1 }, 2), glm::vec2(1, 0));
+}
+
+/// @brief Reject malformed facility input before publishing geometry.
+/// @details Check a rotated table and explicitly open access to a shelter.
+TEST(AmenityPlacement, Records)
+{
+    for (const char* text : { "bench 1 1 1", "bench 1 1 0 0 2 1 mapped node/1", "stop 1 1 1 0 1 1 bad node/1", "rubber 2 2 3 3 4 4 inferred way/3", "unknown 1 1 1 0 1 1 mapped node/1" }) {
+        std::istringstream bad(text);
+        EXPECT_THROW(readEnvironment(bad, { 50, 50 }), std::invalid_argument);
+    }
+    std::istringstream good("table 10 10 0 1 2 1.8 mapped node/3\nshelter 20 20 1 0 3 1.45 inferred node/6\n");
+    std::vector<Facility> items = readEnvironment(good, { 50, 50 });
+    ASSERT_EQ(items.size(), 2u);
+    Registry registry;
+    for (const Facility& item : items) {
+        auto ground = [](glm::vec2 p) { return .05f * p.x; };
+        registry.addMesh(item.kind, item.mesh(ground));
+        EXPECT_FALSE(item.barriers(ground).empty());
+    }
 }

@@ -319,3 +319,24 @@ TEST(JunctionYield, Survey)
 {
     checkGeometry();
 }
+
+/// @brief Check FacilityLayout survey rules.
+/// @details Run independent synthetic geometry fixtures.
+TEST(FacilityLayout, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Check RecreationGeometry survey rules.
+/// @details Run independent synthetic geometry fixtures.
+TEST(RecreationGeometry, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Check AmenityPlacement survey rules.
+/// @details Run independent synthetic geometry fixtures.
+TEST(AmenityPlacement, Survey)
+{
+    checkGeometry();
+}
