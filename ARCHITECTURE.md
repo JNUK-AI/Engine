@@ -182,6 +182,8 @@ After reserving the primary controls, use `approach_marks` to fit the project’
 
 ### Roundabout controls
 
+`circulating_marks` takes a simple closed axis and metric stroke length, gap and width. It normalises winding and start point, then fits whole marks at uniform pitch with a half gap on each side of the seam. A positive metre tolerance enables tangent quadratic joins with bounded displacement before spacing the marks. Supply the merged ring from `roundabout_limits` once per junction. The project decides which mapped lanes qualify.
+
 [Orion R57–R58](tools/orion_roundabouts.py) enumerate the two ends of each approach separately. Supply the road lines and widths, indices of circulating sections and travel directions (+1 forward, −1 backward, 0 both). Closed rings define the outer envelope and the unpaved island. Only connected incoming arms qualify.
 
 Supply the driving side (+1 left, −1 right), inbound width and dash dimensions. Intersect the offset outer edge with the incoming lane band to centre complete marks on the arc. Test board positions progressively farther around and inside the island. The project supplies the blocked surfaces and reserves space against other posts. Validate the rounded sign position, full board extent, upstream facing and final paint coverage. Missing placements go to review. Invalid exported geometry fails import.

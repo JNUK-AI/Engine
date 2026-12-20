@@ -579,6 +579,39 @@ def ring_fixture(flow=0, reverse=False):
 
 
 class RoundaboutEntries(unittest.TestCase):
+
+    def test_circulating_bends(self):
+        from orion_roundabouts import circulating_marks
+
+        ring = sh.Point(150, 60).buffer(35, quad_segs=6).exterior
+        marks = circulating_marks(ring, 4, 2, 0.1, tolerance=0.15)
+        paint = sh.union_all(marks)
+        self.assertTrue(ring.buffer(0.201).covers(paint))
+        self.assertFalse(ring.buffer(0.1).covers(paint))
+        self.assertEqual(len(marks), 36)
+        with self.assertRaises(ValueError):
+            circulating_marks(ring, 4, 2, 0.1, tolerance=-1)
+
+    def test_circulating_marks(self):
+        from orion_roundabouts import circulating_marks
+
+        ring = sh.box(101, 204, 122, 224).exterior
+        marks = circulating_marks(ring, 4, 2, 0.1)
+        self.assertEqual(len(marks), 14)
+        for mark in marks:
+            self.assertAlmostEqual(mark.intersection(ring).length, 4)
+        self.assertTrue(
+            sh.union_all(marks).equals(
+                sh.union_all(circulating_marks(sh.reverse(ring), 4, 2, 0.1))
+            )
+        )
+        gaps = sh.line_merge(ring - sh.union_all(marks))
+        for gap in sh.get_parts(gaps):
+            self.assertAlmostEqual(gap.length, 82 / 14 - 4)
+        self.assertFalse(circulating_marks(sh.LineString([(1, 0), (45, 0)]), 4, 2, 0.1))
+        with self.assertRaises(ValueError):
+            circulating_marks(ring, 4, 0, 0.1)
+
     def test_directions(self):
         from orion_roundabouts import marking, entries
 

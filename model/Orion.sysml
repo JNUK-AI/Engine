@@ -1190,12 +1190,12 @@ package OrionDesign {
     }
     requirement <R57> roundaboutEntries {
         subject system : Orion;
-        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit broken markings across incoming lanes outside circulating traffic. */
+        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit broken markings across incoming lanes outside circulating traffic. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
     }
     assert satisfy roundaboutEntries by player;
     verification def RoundaboutEntries {
         subject sut : Orion;
-        doc /* Check split rings, reversed travel, one-way exits, both driving sides and short approaches. */
+        doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, one-way exits, both driving sides and short approaches. */
         objective { verify roundaboutEntries; }
     }
     requirement <R58> roundaboutBoards {

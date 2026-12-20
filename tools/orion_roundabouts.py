@@ -8,6 +8,45 @@ from orion_roads import roundabout_limits
 from orion_roadside import Approach, dashes
 
 
+def _smooth_ring(line, tolerance):
+    """Round each join with a tangent quadratic within the supplied metre limit."""
+    points = sh.get_coordinates(sh.remove_repeated_points(line))[:-1]
+    offsets = np.roll(points, -1, axis=0) - points
+    lengths = np.linalg.norm(offsets, axis=1)
+    forward = offsets / lengths[:, None]
+    back = -np.roll(forward, 1, axis=0)
+    # At t=1/2 the curve is trim * (back + forward) / 4 from the
+    # corner. Cap both trims at half a segment to avoid crossing.
+    bend = np.linalg.norm(back + forward, axis=1)
+    trim = np.minimum(lengths, np.roll(lengths, 1)) / 2
+    trim = np.minimum(trim, 4 * tolerance / np.maximum(bend, 1e-12))
+    t = np.linspace(0, 1, 9)[:, None]
+    curves = points[:, None, :] + trim[:, None, None] * (
+        (1 - t) ** 2 * back[:, None, :] + t**2 * forward[:, None, :]
+    )
+    result = sh.remove_repeated_points(sh.LinearRing(curves.reshape(-1, 2)))
+    return sh.LineString(result.coords) if result.is_ring else line
+
+
+def circulating_marks(axis, mark, gap, width, *, tolerance=0):
+    """Fit whole marks to a simple loop, sharing the residual between all gaps."""
+    if not all(0 < value < np.inf for value in (mark, gap, width)) or not (
+        0 <= tolerance < np.inf
+    ):
+        raise ValueError("Invalid circulating mark dimensions")
+    if not axis.is_ring:
+        return []
+    # Canonical seam and winding keep paint stable when source ways are split.
+    line = sh.LineString(sh.normalize(sh.Polygon(axis)).exterior.coords)
+    if tolerance:
+        line = _smooth_ring(line, tolerance)
+    count = round(line.length / (mark + gap))
+    if count < 2 or count * mark >= line.length:
+        return []
+    spacing = line.length / count - mark
+    return list(dashes(line, mark, spacing, width, inset=spacing / 2))
+
+
 @dataclass(frozen=True)
 class Entry:
     """A connected incoming arm, circulating outer envelope and central island."""
