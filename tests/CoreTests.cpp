@@ -497,6 +497,10 @@ TEST(Modules, PrimitiveAssemblies)
     ASSERT_EQ(tube->size(), 96u);
     EXPECT_GT(tube->front().normal.y, 0);
     EXPECT_EQ(part.release()->size(), 36u);
+    // A clipped tip can be narrower than the spacing of world coordinates.
+    assembly.tube(red, { 20000, 2, 20000 }, { 20100, 2, 20000 }, .05f, 3, .001f);
+    Mesh distant = assembly.release();
+    EXPECT_TRUE(std::ranges::all_of(*distant, [](const Vertex& v) { return std::isfinite(glm::length(v.normal)); }));
 }
 
 /// @brief Walk, animate and restore a root camera independently of the project.

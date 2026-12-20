@@ -251,17 +251,20 @@ public:
             float theta = (i % sides) * glm::two_pi<float>() / sides;
             glm::vec3 next = u * std::cos(theta) + v * std::sin(theta);
             curved(colour, { a + last * radiusA, a + next * radiusA, b + next * radiusB, b + last * radiusB }, last, next);
-            auto cap = [&](glm::vec3 centre, float outer, glm::vec3 first, glm::vec3 second) {
+            // Use the known axis before tiny caps lose precision in world space.
+            auto cap = [&](glm::vec3 centre, float outer, glm::vec3 first, glm::vec3 second, glm::vec3 normal) {
                 Paint paint = colour;
                 for (auto [inner, inset] : insets) {
-                    quad(paint, centre + first * outer, centre + second * outer, centre + second * inner, centre + first * inner);
+                    auto corner = [&](glm::vec3 offset) { return paint.vertex(centre + offset, normal, normal, 0); };
+                    patch({ corner(first * outer), corner(second * outer), corner(second * inner), corner(first * inner) });
                     outer = inner;
                     paint = inset;
                 }
-                triangle(paint, centre, centre + first * outer, centre + second * outer);
+                for (glm::vec3 p : { centre, centre + first * outer, centre + second * outer })
+                    m_vertices.push_back(paint.vertex(p, normal, normal, 0));
             };
-            cap(a, radiusA, next, last);
-            cap(b, radiusB, last, next);
+            cap(a, radiusA, next, last, -dir);
+            cap(b, radiusB, last, next, dir);
             last = next;
         }
     }
