@@ -690,8 +690,19 @@ package OrionDesign {
                elevations from centreline profiles while preserving constant
                grades, protected cells and terrain beyond the three metre margin.
                Blend intersecting roads independently of input order.
-               Limit edge rise on coarser road triangles without moving protected
-               vertices or modifying disconnected terrain.
+               Fit all corners supporting coarse road triangles before blending
+               into bordering terrain. Relax crossfall across supplied road sections and abrupt
+               changes of grade before
+               limiting edge rise on these triangles without moving protected
+               vertices or modifying disconnected terrain. Audit rounded terrain
+               triangles for edge rise, grade, crossfall, change in grade and tyre support
+               along supplied axes. Report peaks and contiguous violations
+               in the project coordinate frame without modifying heights.
+               On request, adjust only free road vertices within a supplied
+               budget. Recheck centimetre-rounded proposals and accept only
+               repairs resolving violations without new or worse breaches.
+               Fit pedestrian paths on the same terrain triangles without
+               tyre constraints. Retain protected corners and steady climbs.
                Resolve lane widths and boundaries from project profiles
                and mapped dimensions. Fit crossfall independently from
                longitudinal slopes and smooth abrupt grade changes while
@@ -937,7 +948,9 @@ package OrionDesign {
         subject sut : Orion;
         doc /* Check synthetic cropped tiles, registration, gaps, slope,
                lane sections, crossfall, curvature, isolated height errors, exclusions,
-               junctions and fixed coarse-grid edges. */
+               junctions, sloping verges, fixed coarse-grid edges, offset
+               origins, smooth inclines, path banks, tyre support failures, bounded repairs
+               and rejection of protected or infeasible changes. */
         objective { verify terrainImport; }
     }
     verification def SourceChecks {

@@ -264,11 +264,644 @@ def steady_slope(original, x, z):
     return steady
 
 
-def grade_vertices(heights, cells, fixed, spacing, limit):
+def fit_road_grid(heights, fixed, profiles, spacing, origin=(0, 0)):
+    """Fit coarse terrain vertices to (axis, width, stations, elevations) profiles.
+
+    All dimensions are metres. Axes and the grid origin use the same east/south
+    frame. Return the mask of influenced free vertices. Give every corner of a
+    cell touching asphalt full support before fading over one further cell.
+    Distance from the road edge determines relative influence at junctions.
+    """
+    if not (
+        np.isfinite(spacing)
+        and spacing > 0
+        and heights.ndim == 2
+        and heights.dtype.kind == "f"
+        and heights.shape == fixed.shape
+        and fixed.dtype == bool
+    ):
+        raise ValueError("Invalid road support grid")
+    totals = np.zeros_like(heights)
+    weights = np.zeros_like(heights)
+    strength = np.zeros_like(heights)
+    reach = math.sqrt(2) * spacing
+    for line, width, stations, levels in profiles:
+        margin = width / 2 + reach + spacing
+        # Bound temporary arrays even for long diagonal routes. Partition by
+        # station so a bend or chunk boundary cannot count the same sample twice.
+        for start in np.arange(0, line.length, 75):
+            piece = substring(line, start, min(start + 75, line.length))
+            bounds = np.array(piece.bounds).reshape(2, 2) - origin
+            x, z = np.maximum(0, np.floor((bounds[0] - margin) / spacing).astype(int))
+            end_x, end_z = np.minimum(
+                heights.shape[::-1],
+                np.ceil((bounds[1] + margin) / spacing).astype(int) + 1,
+            )
+            if end_x <= x or end_z <= z:
+                continue
+            j, i = np.mgrid[z:end_z, x:end_x]
+            q = sh.points(i * spacing + origin[0], j * spacing + origin[1])
+            d = sh.distance(line, q)
+            u = sh.line_locate_point(line, q)
+            use = (d < margin) & (u >= start) & (u < start + 75)
+            j, i, d, u = j[use], i[use], d[use], u[use]
+            blend = np.minimum(1, (margin - d) / spacing)
+            blend = blend * blend * (3 - 2 * blend)
+            edge = np.maximum(0, d - width / 2)
+            weight = blend / (1 + (edge / (spacing * 0.6)) ** 2) ** 2
+            totals[j, i] += weight * np.interp(u, stations, levels)
+            weights[j, i] += weight
+            strength[j, i] = np.maximum(strength[j, i], blend)
+    affected = (weights > 0) & ~fixed
+    fitted = totals[affected] / weights[affected]
+    heights[affected] += strength[affected] * (fitted - heights[affected])
+    return affected
+
+
+def _grid_triangles(points, shape):
+    """Return flat vertex indices and weights on Terrain.height's NW–SE split."""
+    last = np.array(shape[::-1]) - 1
+    if not np.isfinite(points).all() or (points < 0).any() or (points > last).any():
+        raise ValueError("Road section outside terrain grid")
+    cell = np.minimum(points.astype(int), last - 1)
+    u, v = np.moveaxis(points - cell, -1, 0)
+    base = cell[..., 1] * shape[1] + cell[..., 0]
+    corners = np.stack(
+        (base, base + np.where(u > v, 1, shape[1]), base + shape[1] + 1), axis=-1
+    )
+    weights = np.stack((1 - np.maximum(u, v), abs(u - v), np.minimum(u, v)), axis=-1)
+    return corners, weights
+
+
+def _road_summary(values, limit):
+    """Count breaches and describe the distribution including compliant samples."""
+    return dict(
+        samples=len(values),
+        threshold=limit,
+        exceeded=int(np.count_nonzero(values > limit + 1e-9)),
+        max=float(values.max()),
+        p95=float(np.percentile(values, 95)),
+    )
+
+
+def audit_grid_edges(audit, heights, cells, spacing, origin, limit):
+    """Check all four axial edges per selected cell and report the NW corner."""
+    if (
+        heights.ndim != 2
+        or cells.shape != tuple(n - 1 for n in heights.shape)
+        or cells.dtype != bool
+        or not cells.any()
+        or not (spacing > 0 and limit > 0 and np.isfinite(spacing * limit))
+    ):
+        raise ValueError("Invalid audit cells")
+    z, x = np.nonzero(cells)
+    nw, ne = heights[z, x], heights[z, x + 1]
+    sw, se = heights[z + 1, x], heights[z + 1, x + 1]
+    values = (
+        np.maximum.reduce([abs(nw - ne), abs(nw - sw), abs(se - ne), abs(se - sw)])
+        / spacing
+    )
+    if not np.isfinite(values).all():
+        raise ValueError("Missing road cell height")
+    audit.metrics["edge_grade"] = _road_summary(values, limit)
+    for i in np.flatnonzero(values > limit + 1e-9):
+        point = np.array([x[i], z[i]]) * spacing + origin
+        audit.record(
+            "review",
+            "road.edge_grade",
+            point,
+            "Check cell edges and protected heights.",
+            source="Grid cell",
+            threshold=limit,
+            after=float(values[i]),
+        )
+
+
+def audit_grid_roads(
+    audit, heights, roads, spacing, origin, *, step, span, tyres, limits
+):
+    """Measure final terrain triangles on ground roads without changing the grid.
+
+    Supply east/south axes and widths, a vertex grid in metres, its spacing
+    and origin, station interval, grade baseline and half wheelbase/track.
+    Grade, crossfall and change of grade are ratios. Tyre step is in metres.
+    Pass tyres=None and omit tyre_step from limits for pedestrian paths.
+    Group successive breaches on one axis and report the worst station.
+    """
+    _grid_measurements(
+        audit,
+        heights,
+        roads,
+        spacing,
+        origin,
+        step=step,
+        span=span,
+        tyres=tyres,
+        limits=limits,
+    )
+
+
+def grade_paths(
+    cm, fixed, paths, spacing, origin, *, step, span, limits, targets=None, tyres=None
+):
+    """Fit path grades on a signed centimetre grid, retaining fixed road corners.
+
+    Use the audit's measured triangle weights to spread excess tilt and
+    curvature among free samples. Keep each corner inside the neighbouring
+    terrain range. Targets guide the fit, limits reject rounded regressions.
+    Return the number of adjusted vertices. Conflicts remain for review.
+    """
+    if (
+        cm.dtype.kind != "i"
+        or fixed.shape != cm.shape
+        or fixed.dtype != bool
+        or tyres is not None
+    ):
+        raise ValueError("Invalid path support grid")
+    if targets is None:
+        targets = limits
+    if targets.keys() != limits.keys() or any(
+        not 0 < targets[k] <= limits[k] for k in targets
+    ):
+        raise ValueError("Invalid path fitting targets")
+    rows = []
+    _grid_measurements(
+        None,
+        cm * 0.01,
+        paths,
+        spacing,
+        origin,
+        step=step,
+        span=span,
+        tyres=None,
+        limits=limits,
+        constraints=rows,
+    )
+    # Merge coincident corners before distributing corrections. The two
+    # sides of a narrow path often fall in the very same triangle.
+    groups = []
+    for width in sorted({ix.shape[1] for ix, _, _ in rows}):
+        parts = [r for r in rows if r[0].shape[1] == width]
+        ix = np.vstack([r[0] for r in parts])
+        weights = np.vstack([r[1] for r in parts])
+        bounds = np.concatenate([np.full(len(i), targets[k]) for i, _, k in parts])
+        checks = np.concatenate([np.full(len(i), limits[k]) for i, _, k in parts])
+        for i in range(1, width):
+            for j in range(i):
+                same = ix[:, i] == ix[:, j]
+                weights[same, j] += weights[same, i]
+                weights[same, i] = 0
+        groups.append((ix, weights, bounds, checks))
+    ids = np.unique(np.concatenate([ix.ravel() for ix, _, _, _ in groups]))
+    initial = cm.flat[ids].astype(float)
+    original = initial * 0.01
+    # Do not create a new local summit or hollow at a path edge.
+    z, x = np.unravel_index(ids, cm.shape)
+    neighbours = np.array(
+        [
+            cm[(z + j).clip(0, cm.shape[0] - 1), (x + i).clip(0, cm.shape[1] - 1)]
+            for j in (-1, 0, 1)
+            for i in (-1, 0, 1)
+        ]
+    )
+    low = neighbours.min(axis=0) * 0.01
+    high = neighbours.max(axis=0) * 0.01
+    values = original.copy()
+    free = ~fixed.flat[ids]
+    kernels = []
+    guards = []
+    for ix, w, bounds, checks in groups:
+        index = np.searchsorted(ids, ix)
+        ceiling = np.maximum(abs((initial[index] * w).sum(axis=1)), checks * 100)
+        guards.append((index, w, ceiling))
+        influence = w * free[index]
+        mass = abs(influence).sum(axis=1)
+        use = mass > 1e-8
+        kernels.append((index[use], w[use], influence[use], mass[use], bounds[use]))
+    for _ in range(160):
+        total = np.zeros_like(values)
+        count = np.zeros_like(values)
+        for index, w, influence, mass, bounds in kernels:
+            rise = (values[index] * w).sum(axis=1)
+            excess = rise - np.clip(rise, -bounds, bounds)
+            active = abs(excess) > 1e-6
+            if not active.any():
+                continue
+            corners = index[active].ravel()
+            weight = influence[active]
+            change = weight * (excess[active] / mass[active])[:, None]
+            total += np.bincount(corners, weights=change.ravel(), minlength=len(ids))
+            count += np.bincount(
+                corners, weights=abs(weight).ravel(), minlength=len(ids)
+            )
+        delta = 0.65 * total / np.maximum(count, 0.01)
+        if abs(delta).max() < 0.0001:
+            break
+        values = np.clip(values - delta, low, high)
+    rounded = np.rint(values * 100)
+    # Back off only the corners involved in a regression. Each iteration
+    # removes at least a centimetre of displacement, including at joins.
+    while True:
+        revert = np.zeros(len(ids), dtype=bool)
+        for index, w, ceiling in guards:
+            worse = abs((rounded[index] * w).sum(axis=1)) > ceiling + 1e-7
+            revert[index[worse][w[worse] != 0]] = True
+        if not revert.any():
+            break
+        rounded[revert] = initial[revert] + np.trunc(
+            (rounded[revert] - initial[revert]) * 0.75
+        )
+    info = np.iinfo(cm.dtype)
+    if (rounded < info.min).any() or (rounded > info.max).any():
+        raise ValueError("Path correction outside height range")
+    cm.flat[ids] = rounded
+    return int(np.count_nonzero(rounded != initial))
+
+
+def _fit_grid_patch(matrix, initial, limits, budget):
+    """Project a local set of linear measurements onto their permitted ranges.
+
+    Matrix columns measure the effect of one centimetre of vertex movement.
+    Check each rounded candidate against the original individual measurements.
+    """
+    bad = abs(initial) > limits + 1e-9
+    ceiling = np.maximum(limits, abs(initial)) + 1e-9
+    # Aim 4% inside the limit for variation between sampled stations,
+    # plus half a centimetre per participating vertex for rounding.
+    target = np.maximum(0, limits * 0.96 - 0.5 * abs(matrix).sum(axis=1))
+    norm = (matrix**2).sum(axis=1)
+    movement = np.zeros(matrix.shape[1])
+    best = np.zeros_like(movement, dtype=int)
+    score = (int(bad.sum()), 0)
+    for _ in range(100):
+        before = movement.copy()
+        values = initial + matrix @ movement
+        for i in np.flatnonzero((abs(values) > target + 1e-9) & (norm > 0)):
+            value = initial[i] + matrix[i] @ movement
+            excess = value - np.clip(value, -target[i], target[i])
+            movement -= matrix[i] * (excess / norm[i])
+            np.clip(movement, -budget, budget, out=movement)
+        rounded = np.rint(movement).astype(int)
+        measured = abs(initial + matrix @ rounded)
+        rank = (int((measured > limits + 1e-9).sum()), int(rounded @ rounded))
+        if rank < score and (measured <= ceiling).all():
+            score, best = rank, rounded
+            if not score[0]:
+                break
+        if abs(before - movement).max() < 1e-5:
+            break
+    return best
+
+
+def repair_grid_roads(
+    cm, cells, fixed, roads, spacing, origin, *, budget_cm, step, span, tyres, limits
+):
+    """Correct free road vertices in a signed centimetre grid after grading.
+
+    Use the audit's exact triangle coefficients for all tyre, section and grade
+    checks. Preserve protected samples. Return the changed XZ points and their
+    before/after elevations in metres. Infeasible patches stay unchanged.
+    """
+    if (
+        cm.ndim != 2
+        or cm.dtype.kind != "i"
+        or fixed.shape != cm.shape
+        or cells.shape != tuple(n - 1 for n in cm.shape)
+        or fixed.dtype != bool
+        or cells.dtype != bool
+        or not isinstance(budget_cm, int)
+        or budget_cm < 0
+    ):
+        raise ValueError("Invalid road repair grid or budget")
+    heights = cm * 0.01
+    constraints = []
+    _grid_measurements(
+        None,
+        heights,
+        roads,
+        spacing,
+        origin,
+        step=step,
+        span=span,
+        tyres=tyres,
+        limits=limits,
+        constraints=constraints,
+    )
+    constraints = [(ix,w,limits[name]) for ix,w,name in constraints]
+    cols = cm.shape[1]
+    z, x = np.nonzero(cells)
+    base = z * cols + x
+    free = np.zeros_like(fixed)
+    for stride, indices in (
+        (1, np.union1d(base, base + cols)),
+        (cols, np.union1d(base, base + 1)),
+    ):
+        ids = np.column_stack((indices, indices + stride))
+        free.flat[ids] = True
+        weights = np.broadcast_to(np.array([-1.0, 1.0]) / spacing, ids.shape)
+        constraints.append((ids, weights, limits["grade"]))
+    free &= ~fixed
+    # Start with free corners of failed measurements.
+    candidates = np.zeros_like(fixed)
+    for ids, weights, limit in constraints:
+        values = (heights.flat[ids] * weights).sum(axis=1)
+        bad = abs(values) > limit + 1e-9
+        candidates.flat[ids[bad][weights[bad] != 0]] = True
+    candidates &= free
+    if not candidates.any():
+        return []
+    # Include one ring of shared support where adjacent measurements
+    # already consume at least 85% of their allowance. This spreads a
+    # correction across the shoulder without following an entire road.
+    expanded = candidates.copy()
+    for ids, weights, limit in constraints:
+        active = (candidates.flat[ids] & (weights != 0)).any(axis=1)
+        values = (heights.flat[ids] * weights).sum(axis=1)
+        close = active & (abs(values) > 0.85 * limit)
+        expanded.flat[ids[close][weights[close] != 0]] = True
+    candidates = expanded & free
+    # Include all measurements that could change, even compliant ones.
+    rows = []
+    for ids, weights, limit in constraints:
+        active = (candidates.flat[ids] & (weights != 0)).any(axis=1)
+        for i in np.flatnonzero(active):
+            influence = {}
+            for index, weight in zip(ids[i], weights[i]):
+                if weight and candidates.flat[index]:
+                    influence[index] = influence.get(index, 0.0) + weight * 0.01
+            rows.append((influence, heights.flat[ids[i]] @ weights[i], limit))
+    # Solve independent sites separately. A tyre or triangle spanning
+    # multiple candidates joins them into the same local problem.
+    pending = set(np.flatnonzero(candidates))
+    changed = []
+    while pending:
+        patch = {min(pending)}
+        pending -= patch
+        related = []
+        while True:
+            linked = [entry for entry in rows if not patch.isdisjoint(entry[0])]
+            if not linked:
+                break
+            rows = [entry for entry in rows if patch.isdisjoint(entry[0])]
+            related.extend(linked)
+            patch.update(key for row, _, _ in linked for key in row if key in pending)
+            pending -= patch
+        ids = sorted(patch)
+        matrix = np.array([[row.get(key, 0.0) for key in ids] for row, _, _ in related])
+        initial = np.array([v for _, v, _ in related])
+        bounds = np.array([limit for _, _, limit in related])
+        delta = _fit_grid_patch(matrix, initial, bounds, budget_cm)
+        for index, amount in zip(ids, delta):
+            if amount:
+                prior = int(cm.flat[index])
+                changed.append((index, prior, prior + int(amount)))
+    info = np.iinfo(cm.dtype)
+    if any(not info.min <= new <= info.max for _, _, new in changed):
+        raise ValueError("Road repair outside height range")
+    result = []
+    for index, prior, new in changed:
+        cm.flat[index] = new
+        z, x = divmod(index, cols)
+        result.append((np.array([x, z]) * spacing + origin, prior * 0.01, new * 0.01))
+    return result
+
+
+def _grid_measurements(
+    audit,
+    heights,
+    roads,
+    spacing,
+    origin,
+    *,
+    step,
+    span,
+    tyres,
+    limits,
+    constraints=None,
+):
+    """Share the exact linear measurements between inspection and correction."""
+    names = ("grade", "crossfall", "grade_change")
+    if tyres is not None:
+        names += ("tyre_step",)
+    if (
+        set(limits) != set(names)
+        or (tyres is not None and len(tyres) != 2)
+        or any(
+            not np.isfinite(x) or x <= 0
+            for x in (
+                spacing,
+                step,
+                span,
+                *(tyres if tyres is not None else ()),
+                *limits.values(),
+            )
+        )
+    ):
+        raise ValueError("Invalid grid audit profile")
+    if heights.ndim != 2 or min(heights.shape) < 2:
+        raise ValueError("Invalid grid audit terrain")
+
+    def measure(name, points, coefficients):
+        corners, weights = _grid_triangles((points - origin) / spacing, heights.shape)
+        weights = weights * np.asarray(coefficients)[..., None]
+        levels = (heights.flat[corners] * weights).sum(axis=(-2, -1))
+        if not np.isfinite(levels).all():
+            raise ValueError("Missing road height")
+        if constraints is not None:
+            constraints.append(
+                (
+                    corners.reshape(levels.size, -1),
+                    weights.reshape(levels.size, -1),
+                    name,
+                )
+            )
+        return abs(levels)
+
+    samples = {name: [] for name in names}
+    for number, (line, width) in enumerate(roads, 1):
+        if not (line.length > 0 and width > 0 and np.isfinite(line.length + width)):
+            raise ValueError("Invalid road dimensions")
+
+        def at(distance):
+            return sh.get_coordinates(sh.line_interpolate_point(line, distance))
+
+        # Include a midpoint even on short pieces. Follow the mapped bends
+        # rather than extrapolating a tangent into a neighbouring bank.
+        run = min(span, line.length / 2)
+        stations = np.unique(
+            np.r_[np.arange(0, line.length, step), line.length / 2, line.length]
+        )
+        centre = at(stations)
+        before = np.maximum(0, stations - run)
+        after = np.minimum(line.length, stations + run)
+        axis = at(np.minimum(line.length, stations + step / 2)) - at(
+            np.maximum(0, stations - step / 2)
+        )
+        length = np.linalg.norm(axis, axis=1)
+        if (length == 0).any():
+            raise ValueError("Undefined road direction")
+        axis /= length[:, None]
+        right = axis[:, ::-1] * [-1, 1]
+        side = right * width * 0.4
+        prev, following = at(before), at(after)
+        ahead = np.divide(
+            1.0, after - stations, out=np.zeros_like(after), where=after > stations
+        )
+        behind = np.divide(
+            1.0, stations - before, out=np.zeros_like(before), where=stations > before
+        )
+        up = measure(
+            "grade",
+            np.stack((centre, following), axis=1),
+            np.column_stack((-ahead, ahead)),
+        )
+        down = measure(
+            "grade",
+            np.stack((prev, centre), axis=1),
+            np.column_stack((-behind, behind)),
+        )
+        coefficients = np.column_stack((behind, -behind - ahead, ahead))
+        coefficients[[0, -1]] = 0
+        change = measure(
+            "grade_change", np.stack((prev, centre, following), axis=1), coefficients
+        )
+        crossfall = measure(
+            "crossfall",
+            np.stack((centre + side, centre - side), axis=1),
+            np.array([1.0, -1.0]) / (0.8 * width),
+        )
+        measured = dict(
+            grade=np.maximum(up, down),
+            crossfall=crossfall,
+            grade_change=change,
+        )
+        if tyres is not None:
+            half_base, half_track = tyres
+            offsets = np.array(
+                [
+                    [a, b]
+                    for a in (-half_base, half_base)
+                    for b in (-half_track, half_track)
+                ]
+            )
+            wheels = (
+                axis[:, None, :] * offsets[None, :, 0, None]
+                + right[:, None, :] * offsets[None, :, 1, None]
+            )
+            poses = (
+                centre[:, None, :]
+                + side[:, None, :] * np.array([-1, 0, 1])[None, :, None]
+            )
+            contacts = poses[:, :, None, :] + wheels[:, None, :, :]
+            steps = measure(
+                "tyre_step",
+                np.stack(
+                    (contacts, np.broadcast_to(poses[:, :, None, :], contacts.shape)),
+                    axis=-2,
+                ),
+                [1.0, -1.0],
+            )
+            measured["tyre_step"] = steps.max(axis=(1, 2))
+        for name, values in measured.items():
+            # Endpoints have only a one-sided grade, so they cannot
+            # contribute a change-of-grade measurement.
+            samples[name].append(values[1:-1] if name == "grade_change" else values)
+            if audit is None:
+                continue
+            bad = np.flatnonzero(values > limits[name] + 1e-9)
+            if not len(bad):
+                continue
+            for group in np.split(bad, np.flatnonzero(np.diff(bad) > 1) + 1):
+                peak = group[np.argmax(values[group])]
+                point = centre[peak]
+                if name == "tyre_step":
+                    point = poses[peak, steps[peak].max(axis=1).argmax()]
+                audit.record(
+                    "review",
+                    ("path." if tyres is None else "road.") + name,
+                    point,
+                    "Inspect the supporting terrain triangles.",
+                    source=(
+                        f"Path {number}" if tyres is None else f"Ground road {number}"
+                    ),
+                    width_m=float(width),
+                    after=float(values[peak]),
+                    threshold=limits[name],
+                    stations=len(group),
+                    distance_m=float(stations[peak]),
+                    bearing_deg=float(
+                        np.degrees(np.arctan2(axis[peak, 0], -axis[peak, 1])) % 360
+                    ),
+                )
+    if not samples["grade"]:
+        raise ValueError("No ground routes to audit")
+    if audit is None:
+        return
+    for name, arrays in samples.items():
+        values = np.concatenate(arrays)
+        audit.metrics[name] = _road_summary(values, limits[name])
+
+
+def _section_weights(locked, ids, shape, sections, spacing, crossfall):
+    """Reduce lateral tilt using the same NW–SE triangles as Terrain.height."""
+    points = np.asarray(sections, dtype=float) / spacing
+    if (
+        not np.isfinite(crossfall)
+        or crossfall < 0
+        or points.ndim != 3
+        or points.shape[1:] != (2, 2)
+    ):
+        raise ValueError("Invalid road cross sections")
+    corners, weights = _grid_triangles(points, shape)
+    if not len(ids):
+        return None
+    limit = np.linalg.norm(points[:, 1] - points[:, 0], axis=1) * spacing * crossfall
+    weights[:, 0] *= -1
+    # Skip clipped sections where an endpoint needs unsupported terrain.
+    index = np.minimum(np.searchsorted(ids, corners), len(ids) - 1)
+    use = ((ids[index] == corners) | (weights == 0)).all(axis=(1, 2))
+    index = index[use].reshape(-1, 6)
+    weights = weights[use].reshape(-1, 6)
+    limit = limit[use]
+    mass = np.bincount(index.ravel(), weights=abs(weights).ravel(), minlength=len(ids))
+    free = (mass > 0) & ~locked
+    return index, weights, limit, mass, free
+
+
+def _relax_sections(values, constraints, iterations):
+    """Distribute each excess rise to free corners according to their influence."""
+    index, weights, limit, mass, free = constraints
+    for _ in range(iterations):
+        rise = (values[index] * weights).sum(axis=1)
+        excess = rise - np.clip(rise, -limit, limit)
+        active = abs(excess) > 0.001
+        if not active.any():
+            break
+        change = weights[active] * excess[active, None]
+        total = np.bincount(
+            index[active].ravel(), weights=change.ravel(), minlength=len(values)
+        )
+        values[free] -= 0.7 * total[free] / mass[free]
+
+
+def grade_vertices(
+    heights,
+    cells,
+    fixed,
+    spacing,
+    limit,
+    *,
+    curvature=None,
+    sections=None,
+    crossfall=None,
+):
     """Constrain the axial edges of selected road cells in a metric vertex grid.
 
     The cells mask is one smaller in each axis than the elevation grid. Keep
     protected heights and reject an infeasible proposal before writing back.
+    Optional curvature in inverse metres softens crests and dips on connected
+    triples before enforcing the hard edge bound. Optional N by 2 by 2 pairs
+    of XZ points in metres from the grid origin target a crossfall ratio.
     """
     if (
         heights.ndim != 2
@@ -291,15 +924,67 @@ def grade_vertices(heights, cells, fixed, spacing, limit):
     edges = edges.reshape(-1, 2)
     values = heights.flat[ids].astype(float)
     locked = fixed.flat[ids]
+    if (sections is None) != (crossfall is None):
+        raise ValueError("Supply both road sections and crossfall")
+    lateral = None
+    if sections is not None:
+        lateral = _section_weights(
+            locked, ids, heights.shape, sections, spacing, crossfall
+        )
+    if curvature is not None:
+        if not np.isfinite(curvature) or curvature < 0:
+            raise ValueError("Invalid road curvature")
+        # Only use complete runs of two supported edges. A neighbouring
+        # cutting, embankment or road across a gap must not pull on the fit.
+        runs = []
+        for start, stride in (
+            (horizontal, 1),
+            (vertical, cols),
+            (base, cols + 1),
+            (base + 1, cols - 1),
+        ):
+            middle = np.intersect1d(start, start + stride)
+            triples = np.column_stack((middle - stride, middle, middle + stride))
+            runs.append(np.searchsorted(ids, triples))
+        left, centre, right = np.vstack(runs).T
+        # Split the correction between the crest and its two shoulders.
+        # Moving only the middle would propagate steep verge heights inward.
+        stencil = np.concatenate((left, centre, right))
+        counts = np.bincount(stencil, minlength=len(ids))
+        free = (counts > 0) & ~locked
+        # The diagonal runs have twice the squared axial spacing.
+        bound = (
+            curvature * spacing**2 * np.repeat([1, 1, 2, 2], [len(run) for run in runs])
+        )
+    # On close parallel routes the axial limit can reintroduce tilt and
+    # the lateral fit can create crests. Alternate the two soft constraints
+    # with the hard edge projection, keeping the latter as the final pass.
     bounds = np.full(len(edges), spacing * limit)
-    project_edges(
-        values,
-        edges,
-        np.where(locked, values, -np.inf),
-        np.where(locked, values, np.inf),
-        bounds,
-        1200,
-    )
+    passes = 16 if curvature is not None and sections is not None else 1
+    iterations = 12 if passes > 1 else 48
+    for _ in range(passes):
+        if curvature is not None:
+            for _ in range(iterations):
+                delta = values[left] + values[right] - 2 * values[centre]
+                excess = delta - np.clip(delta, -bound, bound)
+                correction = np.bincount(
+                    stencil,
+                    weights=np.concatenate((-0.5 * excess, 2 * excess, -0.5 * excess)),
+                    minlength=len(ids),
+                )
+                if np.max(abs(correction[free]), initial=0) < 1e-4:
+                    break
+                values[free] += 0.25 * correction[free] / counts[free]
+        if lateral is not None:
+            _relax_sections(values, lateral, iterations)
+        project_edges(
+            values,
+            edges,
+            np.where(locked, values, -np.inf),
+            np.where(locked, values, np.inf),
+            bounds,
+            1200,
+        )
     if (
         not np.isfinite(values).all()
         or (abs(np.diff(values[edges], axis=1)[:, 0]) > bounds).any()

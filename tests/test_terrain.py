@@ -22,6 +22,201 @@ from orion_geography import grade_roads, mosaic
 
 class TerrainTests(unittest.TestCase):
 
+    def test_path_bank(self):
+        from orion_geography import grade_paths, audit_grid_roads
+        from orion_validation import GeometryAudit
+
+        paths = [(sh.LineString([(5, 12.5), (45, 12.5)]), 2)]
+        cm = np.tile(np.arange(11, dtype=np.int16) * 15, (6, 1))
+        fixed = np.ones_like(cm, dtype=bool)
+        fixed[3, 1:10] = False
+        profile = dict(
+            step=0.5,
+            span=5,
+            tyres=None,
+            limits=dict(grade=0.16, crossfall=0.05, grade_change=0.1),
+        )
+        clean = cm.copy()
+        with self.assertRaises(ValueError):
+            grade_paths(
+                cm,
+                fixed,
+                paths,
+                5,
+                (0, 0),
+                targets=dict(grade=0.2, crossfall=0.05, grade_change=0.1),
+                **profile
+            )
+        grade_paths(cm, fixed, paths, 5, (0, 0), **profile)
+        np.testing.assert_array_equal(cm, clean)
+        cm[3, 1:10] += np.array([100, 160, 120] * 3)
+        cm[4] += 250
+        original = cm.copy()
+        grade_paths(cm, fixed, paths, 5, (0, 0), **profile)
+        np.testing.assert_array_equal(cm[fixed], original[fixed])
+        audit = GeometryAudit()
+        audit_grid_roads(audit, cm * 0.01, paths, 5, (0, 0), **profile)
+        self.assertNotIn("tyre_step", audit.metrics)
+        self.assertFalse(audit.findings)
+
+    def test_grid_repair(self):
+        from orion_geography import repair_grid_roads
+
+        road = sh.LineString([(5, 10), (45, 10)])
+        cm = np.tile(np.arange(11, dtype=np.int16) * 10, (5, 1))
+        cells = np.zeros((4, 10), dtype=bool)
+        cells[1:3, 1:9] = True
+        fixed = np.ones_like(cm, dtype=bool)
+
+        def repair(budget):
+            return repair_grid_roads(
+                cm,
+                cells,
+                fixed,
+                [(road, 6)],
+                5,
+                (0, 0),
+                budget_cm=budget,
+                step=2,
+                span=5,
+                tyres=(1.25, 0.78),
+                limits=dict(
+                    grade=0.16, crossfall=0.06, grade_change=0.1, tyre_step=0.41
+                ),
+            )
+
+        cm[2, 5] += 32
+        original = cm.copy()
+        self.assertFalse(repair(20))
+        fixed[2, 5] = False
+        self.assertFalse(repair(1))
+        with self.assertRaises(ValueError):
+            repair(-1)
+        np.testing.assert_array_equal(original, cm)
+        # A lower crest would break the compliant edge to a fixed bank.
+        cm[1, 5] = cm[2, 5] + 80
+        blocked = cm.copy()
+        self.assertFalse(repair(20))
+        np.testing.assert_array_equal(blocked, cm)
+        cm[:] = original
+        self.assertTrue(repair(20))
+        self.assertLessEqual(abs(int(cm[2, 5]) - 50), 25)
+        self.assertLessEqual(abs(int(cm[2, 5]) - 82), 20)
+        np.testing.assert_array_equal(cm[fixed], original[fixed])
+        clean = cm.copy()
+        self.assertFalse(repair(20))
+        np.testing.assert_array_equal(cm, clean)
+
+    def test_grid_edges(self):
+        from orion_geography import audit_grid_edges
+        from orion_validation import GeometryAudit
+
+        audit = GeometryAudit()
+        h = np.array([[1.0, 1.0, 1.0, 7.0], [1.0, 2.0, 1.0, 7.0]])
+        cells = np.array([[True, True, False]])
+        audit_grid_edges(audit, h, cells, 5, (-20, 40), 0.16)
+        self.assertEqual(len(audit.findings), 2)
+        self.assertAlmostEqual(audit.metrics["edge_grade"]["max"], 0.2)
+        self.assertEqual(audit.findings[0]["x"], -20)
+        self.assertEqual(audit.findings[0]["z"], 40)
+
+    def test_grid_audit(self):
+        from orion_geography import audit_grid_roads
+        from orion_validation import GeometryAudit
+
+        road = sh.LineString([(-40, 110), (0, 110)])
+        heights = np.tile(np.arange(11) * 0.2, (5, 1))
+
+        def scan(h):
+            audit = GeometryAudit()
+            audit_grid_roads(
+                audit,
+                h,
+                [(road, 6)],
+                5,
+                (-45, 100),
+                step=2,
+                span=5,
+                tyres=(1.25, 0.78),
+                limits=dict(
+                    grade=0.16, crossfall=0.06, grade_change=0.10, tyre_step=0.41
+                ),
+            )
+            return audit
+
+        good = scan(heights)
+        self.assertFalse(good.findings)
+        self.assertAlmostEqual(good.metrics["grade"]["max"], 0.04)
+        self.assertEqual(good.metrics["grade_change"]["samples"], 19)
+        heights[2, 5] += 3
+        before = heights.copy()
+        bad = scan(heights)
+        np.testing.assert_array_equal(heights, before)
+        self.assertTrue(any(f["issue"] == "road.tyre_step" for f in bad.findings))
+        bumps = [f for f in bad.findings if f["issue"] == "road.grade_change"]
+        self.assertEqual(len(bumps), 1)
+        self.assertAlmostEqual(bumps[0]["x"], -20)
+        self.assertAlmostEqual(bumps[0]["z"], 110)
+        with self.assertRaises(ValueError):
+            scan(heights[:, :2])
+        self.assertFalse(scan(np.zeros_like(heights)).findings)
+
+    def test_coarse_road_support(self):
+        from orion_geography import fit_road_grid
+
+        heights = np.full((13, 21), 18.0)
+        fixed = np.zeros_like(heights, dtype=bool)
+        fixed[6, 15] = True
+        line = sh.LineString([(0, 28), (100, 28)])
+        profile = (line, 6, np.array([0, 100]), np.array([1, 6]))
+        touched = fit_road_grid(heights, fixed, [profile], 5)
+        # Both outer corners of the cells touched by the road need the
+        # same incline as the centre, even against high embankments.
+        np.testing.assert_allclose(
+            heights[4:8, 5:12], np.tile(1 + 0.25 * np.arange(5, 12), (4, 1))
+        )
+        self.assertTrue(touched[4, 6])
+        self.assertEqual(heights[6, 15], 18)
+        self.assertEqual(heights[0, 6], 18)
+        self.assertFalse(touched[0, 6])
+        with self.assertRaises(ValueError):
+            fit_road_grid(heights, fixed, [profile], 0)
+
+    def test_coarse_crest(self):
+        from orion_geography import grade_vertices
+
+        h = np.tile(np.arange(9) * 0.2, (3, 1))
+        fixed = np.zeros_like(h, dtype=bool)
+        fixed[:, [0, -1]] = True
+        mask = np.ones((2, 8), dtype=bool)
+        reference = h.copy()
+        grade_vertices(h, mask, fixed, 5, 0.16, curvature=0.004)
+        np.testing.assert_array_equal(h, reference)
+        h[:, 4] += 0.5
+        grade_vertices(h, mask, fixed, 5, 0.16, curvature=0.004)
+        self.assertLess(abs(np.diff(h, 2, axis=1)).max(), 0.12)
+        np.testing.assert_array_equal(h[:, [0, -1]], reference[:, [0, -1]])
+        with self.assertRaises(ValueError):
+            grade_vertices(h, mask, fixed, 5, 0.16, curvature=-1)
+
+    def test_grid_sections(self):
+        from orion_geography import grade_vertices
+
+        h = np.array([[1.0, 1.4, 1.8], [1.0, 1.4, 1.8], [1.0, 1.4, 1.8]])
+        fixed = np.zeros_like(h, dtype=bool)
+        fixed[:, 0] = True
+        mask = np.ones((2, 2), dtype=bool)
+        sections = np.array([[[1.0, z], [9.0, z]] for z in (0.0, 2.0, 5.0, 8.0, 10.0)])
+        grade_vertices(
+            h, mask, fixed, 5, 0.16, sections=sections, crossfall=0.025, curvature=0.002
+        )
+        self.assertLessEqual((h[:, 2] - h[:, 0]).max(), 0.32)
+        np.testing.assert_array_equal(h[:, 0], 1.0)
+        before = h.copy()
+        with self.assertRaises(ValueError):
+            grade_vertices(h, mask, fixed, 5, 0.16, sections=sections, crossfall=-0.1)
+        np.testing.assert_array_equal(h, before)
+
     def test_vertex_grade(self):
         from orion_geography import grade_vertices
 
