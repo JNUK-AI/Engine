@@ -110,6 +110,84 @@ class PedestrianSubways(unittest.TestCase):
                     places=3,
                 )
 
+    def test_move_only_limiting_mouth_and_preserve_survey(self):
+        from orion_subways import fit
+
+        # A shallow bank near the first portal limits the entire flat roof.
+        self.grid[31:33, 38:42] = 11.5
+        self.grid[29:31, 71:73] = 11.8
+        self.grid[45:47, 71:73] = 11.8
+        original = self.grid.copy()
+        info = {}
+        _, faces, grades, _ = fit(
+            self.line,
+            self.ends,
+            self.grid,
+            sh.box(0, 34, 80, 42),
+            self.profile,
+            diagnostics=info,
+        )
+        self.assertGreater(info["portal_setbacks"][0], 2.5)
+        self.assertEqual(info["portal_setbacks"][1], 2.5)
+        self.assertLessEqual(max(grades), self.profile.grade)
+        np.testing.assert_array_equal(self.grid, original)
+        for k, t in faces:
+            if k == "C":
+                self.assertLessEqual(t[0, 1] + self.profile.slab, 12.0001)
+        # A genuine steep approach on a flat roof still needs review.
+        _, _, grades, _ = fit(
+            self.line,
+            self.ends,
+            np.full_like(self.grid, 12),
+            sh.Polygon(),
+            self.profile,
+        )
+        self.assertGreater(max(grades), self.profile.grade)
+
+    def test_retract_from_paving_and_fit_short_stairs(self):
+        from orion_subways import fit, Access
+
+        self.ends[1][0] = Access(sh.LineString([(40, 46), (34, 46)]), 1.5, True)
+        paving = sh.box(36, 32, 44, 35)
+        info = {}
+        _, faces, _, steps = fit(
+            self.line, self.ends, self.grid, paving, self.profile, diagnostics=info
+        )
+        self.assertLess(info["portal_setbacks"][0], 2)
+        self.assertEqual(steps, [16, 16])
+        for kind, tri in faces:
+            if kind == "F":
+                self.assertFalse(sh.Polygon(tri[:, [0, 2]]).intersects(paving))
+
+    def test_upper_walk_continues_around_opening(self):
+        from orion_subways import fit
+
+        path = sh.LineString([(32, 31.8), (48, 31.8)])
+        info = {}
+        _, faces, _, _ = fit(
+            self.line,
+            self.ends,
+            self.grid,
+            sh.Polygon(),
+            self.profile,
+            [(path, 1.2)],
+            diagnostics=info,
+        )
+        self.assertEqual(info["surface_connections"], 1)
+        paint = sh.union_all([sh.Polygon(t[:, [0, 2]]) for k, t in faces if k == "P"])
+        self.assertTrue(paint.covers(sh.Point(40, 33)))
+
+    def test_never_bypass_a_surface_junction(self):
+        from orion_subways import fit
+
+        junction = (40, 31.8)
+        paths = [
+            (sh.LineString([(32, 31.8), junction, (48, 31.8)]), 1.2),
+            (sh.LineString([junction, (40, 38)]), 1.2),
+        ]
+        with self.assertRaisesRegex(ValueError, "Surface junction"):
+            fit(self.line, self.ends, self.grid, sh.Polygon(), self.profile, paths)
+
     def test_refuse_obstructed_or_missing_portal(self):
         from orion_subways import fit
 

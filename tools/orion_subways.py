@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import math
 import numpy as np
 import shapely as sh
+from shapely.ops import substring
 from orion_geography import corners
 
 
@@ -69,7 +70,7 @@ def rectangle(a, b, normal):
     return sh.Polygon([a - normal, a + normal, b + normal, b - normal])
 
 
-def approach(point, inward, access, blocked, grid, floor, profile):
+def approach(point, inward, access, blocked, grid, floor, profile, paths):
     """Fit a straight leg within one path width of the mapped alignment."""
     coords = list(access.line.coords)
     delta = np.subtract(coords[1], point)
@@ -81,6 +82,16 @@ def approach(point, inward, access, blocked, grid, floor, profile):
     if normal @ inward > 0:
         normal = -normal
     half = normal * access.width / 2
+    # A lateral shift can take the ramp through its own connecting path.
+    # End the cut before a transverse branch at the mapped surface node.
+    branches = []
+    for route, _ in paths:
+        if route.distance(sh.Point(coords[1])) > 0.001:
+            continue
+        for a, b in zip(route.coords, list(route.coords)[1:]):
+            delta = np.subtract(b, a)
+            if coords[1] in (a, b) and abs(delta @ along) < 0.5 * np.linalg.norm(delta):
+                branches.append(sh.LineString([a, b]))
     # A path alongside the road may share its estimated verge. Move outwards
     # only enough to keep the entire running width clear of the upper street.
     for run in np.arange(length, 4, -0.5):
@@ -88,6 +99,12 @@ def approach(point, inward, access, blocked, grid, floor, profile):
             origin = point + offset * normal
             start = origin + along * 2
             end = origin + along * run
+            if (
+                offset
+                and not access.stairs
+                and any(r.distance(sh.Point(end)) < access.width / 2 for r in branches)
+            ):
+                continue
             surface = rectangle(start, end, half)
             if blocked.intersects(surface):
                 continue
@@ -100,13 +117,147 @@ def approach(point, inward, access, blocked, grid, floor, profile):
             count = (
                 math.ceil(abs(height - floor) / profile.rise) if access.stairs else 1
             )
-            if access.stairs and (count < 1 or count * profile.going > run - 2):
-                continue
+            if access.stairs:
+                available = run - count * profile.going
+                if count < 1 or available < 1.25:
+                    continue
+                start = origin + along * min(2.0, available)
             return start, end, half, height, count
     raise ValueError("No clear route from landing to surface")
 
 
-def fit(line, ends, grid, blocked, profile, paths=()):
+def choose_layout(a, b, axis, half, ends, grid, blocked, profile, paths):
+    """Search the two ends independently. The lowest roof vertex governs both."""
+    middle = (a + b) / 2
+    limit = min(4.5, np.linalg.norm(b - a) / 2 - 2)
+    portals = []
+    for point, inward in ((a, axis), (b, -axis)):
+        choices = []
+        for depth in np.arange(1.25, limit + 0.001, 0.125):
+            mouth = point + depth * inward
+            if blocked.intersects(rectangle(point - inward, mouth, half)):
+                break
+            ceiling = underside(rectangle(mouth, middle, half), grid, profile.slab)
+            choices.append((depth, mouth, ceiling))
+        if not choices:
+            raise ValueError("Portal obstructed by surface geometry")
+        portals.append(choices)
+    # Retain the nominal layout wherever it works. Cache attempts because
+    # moving the higher mouth alone cannot change the available headroom.
+    candidates = sorted(
+        ((left, right) for left in portals[0] for right in portals[1]),
+        key=lambda pair: sum(abs(option[0] - 2.5) for option in pair),
+    )
+    attempts = {}
+    best = None
+    for pair in candidates:
+        ceiling = min(opt[2] for opt in pair)
+        floor = ceiling - profile.clearance
+        if floor not in attempts:
+            try:
+                attempts[floor] = [
+                    [
+                        approach(p, d, arm, blocked, grid, floor, profile, paths)
+                        for arm in arms
+                    ]
+                    for p, d, arms in zip((a, b), (axis, -axis), ends)
+                ]
+            except ValueError:
+                attempts[floor] = None
+        fitted = attempts[floor]
+        if not fitted or (best is not None and best[1] == ceiling):
+            continue
+        layout = []
+        corridors = []
+        peak = 0
+        for point, inward, arms, legs, (_, mouth, _) in zip(
+            (a, b), (axis, -axis), ends, fitted, pair
+        ):
+            gate = sh.LineString([mouth - half, mouth + half])
+            landing = rectangle(point - inward, mouth, half)
+            if any(np.linalg.norm(leg[0] - point) < 1.99 for leg in legs):
+                # A short stair flight can use the unused corner of a
+                # rectangular landing. Keep a clear centre and all gates.
+                landing = gate.union(sh.Point(point).buffer(0.8)).convex_hull
+            gaps = [gate]
+            for arm, (start, end, width, height, count) in zip(arms, legs):
+                entry = sh.LineString([start - width, start + width])
+                landing = landing.union(entry).convex_hull
+                gaps.append(entry)
+                corridors.append(rectangle(start, end, width))
+                if not arm.stairs:
+                    peak = max(peak, abs(height - floor) / np.linalg.norm(end - start))
+            layout.append((landing, gaps, legs))
+        roof = rectangle(pair[0][1], pair[1][1], half)
+        surfaces = [roof, *corridors, *(item[0] for item in layout)]
+        if any(blocked.intersects(p) for p in surfaces[1:]):
+            continue
+        if any(
+            p.intersection(q).area > 0.001
+            for i, p in enumerate(surfaces)
+            for q in surfaces[:i]
+        ):
+            continue
+        # Keep the closest feasible layout if no candidate meets the grade.
+        if best is None or peak <= profile.grade:
+            best = peak, ceiling, [opt[1] for opt in pair], layout
+        if peak <= profile.grade:
+            break
+    if best is None:
+        raise ValueError(
+            "No unobstructed layout with sufficient stair run and headroom"
+        )
+    return best[1:]
+
+
+def rim_paths(landing, gate, paths, cut, blocked, anchors):
+    """Connect the exposed ends of an upper path around the covered lip."""
+    for route, width in paths:
+        if not route.crosses(landing):
+            continue
+        radius = width / 2
+        # Follow the outside of the retaining wall, keeping the centreline
+        # clear of the rail. Only the arc passing above the lintel is valid.
+        ring = landing.buffer(radius + 0.05).exterior
+        points = sh.get_parts(route.intersection(ring))
+        if len(points) != 2 or not all(isinstance(p, sh.Point) for p in points):
+            raise ValueError("Ambiguous surface path at portal")
+        # A tight turn back to the nearest cut edge can descend straight
+        # down the bank. Join tangentially from either side, stopping at
+        # the first shared node so no mapped junction is bypassed.
+        low, high = sorted(route.project(p) for p in points)
+        stations = [route.project(sh.Point(p)) for p in route.coords if p in anchors]
+        if any(low < s < high for s in stations):
+            raise ValueError("Surface junction inside pedestrian opening")
+        lo = max([0, low - 3 * width] + [s for s in stations if s <= low])
+        hi = min([route.length, high + 3 * width] + [s for s in stations if s >= high])
+
+        # Approach paths may run beside the uppermost steps. Keep both
+        # tangents outside all the excavated arms as well as the landing.
+        def tie(station, limit):
+            for s in np.linspace(station, limit, 13):
+                point = route.interpolate(s)
+                if point.distance(cut) >= radius and point.distance(blocked) >= radius:
+                    return float(s)
+            return limit
+
+        lo, hi = tie(lo, low), tie(hi, high)
+        points = [route.interpolate(s) for s in (lo, hi)]
+        ring = sh.union_all([ring, *points]).convex_hull.exterior
+        start, end = sorted(ring.project(p) for p in points)
+        top = ring.project(gate.centroid)
+        if start < top < end:
+            arc = substring(ring, start, end)
+        else:
+            arc = sh.union_all(
+                [substring(ring, 0, start), substring(ring, end, ring.length)]
+            )
+        if arc.distance(cut) < 0.36 or arc.distance(blocked) < 0.36:
+            raise ValueError("No clear surface path around portal")
+        yield route, width, lo, hi, arc.buffer(radius)
+
+
+def fit(line, ends, grid, blocked, profile, paths=(), *, diagnostics=None):
     """Return a cut mask and local faces. Never change the upper road heights."""
     if (
         len(line.coords) != 2
@@ -129,10 +280,16 @@ def fit(line, ends, grid, blocked, profile, paths=()):
     a, b = np.asarray(line.coords)
     axis = (b - a) / line.length
     half = axis[::-1] * [-1, 1] * profile.width / 2
-    # Reserve the roadway slab and a flat ceiling between the two portals.
-    mouths = [a + axis * 2.5, b - axis * 2.5]
+    for p, arms in zip((a, b), ends):
+        if any(
+            not np.allclose(arm.line.coords[0], p, atol=0.001, rtol=0) for arm in arms
+        ):
+            raise ValueError("Detached access")
+    paths = [(r, w) for r, w in paths if r.distance(line) < 80]
+    ceiling, mouths, layout = choose_layout(
+        a, b, axis, half, ends, grid, blocked, profile, paths
+    )
     roof = rectangle(*mouths, half)
-    ceiling = underside(roof, grid, profile.slab)
     floor = ceiling - profile.clearance
     faces = []
     openings = []
@@ -197,16 +354,8 @@ def fit(line, ends, grid, blocked, profile, paths=()):
             (floor, floor),
             (ceiling, ceiling),
         )
-    for point, inward, mouth, arms in zip((a, b), (axis, -axis), mouths, ends):
-        landing = rectangle(point - inward, mouth, half)
-        legs = []
-        gaps = [sh.LineString([mouth - half, mouth + half])]
-        for arm in arms:
-            if not np.allclose(arm.line.coords[0], point, atol=0.001, rtol=0):
-                raise ValueError("Detached access")
-            start, end, width, height, count = approach(
-                point, inward, arm, blocked, grid, floor, profile
-            )
+    for point, arms, (landing, gaps, legs) in zip((a, b), ends, layout):
+        for arm, (_, end, width, _, _) in zip(arms, legs):
             # Continue the fitted width across the unexcavated strip to
             # the mapped path. Clip its paint against each terrain triangle.
             mapped = np.array(arm.line.coords[1])
@@ -221,12 +370,6 @@ def fit(line, ends, grid, blocked, profile, paths=()):
                 links.append(
                     sh.LineString(list(arm.line.coords)[1:]).buffer(arm.width / 2)
                 )
-            entry = sh.LineString([start - width, start + width])
-            gaps.append(entry)
-            landing = landing.union(entry).convex_hull
-            legs.append((start, end, width, height, count, arm.stairs))
-        if blocked.intersects(landing) or landing.intersection(roof).area > 0.001:
-            raise ValueError("Portal obstructed by surface geometry")
         openings.append(landing)
         fill("F", landing, lambda p: floor)
         rim(landing, lambda p: floor, sh.union_all(gaps).buffer(0.001))
@@ -237,12 +380,9 @@ def fit(line, ends, grid, blocked, profile, paths=()):
             wall(
                 "L", p, q, (ceiling, ceiling), (elevation(grid, p), elevation(grid, q))
             )
-        for start, end, width, height, count, stairs in legs:
+        for arm, (start, end, width, height, count) in zip(arms, legs):
+            stairs = arm.stairs
             poly = rectangle(start, end, width)
-            if any(
-                poly.intersection(other).area > 0.001 for other in [roof, *openings]
-            ):
-                raise ValueError("Access corridors overlap")
             openings.append(poly)
             if stairs:
                 steps.append(count)
@@ -327,7 +467,22 @@ def fit(line, ends, grid, blocked, profile, paths=()):
     cut = sh.union_all(openings, grid_size=0.00001)
     # Replace stale rasterised fragments of the original approaches. Repaint
     # independent map ways only inside affected cells, including branches.
-    affected = sh.union_all([cut, *alignments], grid_size=0.00001)
+    anchors = {tuple(arm.line.coords[1]) for arms in ends for arm in arms}
+    anchors.update(p for r, _ in paths for p in (r.coords[0], r.coords[-1]))
+    continuations = []
+    for landing, gaps, _ in layout:
+        for route, width, lo, hi, strip in list(
+            rim_paths(landing, gaps[0], paths, cut, blocked, anchors)
+        ):
+            alignments.append(substring(route, lo, hi).buffer(width / 2))
+            continuations.append(strip)
+            paths.remove((route, width))
+            if lo > 0:
+                paths.append((substring(route, 0, lo), width))
+            if hi < route.length:
+                paths.append((substring(route, hi, route.length), width))
+    links.extend(continuations)
+    affected = sh.union_all([cut, *alignments, *continuations], grid_size=0.00001)
     nearby = affected.buffer(2)
     links.extend(r.buffer(w / 2) for r, w in paths if r.intersects(nearby))
     paint = (sh.union_all(links).intersection(nearby) - blocked).buffer(0)
@@ -346,4 +501,15 @@ def fit(line, ends, grid, blocked, profile, paths=()):
                         continue
                     fill("G", rem - paint, lambda p: elevation(grid, p))
                     fill("P", rem & paint, lambda p: elevation(grid, p))
+    if diagnostics is not None:
+        diagnostics.update(
+            adjusted=any(
+                abs(np.linalg.norm(m - p) - 2.5) > 0.001 for m, p in zip(mouths, (a, b))
+            ),
+            portal_setbacks=[
+                round(float(np.linalg.norm(m - p)), 3) for m, p in zip(mouths, (a, b))
+            ],
+            floor_level=round(float(floor), 4),
+            surface_connections=len(continuations),
+        )
     return sorted(cells), faces, grades, steps
