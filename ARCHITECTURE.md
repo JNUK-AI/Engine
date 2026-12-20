@@ -114,6 +114,8 @@ The revision tracks observed document changes within a session. It provides no e
 
 [orion_geography.py](tools/orion_geography.py) is an optional Python module outside the runtime dependency graph. Projects supply ordered north-up raster paths, projected EPSG code, west and north coordinates and extent in metres. The mosaic reads intersecting windows at one metre resolution. The project selects roads and supplies local X east, Z south lines, widths in metres and a boolean protection mask. It owns all source licences, classification rules, special structures and output encoding.
 
+`VisualTrack` retains an observed direction flash for 60 ticks across unlit intervals. At a give-way, project the junction onto the approaching vehicle’s measured heading. If it can reach the junction during the gap check and the signalled side leads towards the waiting approach, account for a turn conflict. A flash never cancels a straight-path conflict.
+
 `SignalMemory` receives independently observed faces and markings from one driver. After 120 unseen ticks each expires independently. Associate a face with the nearest stripe end within one stripe length, allowing 1 m longitudinal offset and 15 degrees of skew from perpendicular. The host supplies visible samples, the intended path and the meaning of the aspect. No survey keys are used to link observations.
 
 `LaneNetwork::stopDistance` intersects successive segments with the supplied finite stop line from its controlled side within 70 m. On ordered routes, `LaneNetwork::travelTime` sums remaining metres divided by each segment limit. The optional cruise fraction in `speed` only lowers the preferred speed. Host projects supply driver preferences and scheduling policy.

@@ -2096,3 +2096,31 @@ TEST(LaneFollowing, SignalEvidence)
     EXPECT_TRUE(std::isinf(driver.stop(road, { })));
     EXPECT_THROW(driver.paint({ 1, 1 }, { 1, 1 }), std::invalid_argument);
 }
+
+/// @brief Interpret an observed turn towards the waiting approach.
+/// @details Keep through and away travel clear, bridge the unlit interval and release after expiry.
+TEST(LaneFollowing, IndicatedConflict)
+{
+    LaneNetwork road({ { { 0, 20 }, 1, 9 }, { { 0, 2 }, 2, 9, 4 }, { { -3, 2 }, 3, 9 }, { { -40, 2 }, 3, 9 } });
+    VisualTrack track;
+    track.update(glm::vec3(-12, 0, -2), ObservedTurn::Right);
+    for (int i = 0; i < 20; ++i)
+        track.update(std::nullopt);
+    EXPECT_EQ(track.turn(), ObservedTurn::Right);
+    std::array<LaneTraffic, 1> traffic { LaneTraffic { { }, 6, { -10, -2 }, { 1, 0 }, track.turn() } };
+    EXPECT_EQ(road.giveWay({ 0, 14 }, 0, 50, traffic), 0);
+    traffic[0].turn = ObservedTurn::Left;
+    EXPECT_EQ(road.giveWay({ 0, 14 }, 0, 50, traffic), 50);
+    traffic[0].turn = ObservedTurn::Right;
+    traffic[0].origin = { 10, -2 };
+    EXPECT_EQ(road.giveWay({ 0, 14 }, 0, 50, traffic), 50);
+    traffic[0].origin = { -10, -2 };
+    for (int i = 0; i < 41; ++i)
+        track.update(glm::vec3(-10, 0, -2));
+    traffic[0].turn = track.turn();
+    EXPECT_EQ(traffic[0].turn, ObservedTurn::None);
+    EXPECT_EQ(road.giveWay({ 0, 14 }, 0, 50, traffic), 50);
+    traffic[0].origin = { -10, 2 };
+    traffic[0].turn = ObservedTurn::Left;
+    EXPECT_EQ(road.giveWay({ 0, 14 }, 0, 50, traffic), 0);
+}

@@ -39,6 +39,12 @@ struct DriverVision {
     static bool blocked(glm::vec3 eye, glm::vec3 target, const WalkerBarrier& wall);
 };
 
+/// @brief Direction suggested by an observed indicator.
+/// @details Relative to the observed vehicle's heading, independent of traffic handedness.
+enum class ObservedTurn { None,
+    Left,
+    Right };
+
 /// @brief Short-lived estimate of one observed road user.
 /// @details Own one track per observer and target. Missing samples never read target state.
 class VisualTrack {
@@ -49,8 +55,14 @@ public:
     /// @details Reject nonfinite positions. Estimate horizontal velocity across actual
     /// observation intervals and project from the last sighting until expiry.
     /// @param sighting Observed world position in metres or null when unseen.
+    /// @param flash Visible illuminated direction lamp, if any.
     /// @return Observed or predicted centre, empty before first sight or after expiry.
-    std::optional<glm::vec3> update(std::optional<glm::vec3> sighting);
+    std::optional<glm::vec3> update(std::optional<glm::vec3> sighting, ObservedTurn flash = ObservedTurn::None);
+
+    /// @brief Recall a recent visible direction indication.
+    /// @details A dark lamp does not immediately cancel a blinking signal.
+    /// @return Last observed side for up to one second.
+    ObservedTurn turn() const { return m_turn; }
 
     /// @brief Read estimated travel in the horizontal plane.
     /// @details A single observation or expired track gives zero.
@@ -58,6 +70,8 @@ public:
     glm::vec2 velocity() const { return m_velocity; }
 
 private:
+    ObservedTurn m_turn = ObservedTurn::None; ///< Most recent visible indication.
+    unsigned m_flashAge = 0; ///< Fixed ticks since the last observed flash.
     std::optional<glm::vec3> m_seen; ///< Last actual world position.
     glm::vec2 m_velocity { }; ///< Measured horizontal velocity.
     unsigned m_age = 0; ///< Elapsed unseen ticks.
@@ -121,6 +135,7 @@ struct LaneTraffic {
     float speed; ///< Forward speed in metres per second.
     glm::vec2 origin { }; ///< Free vehicle position in metres.
     glm::vec2 direction { }; ///< Unit heading for free travel, zero for lane followers.
+    ObservedTurn turn = ObservedTurn::None; ///< Recent visual evidence of a possible turn.
 };
 
 /// @brief Immutable lane geometry shared by independent drivers.

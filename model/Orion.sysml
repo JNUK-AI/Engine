@@ -1271,13 +1271,14 @@ package OrionDesign {
                height-bounded barriers. Predict a lost sighting from measured motion for at most
                two seconds, correct on a fresh sighting and discard expired tracks.
                Validate links and speeds before use. At designated yields, forecast crossing and merging
-               traffic and hold upstream until the exit and time gap are clear. Limit travel to available
+               traffic including a possible turn towards the waiting approach from a flash
+               observed within the last second. Preserve the straight prediction and hold upstream until the exit and time gap are clear. Limit travel to available
                clearance and brake for obstacles, curves and terminal nodes. */
     }
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
         subject sut : Orion;
-        doc /* Check directed traversal, route choice, remaining time, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, clear adjacent paths,
+        doc /* Check directed traversal, route choice, remaining time, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, observed turns and expiry, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }

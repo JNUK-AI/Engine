@@ -52,12 +52,18 @@ bool DriverVision::blocked(glm::vec3 eye, glm::vec3 target, const WalkerBarrier&
     return touches(a, wall.a, edge) || touches(b, wall.a, edge) || touches(wall.a, a, ray) || touches(wall.b, a, ray);
 }
 
-std::optional<glm::vec3> VisualTrack::update(std::optional<glm::vec3> sighting)
+std::optional<glm::vec3> VisualTrack::update(std::optional<glm::vec3> sighting, ObservedTurn flash)
 {
+    if (m_turn != ObservedTurn::None && ++m_flashAge > 60)
+        m_turn = ObservedTurn::None;
     if (sighting) {
         glm::vec3 p = *sighting;
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
             throw std::invalid_argument("Invalid visual observation");
+        if (flash != ObservedTurn::None) {
+            m_turn = flash;
+            m_flashAge = 0;
+        }
         if (m_seen) {
             glm::vec3 delta = p - *m_seen;
             m_velocity = glm::vec2(delta.x, delta.z) / float((m_age + 1) * Step::seconds);
@@ -452,6 +458,24 @@ float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::spa
                 float reach = std::min(500.f, horizon * other.speed);
                 if (glm::distance(start, joint) > reach + m_lengths[node] + 7)
                     continue;
+                // A crossing vehicle may turn into the road we are leaving.
+                // Project the mouth onto its measured course, then test whether
+                // the indicated side leads back along our approach. Keep the
+                // straight forecast too, since a flash is not a commitment.
+                if (free && other.turn != ObservedTurn::None && other.speed > 0) {
+                    glm::vec2 side(-other.direction.y, other.direction.x);
+                    if (other.turn == ObservedTurn::Left)
+                        side = -side;
+                    glm::vec2 relative = joint - start;
+                    float forward = glm::dot(relative, other.direction);
+                    float across = glm::dot(relative, side);
+                    if (forward >= 0 && forward <= reach && across > 0 && across <= m_lengths[node] + 7
+                        && glm::dot(point(at) - joint, side) > 0) {
+                        if (conflict)
+                            *conflict = start;
+                        return hold;
+                    }
+                }
                 // Traffic approaching the same hold from behind is queued,
                 // not competing for the crossing.
                 if (!free) {
