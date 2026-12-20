@@ -1642,6 +1642,48 @@ class GeometryProfiles(unittest.TestCase):
         )
         np.testing.assert_equal(grid[12:], original[12:])
 
+    def test_road_side_of_building_contact(self):
+        from orion_roads import RoadProfile, resolve_section, validate_sections
+        from orion_validation import wall_contacts
+        from orion_bridges import Deck
+
+        z, x = np.indices((21, 40))
+        mask = abs(z - 10) <= 3
+        buildings = z >= 13
+        survey = np.zeros_like(x, float)
+        bank = survey.copy()
+        bank[11:14, 15:20] = 0.4
+        section = resolve_section(
+            RoadProfile(3, 2, 0.025, 0.12, 0.06, 0.02), {}, "bank"
+        )
+        deck = Deck(np.array([[10, 13], [25, 13]]), np.zeros(2), 4, "span")
+        clear = np.zeros_like(mask)
+        for fixed, decks, expected in (
+            (clear, [], "repaired"),
+            (buildings, [], "review"),
+            (clear, [deck], "review"),
+        ):
+            with self.subTest(expected=expected, bridge=bool(decks)):
+                grid = bank.copy()
+                audit = GeometryAudit()
+                validate_sections(
+                    audit,
+                    grid,
+                    [(sh.LineString([(2.5, 10.5), (38.5, 10.5)]), 6)],
+                    [section],
+                    mask,
+                    original=survey,
+                    blocked=buildings | fixed,
+                    wall_only=wall_contacts(mask, buildings, fixed, decks),
+                )
+                self.assertEqual(
+                    [(f["issue"], f["status"]) for f in audit.findings],
+                    [("road.crossfall", expected)],
+                )
+                self.assertLessEqual(abs(grid - bank).max(), 0.20 + 1e-8)
+                start = 13 if expected == "repaired" else 12
+                np.testing.assert_equal(grid[start:], bank[start:])
+
     def test_shared_grade_budget(self):
         from orion_roads import (
             RoadProfile,

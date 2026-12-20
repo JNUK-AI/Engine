@@ -20,6 +20,20 @@ from orion_bridges import (
 from orion_geography import corners, grade_roads, road_slopes, reconcile_walls
 
 
+def wall_contacts(roads, buildings, fixed, decks):
+    """Identify road/building overlaps clear of water and bridge reservations."""
+    contacts = roads & buildings & ~fixed
+    if decks and contacts.any():
+        spans = [sh.LineString(d.points) for d in decks]
+        z, x = np.nonzero(contacts)
+        points = sh.points(x + 0.5, z + 0.5)
+        _, near = sh.STRtree(points).query(
+            spans, predicate="dwithin", distance=[d.width / 2 + 2 for d in decks]
+        )
+        contacts[z[near], x[near]] = False
+    return contacts
+
+
 def connected_crown(x, z, ground, surface, blocked):
     """Check a canopy edge without mixing returns from opposite sides of a cliff."""
     if not (5 <= x < ground.shape[1] - 5 and 5 <= z < len(ground) - 5):
@@ -502,6 +516,9 @@ class GeometryAudit:
                 decks,
             )
         if sections is not None:
+            wall_only = None
+            if building_mask is not None and walls:
+                wall_only = wall_contacts(road_mask, building_mask, fixed, decks)
             validate_sections(
                 self,
                 ground,
@@ -511,6 +528,7 @@ class GeometryAudit:
                 original=original,
                 blocked=blocked,
                 limit=limit,
+                wall_only=wall_only,
             )
         if decks:
             fit_road_ends(self, joins, ground, protected, road_mask, limit)

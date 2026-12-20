@@ -493,7 +493,7 @@ def edge_allowance(ground, region, original, limit, caps):
     return x, z, bounds
 
 
-def residual_targets(stretches, measured, original, free, focus):
+def residual_targets(stretches, measured, original, free, focus, *, previous=None):
     """Select attainable bends and banks without targeting the longitudinal grade."""
     goals = []
     for s, values in zip(stretches, measured):
@@ -523,7 +523,9 @@ def residual_targets(stretches, measured, original, free, focus):
                 for p, w in s.weights(metric, k, free.shape).items()
                 if free[p] and abs(w) > 1e-8
             }
-            if not weights:
+            if not weights or (
+                previous is not None and all(previous[p] for p in weights)
+            ):
                 continue
             margin = 0.01 * sum(abs(w) for w in weights.values())
             if abs(value) - bound > sum(abs(w) * 0.20 for w in weights.values()):
@@ -587,9 +589,13 @@ def retry_profiles(
     caps,
     baseline,
     focus,
+    *,
+    previous=None,
 ):
     """Alternate profile and edge projections, then let the rounded checks decide."""
-    goals = residual_targets(stretches, measured, original, free, focus)
+    goals = residual_targets(
+        stretches, measured, original, free, focus, previous=previous
+    )
     if not goals:
         return {}
     cells = {p for _, _, _, response, _ in goals for p in response}
@@ -647,7 +653,16 @@ def retry_profiles(
 
 
 def validate_sections(
-    audit, ground, ways, sections, mask, *, original=None, blocked=None, limit=0.30
+    audit,
+    ground,
+    ways,
+    sections,
+    mask,
+    *,
+    original=None,
+    blocked=None,
+    limit=0.30,
+    wall_only=None,
 ):
     """Check final rounded terrain and retain only non-regressing local fits."""
     stretches = list(sample_stretches(ways, sections, mask))
@@ -655,14 +670,21 @@ def validate_sections(
     measured = initial
     if original is not None and blocked is not None:
         free = mask & ~blocked
-        # The wall and bridge fits own all nine samples beneath a road
-        # cell shared with a protected footprint, including its free side.
-        shared = np.argwhere(mask & blocked)
-        for z, x in shared:
-            free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
         # Anchors at street endpoints are shared with approaches and junctions.
         for s in stretches:
             for x, z in np.floor([s.points[0, 0], s.points[-1, 2]]).astype(int):
+                free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
+        # Keep the first fits clear of every protected cell. For the final
+        # crossfall pass allow road samples beside buildings, never inside
+        # them. A hard exclusion takes precedence even at a shared corner.
+        shared = np.argwhere(mask & blocked)
+        for z, x in shared:
+            if wall_only is None or not wall_only[z, x]:
+                free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
+        shoulders = free
+        if wall_only is not None:
+            free = free.copy()
+            for z, x in np.argwhere(wall_only):
                 free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
         proposals = {}
         for s, values in zip(stretches, initial):
@@ -681,19 +703,23 @@ def validate_sections(
         baseline = measured
         # Fit jointly first, then separate bends from competing shoulder targets.
         # All passes share the same sample, edge and grade budgets.
-        for focus in ((), (1,), (2, 3)):
+        passes = [((), free), ((1,), free), ((2, 3), free)]
+        if shoulders is not free:
+            passes.append(((2, 3), shoulders))
+        for focus, available in passes:
             retry = retry_profiles(
                 stretches,
                 measured,
                 ground,
                 original,
-                free,
+                available,
                 prior,
                 mask,
                 limit,
                 caps,
                 baseline,
                 focus,
+                previous=free if available is not free else None,
             )
             if not retry:
                 continue
@@ -925,7 +951,7 @@ def apply_corrections(
     proposals,
     caps=None,
     *,
-    grade_baseline=None
+    grade_baseline=None,
 ):
     """Roll back edits that introduce or worsen a violation on any overlapping way."""
     if caps is None:
