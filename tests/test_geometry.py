@@ -1546,6 +1546,32 @@ class RoadsideLayout(unittest.TestCase):
 
 
 class GeometrySections(unittest.TestCase):
+    def test_path_finishes(self):
+        from orion_roads import path_finishes
+
+        narrow = sh.box(0, 0, 10, 1.2)
+        mapped = sh.box(4, -1, 6, 3)
+        road = sh.box(7, -1, 8, 3)
+        landing = sh.box(15, 0, 17, 2)
+        available = (narrow | mapped | landing) - road
+        routes = [(narrow, True, False), (mapped, False, True)]
+        for order in (routes, routes[::-1]):
+            plain, dark = path_finishes(available, order)
+            self.assertTrue(dark.equals(narrow - road - mapped))
+            self.assertTrue(plain.equals(mapped | landing))
+            self.assertEqual(plain.intersection(dark).area, 0)
+        # A touching path leaves a zero-width edge beside an area.
+        cross = sh.box(0, 0, 2, 2)
+        neighbour = sh.box(4, 0, 6, 2)
+        other, dark = path_finishes(
+            cross | neighbour, [(sh.box(-1, -1, 4, 3), True, True)]
+        )
+        self.assertTrue(dark.equals(cross))
+        self.assertTrue(other.equals(neighbour))
+        self.assertTrue(path_finishes(available, [])[0].equals(available))
+        with self.assertRaises(ValueError):
+            path_finishes(available, routes, precision=0)
+
     def test_roundabout(self):
         from orion_roads import roundabout_limits, footway_surface, road_surface
 

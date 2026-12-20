@@ -163,6 +163,41 @@ def split_edges(roads):
     return result
 
 
+def path_finishes(available, routes, *, precision=0.001):
+    """Partition clipped paths by material, independently of carriageway width.
+
+    Each route supplies a footprint, an asphalt preference and whether it was
+    surveyed. Explicit non-asphalt wins a tie. Keep unmatched landings intact.
+    """
+    if not 0 < precision < np.inf:
+        raise ValueError("Invalid path precision")
+    dark, protected = [], []
+    for shape, asphalt, explicit in routes:
+        if asphalt:
+            dark.append(shape)
+        elif explicit:
+            protected.append(shape)
+    if not dark:
+        return available, sh.Polygon()
+
+    def merge(parts):
+        return sh.union_all(parts, grid_size=precision)
+
+    # A path touching a clip boundary can leave isolated points or lines.
+    # Keep only area before the next fixed-precision overlay.
+    def areas(shape):
+        parts = sh.get_parts(shape)
+        return merge(parts[sh.get_type_id(parts) == 3])
+
+    mask = areas(merge(dark) - merge(protected))
+    available = areas(available)
+    asphalt = areas(sh.intersection(available, mask, grid_size=precision))
+    other = sh.difference(available, mask, grid_size=precision)
+    if abs(available.area - other.area - asphalt.area) > precision * available.length:
+        raise ValueError("Path finishes do not cover the supplied footprint")
+    return other, asphalt
+
+
 def frontage_walks(roads, districts, buildings, paths, width, reach, coverage):
     """Yield paired verges on project-selected streets with developed frontage.
 
