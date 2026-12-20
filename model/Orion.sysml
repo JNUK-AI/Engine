@@ -513,6 +513,14 @@ package OrionDesign {
                with blocked routes. */
     }
 
+    requirement <R49> crossingInference {
+        subject system : Orion;
+        doc /* Identify stand-alone pedestrian signals using explicit evidence or opposing approaches with aligned walking access on both sides. Suppress inference near conflicting controls and report unexplained signals. */
+    }
+    requirement <R50> crossingLayout {
+        subject system : Orion;
+        doc /* Fit two transverse rows and two flush landings across a clear carriageway. Reject obstructed or incomplete crossings and report missing controls at the site. */
+    }
     requirement <R46> parcelNetwork {
         subject system : Orion;
         doc /* Clip original parcel rings to the supplied extent, node shared edges once and retain holes without adding crop edges. */
@@ -711,6 +719,8 @@ package OrionDesign {
     assert satisfy vehicleImpact by player;
     assert satisfy deckSupport by player;
     assert satisfy geometryValidation by player;
+    assert satisfy crossingInference by player;
+    assert satisfy crossingLayout by player;
     assert satisfy parcelNetwork by player;
     assert satisfy boundaryEvidence by player;
     assert satisfy boundaryClearance by player;
@@ -748,6 +758,16 @@ package OrionDesign {
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
+    }
+    verification def CrossingInference {
+        subject sut : Orion;
+        doc /* Check split roads, missing links, contrary evidence and competing controls. */
+        objective { verify crossingInference; }
+    }
+    verification def CrossingLayout {
+        subject sut : Orion;
+        doc /* Check rotation, width, clearance, failed placements and recovery. */
+        objective { verify crossingLayout; }
     }
     verification def ParcelNetwork {
         subject sut : Orion;

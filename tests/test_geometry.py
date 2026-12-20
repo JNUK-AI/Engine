@@ -22,6 +22,110 @@ from orion_validation import GeometryAudit
 from orion_buildings import Building, RouteClearance
 
 
+class CrossingInference(unittest.TestCase):
+    def test_network(self):
+        from orion_crossings import generate
+
+        path = sh.LineString([(20, 5), (20, 35)])
+        roads = [(sh.LineString([(0, 20), (16, 20), (24, 20), (40, 20)]), 6, False)]
+
+        def plans(paths, conflicts, audit):
+            return list(
+                generate(
+                    roads,
+                    {(16, 20): 1, (24, 20): -1},
+                    {},
+                    paths,
+                    sh.box(0, 17, 40, 23),
+                    [],
+                    conflicts,
+                    sh.box(0, 0, 40, 40),
+                    audit,
+                    width=3,
+                    depth=2,
+                    pitch=0.5,
+                    stud=0.1,
+                )
+            )
+
+        audit = GeometryAudit()
+        self.assertFalse(plans([], [], audit))
+        self.assertEqual(audit.findings[0]["issue"], "crossing.unresolved")
+        self.assertFalse(plans([path], [sh.Point(19, 20)], audit))
+        ((plan, index, ends),) = plans([path], [], audit)
+        self.assertFalse(plan.site.explicit)
+        self.assertEqual(plan.site.point, (20, 20))
+        self.assertEqual(index, 0)
+        self.assertEqual(ends, ((16, 20), (24, 20)))
+
+    def test_opposed(self):
+        from orion_crossings import paired
+        from orion_roadside import approaches
+
+        a, b = (15, 10), (23, 10)
+        line = sh.LineString([(0, 10), a, (19, 10), b, (40, 10)])
+        network = approaches([line])
+
+        def centres(controls):
+            return [p for p, _, _ in paired([line], network, controls)]
+
+        self.assertEqual(centres({a: 1, b: -1}), [(19, 10)])
+        self.assertEqual(centres({a: -1, b: 1}), [])
+        self.assertEqual(centres({a: 1, b: 1}), [])
+        network = approaches([line, sh.LineString([(19, 10), (19, 16)])])
+        self.assertEqual(centres({a: 1, b: -1}), [])
+
+    def test_purpose(self):
+        from orion_crossings import resolve
+        from orion_roadside import approaches
+
+        p = (20, 10)
+        lines = [sh.LineString([(0, 10), p]), sh.LineString([p, (40, 10)])]
+        arms = approaches(lines)[p]
+        paths = [sh.LineString([(20, 1), (20, 7)]), sh.LineString([(20, 13), (20, 18)])]
+        audit = GeometryAudit()
+
+        def site(paths, explicit=False, competing=False):
+            return resolve(p, arms, 6, explicit, paths, competing, audit)
+
+        self.assertIsNone(site([]))
+        self.assertEqual(audit.findings[-1]["status"], "review")
+        self.assertIsNone(site(paths[:1]))
+        self.assertIsNone(site(paths[:1] * 2))
+        self.assertIsNone(site([sh.LineString([(0, 7), (40, 7)]), paths[1]]))
+        self.assertIsNone(site(paths, competing=True))
+        self.assertIsNotNone(site([], explicit=True))
+        self.assertIsNotNone(site(paths))
+        self.assertIsNone(resolve(p, arms + [arms[0]], 6, False, paths, False, audit))
+
+
+class CrossingLayout(unittest.TestCase):
+    def test_fit(self):
+        from orion_crossings import resolve, layout, validate
+        from orion_roadside import approaches
+
+        p = (12, 20)
+        arms = approaches([sh.LineString([(12, 0), p, (12, 40)])])[p]
+        road = sh.box(9, 0, 15, 40)
+        audit = GeometryAudit()
+        site = resolve(p, arms, 6, True, [], False, audit)
+
+        def fit(road, blocked):
+            return layout(
+                site, road, blocked, audit, width=3, depth=2, pitch=0.5, stud=0.1
+            )
+
+        self.assertIsNone(fit(road, sh.box(7, 19, 8, 20)))
+        self.assertIsNone(fit(road - sh.box(11, 19, 13, 21), sh.GeometryCollection()))
+        plan = fit(road, sh.GeometryCollection())
+        self.assertTrue(plan.studs.contains(sh.Point(12, 21.5)))
+        self.assertTrue(plan.landings.contains(sh.Point(8, 20)))
+        self.assertFalse(plan.landings.intersects(road.buffer(-0.01)))
+        self.assertFalse(validate(site, 2, 1, audit))
+        self.assertTrue(validate(site, 2, 2, audit))
+        self.assertEqual(sum(f["status"] == "review" for f in audit.findings), 3)
+
+
 class ParcelNetwork(unittest.TestCase):
     def test_shared(self):
         from orion_boundaries import network

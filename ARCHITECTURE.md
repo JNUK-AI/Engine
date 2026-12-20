@@ -140,6 +140,14 @@ For junction controls (R45), `approaches` indexes arms at shared vertices, inclu
 
 [Roadside layout](tools/orion_roadside.py) takes project-selected dimensions in metres. Pass a line to `dashes` for complete marks along the curve or to `frame` for the travel and left vectors in the east/south grid. A direction of −1 reverses both vectors. Use `stations` to distribute posts between setbacks. Reserve mapped positions first with `PostIndex.accept`. It checks fixed geometry, junctions and earlier reservations, including those on other roads. Use `rail_panels` to clip a mapped alignment against exclusions before subdividing each straight section. The project decides what belongs on a road and supplies the assets, traffic rules and collision dimensions.
 
+### Pedestrian crossings
+
+[orion_crossings](tools/orion_crossings.py) resolves stand-alone signal controls on a local metre grid. Supply centreline, width and exclusion flag for each road, explicit crossing positions, signal direction signs, pedestrian lines, competing controls and fixed obstacles. A shared signal vertex can represent both approaches. Two compatible stop positions 4–18 m apart on the same uninterrupted line can also define one site. Ambiguous partners stay separate.
+
+Process explicit sites first. For inference, exclude competing controls and junctions within 10 m. Require two opposed through approaches and pedestrian links approaching both kerbs transversely within 2 m along the road. A parallel footway or an unexplained signal alone is insufficient. Only merge source controls after a complete layout fits.
+
+The project supplies crossing dimensions and stud spacing. Check carriageway continuity, both landings, fixed obstacles, crop limits, earlier crossings and final control counts. Successful inferences and unresolved sites have coordinate records in the geometry audit. Use the returned landing and corridor polygons before populating vegetation or roadside objects.
+
 ### Parcel boundaries
 
 [orion_boundaries](tools/orion_boundaries.py) uses local metre coordinates, with columns east and rows south. Pass polygons and a crop to `network`. It clips original rings, retains holes, splits intersections and merges shared linework on a millimetre grid. The result contains candidate edges. A parcel alone never creates an obstacle.
@@ -172,6 +180,8 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R40 | [GeometryDecks](tests/test_geometry.py) — Check rail returns, steps, uncertain joins, malformed spans and sustained deck inclines. |
 | R41 | [GeometryUnderpasses](tests/test_geometry.py) — Check skew spans, split ways, branches, lower road isolation, insufficient separation and survey edges. |
 | R42 | [GeometryBuildings](tests/test_geometry.py) — Check polygon repair, cap coverage, passage protection, overlaps and foundation gaps. |
+| R49 | [CrossingInference](tests/test_geometry.py) — Opposed signals, split alignments, conflicting purposes and walking evidence. |
+| R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection and missing controls. |
 | R46 | [ParcelNetwork](tests/test_geometry.py) — Shared edges, crop limits, holes and invalid rings. |
 | R47 | [BoundaryEvidence](tests/test_geometry.py) — Ridge support, mapped priority, canopy spacing and bare terrain. |
 | R48 | [BoundaryClearance](tests/test_geometry.py) — Obstructions, duplicate and conflicting panels, gaps and fragments. |

@@ -138,6 +138,20 @@ void checkGeometry()
 }
 }
 
+/// @brief Check CrossingInference independently of geographic inputs.
+/// @details Execute the matching synthetic import cases.
+TEST(CrossingInference, Survey)
+{
+    checkGeometry();
+}
+
+/// @brief Check CrossingLayout independently of geographic inputs.
+/// @details Execute the matching synthetic import cases.
+TEST(CrossingLayout, Survey)
+{
+    checkGeometry();
+}
+
 /// @brief Exercise ParcelNetwork on independent synthetic geometry.
 /// @details Run the offline import fixture in the matching suite.
 TEST(ParcelNetwork, Survey)
