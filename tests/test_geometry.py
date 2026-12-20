@@ -1124,6 +1124,33 @@ class CrossingInference(unittest.TestCase):
 
 
 class CrossingLayout(unittest.TestCase):
+    def test_signal_island(self):
+        from orion_crossings import Site, layout, signal_refuge
+
+        site = Site((15, 15), np.array([1.0, 0.0]), np.array([0.0, 1.0]), 3.65, True)
+        road = sh.box(1, 11.35, 30, 18.65)
+        audit = GeometryAudit()
+        plan = layout(
+            site, road, sh.Polygon(), audit, width=3, depth=2, pitch=0.5, stud=0.1
+        )
+
+        def fit(asphalt):
+            return signal_refuge(
+                plan, asphalt, sh.Polygon(), audit, lane=3, island=1.1, gap=3, nose=2
+            )
+
+        self.assertIsNone(fit(sh.box(1, 12, 30, 18)))
+        bend = sh.Polygon(
+            [(1, 11.35), (15, 11.35), (30, 12.10), (30, 19.40), (15, 18.65), (1, 18.65)]
+        )
+        self.assertIsNotNone(fit(bend))
+        ends, middle, studs = fit(road)
+        self.assertFalse(ends.intersects(studs))
+        self.assertTrue(middle.contains(sh.Point(15, 15)))
+        self.assertTrue(ends.contains(sh.Point(17.5, 15)))
+        self.assertFalse(ends.intersects(plan.corridor.buffer(-0.01)))
+        self.assertGreater(studs.area, 0)
+
     def test_splitter(self):
         from orion_crossings import splitters
 

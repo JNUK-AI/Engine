@@ -544,7 +544,7 @@ package OrionDesign {
     }
     requirement <R50> crossingLayout {
         subject system : Orion;
-        doc /* Fit two transverse rows and two flush landings across a clear carriageway. Reject obstructed or incomplete crossings and report missing controls at the site. Fit mapped or inferred unmarked refuges only with connected transverse paths, clear traffic lanes and a flush central opening. Preserve both carriageways at an existing splitter island. */
+        doc /* Fit two transverse rows and two flush landings across a clear carriageway. Reject obstructed or incomplete crossings and report missing controls at the site. Fit explicit signal islands with clear running lanes and a flush gap between raised ends. Fit mapped or inferred unmarked refuges only with connected transverse paths, clear traffic lanes and a flush central opening. Preserve both carriageways at an existing splitter island. */
     }
     requirement <R46> parcelNetwork {
         subject system : Orion;

@@ -25,6 +25,7 @@ class Layout:
     studs: sh.Geometry
     landings: sh.Geometry
     corridor: sh.Geometry
+    refuge: bool = False
 
 
 def resolve(point, arms, road_width, explicit, paths, competing, audit):
@@ -282,6 +283,95 @@ def generate(
         yield plan, arms[0].road, ends
 
 
+def _island(p, along, gap, extent, island, clear, audit):
+    """Round both noses and the flush gap together before publishing either."""
+    middle = sh.LineString([p - gap / 2 * along, p + gap / 2 * along]).buffer(
+        island / 2, cap_style="flat"
+    )
+    ends = (
+        sh.union_all(
+            [
+                sh.LineString(
+                    [p + s * gap / 2 * along, p + s * (extent - island / 2) * along]
+                ).buffer(island / 2)
+                & clear
+                for s in (-1, 1)
+            ]
+        )
+        - middle
+    )
+    ends = sh.set_precision(ends, 0.001)
+    middle = sh.set_precision(middle, 0.001)
+    if len(sh.get_parts(ends)) != 2 or middle.is_empty or ends.overlaps(middle):
+        audit.record(
+            "review",
+            "crossing.refuge",
+            tuple(p),
+            "Check rounded refuge and opening geometry.",
+        )
+        return None
+    return ends, middle
+
+
+def signal_refuge(plan, asphalt, blocked, audit, *, lane, island, gap, nose):
+    """Fit raised noses outside an explicit signal crossing, preserving its landings."""
+    if (
+        not all(0 < v < math.inf for v in (lane, island, gap, nose))
+        or nose <= island / 2
+    ):
+        raise ValueError("Invalid refuge dimensions")
+    site = plan.site
+    p = np.asarray(site.point)
+    extent = gap / 2 + nose
+    # At a bend the chord can lie off centre. Spend only the spare lane width.
+    slack = min(island / 4, site.radius - lane - island / 2)
+    centre = None
+    for shift in [
+        0,
+        *(sign * slack * k / 10 for k in range(1, 11) for sign in (1, -1)),
+    ]:
+        if not site.explicit or slack < -1e-8:
+            break
+        candidate = p + shift * site.across
+        axis = sh.LineString(
+            [candidate - extent * site.along, candidate + extent * site.along]
+        )
+        lanes = axis.buffer(lane + island / 2, cap_style="flat")
+        if asphalt.covers(lanes) and blocked.disjoint(lanes):
+            centre = candidate
+            break
+    if centre is None:
+        audit.record(
+            "review",
+            "crossing.refuge",
+            site.point,
+            "Verify lane width and signal island clearance.",
+        )
+        return None
+    clear = axis.buffer(island / 2, cap_style="flat")
+    shapes = _island(centre, site.along, gap, extent, island, clear, audit)
+    if shapes is None:
+        return None
+    ends, middle = shapes
+    studs = sh.union_all(
+        [dot for dot in sh.get_parts(plan.studs) if dot.disjoint(clear.buffer(0.01))]
+    )
+    if (
+        ends.intersects(plan.corridor.buffer(-0.001))
+        or studs.is_empty
+        or not asphalt.covers(studs)
+    ):
+        audit.record(
+            "review",
+            "crossing.refuge",
+            site.point,
+            "Check stud rows and clear pedestrian passage.",
+        )
+        return None
+    audit.metrics["signal_refuges"] = audit.metrics.get("signal_refuges", 0) + 1
+    return ends, middle, studs
+
+
 def refuges(
     roads, paths, mapped, asphalt, paint, obstacles, audit, *, lane, island, gap, nose
 ):
@@ -355,31 +445,10 @@ def refuges(
                     "Check path access, obstructions and running width.",
                 )
             continue
-        middle = sh.LineString([p - gap / 2 * along, p + gap / 2 * along]).buffer(
-            island / 2, cap_style="flat"
-        )
-        ends = (
-            sh.union_all(
-                [
-                    sh.LineString(
-                        [p + s * gap / 2 * along, p + s * (extent - island / 2) * along]
-                    ).buffer(island / 2)
-                    & clear
-                    for s in (-1, 1)
-                ]
-            )
-            - middle
-        )
-        ends = sh.set_precision(ends, 0.001)
-        middle = sh.set_precision(middle, 0.001)
-        if len(sh.get_parts(ends)) != 2 or middle.is_empty or ends.overlaps(middle):
-            audit.record(
-                "review",
-                "crossing.refuge",
-                point,
-                "Check rounded refuge and opening geometry.",
-            )
+        shapes = _island(p, along, gap, extent, island, clear, audit)
+        if shapes is None:
             continue
+        ends, middle = shapes
         reserved.append(lanes)
         key = "mapped_refuges" if explicit else "inferred_refuges"
         audit.metrics[key] = audit.metrics.get(key, 0) + 1
