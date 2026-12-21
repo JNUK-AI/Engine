@@ -3,7 +3,7 @@ package OrionDesign {
     doc /* Orion engine, host contracts and behavioural verification objectives.
            R68–R87 define optional utility networks in shared simulation and rendering.
            Phase 6 U01–U05 maps to R88–R96. Phase 7 U06–U10 maps to R97–R106.
-           U11–U38 for Phases 8–12 remain in
+           Phase 8 U11–U16 maps to R107–R118. U17–U38 for Phases 9–12 remain in
            proposals/UtilityGeneration.sysml without product satisfaction claims. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -452,10 +452,144 @@ package OrionDesign {
         attribute totalVolume : ScalarValues::Integer;
         attribute unmatchedVolume : ScalarValues::Integer;
     }
+    enum def SupplyKind {
+        doc /* Authorisation and availability are independent of origin. */
+        enum importedSupply;
+        enum abstraction;
+    }
+    item def SupplyOffer {
+        doc /* One optional typed offer per node for one committed tick in microlitres. */
+        attribute receiverId : ScalarValues::Integer;
+        attribute originKind : SupplyKind;
+        attribute fluid : ScalarValues::String;
+        attribute offered : ScalarValues::Integer;
+        attribute stepLimit : ScalarValues::Integer;
+        attribute authorised : ScalarValues::Boolean;
+        attribute available : ScalarValues::Boolean;
+    }
+    item def SupplyAdmissionRecord {
+        doc /* Combine the submitted offer with the input grant for the same tick
+               and receiver. The result retains the origin and grant. Rejected
+               microlitres remain external and are never diverted. */
+        ref item declaration : SupplyOffer;
+        attribute accepted : ScalarValues::Integer;
+        attribute rejected : ScalarValues::Integer;
+    }
+    item def SupplyRoute {
+        doc /* Project-declared whole route loss in metres from a source node. */
+        attribute sourceId : ScalarValues::Integer;
+        attribute lossMetres : ScalarValues::Real;
+    }
+    item def PressureSite {
+        doc /* Service limits and optional elevation in metres on the source datum. */
+        attribute consumerId : ScalarValues::Integer;
+        attribute elevationMetres : ScalarValues::Real[0..1];
+        attribute minimumHead : ScalarValues::Real;
+        attribute maximumHead : ScalarValues::Real;
+        item alternatives : SupplyRoute[0..*];
+    }
+    enum def PressureBand {
+        doc /* Missing elevation and isolation have no calculated head. */
+        enum unknownElevation;
+        enum isolated;
+        enum belowBand;
+        enum withinBand;
+        enum aboveBand;
+    }
+    item def DistrictReading {
+        doc /* Selected route and pressure head in metres for a single consumer. */
+        attribute consumerId : ScalarValues::Integer;
+        attribute band : PressureBand;
+        attribute residualHead : ScalarValues::Real[0..1];
+        item selectedRoute : SupplyRoute[0..1];
+        attribute minimumHead : ScalarValues::Real;
+        attribute maximumHead : ScalarValues::Real;
+    }
+    item def StorageSeries {
+        doc /* Matching nonempty series of whole microlitres at a common interval. */
+        attribute withdrawals : ScalarValues::Integer[1..*] ordered nonunique;
+        attribute refills : ScalarValues::Integer[1..*] ordered nonunique;
+        attribute reserveVolume : ScalarValues::Integer;
+    }
+    item def StorageDesign {
+        doc /* Whole microlitres including reserve. No repeated size for net shortage. */
+        attribute intervalCapacity : ScalarValues::Integer;
+        attribute repeatedCapacity : ScalarValues::Integer[0..1];
+    }
+    item def PipeOption {
+        doc /* Internal diameter in metres, rating in litres per second and
+               linear resistance in metres per litre per second for the entire run. */
+        attribute diameterMetres : ScalarValues::Real;
+        attribute resistance : ScalarValues::Real;
+        attribute ratedFlow : ScalarValues::Real;
+        attribute permitted : ScalarValues::Boolean;
+    }
+    item def BoreLimits {
+        doc /* Inclusive design bounds in litres per second, metres per second
+               and metres of whole-pipe head loss respectively. */
+        attribute designFlow : ScalarValues::Real;
+        attribute maximumVelocity : ScalarValues::Real;
+        attribute maximumLoss : ScalarValues::Real;
+    }
+    item def BoreStudy {
+        doc /* Distinct catalogue diameters compete only when there is no fixed
+               observation. Its supplied resistance and rating remain independent
+               of the evidence for the measured diameter. */
+        item limits : BoreLimits;
+        item options : PipeOption[0..*];
+        item observedOption : PipeOption[0..1];
+    }
+    item def BoreDesign {
+        doc /* A retained observation or calculated choice. No option means exhaustion. */
+        item selectedOption : PipeOption[0..1];
+        attribute diameterBasis : EvidenceClass[0..1];
+        attribute adequate : ScalarValues::Boolean;
+        attribute velocity : ScalarValues::Real[0..1];
+        attribute lossMetres : ScalarValues::Real[0..1];
+    }
+    item def BoostStudy {
+        doc /* The project supplies the proposed upstream-to-downstream link and
+               readings for all branches sharing that site. Nonnegative gain
+               bounds in metres apply only when a booster is required. */
+        item candidateLink : UtilityLink;
+        ref item downstreamReadings : DistrictReading[1..*];
+        attribute minimumGainMetres : ScalarValues::Real;
+        attribute maximumGainMetres : ScalarValues::Real;
+    }
+    item def BoostDesign {
+        doc /* Only an inferred directed proposal has a link and positive gain.
+               With no link, feasible means passive service suffices and infeasible
+               means the pressure constraints remain unresolved. */
+        attribute feasible : ScalarValues::Boolean;
+        item proposedLink : UtilityLink[0..1];
+        attribute gainMetres : ScalarValues::Real[0..1];
+        attribute linkBasis : EvidenceClass[0..1];
+    }
+    item def OutageImpact {
+        doc /* Newly disconnected marked consumers for one independent closure. */
+        attribute linkId : ScalarValues::Integer;
+        attribute affectedIds : ScalarValues::Integer[0..*];
+    }
+    item def IsolationReport {
+        doc /* Initial isolation is separate from the effect of any link outage. */
+        attribute initialIsolation : ScalarValues::Integer[0..*];
+        item outages : OutageImpact[0..*];
+    }
     part def Orion {
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
+        item boundaryOffers : SupplyOffer[0..*];
+        item admissions : SupplyAdmissionRecord[0..*];
+        item storageProfiles : StorageSeries[0..*];
+        item boreStudies : BoreStudy[0..*];
+        item boostStudies : BoostStudy[0..*];
+        item serviceSites : PressureSite[0..*];
+        item districts : DistrictReading[0..*];
+        item storageDesigns : StorageDesign[0..*];
+        item boreDesigns : BoreDesign[0..*];
+        item boostDesigns : BoostDesign[0..*];
+        item outageStudies : IsolationReport[0..*];
         item inventories : ConsumerInventory[0..*];
         item routingPolicies : RoutePolicy[0..*];
         item destinations : CatchmentDestination[0..*];
@@ -4066,6 +4200,388 @@ package OrionDesign {
             smtProof = "verification/smt/R106.py";
             component = "include/orion/Routing.h, src/core/Routing.cpp";
             runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R107> supplyBoundaries {
+        subject system : Orion;
+        doc /* Distinguish imports and abstractions at declared ports. Require matching fluid,
+               nonnegative offer and limit, one input per node and explicit project
+               authorisation. Reject malformed or conflicting declarations without committing
+               any part of the tick. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R107";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy supplyBoundaries by player;
+    verification def SupplyBoundaries {
+        subject sut : Orion;
+        doc /* Submit import and abstraction together. Reject a class mismatch, negative offer
+               and duplicate input. Retry and compare the committed balances. */
+        objective { verify supplyBoundaries; }
+        @VerificationTrace {
+            requirementId = "R107";
+            subsystem = "supplyBoundaries";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An unauthorised abstraction cannot admit a positive offer.";
+            smtProof = "verification/smt/R107.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R108> supplyAdmission {
+        subject system : Orion;
+        doc /* At each 60 Hz step admit at most the offered microlitres, step limit and opening
+               space. Admit zero when unauthorised or unavailable. Report the rejected
+               remainder outside both storage and overflow. Never accumulate missed supply. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R108";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy supplyAdmission by player;
+    verification def SupplyAdmission {
+        subject sut : Orion;
+        doc /* Combine a near-full store, same-step demand and an overflow outlet. Disable and
+               restore the feed and compare against an ordinary overflow offer. */
+        objective { verify supplyAdmission; }
+        @VerificationTrace {
+            requirementId = "R108";
+            subsystem = "supplyAdmission";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Insufficient opening space caps admission.";
+            smtProof = "verification/smt/R108.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R109> pressureDistricts {
+        subject system : Orion;
+        doc /* Use only declared source-to-consumer loss pairs reachable through active
+               directed connectivity from an eligible source. Compute residual metres from
+               current source head less elevation and nonnegative route loss. Separate missing
+               elevation from no feasible source. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R109";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pressureDistricts by editor;
+    verification def PressureDistricts {
+        subject sut : Orion;
+        doc /* Compare a closed short route, a disabled source, a reachable tank and a missing
+               elevation. Restore eligibility without advancing the design query. */
+        objective { verify pressureDistricts; }
+        @VerificationTrace {
+            requirementId = "R109";
+            subsystem = "pressureDistricts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Greater route loss reduces residual pressure head.";
+            smtProof = "verification/smt/R109.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R110> pressureBands {
+        subject system : Orion;
+        doc /* Accept both endpoints of each nonnegative pressure interval. Distinguish low and
+               high head. Select the source with least distance to the interval, then least
+               loss, then least source ID. Preserve the chosen source and residual even when
+               out of range. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R110";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pressureBands by editor;
+    verification def PressureBands {
+        subject sut : Orion;
+        doc /* Compare both thresholds and sites above and below them. Tie two eligible sources
+               and reject an inverted interval before retrying. */
+        objective { verify pressureBands; }
+        @VerificationTrace {
+            requirementId = "R110";
+            subsystem = "pressureBands";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An exact upper pressure limit is inside the permitted interval.";
+            smtProof = "verification/smt/R110.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R111> storageSizing {
+        subject system : Orion;
+        doc /* For equal nonempty series of demand and refill in whole microlitres, net each
+               slot simultaneously. Size starting full for the largest successive deficit after
+               spilling surplus at capacity. Add the protected reserve and reject negative or
+               overflowing values. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R111";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy storageSizing by editor;
+    verification def StorageSizing {
+        subject sut : Orion;
+        doc /* Exercise an early surplus lost to spill followed by peak demand. Check a nonzero
+               reserve, malformed series and capacity overflow. */
+        objective { verify storageSizing; }
+        @VerificationTrace {
+            requirementId = "R111";
+            subsystem = "storageSizing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A reserve and an initial deficit both contribute to required stock.";
+            smtProof = "verification/smt/R111.py";
+            component = "include/orion/Supply.h, src/core/Supply.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R112> storageCycles {
+        subject system : Orion;
+        doc /* Report whether total refill covers total demand. For sustainable repetition size
+               also for deficits spanning the cycle boundary. For persistent shortage retain
+               the finite interval result and omit a repeating capacity. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R112";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy storageCycles by editor;
+    verification def StorageCycles {
+        subject sut : Orion;
+        doc /* Compare a wraparound peak, an exactly balanced rotation and chronic shortage.
+               Check that feasible sizing never draws the reserve. */
+        objective { verify storageCycles; }
+        @VerificationTrace {
+            requirementId = "R112";
+            subsystem = "storageCycles";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A deficit across the wrap exceeds either isolated endpoint deficit.";
+            smtProof = "verification/smt/R112.py";
+            component = "include/orion/Supply.h, src/core/Supply.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R113> catalogueSizing {
+        subject system : Orion;
+        doc /* Select the smallest permitted positive internal diameter in metres meeting
+               inclusive rated litres per second, velocity in metres per second and head loss
+               in metres. Use circular bore area and R73 linear whole-pipe resistance. Reject
+               duplicate diameters and malformed entries. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R113";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy catalogueSizing by editor;
+    verification def CatalogueSizing {
+        subject sut : Orion;
+        doc /* Permute the catalogue. Test exact velocity, rating and loss limits, increasing
+               demand, prohibited rows and invalid resistance. */
+        objective { verify catalogueSizing; }
+        @VerificationTrace {
+            requirementId = "R113";
+            subsystem = "catalogueSizing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "At fixed positive flow a larger area lowers mean velocity.";
+            smtProof = "verification/smt/R113.py";
+            component = "include/orion/Supply.h, src/core/Supply.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R114> observedBores {
+        subject system : Orion;
+        doc /* Keep an observed bore fixed with its supplied resistance and rating even outside
+               the catalogue. Report inadequacy with calculated velocity and loss. Distinguish
+               an exhausted catalogue from an inadequate observation. Preserve surveyed
+               diameter evidence and label computed selections derived. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R114";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy observedBores by editor;
+    verification def ObservedBores {
+        subject sut : Orion;
+        doc /* Supply a failing observed bore and a larger eligible alternative. Check retained
+               diameter and origin against an exhausted catalogue and a valid observation. */
+        objective { verify observedBores; }
+        @VerificationTrace {
+            requirementId = "R114";
+            subsystem = "observedBores";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A deficient measured bore remains fixed despite a larger permitted candidate.";
+            smtProof = "verification/smt/R114.py";
+            component = "include/orion/Supply.h, src/core/Supply.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R115> boostSelection {
+        subject system : Orion;
+        doc /* For a nonempty set of feasible downstream pressure readings propose the least
+               allowed gain covering every positive deficit without exceeding any maximum head.
+               Return passive for in-band branches and unresolved for missing routes, excessive
+               head or insufficient gain range. Verify the resulting representable pressure
+               at every branch before returning a gain. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R115";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy boostSelection by editor;
+    verification def BoostSelection {
+        subject sut : Orion;
+        doc /* Compare passive, exact gain, conflicting branches, a minimum gain that
+               overshoots and an unavailable path. Reject malformed gain limits and report
+               unresolved when rounding leaves no representable solution. */
+        objective { verify boostSelection; }
+        @VerificationTrace {
+            requirementId = "R115";
+            subsystem = "boostSelection";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Gain equal to the deficit reaches the target head.";
+            smtProof = "verification/smt/R115.py";
+            component = "include/orion/Supply.h, src/core/Supply.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R116> directedBoost {
+        subject system : Orion;
+        doc /* Only a successful boost proposal produces an inferred link in the supplied
+               upstream-to-downstream direction. Force irreversible traversal without altering
+               the input. Preserve passive geometry and prevent reverse flow when disabled. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R116";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy directedBoost by editor;
+    verification def DirectedBoost {
+        subject sut : Orion;
+        doc /* Install the proposed pump under a reversed gradient, turn it off and restore
+               forward service. Verify no edge is emitted for passive supply. */
+        objective { verify directedBoost; }
+        @VerificationTrace {
+            requirementId = "R116";
+            subsystem = "directedBoost";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An installed directed booster excludes reverse traversal while disabled.";
+            smtProof = "verification/smt/R116.py";
+            component = "include/orion/Supply.h, src/core/Supply.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R117> isolationDesign {
+        subject system : Orion;
+        doc /* Evaluate each requested pipe outage independently from current controls, source
+               eligibility, power, pump permissions, direction and enabled treatment stages.
+               Match R84 reachability. Preserve live valves, stock, diagnostics and clock.
+               Reject unknown link IDs. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R117";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy isolationDesign by editor;
+    verification def IsolationDesign {
+        subject sut : Orion;
+        doc /* Compare a single feed with a loop, a closed valve, a disabled source and a
+               power-gated path. Reject an unknown link and compare the unchanged snapshot. */
+        objective { verify isolationDesign; }
+        @VerificationTrace {
+            requirementId = "R117";
+            subsystem = "isolationDesign";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An active backup retains connectivity after a primary closure.";
+            smtProof = "verification/smt/R117.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R118> isolationImpact {
+        subject system : Orion;
+        doc /* Report initially isolated consumer IDs separately. For every requested outage
+               report exactly those marked consumers reachable before and unreachable after
+               removal, including empty impact sets. Exclude unmarked transit ports. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R118";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy isolationImpact by editor;
+    verification def IsolationImpact {
+        subject sut : Orion;
+        doc /* Compare two independent cuts with a previously isolated consumer and an unmarked
+               branch. Confirm no cumulative cuts or duplicate losses. */
+        objective { verify isolationImpact; }
+        @VerificationTrace {
+            requirementId = "R118";
+            subsystem = "isolationImpact";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A previously disconnected consumer is absent from the incremental outage set.";
+            smtProof = "verification/smt/R118.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SupplyTests.cpp";
         }
     }
 }

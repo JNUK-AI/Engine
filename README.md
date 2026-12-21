@@ -36,7 +36,15 @@ Orion::CatchmentReport report = corridors.partition(
     { { "home", "door", "site", 5000 } }, { { "supply", "main", 6000 } });
 ```
 
-Here `report.assigned.at("supply")` is 5,000 microlitres for the cycle. The inferred path in `report.decisions.at("home")` uses the eight-metre lateral. If capacity falls below 5,000, the entire request stays unmatched with reason `Unmatched::Capacity`. Keep the project’s evidence and operating rules with any generated graph. [Phases 8–12](ARCHITECTURE.md#planned-utility-generation) remain planned.
+Here `report.assigned.at("supply")` is 5,000 microlitres for the cycle. The inferred path in `report.decisions.at("home")` uses the eight-metre lateral. If capacity falls below 5,000, the entire request stays unmatched with reason `Unmatched::Capacity`. Keep the project’s evidence and operating rules with any generated graph.
+
+Phase 8 adds [supply design](ARCHITECTURE.md#supply-design). Use [Hydraulics.h](include/orion/Hydraulics.h) to bound imports and abstractions and inspect pressure districts or individual pipe outages. Use [Supply.h](include/orion/Supply.h) to size storage and bores and evaluate directed boosters.
+
+```cpp
+Orion::StorageDesign tank = Orion::sizeStorage({ 4, 0, 3 }, { 0, 7, 0 }, 2);
+```
+
+In this small example the first interval needs 6 microlitres including reserve. Repeating the cycle needs 9 because the last withdrawal and the next cycle’s first withdrawal both precede refill. If total refill falls below demand, `tank.repeated` is empty and `tank.interval` still describes one pass from full storage. [Phases 9–12](ARCHITECTURE.md#planned-utility-generation) remain planned.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
@@ -135,7 +143,7 @@ Top-level builds use the sibling Vanguard checkout. Embedded library builds skip
 
 The first configure downloads and verifies pinned versions of GLM, Dear ImGui, ImGuizmo and nlohmann/json.
 
-Vanguard checks one [model property](model/Orion.sysml) for each of the 105 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
+Vanguard checks one [model property](model/Orion.sysml) for each of the 117 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
 
 ## Quick start
 

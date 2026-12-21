@@ -1,8 +1,64 @@
 #pragma once
 #include <optional>
 #include <orion/Utility.h>
+#include <set>
 
 namespace Orion {
+/// @brief Distinguish origins of external supply.
+/// @details Neither origin implies permission or treatment.
+enum class SupplyKind {
+    Import, ///< External connection.
+    Abstraction, ///< Withdrawal from an environmental source.
+};
+
+/// @brief Offer one authorised class of water for a single tick.
+/// @details No permission is implied by a port, origin, previous grant or source flag.
+struct SupplyOffer {
+    SupplyKind kind = SupplyKind::Import; ///< Origin of the offer.
+    std::string fluid; ///< Required receiving class.
+    Microlitres offered = 0; ///< Offered volume this tick.
+    Microlitres limit = 0; ///< Per-step project ceiling.
+    bool authorised = false; ///< Explicit project permission.
+    bool available = true; ///< Current feed state.
+};
+
+/// @brief Declare admissible source routes for a consumer.
+/// @details Heads and elevation use the same vertical datum. Omitted routes cannot supply this site.
+struct PressureSite {
+    std::optional<double> elevation; ///< Terrain metres, absent when unknown.
+    double minimum; ///< Inclusive lower pressure head in metres.
+    double maximum; ///< Inclusive upper pressure head in metres.
+    std::map<Id, double> losses; ///< Nonnegative design loss in metres per source ID.
+};
+
+/// @brief Classify one design pressure.
+/// @details Missing terrain takes precedence over network isolation.
+enum class PressureBand {
+    UnknownElevation, ///< No pressure can be calculated.
+    Isolated, ///< No eligible route.
+    Low, ///< Below minimum.
+    Within, ///< Inside inclusive limits.
+    High, ///< Above maximum.
+};
+
+/// @brief Report the best reachable supply for a consumer.
+/// @details Missing routes or terrain leave source, residual and loss absent.
+struct DistrictReading {
+    PressureBand band = PressureBand::Isolated; ///< Compliance status.
+    double minimum = 0; ///< Required head in metres.
+    double maximum = 0; ///< Maximum head in metres.
+    std::optional<Id> source = { }; ///< Selected eligible source.
+    std::optional<double> residual = { }; ///< Pressure head in metres.
+    std::optional<double> loss = { }; ///< Selected route loss in metres.
+};
+
+/// @brief Compare single-link outages with current reachability.
+/// @details All sets contain marked consumer node IDs, independent of demand or stock.
+struct IsolationReport {
+    std::set<Id> initial; ///< Consumers isolated before any outage.
+    std::map<Id, std::set<Id>> affected; ///< Additional losses by independent pipe closure.
+};
+
 /// @brief Define a prescribed head or a constant-area tank.
 /// @details For a tank the base head is the empty surface elevation. Pressure uses the port elevation.
 struct HeadProfile {
@@ -97,6 +153,7 @@ struct HydraulicCommands {
     std::map<Id, PipeCondition> conditions; ///< Replace persistent damage by link.
     std::map<Id, bool> power; ///< Current supply signals. Missing signals are off.
     std::map<Id, bool> sources; ///< Persistent eligibility changes for declared sources.
+    std::map<Id, SupplyOffer> boundaries; ///< Optional bounded offers, mutually exclusive with input at the same node.
 };
 
 /// @brief Identify the first limiting condition during dispatch.
@@ -149,6 +206,7 @@ struct HydraulicResult {
     std::map<Id, VolumeGrant> loss; ///< Requested and actual leakage by link.
     std::map<Id, Microlitres> totalLoss; ///< Cumulative leakage by link since initialisation.
     std::map<Id, bool> connected; ///< Eligible path to each marked consumer before demand.
+    std::map<Id, SupplyKind> origins; ///< Bounded input origins. Grants appear exactly once in input.
 };
 
 /// @brief Inspect one service port after a successful step.
@@ -213,6 +271,21 @@ public:
     /// @param id Node identity.
     /// @return Reference owned by the network.
     const std::string& fluidClass(Id id) const { return m_network.node(id).fluidClass(); }
+
+    /// @brief Rank declared supply routes against current hydraulic connectivity.
+    /// @details Does not dispatch. Invalid roles, limits or losses throw invalid_argument,
+    /// missing IDs throw out_of_range and unrepresentable pressures throw overflow_error.
+    /// @param sites Marked consumer IDs with their limits and losses.
+    /// @param power Current power signals. Missing required signals are off.
+    /// @return Selected source and pressure classification per requested site.
+    std::map<Id, DistrictReading> districts(const std::map<Id, PressureSite>& sites, const std::map<Id, bool>& power = { }) const;
+
+    /// @brief Evaluate single closures against the current controls.
+    /// @details Unknown link IDs throw out_of_range. The session remains unchanged.
+    /// @param closures Pipe IDs to remove independently.
+    /// @param power Current power signals. Missing required signals are off.
+    /// @return Baseline isolation and newly affected consumer IDs per pipe.
+    IsolationReport isolation(const std::set<Id>& closures, const std::map<Id, bool>& power = { }) const;
 
     /// @brief Read pressure head relative to the node elevation.
     /// @details Uses the current tank volume. Unknown nodes throw std::out_of_range.

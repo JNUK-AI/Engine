@@ -388,6 +388,18 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R104 | U09 [RouteOrdering](tests/RoutingTests.cpp) |
 | R105 | U10 [CatchmentPartition](tests/RoutingTests.cpp) |
 | R106 | U10 [CatchmentBalance](tests/RoutingTests.cpp) |
+| R107 | U11 [SupplyBoundaries](tests/SupplyTests.cpp) |
+| R108 | U11 [SupplyAdmission](tests/SupplyTests.cpp) |
+| R109 | U12 [PressureDistricts](tests/SupplyTests.cpp) |
+| R110 | U12 [PressureBands](tests/SupplyTests.cpp) |
+| R111 | U13 [StorageSizing](tests/SupplyTests.cpp) |
+| R112 | U13 [StorageCycles](tests/SupplyTests.cpp) |
+| R113 | U14 [CatalogueSizing](tests/SupplyTests.cpp) |
+| R114 | U14 [ObservedBores](tests/SupplyTests.cpp) |
+| R115 | U15 [BoostSelection](tests/SupplyTests.cpp) |
+| R116 | U15 [DirectedBoost](tests/SupplyTests.cpp) |
+| R117 | U16 [IsolationDesign](tests/SupplyTests.cpp) |
+| R118 | U16 [IsolationImpact](tests/SupplyTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -503,11 +515,34 @@ Look up the canonical consumer key in `CatchmentReport::decisions`. A match carr
 
 The `assigned` map includes unused destinations at zero. Its sum plus `unmatched` equals `total`. Keep the inventory, destination declarations and policy alongside the report to audit a decision. The report does not establish physical service or hydraulic feasibility. See [routing tests](tests/RoutingTests.cpp) for examples.
 
+## Supply design
+
+Phase 8 promotes U11–U16 to R107–R118. Both hosts can use [HydraulicNetwork](include/orion/Hydraulics.h) for admission and read-only studies. Offline tools can use [Supply.h](include/orion/Supply.h) for storage, diameter and pump selection. [SupplyTests.cpp](tests/SupplyTests.cpp) uses synthetic inputs. The project owns source permissions, equipment catalogues, site suitability and evidence.
+
+### Bounded supply
+
+A `HydraulicCommands::boundaries` entry offers an import or abstraction for a single 60 Hz step. Supply its receiving fluid, offered microlitres, per-step limit, authorisation and availability. An authorised available offer admits the minimum of offer, limit and opening space. A withdrawal in the same step creates no extra admission space. Disabled offers admit zero. Omit the entry to stop offering. No backlog accumulates.
+
+Read the origin from `HydraulicResult::origins` and count the corresponding `input` grant once. To reconstruct a `SupplyAdmissionRecord`, retain the submitted offer and pair it with the grant by receiver ID and tick. The grant records the requested and accepted volumes. Keep the original command for the permission, availability and step limit. Rejected boundary water stays outside storage and cannot reach an overflow. Ordinary inputs retain their existing overflow rules. Mixing both input types on one port, conflicting fluid classes or negative quantities reject the whole step. Keep feed permission separate from source eligibility because a store can supply its remaining stock after refill stops. A project must explicitly connect raw water to a suitable treatment stage.
+
+### Pressure and isolation
+
+For each marked consumer, supply `districts` with ground elevation, an inclusive pressure band and design losses in metres by eligible source ID. Use a common vertical datum. The engine checks current connectivity from each source separately and subtracts consumer elevation and route loss from current source head, including tank level. It minimises distance to the band, then loss, then source ID. Inspect low and high results separately. Missing terrain and isolation yield no residual. Group readings by selected source to form districts.
+
+Supply losses for the actual scenario being evaluated. Recalculate losses when routes change. Connectivity alone cannot validate an individual path loss or solve a coupled network. Both `districts` and `isolation` use current committed controls and explicit power signals for the study. A missing required signal means off. Both reuse R84 traversal through enabled stages and usable pipes. Each requested pipe closure is evaluated independently. `initial` lists consumers already isolated. Each `affected` entry lists newly disconnected consumer IDs. Neither query advances time or changes the network.
+
+### Equipment sizing
+
+- `sizeStorage` starts full. For each slot, add demand minus refill to the running deficit and clamp at zero to discard surplus. The largest deficit plus reserve gives the interval capacity in microlitres. When total refill covers demand a second pass captures peaks across the wrap. A missing repeated capacity indicates chronic shortage.
+- `sizeBore` uses internal diameter in metres. Divide design litres per second by 1,000 and then by circular area to obtain metres per second. Multiply litres per second by the whole-run R73 resistance to obtain metres of loss. The smallest permitted bore meeting the inclusive flow rating, velocity and loss limits wins. Every catalogue diameter must be unique, even for prohibited entries. A fixed observation can lie outside the catalogue. Retain an observed option even if it fails. An empty option indicates exhaustion. The evidence class applies only to diameter.
+- `selectBoost` takes readings for branches sharing one feasible equipment site. A positive deficit requires at least the largest branch shortfall and the equipment minimum. The selector checks the equipment maximum and recalculates every downstream pressure using the representable gain before accepting a directed copy of the link. Feasible with no link means passive supply. An unresolved result leaves the graph untouched. Bind the selected gain to a directed `PipeProfile` and validate geometry, power and operating controls when installing the proposal.
+
+Design outputs do not alter a survey or install equipment. Keep the supporting scenario, rule versions and parent fields with each derived value or inferred link for [bundle validation](#utility-generation).
+
 ## Planned utility generation
 
-[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 8–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
+[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 9–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
 
-- **8. Supply.** Build on R72–R77 head, resistance, storage, pump and valve behavior and R84 connectivity. Generation takes design ranges and catalogues from projects.
 - **9. Wastewater.** Keep R74 gravity links separate from directed R76 lifts. Apply R79 fluid compatibility and R83 power gates.
 - **10. Drainage.** Extend R08 and R80 surface capture with explicit catchments, storage and return paths. Track boundary exports separately from viewport changes.
 - **11. Operations.** Integrate R71 and R78–R84 accounting with R87 session ownership. Balance volumes at each committed tick across every participating store.
@@ -515,12 +550,6 @@ The `assigned` map includes unused destinations at zero. Its sum plus `unmatched
 
 | ID | Phase | Requirement | Intended allocation |
 | --- | --- | --- | --- |
-| U11 | 8 | Supply boundaries | offline, editorPlay, standalone |
-| U12 | 8 | Pressure districts | offline |
-| U13 | 8 | Storage sizing | offline |
-| U14 | 8 | Catalogue sizing | offline |
-| U15 | 8 | Boost selection | offline |
-| U16 | 8 | Isolation design | offline |
 | U17 | 9 | Gravity profiles | offline |
 | U18 | 9 | Collector loads | offline |
 | U19 | 9 | Lift control | editorPlay, standalone |

@@ -4,6 +4,7 @@
 #include <orion/Hydraulics.h>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -85,16 +86,19 @@ namespace {
     /// @param pipes Link settings.
     /// @param devices Process settings.
     /// @param commands Supply signals for this tick.
+    /// @param source Optional single eligible source for a design study.
+    /// @param closed Optional removed pipe for a single outage.
     /// @return Connectivity for marked consumers only.
     std::map<Id, bool> connectivity(const UtilityNetwork& network, const std::map<Id, HeadProfile>& heads,
-        const std::map<Id, PipeProfile>& pipes, const WaterProcesses& devices, const HydraulicCommands& commands)
+        const std::map<Id, PipeProfile>& pipes, const WaterProcesses& devices, const HydraulicCommands& commands,
+        std::optional<Id> source = { }, std::optional<Id> closed = { })
     {
         std::map<Id, bool> result;
         std::vector<Id> pending;
         for (const auto& [id, profile] : heads) {
             if (profile.consumer)
                 result[id] = false;
-            if (profile.source.value_or(false))
+            if (profile.source.value_or(false) && (!source || *source == id))
                 pending.push_back(id);
         }
         if (result.empty() || pending.empty())
@@ -102,7 +106,7 @@ namespace {
 
         std::map<Id, std::vector<Id>> routes;
         for (const auto& [id, pipe] : pipes) {
-            if (pipeBlock(pipe, commands) != UtilityBlock::None)
+            if (closed == id || pipeBlock(pipe, commands) != UtilityBlock::None)
                 continue;
             const UtilityLink& link = network.link(id);
             routes[link.from].push_back(link.to);
@@ -313,7 +317,8 @@ namespace {
             if (devices.outlets.empty())
                 return;
             for (auto& [id, offer] : report.input)
-                offer.diverted = divert(id, offer.rejected());
+                if (!report.origins.contains(id))
+                    offer.diverted = divert(id, offer.rejected());
             for (auto& [id, offer] : report.flow) {
                 const UtilityLink& link = network.link(id);
                 bool reverse = offer.requested < 0;
@@ -355,6 +360,72 @@ HydraulicNetwork::HydraulicNetwork(const UtilityGraph& graph, std::map<Id, HeadP
         validateRating(pipe.condition.leakRate);
         stepVolume(pipe.rated);
     }
+}
+
+std::map<Id, DistrictReading> HydraulicNetwork::districts(const std::map<Id, PressureSite>& sites, const std::map<Id, bool>& power) const
+{
+    HydraulicCommands signals;
+    signals.power = power;
+    std::map<Id, DistrictReading> result;
+    std::map<Id, std::vector<Id>> bySource;
+    for (const auto& [id, site] : sites) {
+        if (!m_heads.at(id).consumer || !std::isfinite(site.minimum) || !std::isfinite(site.maximum) || site.minimum < 0 || site.minimum > site.maximum || (site.elevation && !std::isfinite(*site.elevation)))
+            throw std::invalid_argument("Invalid pressure site");
+        result[id] = { site.elevation ? PressureBand::Isolated : PressureBand::UnknownElevation, site.minimum, site.maximum };
+        for (const auto& [source, loss] : site.losses) {
+            if (!m_heads.at(source).source.has_value() || !std::isfinite(loss) || loss < 0)
+                throw std::invalid_argument("Invalid supply route");
+            if (site.elevation && *m_heads.at(source).source)
+                bySource[source].push_back(id);
+        }
+    }
+    for (const auto& [source, consumers] : bySource) {
+        std::map<Id, bool> reachable = connectivity(m_network, m_heads, m_pipes, m_processes, signals, source);
+        double supply = head(m_heads.at(source), stock(source));
+        for (Id id : consumers) {
+            if (!reachable.at(id))
+                continue;
+            const PressureSite& site = sites.at(id);
+            double loss = site.losses.at(source);
+            double residual = supply - *site.elevation - loss;
+            if (!std::isfinite(residual))
+                throw std::overflow_error("Unrepresentable residual head");
+            DistrictReading& best = result.at(id);
+            auto rank = [&](double pressureHead, double routeLoss, Id key) {
+                long double violation = std::abs(static_cast<long double>(pressureHead) - std::clamp(pressureHead, site.minimum, site.maximum));
+                return std::tuple { violation, routeLoss, key };
+            };
+            if (best.source && rank(*best.residual, *best.loss, *best.source) <= rank(residual, loss, source))
+                continue;
+            best.source = source;
+            best.loss = loss;
+            best.residual = residual;
+            best.band = residual < site.minimum ? PressureBand::Low : residual > site.maximum ? PressureBand::High
+                                                                                              : PressureBand::Within;
+        }
+    }
+    return result;
+}
+
+IsolationReport HydraulicNetwork::isolation(const std::set<Id>& closures, const std::map<Id, bool>& power) const
+{
+    HydraulicCommands signals;
+    signals.power = power;
+    IsolationReport report;
+    std::map<Id, bool> baseline = connectivity(m_network, m_heads, m_pipes, m_processes, signals);
+    for (const auto& [id, served] : baseline) {
+        if (!served)
+            report.initial.insert(id);
+    }
+    for (Id link : closures) {
+        m_network.link(link);
+        std::set<Id>& lost = report.affected[link];
+        for (const auto& [id, served] : connectivity(m_network, m_heads, m_pipes, m_processes, signals, { }, link)) {
+            if (!served && baseline.at(id))
+                lost.insert(id);
+        }
+    }
+    return report;
 }
 
 double HydraulicNetwork::pressure(Id id) const
@@ -450,6 +521,18 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
             grant.block = UtilityBlock::Pressure;
         else if (accepted < amount)
             grant.block = UtilityBlock::Stock;
+    }
+    for (const auto& [id, offer] : commands.boundaries) {
+        if (commands.input.contains(id) || offer.fluid != fluidClass(id) || offer.offered < 0 || offer.limit < 0
+            || (offer.kind != SupplyKind::Import && offer.kind != SupplyKind::Abstraction))
+            throw std::invalid_argument("Invalid supply boundary");
+        bool enabled = offer.authorised && offer.available;
+        Microlitres admitted = enabled ? std::min({ offer.offered, offer.limit, space.at(id) }) : 0;
+        space.at(id) -= admitted;
+        batch.external[id].input = admitted;
+        UtilityBlock block = enabled ? UtilityBlock::Capacity : UtilityBlock::Disabled;
+        report.origins.emplace(id, offer.kind);
+        report.input[id] = { offer.offered, admitted, 0, admitted == offer.offered ? UtilityBlock::None : block };
     }
     for (const auto& [id, amount] : commands.input) {
         if (amount < 0 || (!m_network.node(id).fluid.empty() && !commands.inputClasses.contains(id)))

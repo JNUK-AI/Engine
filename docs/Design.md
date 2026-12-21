@@ -38,6 +38,8 @@ Project tools use [Core routing](../ARCHITECTURE.md#demand-and-routing) to evalu
 
 In Play, the editor and player can share immutable demand weights across sites. Each consumer has a separate budget, slot and carry. Advance a copy of its cycle when preparing a step and retain the copy only when the step commits. Record actual grants separately from requests so an unmet request never appears as a stock withdrawal.
 
+[Supply studies](../ARCHITECTURE.md#supply-design) reuse hydraulic connectivity from the current session without stepping it. Projects pass scenario power and route losses explicitly. Candidate storage, bore and pump designs are independent values. Only the project chooses how to bind them into a validated graph. Bounded supply enters through the existing atomic hydraulic step.
+
 ## Model control
 
 The optional [model adapter](ModelControl.md) borrows the editor state. Standard I/O receives bounded lines. The host dispatches requests on the same thread as UI actions and rendering. The adapter compares document snapshots before each operation. The model can supply a revision precondition to reject a stale request. Registered tool schemas also drive input validation.

@@ -2,15 +2,17 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R106. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R118. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
 
-All 105 scoped properties passed, including the ten Phase 7 requirements R97–R106. Independent Z3 replay of the 315 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+All 117 scoped properties passed, including the twelve Phase 8 requirements R107–R118. Independent Z3 replay of the 351 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
 
-The Phase 7 run passed all 382 headless tests, including 96 demo cases and the shared curve lifetime test, with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. No physical GPU was tested.
+The Phase 8 run passed all 398 headless tests, including 96 demo cases, with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. No physical GPU was tested.
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) passed all 28 planned contracts U11–U38 for Phases 8–12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 105 active requirements or establish a working network for a particular project.
+The [proposal checker](../verification/check_utility_proposals.py) passed all 22 planned contracts U17–U38 for Phases 9–12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 117 active requirements or establish a working network for a particular project.
+
+[SupplyTests.cpp](../tests/SupplyTests.cpp) covers R107–R118. All 16 cases passed in development and under the sanitizer preset. They include rejected boundary offers beside an overflow, district selection under valve changes, 729 storage schedules checked against enumeration, fixed and exhausted bores, and independent cuts through powered equipment. An extreme head difference initially produced a gain whose rounded sum missed the minimum. The selector now checks the resulting pressure at every branch and reports an unresolved design if no representable gain fits.
 
 [RoutingTests.cpp](../tests/RoutingTests.cpp) covers R97–R106. All 15 cases passed in development and under the sanitizer preset. The tests include prefix budgets, pause and reset, all 32 exclusion combinations on a five-edge graph, grade limits, canonical route ties, capacity fallback and unmatched reasons. A separate synthetic check created 6,048 playback states sharing a single daily curve. Advancing one state through 5,184,000 ticks emitted its exact 100,006,050 microlitre budget with no remaining carry. The other states stayed at slot zero. This did not simulate a town or measure throughput for all sites.
 
