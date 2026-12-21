@@ -487,7 +487,7 @@ package OrionDesign {
         doc /* At 60 Hz resolve four nonnegative tyre loads from independent
                road heights and damped suspension. Transfer load under braking
                and cornering. Limit combined longitudinal and lateral force by
-               each contact's grip and load. Apply surface resistance per tyre.
+               each contact's grip and load. Apply surface resistance per tyre and proportional braking. Let traction and drag determine forward top speed.
                Integrate lateral speed, yaw rate,
                heave, pitch and roll. Track independent steering and rotation.
                Reject invalid contact input before changing state. */
@@ -1053,7 +1053,7 @@ package OrionDesign {
     verification def FourWheelDynamics {
         subject sut : Orion;
         doc /* Check static load, single-wheel disturbance and recovery,
-               braking distance, cornering, mixed grip, reset and invalid input. */
+               motorway acceleration, partial braking, braking distance, cornering, mixed grip, reset and invalid input. */
         objective { verify fourWheelDynamics; }
     }
     verification def VehicleMotion {
@@ -1281,7 +1281,7 @@ package OrionDesign {
     }
     requirement <R64> laneFollowing {
         subject system : Orion;
-        doc /* Join directed lanes only at shared endpoints and follow metric segments across bends and loops.
+        doc /* Steer a four-wheel car towards a directed path using measured pose and speed. Recover from lateral displacement and measure progress locally without skipping crossings. Join directed lanes only at shared endpoints and follow metric segments across bends and loops.
                Preserve alternate turns at shared nodes. Plan finite shortest-distance routes
                between directed stations, rejecting unreachable destinations.
                Sum remaining segment times and advance by elapsed free-flow seconds at lane limits on ordered routes. Allow a cruise
@@ -1306,7 +1306,7 @@ package OrionDesign {
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
         subject sut : Orion;
-        doc /* Check braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, curved priority lanes and adjacent traffic, observed turns and expiry, clear adjacent paths,
+        doc /* Check lateral recovery, curved steering, local progress at crossings, braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, curved priority lanes and adjacent traffic, observed turns and expiry, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }

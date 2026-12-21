@@ -195,6 +195,15 @@ public:
     /// @return Downstream station and residual distance.
     LanePosition ahead(LanePosition from, float metres) const;
 
+    /// @brief Find the closest forward station within a local travel window.
+    /// @details Restrict the search to the current directed path to avoid jumping
+    /// across crossings. Reject invalid points or windows outside 0 to 10000 m.
+    /// @param from Last accepted station.
+    /// @param position Measured chassis centre in horizontal metres.
+    /// @param reach Maximum forward distance in metres.
+    /// @return Nearest station, preferring the first on ties.
+    LanePosition project(LanePosition from, glm::vec2 position, float reach) const;
+
     /// @brief Interpolate the horizontal path.
     /// @details Uses bounds-checked links with linear interpolation.
     /// @param at Valid network position.
@@ -385,6 +394,14 @@ struct MechanicalWear {
     float brakes = 0; ///< Reduction in service brake force.
 };
 
+/// @brief Express driver inputs for one physics tick.
+/// @details Positive steering is right. A service brake request overrides drive.
+struct CarControls {
+    float throttle = 0; ///< Signed drive fraction.
+    float turn = 0; ///< Signed steering fraction.
+    float brake = 0; ///< Service brake fraction from zero to one.
+};
+
 /// @brief Simulate a 1200 kg compact car with four independent contacts.
 /// @details Order is front left, front right, rear left, rear right. Keep
 /// one instance per car. Reset by value after relocating. The first tick
@@ -405,16 +422,28 @@ public:
     float pitch = 0; ///< Nose-up inclination in radians.
     float roll = 0; ///< Right-side-up inclination in radians.
 
+    /// @brief Pursue a directed route using the measured rear axle pose.
+    /// @details Convert curvature and planned acceleration into bounded inputs.
+    /// Does not move the car. Reject invalid pose or speed before use.
+    /// @param route Borrowed route with the intended turns already selected.
+    /// @param at Current measured station.
+    /// @param position Chassis centre in horizontal metres.
+    /// @param yaw Heading in degrees, zero facing negative Z.
+    /// @param planned Nonnegative desired forward speed at the next tick in m/s.
+    /// @param road Current tyre samples for slope and resistance compensation.
+    /// @return Normalised steering, drive and brake requests.
+    CarControls pursue(const LaneNetwork& route, LanePosition at, glm::vec2 position, float yaw, float planned, const std::array<TyreContact, 4>& road) const;
+
     /// @brief Advance the chassis and tyres by one fixed tick.
     /// @details Uses four substeps. Throws invalid_argument before mutation
     /// on nonfinite inputs or negative contact coefficients.
     /// @param yaw In/out Orion heading in degrees, zero facing negative Z.
     /// @param throttle Signed drive request from -1 to 1.
     /// @param turn Steering request from -1 to 1, positive right.
-    /// @param brake Apply the service brake instead of driving.
+    /// @param brake Service brake fraction from zero to one, overriding drive.
     /// @param road Four support samples valid during this call.
     /// @return Horizontal world displacement in metres before collision.
-    glm::vec2 advance(float& yaw, float throttle, float turn, bool brake, const std::array<TyreContact, 4>& road);
+    glm::vec2 advance(float& yaw, float throttle, float turn, float brake, const std::array<TyreContact, 4>& road);
 
     /// @brief Resolve a planar contact, returning the normal impulse.
     /// @details Apply equal and opposite impulses at a common point. A null

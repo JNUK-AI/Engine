@@ -310,6 +310,31 @@ LanePosition LaneNetwork::ahead(LanePosition from, float metres) const
     return { from.node, m_lengths[from.node] ? float(remaining) : 0.f };
 }
 
+LanePosition LaneNetwork::project(LanePosition from, glm::vec2 position, float reach) const
+{
+    if (!(reach >= 0 && reach <= 10000 && std::isfinite(position.x) && std::isfinite(position.y)))
+        throw std::invalid_argument("Invalid projection");
+    from = ahead(from, 0);
+    LanePosition best = from;
+    float nearest = glm::distance(position, point(from));
+    double remaining = reach;
+    while (remaining > 0 && m_lengths[from.node] > 0) {
+        const LaneNode& node = m_nodes[from.node];
+        float length = m_lengths[from.node];
+        glm::vec2 along = (m_nodes[node.next].point - node.point) / length;
+        float end = std::min(length, from.offset + float(remaining));
+        float offset = std::clamp(glm::dot(position - node.point, along), from.offset, end);
+        float distance = glm::distance(position, node.point + along * offset);
+        if (distance < nearest) {
+            nearest = distance;
+            best = { from.node, offset };
+        }
+        remaining -= length - from.offset;
+        from = { node.next, 0 };
+    }
+    return ahead(best, 0);
+}
+
 glm::vec2 LaneNetwork::point(LanePosition at) const
 {
     const LaneNode& node = m_nodes.at(at.node);
@@ -716,9 +741,53 @@ float FourWheelCar::impact(float yaw, glm::vec2 offset, glm::vec2 normal, FourWh
     return jn;
 }
 
-glm::vec2 FourWheelCar::advance(float& yaw, float throttle, float turn, bool brake, const std::array<TyreContact, 4>& road)
+/// @brief Compute speed-dependent rolling and aerodynamic deceleration.
+/// @details Rolling resistance follows contact load. Air drag acts in flight.
+/// @param speed Forward speed in metres per second.
+/// @param rolling Low-speed rolling deceleration in metres per second squared.
+/// @return Nonnegative deceleration magnitude in metres per second squared.
+static float dragLoss(float speed, float rolling)
 {
-    if (!std::isfinite(yaw) || !std::isfinite(throttle) || !std::isfinite(turn))
+    // Deformation losses grow faster on soft ground than on asphalt.
+    float soft = std::max(0.f, rolling - .025f * 9.81f);
+    return rolling + speed * speed * (.0015f + rolling / 250 + .009f * soft);
+}
+
+/// @brief Compute available steering lock at the current forward speed.
+/// @details The rack loses travel with mechanical damage.
+/// @param speed Forward speed in metres per second.
+/// @param wear Steering damage fraction.
+/// @return Maximum centre steer in radians.
+static float steeringLock(float speed, float wear)
+{
+    return .55f * (1 - .62f * wear) / (1 + .012f * speed * speed);
+}
+
+CarControls FourWheelCar::pursue(const LaneNetwork& route, LanePosition at, glm::vec2 position, float yaw, float planned, const std::array<TyreContact, 4>& road) const
+{
+    if (!(planned >= 0 && std::isfinite(planned) && std::isfinite(yaw) && std::isfinite(position.x) && std::isfinite(position.y)))
+        throw std::invalid_argument("Invalid pursuit state");
+    float angle = glm::radians(yaw);
+    glm::vec2 forward(-std::sin(angle), -std::cos(angle));
+    glm::vec2 right(-forward.y, forward.x);
+    // Pure pursuit: fit a circle tangent to the rear axle's direction.
+    float preview = 2.5f + .48f * std::max(0.f, speed);
+    glm::vec2 delta = route.point(route.ahead(at, preview)) - position + halfBase * forward;
+    float curvature = 2 * glm::dot(delta, right) / std::max(1.f, glm::dot(delta, delta));
+    float turn = std::atan(2 * halfBase * curvature) / steeringLock(speed, damage.steering);
+    constexpr float gravity = 9.81f;
+    float grade = ((road[0].height - road[2].height) + (road[1].height - road[3].height)) / (4 * halfBase);
+    float rolling = 0;
+    for (const TyreContact& tyre : road)
+        rolling += .25f * gravity * tyre.resistance;
+    float acceleration = (planned - speed) / float(Step::seconds) + gravity * std::sin(std::atan(grade)) + dragLoss(speed, rolling);
+    float brake = planned < .015f ? 1.f : std::clamp(-acceleration / gravity, 0.f, 1.f);
+    return { brake > 0 ? 0.f : std::clamp(acceleration / 4.8f, 0.f, 1.f), std::clamp(turn, -1.f, 1.f), brake };
+}
+
+glm::vec2 FourWheelCar::advance(float& yaw, float throttle, float turn, float brake, const std::array<TyreContact, 4>& road)
+{
+    if (!std::isfinite(yaw) || !std::isfinite(throttle) || !std::isfinite(turn) || !(brake >= 0 && brake <= 1))
         throw std::invalid_argument("Invalid vehicle controls");
     for (const TyreContact& contact : road)
         if (!std::isfinite(contact.height) || !std::isfinite(contact.grip) || contact.grip < 0 || !std::isfinite(contact.resistance) || contact.resistance < 0)
@@ -730,6 +799,7 @@ glm::vec2 FourWheelCar::advance(float& yaw, float throttle, float turn, bool bra
     constexpr float dt = float(Step::seconds) / steps;
     float grade = ((road[0].height - road[2].height) + (road[1].height - road[3].height)) / (4 * halfBase);
     if (!fitted) {
+        height = 0;
         for (size_t i = 0; i < road.size(); ++i) {
             previous[i] = road[i].height;
             height += previous[i] * .25f;
@@ -739,8 +809,8 @@ glm::vec2 FourWheelCar::advance(float& yaw, float throttle, float turn, bool bra
         fitted = true;
     }
     throttle = std::clamp(throttle, -1.f, 1.f);
-    float target = .55f * (1 - .62f * damage.steering) * std::clamp(turn, -1.f, 1.f) / (1 + .012f * speed * speed);
-    bool braking = brake || speed * throttle < 0;
+    float target = steeringLock(speed, damage.steering) * std::clamp(turn, -1.f, 1.f);
+    float braking = speed * throttle < 0 ? 1.f : brake;
     glm::vec2 travel(0);
     for (int step = 1; step <= steps; ++step) {
         steering += std::clamp(target - steering, -1.65f * dt, 1.65f * dt);
@@ -770,7 +840,7 @@ glm::vec2 FourWheelCar::advance(float& yaw, float throttle, float turn, bool bra
             glm::vec2 local(speed - yawRate * y, lateral + yawRate * x);
             float rolling = glm::dot(local, forward);
             float slip = glm::dot(local, right) / std::max(2.f, std::abs(rolling));
-            float drive = braking ? -std::clamp(rolling * 12, -1.f, 1.f) * w.load * (1 - .55f * damage.brakes) : throttle * mass * 1.2f * (1 - .75f * damage.drive);
+            float drive = braking ? -braking * std::clamp(rolling * 12, -1.f, 1.f) * w.load * (1 - .55f * damage.brakes) : throttle * mass * 1.2f * (1 - .75f * damage.drive);
             // Share a single friction circle between cornering and braking.
             w.force = forward * drive - right * (slip * 10 * w.load);
             float demand = glm::length(w.force);
@@ -794,9 +864,9 @@ glm::vec2 FourWheelCar::advance(float& yaw, float throttle, float turn, bool bra
         speed += (force.x / mass + yawRate * lateral + downhill) * dt;
         lateral += (force.y / mass - yawRate * initial) * dt;
         // Rolling losses rise on soft ground. Air drag remains without contact.
-        float drag = (resistance / mass * (1 + speed * speed / 95) + .004f * speed * speed) * dt;
+        float drag = dragLoss(speed, resistance / mass) * dt;
         speed -= std::clamp(speed, -drag, drag);
-        speed = std::clamp(speed, -6.f, 20.f);
+        speed = std::max(speed, -6.f);
         if (braking && speed * initial <= 0)
             speed = 0;
         if ((braking || throttle == 0) && std::abs(speed) < .015f && std::abs(lateral) < .02f && std::abs(yawRate) < .02f)

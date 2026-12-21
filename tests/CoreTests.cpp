@@ -1486,6 +1486,23 @@ TEST(VehicleMotion, Bicycle)
     }
 }
 
+/// @brief Reach motorway speeds under engine power.
+/// @details Compare service brake demands from the same moving chassis.
+TEST(FourWheelDynamics, Motorway)
+{
+    FourWheelCar car;
+    float yaw = 0;
+    for (int i = 0; i < 900; ++i)
+        car.advance(yaw, 1, 0, false, { });
+    EXPECT_GT(car.speed, 31.3f);
+    FourWheelCar hard = car;
+    car.advance(yaw, 0, 0, .25f, { });
+    hard.advance(yaw, 0, 0, 1, { });
+    EXPECT_GT(car.speed, hard.speed);
+    EXPECT_THROW(car.advance(yaw, 0, 0, -1, { }), std::invalid_argument);
+    EXPECT_THROW(car.advance(yaw, 0, 0, 1.1f, { }), std::invalid_argument);
+}
+
 /// @brief Check suspension forces, recovery and invalid survey samples.
 /// @details Lift a single front tyre and let the chassis settle on level ground.
 TEST(FourWheelDynamics, Kerb)
@@ -1795,6 +1812,94 @@ TEST(LaneFollowing, BrakingDistance)
     LaneNetwork open({ { { 0, 0 }, 1, 45 }, { { 500, 0 }, 1, 45 } });
     EXPECT_GT(open.speed({ }, 40, 350), 40);
     EXPECT_LT(open.speed({ 0, 320 }, 40, 350), 40);
+}
+
+/// @brief Recover from drift using the simulated tyres and stop at a queue.
+/// @details A later crossing cannot steal the current station.
+TEST(LaneFollowing, Pursuit)
+{
+    LaneNetwork route({ { { 0, 0 }, 1, 14 }, { { 0, -100 }, 2, 14 }, { { 10, -50 }, 3, 14 }, { { -10, -50 }, 3, 14 } });
+    FourWheelCar car;
+    glm::vec2 position(1, 0);
+    float yaw = -4;
+    LanePosition at { };
+    EXPECT_THROW(route.project(at, position, -1), std::invalid_argument);
+    EXPECT_THROW(car.pursue(route, at, position, yaw, -1, { }), std::invalid_argument);
+    for (int i = 0; i < 840; ++i) {
+        float target = route.speed(at, std::max(0.f, car.speed), std::max(0.f, 70 - at.offset));
+        CarControls controls = car.pursue(route, at, position, yaw, target, { });
+        glm::vec2 travel = car.advance(yaw, controls.throttle, controls.turn, controls.brake, { });
+        position += travel;
+        at = route.project(at, position, glm::length(travel) * 2);
+        ASSERT_EQ(at.node, 0u);
+        if (at.offset > 25) {
+            ASSERT_LT(std::abs(position.x), .15f);
+        }
+    }
+    EXPECT_NEAR(position.y, -70, .3);
+    EXPECT_NEAR(car.speed, 0, .04);
+    EXPECT_GT(car.pursue(route, at, position, yaw, .04f, { }).throttle, 0);
+}
+
+/// @brief Settle onto a motorway lane from a sideways disturbance.
+/// @details Track a surveyed axis in world coordinates at full cruising speed.
+TEST(LaneFollowing, MotorwayRecovery)
+{
+    LaneNetwork route({ { { 3100, 5000 }, 1, 31.29f }, { { 3100, 4500 }, 1, 31.29f } });
+    FourWheelCar car;
+    car.speed = 31;
+    car.lateral = .6f;
+    glm::vec2 position(3099.2f, 5000);
+    float yaw = 0;
+    LanePosition at { };
+    for (int i = 0; i < 360; ++i) {
+        float target = route.speed(at, car.speed, 150);
+        CarControls controls = car.pursue(route, at, position, yaw, target, { });
+        glm::vec2 travel = car.advance(yaw, controls.throttle, controls.turn, controls.brake, { });
+        position += travel;
+        at = route.project(at, position, glm::length(travel) * 2);
+        ASSERT_NEAR(position.x, 3100, .85f);
+    }
+    EXPECT_NEAR(position.x, 3100, .1f);
+    EXPECT_NEAR(car.speed, 31.29f, .05f);
+    EXPECT_NEAR(at.offset, 188, 1);
+}
+
+/// @brief Track a constant radius curve in both directions.
+/// @details Run two wet laps using the measured chassis centre and wheel forces.
+TEST(LaneFollowing, WetBends)
+{
+    for (float sign : { -1.f, 1.f }) {
+        std::vector<LaneNode> nodes;
+        constexpr size_t count = 64;
+        for (size_t i = 0; i < count; ++i) {
+            float angle = glm::radians(360.f * i / count);
+            nodes.push_back({ { sign * 18 * std::cos(angle), -18 * std::sin(angle) }, (i + 1) % count, 8 });
+        }
+        LaneNetwork route(nodes);
+        FourWheelCar car;
+        car.speed = 6;
+        std::array<TyreContact, 4> road { };
+        for (TyreContact& tyre : road)
+            tyre.grip = .58f;
+        glm::vec2 position = nodes.front().point;
+        float yaw = 0;
+        LanePosition at { };
+        float error = 0;
+        int laps = 0;
+        for (int i = 0; i < 2400; ++i) {
+            float target = route.speed(at, car.speed, 80);
+            CarControls controls = car.pursue(route, at, position, yaw, target, road);
+            glm::vec2 travel = car.advance(yaw, controls.throttle, controls.turn, controls.brake, road);
+            position += travel;
+            LanePosition next = route.project(at, position, glm::length(travel) * 2);
+            laps += next.node < at.node;
+            at = next;
+            error = std::max(error, glm::distance(position, route.point(at)));
+        }
+        EXPECT_GE(laps, 2);
+        EXPECT_LT(error, .45f);
+    }
 }
 
 /// @brief Verify distance travel around a directed loop and open ends.
