@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <orion/Drainage.h>
 #include <orion/Sewer.h>
 #include <orion/Utility.h>
 #include <set>
@@ -118,6 +119,15 @@ struct SurfaceInlet {
     double rated; ///< Capture limit in litres per second.
     bool enabled = true; ///< Initial operating state.
     std::optional<Id> power = { }; ///< Required signal for operation, if any.
+    std::optional<Id> cell = { }; ///< Use this stable flood cell instead of R08 when set.
+};
+
+/// @brief Declare a permitted return path for surcharged water.
+/// @details Project logic requests a volume only when the store is eligible.
+struct SurfaceReturn {
+    Id from; ///< Source node.
+    Id cell; ///< Receiving stable cell.
+    std::string fluid; ///< Required source class retained on the surface.
 };
 
 /// @brief Bind a release route to one node and class.
@@ -137,6 +147,7 @@ struct WaterProcesses {
     std::map<Id, TreatmentStage> stages; ///< Explicit conversions.
     std::map<Id, SurfaceInlet> inlets; ///< Runoff connections.
     std::map<Id, DischargeOutlet> outlets; ///< Discharge permissions.
+    std::map<Id, SurfaceReturn> returns; ///< Permitted surcharge devices.
 };
 
 /// @brief Supply one fixed step of hydraulic controls.
@@ -156,6 +167,7 @@ struct HydraulicCommands {
     std::map<Id, bool> power; ///< Current supply signals. Missing signals are off.
     std::map<Id, bool> sources; ///< Persistent eligibility changes for declared sources.
     std::map<Id, SupplyOffer> boundaries; ///< Optional bounded offers, mutually exclusive with input at the same node.
+    std::map<Id, Microlitres> returns; ///< Eligible surcharge requests by device this tick.
 };
 
 /// @brief Identify the first limiting condition during dispatch.
@@ -210,6 +222,7 @@ struct HydraulicResult {
     std::map<Id, bool> connected; ///< Eligible path to each marked consumer before demand.
     std::map<Id, SupplyKind> origins; ///< Bounded input origins. Grants appear exactly once in input.
     std::map<Id, bool> liftRunning; ///< Committed level commands by rising main, before equipment gates.
+    std::map<Id, VolumeGrant> returns; ///< Surcharge to surface by device, separate from outlet releases.
 };
 
 /// @brief Inspect one service port after a successful step.
@@ -327,7 +340,26 @@ public:
     /// @return Borrowed report updated on successful steps.
     const HydraulicResult& step(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain);
 
+    /// @brief Advance with a persistent typed flood field.
+    /// @details Stable inlets capture before returns. An exception preserves both sessions.
+    /// @param commands Current hydraulic controls and permitted return requests.
+    /// @param field Session surface stock, updated only after successful dispatch.
+    /// @return Borrowed report updated on successful steps.
+    const HydraulicResult& step(const HydraulicCommands& commands, FloodField& field);
+
+    /// @brief Dispatch a tick with optional independent surface sources.
+    /// @details Stable bindings never sample R08. Missing fields disable those
+    /// captures. Return requests require a field. Same failure rules as step.
+    /// @param commands Current controls.
+    /// @param rain Optional R08 snapshot for unbound inlets.
+    /// @param field Optional flood session for stable inlets and returns.
+    /// @return Borrowed report updated on successful steps.
+    const HydraulicResult& step(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field);
+
 private:
+    /// @brief Reserve against one opening network state.
+    /// @details Borrows transaction-local balances only during step.
+    struct ProcessStep;
     WaterProcesses m_processes; ///< Active conversion, collection and release settings.
     UtilityNetwork m_network; ///< Validated graph and committed volumes.
     std::map<Id, HeadProfile> m_heads; ///< Active boundary settings.

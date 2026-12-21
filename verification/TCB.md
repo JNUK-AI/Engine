@@ -58,8 +58,12 @@ R107 assumes an unauthorised positive offer and R108 a binding space limit. R109
 
 R119 assumes a constant positive diameter and crown cover. R120 uses one positive run and grade. R121 compares two distinct tributaries and R122 two binding capacities. R123 assumes a running pump inside the hysteresis band. R124 checks a power interruption with available stock. R125 uses positive static lift below gain and R126 a receiving space limit. R127 assumes different classes without a converter. R128 treats an ideal plan crossing with a prescribed vertical gap. These local properties leave rounding, traversal, arbitrary geometry, session rollback and device interaction to the [sewer tests](../tests/SewerTests.cpp). They cannot establish actual pipe locations, suitability of project criteria or full hydraulic performance.
 
+## Surface drainage
+
+R129 assumes a blocked exit. R130 orders two reachable terminals with ordered IDs. R131 checks a unit pulse and R132 checks two positive fixed-point contributions. R133 bounds two grants and R134 uses a shared stock after the first debit. R135 equates a store debit with a surface credit. R136 bounds capture by opening stock before a positive return. R137 updates a different array index and R138 balances one export. These ideal integer, array and real properties do not prove graph search, finite arithmetic, device sequencing, survey interpretation or flood prediction. [Drainage tests](../tests/DrainageTests.cpp) exercise the implementation and rollback paths.
+
 ## Planned utility generation
 
-U22–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
+U27–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
 
-U22–U26 assume known elevations, device flags, assignments and bounded volumes. U27–U32 check individual accounting or lifecycle steps. U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.
+U27–U32 check individual accounting or lifecycle steps. U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.

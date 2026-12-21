@@ -2,15 +2,17 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R128. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R138. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
 
-All 127 scoped properties passed, including the ten Phase 9 requirements R119–R128. Independent Z3 replay of the 381 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+All 137 scoped properties passed, including the ten Phase 10 requirements R129–R138. Independent Z3 replay of the 411 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
 
-The Phase 9 run passed all 413 headless tests, including 96 demo cases, with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. No physical GPU was tested.
+The Phase 10 run passed all 426 headless tests, including 96 demo cases, with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. No physical GPU was tested.
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) passed all 17 planned contracts U22–U38 for Phases 10–12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 127 active requirements or establish a working network for a particular project.
+The [proposal checker](../verification/check_utility_proposals.py) passed all 12 planned contracts U27–U38 for Phases 11–12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 137 active requirements or establish a working network for a particular project.
+
+[DrainageTests.cpp](../tests/DrainageTests.cpp) covers R129–R138. All 13 cases passed in development and under the sanitizer preset. Cases include equal-height catchments, fractional pulses, competing capture, typed surcharge, failed transactions, streaming and boundary exports.
 
 [SewerTests.cpp](../tests/SewerTests.cpp) covers R119–R128. All 15 cases passed in development and under the sanitizer preset. They cover constrained inverts, collector merges and bottlenecks, pump hysteresis, power loss, rejected steps, fluid conversions and wall clearance at skew, parallel and bent spans. A large elevation initially rounded a required 2.5 metre drop to 2 metres. The fit now lowers the admissible bound to a representable level or reports a conflict when an observation prevents the drop. These synthetic controls do not establish local sewer geometry or validate a particular town’s operating parameters.
 

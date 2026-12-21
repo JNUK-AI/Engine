@@ -410,6 +410,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R126 | U20 [LiftGrants](tests/SewerTests.cpp) |
 | R127 | U21 [SewerSeparation](tests/SewerTests.cpp) |
 | R128 | U21 [SewerClearance](tests/SewerTests.cpp) |
+| R129 | U22 [SurfacePartition](tests/DrainageTests.cpp) |
+| R130 | U22 [SurfaceFlats](tests/DrainageTests.cpp) |
+| R131 | U23 [RunoffYield](tests/DrainageTests.cpp) |
+| R132 | U23 [RunoffCarry](tests/DrainageTests.cpp) |
+| R133 | U24 [InletAllocation](tests/DrainageTests.cpp) |
+| R134 | U24 [InletIdentity](tests/DrainageTests.cpp) |
+| R135 | U25 [SurchargeExchange](tests/DrainageTests.cpp) |
+| R136 | U25 [SurchargeTiming](tests/DrainageTests.cpp) |
+| R137 | U26 [FloodContinuity](tests/DrainageTests.cpp) |
+| R138 | U26 [SurfaceExits](tests/DrainageTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -579,21 +589,35 @@ Run `sewerConflicts` on the sewer graph with one outside diameter per pipe and a
 
 The check compares distinct pipes and exempts spans directly incident at the same node. A later bend is still checked. Coordinates never create a junction. Distinct effective fluid classes require explicit compatible conversion devices for transfer. Projects retain the original geometry and review conflicts without editing the survey.
 
+## Surface drainage
+
+Phase 10 promotes U22–U26 to R129–R138. The [field](include/orion/Drainage.h) and [hydraulic devices](include/orion/Hydraulics.h) are optional Core services. Projects supply stable IDs, source evidence, barriers, effective rainfall, fluid keys and operating permissions. [Synthetic cases](tests/DrainageTests.cpp) cover offline partitioning and session accounting.
+
+### Catchments and streaming
+
+Supply a complete catalogue of cells and undirected neighbour pairs. Omit edges across kerbs, walls and disconnected levels. Set each terminal to an inlet or an explicit boundary exit. The [partition](src/core/Drainage.cpp) searches backwards from all terminals in ascending ID order, visiting equal or higher neighbours. Each cell reaches the nearest terminal in edge count along a level or descending path. The lowest terminal ID breaks ties. An unreachable cell keeps its own water. This is a static routing approximation with instantaneous delivery. It does not simulate travel time, changes of water level across a flat or overtopping.
+
+All cells start active. Pass the stable IDs of the new window to `remap`. Duplicate seam IDs share one balance. A bad ID leaves the previous window intact. Inactive cells can receive routed water, but cannot receive direct rain pulses or exchange with devices. Balances and carry persist in memory for the session. Construct a fresh field for a dry restart.
+
+### Effective precipitation
+
+Submit each patch once to `FloodField::rain` after interception. Use whole nanometres of effective depth and square millimetres of area, each at most 4,294,967,295. The product divided by one million gives microlitres. Apply infiltration in basis points to whole input, then immobile retention in basis points to the remainder. Both fractions range from zero to 10,000. The three divisions carry remainders at the source between pulses. Subtract infiltration, retention and explicit exports from whole input to obtain the mobile increase. Read exports by terminal in the pulse report. The return ceiling limits surcharge only. Rain can exceed that ceiling.
+
+### Capture and surcharge
+
+Bind `SurfaceInlet::cell` to an inlet terminal and pass the field to `HydraulicNetwork::step`. Unbound inlets still sample R08 by world position. The three-argument overload accepts both sources for separate contributions. A project must avoid supplying the same rain twice. The existing `hydraulicSystem` helper supplies R08 only. For a persistent field, own both sessions in a project system and call the overload once per tick. Rain and remapping are separate operations.
+
+After treatment, capture in ascending device ID order using remaining receiver space, mobile stock of the declared class, rating, enable and power. Then process eligible returns in ascending device ID order through `HydraulicCommands::returns` by declared `WaterProcesses::returns` device ID. The project determines eligibility from its operating policy. Each return uses unreserved opening node stock and the positive difference between the cell ceiling and all remaining water, including immobile storage. An inactive destination receives zero. A return request targeting a boundary exit rejects the step. Returns precede ordinary releases. Read `HydraulicResult::returns` separately from outlet discharge. No new arrival can fund a transfer back in the same tick. A failed dispatch leaves both surface sources and the network unchanged.
+
 ## Planned utility generation
 
-[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 10–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
+[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 11–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
 
-- **10. Drainage.** Extend R08 and R80 surface capture with explicit catchments, storage and return paths. Track boundary exports separately from viewport changes.
 - **11. Operations.** Integrate R71 and R78–R84 accounting with R87 session ownership. Balance volumes at each committed tick across every participating store.
 - **12. Validation.** Preserve the existing prescribed-head mode. A coupled solver needs explicit convergence limits and a rollback path. Extend R85–R86 inspection with lineage while keeping project legends and controls outside the engine.
 
 | ID | Phase | Requirement | Intended allocation |
 | --- | --- | --- | --- |
-| U22 | 10 | Surface partition | offline |
-| U23 | 10 | Runoff yield | editorPlay, standalone |
-| U24 | 10 | Inlet allocation | editorPlay, standalone |
-| U25 | 10 | Surcharge exchange | editorPlay, standalone |
-| U26 | 10 | Flood continuity | editorPlay, standalone |
 | U27 | 11 | Process chains | offline, editorPlay, standalone |
 | U28 | 11 | Outlet budgets | editorPlay, standalone |
 | U29 | 11 | Duty schedules | editorPlay, standalone |

@@ -216,6 +216,8 @@ namespace {
             requireClass(stage.to, stage.product);
             validateRating(stage.rated);
         }
+        for (const auto& [id, device] : devices.returns)
+            requireClass(device.from, device.fluid);
         for (const auto& [id, inlet] : devices.inlets) {
             if (!std::isfinite(inlet.site.x) || !std::isfinite(inlet.site.y))
                 throw std::invalid_argument("Invalid surface inlet position");
@@ -228,150 +230,169 @@ namespace {
         }
     }
 
-    /// @brief Stage process grants against the hydraulic step's remaining budgets.
-    /// @details All references belong to the calling step. Nothing is published until R71 succeeds.
-    struct ProcessStep {
-        const UtilityNetwork& network; ///< Opening stock and immutable geometry.
-        const HydraulicCommands& commands; ///< Current step supplies and requests.
-        const WaterProcesses& devices; ///< Proposed device states.
-        std::map<Id, Microlitres>& available; ///< Unreserved opening stock.
-        std::map<Id, Microlitres>& space; ///< Unreserved opening capacity.
-        UtilityBatch& batch; ///< Pending debits and credits.
-        HydraulicResult& report; ///< Pending observations.
+}
 
-        /// @brief Convert only the volume granted to each stage.
-        /// @details Devices debit the input class and credit exactly as much product.
-        void treat()
-        {
-            for (const auto& [id, stage] : devices.stages) {
-                Microlitres requested = stage.enabled && supplied(stage.power, commands) ? stepVolume(stage.rated) : 0;
-                Microlitres amount = std::min({ requested, available.at(stage.from), space.at(stage.to) });
-                available.at(stage.from) -= amount;
-                space.at(stage.to) -= amount;
-                batch.external[stage.from].discharge += amount;
-                batch.external[stage.to].input += amount;
-                report.treatment[id] = { requested, amount };
-            }
+/// @brief Stage process grants against the hydraulic step's remaining budgets.
+/// @details All references belong to the calling step. Nothing is published until R71 succeeds.
+struct HydraulicNetwork::ProcessStep {
+    const UtilityNetwork& network; ///< Opening stock and immutable geometry.
+    const HydraulicCommands& commands; ///< Current step supplies and requests.
+    const WaterProcesses& devices; ///< Proposed device states.
+    std::map<Id, Microlitres>& available; ///< Unreserved opening stock.
+    std::map<Id, Microlitres>& space; ///< Unreserved opening capacity.
+    UtilityBatch& batch; ///< Pending debits and credits.
+    HydraulicResult& report; ///< Pending observations.
+
+    /// @brief Convert only the volume granted to each stage.
+    /// @details Devices debit the input class and credit exactly as much product.
+    void treat()
+    {
+        for (const auto& [id, stage] : devices.stages) {
+            Microlitres requested = stage.enabled && supplied(stage.power, commands) ? stepVolume(stage.rated) : 0;
+            Microlitres amount = std::min({ requested, available.at(stage.from), space.at(stage.to) });
+            available.at(stage.from) -= amount;
+            space.at(stage.to) -= amount;
+            batch.external[stage.from].discharge += amount;
+            batch.external[stage.to].input += amount;
+            report.treatment[id] = { requested, amount };
         }
+    }
 
-        /// @brief Reserve capture against each distinct world cell once.
-        /// @details Resolve moving origins every tick. Keep sub-microlitre water in the cell.
-        /// @param rain Published opening grid or null when outside a rain session.
-        /// @return Replacement snapshot on capture, otherwise the original pointer.
-        std::shared_ptr<const RainField> capture(const std::shared_ptr<const RainField>& rain)
-        {
-            constexpr double units = RainField::spacing * RainField::spacing * 1000000.;
-            std::map<size_t, Microlitres> taken;
-            for (const auto& [id, inlet] : devices.inlets) {
-                VolumeGrant& grant = report.capture[id];
-                if (!rain || !inlet.enabled || !supplied(inlet.power, commands))
+    /// @brief Reserve capture against each distinct world cell once.
+    /// @details Resolve moving origins every tick. Keep sub-microlitre water in the cell.
+    /// @param rain Published opening grid or null when outside a rain session.
+    /// @param field Optional persistent typed field.
+    /// @param pending Uncommitted cell balances.
+    /// @return Replacement snapshot on capture, otherwise the original pointer.
+    std::shared_ptr<const RainField> capture(const std::shared_ptr<const RainField>& rain, FloodField* field, std::map<Id, FloodField::Balance>& pending)
+    {
+        constexpr double units = RainField::spacing * RainField::spacing * 1000000.;
+        std::map<size_t, Microlitres> taken;
+        for (const auto& [id, inlet] : devices.inlets) {
+            VolumeGrant& grant = report.capture[id];
+            if (inlet.cell && field && field->m_cells.at(*inlet.cell).target != DrainTarget::Inlet)
+                throw std::invalid_argument("Surface capture requires an inlet terminal");
+            if (!inlet.enabled || !supplied(inlet.power, commands))
+                continue;
+            if (inlet.cell) {
+                if (!field || !field->m_active.contains(*inlet.cell))
                     continue;
-                glm::dvec2 offset = (inlet.site - glm::dvec2(rain->origin)) / double(RainField::spacing);
-                if (!(offset.x >= 0 && offset.y >= 0 && offset.x < RainField::side && offset.y < RainField::side))
-                    continue;
-                size_t cell = static_cast<size_t>(offset.y) * RainField::side + static_cast<size_t>(offset.x);
-                double volume = rain->cells[cell].water * units;
-                if (!std::isfinite(volume) || volume < 0 || volume >= 0x1p63)
-                    throw std::invalid_argument("Invalid inlet water depth");
-                Microlitres& reserved = taken[cell];
-                grant.requested = std::min(stepVolume(inlet.rated), static_cast<Microlitres>(volume) - reserved);
+                FloodField::Balance& balance = field->stage(pending, *inlet.cell);
+                Microlitres& mobile = balance.mobile[inlet.fluid];
+                grant.requested = std::min(stepVolume(inlet.rated), mobile);
                 grant.accepted = std::min(grant.requested, space.at(inlet.to));
-                reserved += grant.accepted;
+                mobile -= grant.accepted;
+                balance.total -= grant.accepted;
                 space.at(inlet.to) -= grant.accepted;
                 batch.external[inlet.to].input += grant.accepted;
+                continue;
             }
-            std::shared_ptr<RainField> next;
-            for (const auto& [cell, amount] : taken) {
-                if (!amount)
-                    continue;
-                if (!next)
-                    next = std::make_shared<RainField>(*rain);
-                double remaining = rain->cells[cell].water * units - amount;
-                float depth = static_cast<float>(remaining / units);
-                if (std::abs(depth * units - remaining) > .5)
-                    throw std::overflow_error("Rain depth cannot represent the captured volume");
-                next->cells[cell].water = depth;
-            }
-            return next ? next : rain;
+            if (!rain)
+                continue;
+            glm::dvec2 offset = (inlet.site - glm::dvec2(rain->origin)) / double(RainField::spacing);
+            if (!(offset.x >= 0 && offset.y >= 0 && offset.x < RainField::side && offset.y < RainField::side))
+                continue;
+            size_t cell = static_cast<size_t>(offset.y) * RainField::side + static_cast<size_t>(offset.x);
+            double volume = rain->cells[cell].water * units;
+            if (!std::isfinite(volume) || volume < 0 || volume >= 0x1p63)
+                throw std::invalid_argument("Invalid inlet water depth");
+            Microlitres& reserved = taken[cell];
+            grant.requested = std::min(stepVolume(inlet.rated), static_cast<Microlitres>(volume) - reserved);
+            grant.accepted = std::min(grant.requested, space.at(inlet.to));
+            reserved += grant.accepted;
+            space.at(inlet.to) -= grant.accepted;
+            batch.external[inlet.to].input += grant.accepted;
         }
-
-        /// @brief Share excess between eligible outlets in stable order.
-        /// @details Retain all excess if the receiver can still store water after normal debits.
-        /// @param receiver Node offered more than it can admit.
-        /// @param excess Positive unaccepted microlitres still at the sender.
-        /// @return Total microlitres diverted from this offer.
-        Microlitres divert(Id receiver, Microlitres excess)
-        {
-            if (!excess || space.at(receiver) || available.at(receiver) != network.stock(receiver))
-                return 0;
-            Microlitres remaining = excess;
-            for (const auto& [id, outlet] : devices.outlets) {
-                if (!outlet.enabled || !supplied(outlet.power, commands) || !outlet.overflow || outlet.node != receiver)
-                    continue;
-                Microlitres& released = report.discharge.at(id).volume;
-                Microlitres amount = std::min(remaining, stepVolume(outlet.rated) - released);
-                remaining -= amount;
-                released += amount;
-                if (!remaining)
-                    break;
-            }
-            return excess - remaining;
+        std::shared_ptr<RainField> next;
+        for (const auto& [cell, amount] : taken) {
+            if (!amount)
+                continue;
+            if (!next)
+                next = std::make_shared<RainField>(*rain);
+            double remaining = rain->cells[cell].water * units - amount;
+            float depth = static_cast<float>(remaining / units);
+            if (std::abs(depth * units - remaining) > .5)
+                throw std::overflow_error("Rain depth cannot represent the captured volume");
+            next->cells[cell].water = depth;
         }
+        return next ? next : rain;
+    }
 
-        /// @brief Process scheduled releases before exceptional overflow.
-        /// @details External offers precede link offers. Only the latter require a network debit.
-        /// @param releases Requested ordinary outlet volumes in microlitres.
-        void discharge(const std::map<Id, Microlitres>& releases)
-        {
-            for (const auto& [id, outlet] : devices.outlets) {
-                OutletRelease& release = report.discharge[id];
-                release.fluid = outlet.fluid;
-                if (!outlet.enabled)
-                    release.block = UtilityBlock::Disabled;
-                else if (!supplied(outlet.power, commands))
-                    release.block = UtilityBlock::Power;
-                else if (!stepVolume(outlet.rated))
-                    release.block = UtilityBlock::Capacity;
-            }
-            for (const auto& [id, amount] : releases) {
-                const DischargeOutlet& outlet = devices.outlets.at(id);
-                if (outlet.overflow || amount < 0)
-                    throw std::invalid_argument("Invalid ordinary release request");
-                Microlitres& stock = available.at(outlet.node);
-                OutletRelease& release = report.discharge.at(id);
-                release.requested = amount;
-                if (release.block != UtilityBlock::None)
-                    continue;
-                Microlitres granted = std::min({ stock, amount, stepVolume(outlet.rated) });
-                if (granted < amount)
-                    release.block = granted == stock ? UtilityBlock::Stock : UtilityBlock::Capacity;
-                stock -= granted;
-                batch.external[outlet.node].discharge += granted;
-                release.volume = granted;
-            }
-            if (devices.outlets.empty())
-                return;
-            for (auto& [id, offer] : report.input)
-                if (!report.origins.contains(id))
-                    offer.diverted = divert(id, offer.rejected());
-            for (auto& [id, offer] : report.flow) {
-                // A lift can only pump into reserved receiver space.
-                if (report.liftRunning.contains(id))
-                    continue;
-                const UtilityLink& link = network.link(id);
-                bool reverse = offer.requested < 0;
-                Id sender = reverse ? link.to : link.from;
-                Id receiver = reverse ? link.from : link.to;
-                Microlitres& stock = available.at(sender);
-                Microlitres amount = divert(receiver, std::min(stock, std::abs(offer.rejected())));
-                stock -= amount;
-                batch.external[sender].discharge += amount;
-                offer.diverted = reverse ? -amount : amount;
-            }
+    /// @brief Share excess between eligible outlets in stable order.
+    /// @details Retain all excess if the receiver can still store water after normal debits.
+    /// @param receiver Node offered more than it can admit.
+    /// @param excess Positive unaccepted microlitres still at the sender.
+    /// @return Total microlitres diverted from this offer.
+    Microlitres divert(Id receiver, Microlitres excess)
+    {
+        if (!excess || space.at(receiver) || available.at(receiver) != network.stock(receiver))
+            return 0;
+        Microlitres remaining = excess;
+        for (const auto& [id, outlet] : devices.outlets) {
+            if (!outlet.enabled || !supplied(outlet.power, commands) || !outlet.overflow || outlet.node != receiver)
+                continue;
+            Microlitres& released = report.discharge.at(id).volume;
+            Microlitres amount = std::min(remaining, stepVolume(outlet.rated) - released);
+            remaining -= amount;
+            released += amount;
+            if (!remaining)
+                break;
         }
-    };
+        return excess - remaining;
+    }
 
-}
+    /// @brief Process scheduled releases before exceptional overflow.
+    /// @details External offers precede link offers. Only the latter require a network debit.
+    /// @param releases Requested ordinary outlet volumes in microlitres.
+    void discharge(const std::map<Id, Microlitres>& releases)
+    {
+        for (const auto& [id, outlet] : devices.outlets) {
+            OutletRelease& release = report.discharge[id];
+            release.fluid = outlet.fluid;
+            if (!outlet.enabled)
+                release.block = UtilityBlock::Disabled;
+            else if (!supplied(outlet.power, commands))
+                release.block = UtilityBlock::Power;
+            else if (!stepVolume(outlet.rated))
+                release.block = UtilityBlock::Capacity;
+        }
+        for (const auto& [id, amount] : releases) {
+            const DischargeOutlet& outlet = devices.outlets.at(id);
+            if (outlet.overflow || amount < 0)
+                throw std::invalid_argument("Invalid ordinary release request");
+            Microlitres& stock = available.at(outlet.node);
+            OutletRelease& release = report.discharge.at(id);
+            release.requested = amount;
+            if (release.block != UtilityBlock::None)
+                continue;
+            Microlitres granted = std::min({ stock, amount, stepVolume(outlet.rated) });
+            if (granted < amount)
+                release.block = granted == stock ? UtilityBlock::Stock : UtilityBlock::Capacity;
+            stock -= granted;
+            batch.external[outlet.node].discharge += granted;
+            release.volume = granted;
+        }
+        if (devices.outlets.empty())
+            return;
+        for (auto& [id, offer] : report.input)
+            if (!report.origins.contains(id))
+                offer.diverted = divert(id, offer.rejected());
+        for (auto& [id, offer] : report.flow) {
+            // A lift can only pump into reserved receiver space.
+            if (report.liftRunning.contains(id))
+                continue;
+            const UtilityLink& link = network.link(id);
+            bool reverse = offer.requested < 0;
+            Id sender = reverse ? link.to : link.from;
+            Id receiver = reverse ? link.from : link.to;
+            Microlitres& stock = available.at(sender);
+            Microlitres amount = divert(receiver, std::min(stock, std::abs(offer.rejected())));
+            stock -= amount;
+            batch.external[sender].discharge += amount;
+            offer.diverted = reverse ? -amount : amount;
+        }
+    }
+};
 
 HydraulicNetwork::HydraulicNetwork(const UtilityGraph& graph, std::map<Id, HeadProfile> heads, std::map<Id, PipeProfile> pipes, WaterProcesses processes)
     : m_processes(std::move(processes))
@@ -482,6 +503,17 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands)
 }
 
 const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain)
+{
+    return step(commands, rain, nullptr);
+}
+
+const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands, FloodField& field)
+{
+    std::shared_ptr<const RainField> rain;
+    return step(commands, rain, &field);
+}
+
+const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field)
 {
     if (m_completed == std::numeric_limits<std::uint64_t>::max())
         throw std::overflow_error("Hydraulic step counter exhausted");
@@ -611,13 +643,36 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
     }
     ProcessStep processes { m_network, commands, devices, available, space, batch, report };
     processes.treat();
-    std::shared_ptr<const RainField> next = processes.capture(rain);
+    std::map<Id, FloodField::Balance> pending;
+    std::shared_ptr<const RainField> next = processes.capture(rain, field, pending);
+    for (const auto& [id, amount] : commands.returns) {
+        const SurfaceReturn& device = devices.returns.at(id);
+        if (!field || amount < 0)
+            throw std::invalid_argument("Invalid surface return request");
+        const DrainageCell& cell = field->m_cells.at(device.cell);
+        if (cell.target == DrainTarget::Exit)
+            throw std::invalid_argument("Cannot return to boundary exit");
+        VolumeGrant& grant = report.returns[id];
+        grant.requested = amount;
+        if (!field->m_active.contains(device.cell))
+            continue;
+        FloodField::Balance& balance = field->stage(pending, device.cell);
+        Microlitres spaceLeft = std::max<Microlitres>(0, cell.returnLimit - balance.total);
+        Microlitres& opening = available.at(device.from);
+        grant.accepted = std::min({ amount, opening, spaceLeft });
+        opening -= grant.accepted;
+        balance.total += grant.accepted;
+        balance.mobile[device.fluid] += grant.accepted;
+        batch.external[device.from].discharge += grant.accepted;
+    }
     processes.discharge(commands.releases);
     for (auto& [id, exchange] : batch.external) {
         if (exchange.input)
             exchange.inputClass = fluidClass(id);
     }
     m_network.apply(batch);
+    if (field)
+        field->commit(pending);
     rain = std::move(next);
     m_processes = std::move(devices);
     m_heads.swap(heads);

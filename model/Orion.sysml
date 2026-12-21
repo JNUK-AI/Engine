@@ -4,7 +4,8 @@ package OrionDesign {
            R68–R87 define optional utility networks in shared simulation and rendering.
            Phase 6 U01–U05 maps to R88–R96. Phase 7 U06–U10 maps to R97–R106.
            Phase 8 U11–U16 maps to R107–R118. Phase 9 U17–U21 maps to R119–R128.
-           U22–U38 for Phases 10–12 remain in
+           Phase 10 U22–U26 maps to R129–R138.
+           U27–U38 for Phases 11–12 remain in
            proposals/UtilityGeneration.sysml without product satisfaction claims. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -666,10 +667,52 @@ package OrionDesign {
         attribute minimumGap : ScalarValues::Real;
         item conflicts : ClearanceConflict[0..*];
     }
+    item def DrainageCell {
+        doc /* Stable contributing cell. Only declared edges permit passage. */
+        attribute cellId : ScalarValues::Integer;
+        attribute elevationMetres : ScalarValues::Real;
+        attribute areaSquareMillimetres : ScalarValues::Integer;
+        attribute infiltrationBasisPoints : ScalarValues::Integer;
+        attribute retentionBasisPoints : ScalarValues::Integer;
+        attribute terminalKind : ScalarValues::String;
+        attribute destinationId : ScalarValues::Integer[0..1];
+        attribute returnLimit : ScalarValues::Integer;
+    }
+    item def FloodStock {
+        doc /* Mobile microlitres stay segregated by class across tile changes. */
+        ref item cell : DrainageCell;
+        attribute fluidKey : ScalarValues::String;
+        attribute mobileVolume : ScalarValues::Integer;
+    }
+    item def RunoffBalance {
+        doc /* Source-local storage and exact fractional remainders. */
+        ref item contributingCell : DrainageCell;
+        attribute heldVolume : ScalarValues::Integer;
+        attribute depthMillionths : ScalarValues::Integer;
+        attribute infiltrationTenThousandths : ScalarValues::Integer;
+        attribute retentionTenThousandths : ScalarValues::Integer;
+    }
+    item def FloodField {
+        doc /* Active cells are a window on persistent session state. */
+        item cells : DrainageCell[0..*];
+        item runoffBalances : RunoffBalance[0..*];
+        item stocks : FloodStock[0..*];
+        attribute activeIds : ScalarValues::Integer[0..*];
+    }
+    item def SurfaceReturn {
+        doc /* Explicit one-way transfer after inlet allocation. */
+        ref item sourceNode : UtilityNode;
+        ref item receiverCell : DrainageCell;
+        attribute fluidKey : ScalarValues::String;
+        attribute requestedVolume : ScalarValues::Integer;
+        attribute acceptedVolume : ScalarValues::Integer;
+    }
     part def Orion {
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
+        item floodFields : FloodField[0..*];
+        item surfaceReturns : SurfaceReturn[0..*];
         item gravityDesigns : GravityDesign[0..*];
         item collectorStudies : CollectorStudy[0..*];
         item pumpedMains : RisingMain[0..*];
@@ -4996,6 +5039,322 @@ package OrionDesign {
             smtProof = "verification/smt/R128.py";
             component = "include/orion/Sewer.h, src/core/Sewer.cpp";
             runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R129> surfacePartition {
+        subject system : Orion;
+        doc /* Assign every finite terrain cell to an explicit inlet or boundary exit reachable
+               over project-supplied, nonascending connections. Omitted edges are barriers.
+               Keep cells with no reachable terminal in local storage. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R129";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surfacePartition by editor;
+    verification def SurfacePartition {
+        subject sut : Orion;
+        doc /* Route a slope behind a wall, a closed depression and an explicit exit. Reject
+               invalid elevations and missing endpoints. */
+        objective { verify surfacePartition; }
+        @VerificationTrace {
+            requirementId = "R129";
+            subsystem = "surfacePartition";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A closed depression retains all input when its exit is blocked.";
+            smtProof = "verification/smt/R129.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R130> surfaceFlats {
+        subject system : Orion;
+        doc /* Prefer the fewest admissible hops and then the smallest terminal ID, including
+               across flats. Keep terminals fixed. Duplicate edges and input order shall not
+               affect assignment. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R130";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surfaceFlats by editor;
+    verification def SurfaceFlats {
+        subject sut : Orion;
+        doc /* Reverse equal paths across a flat and repeat a seam edge. Retain a flat without
+               an outlet. */
+        objective { verify surfaceFlats; }
+        @VerificationTrace {
+            requirementId = "R130";
+            subsystem = "surfaceFlats";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A shorter route wins and equal lengths select the smaller terminal ID.";
+            smtProof = "verification/smt/R130.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R131> runoffYield {
+        subject system : Orion;
+        doc /* Multiply nonnegative whole nanometres of effective precipitation by positive
+               whole square millimetres of area. Limit each input to 4294967295. Divide by
+               one million for microlitres. Apply infiltration to whole input and retention
+               to the remainder, each from 0 to 10000 basis points. Route only mobile water. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R131";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy runoffYield by player;
+    verification def RunoffYield {
+        subject sut : Orion;
+        doc /* Apply one millimetre to a square metre of sealed and permeable terrain. Reject
+               invalid fractions and zero area. */
+        objective { verify runoffYield; }
+        @VerificationTrace {
+            requirementId = "R131";
+            subsystem = "runoffYield";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "One millimetre over one square metre gives one million microlitres.";
+            smtProof = "verification/smt/R131.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R132> runoffCarry {
+        subject system : Orion;
+        doc /* Carry sub-microlitre precipitation and fractional infiltration and retention
+               independently by source cell. Repeated small pulses shall give the same
+               partition as their sum. Reject invalid updates atomically. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R132";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy runoffCarry by player;
+    verification def RunoffCarry {
+        subject sut : Orion;
+        doc /* Compare split and combined pulses across a streaming change. Reject a mixed
+               invalid pulse then retry. */
+        objective { verify runoffCarry; }
+        @VerificationTrace {
+            requirementId = "R132";
+            subsystem = "runoffCarry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two fractional pulses conserve whole volume and the remaining carry.";
+            smtProof = "verification/smt/R132.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R133> inletAllocation {
+        subject system : Orion;
+        doc /* For an explicit stable-cell inlet reserve mobile stock and remaining receiver
+               space once in ascending inlet ID order. Respect rating, power and enable state.
+               Debit only the accepted volume. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R133";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy inletAllocation by player;
+    verification def InletAllocation {
+        subject sut : Orion;
+        doc /* Compete at a shared cell and a limited receiver with reordered IDs. Block one
+               inlet then restore it. */
+        objective { verify inletAllocation; }
+        @VerificationTrace {
+            requirementId = "R133";
+            subsystem = "inletAllocation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two bounded captures cannot overdraw the cell.";
+            smtProof = "verification/smt/R133.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R134> inletIdentity {
+        subject system : Orion;
+        doc /* Share one cell budget across overlapping active tiles. Capture only the declared
+               fluid at assigned inlet terminals. Keep unbound R80 rain capture separate and
+               leave inactive cells unchanged. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R134";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy inletIdentity by player;
+    verification def InletIdentity {
+        subject sut : Orion;
+        doc /* Repeat a seam ID, remove a tile, mix two classes and compare the legacy rain
+               path. */
+        objective { verify inletIdentity; }
+        @VerificationTrace {
+            requirementId = "R134";
+            subsystem = "inletIdentity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A second tile cannot increase the shared capture budget.";
+            smtProof = "verification/smt/R134.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R135> surchargeExchange {
+        subject system : Orion;
+        doc /* Process declared returns in ascending device ID order after capture. Reject
+               boundary exit targets and grant zero to inactive cells. Limit each grant by
+               requested microlitres, unreserved opening node stock and space below the cell
+               ceiling including all mobile classes and retained water. Debit only accepted
+               volume and preserve source class. Report separately from discharges. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R135";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surchargeExchange by player;
+    verification def SurchargeExchange {
+        subject sut : Orion;
+        doc /* Share a limited cell across two devices. Refuse a full cell, reopen it and
+               reject an incompatible declaration. Compare inactive and boundary targets,
+               then retry against active storage. */
+        objective { verify surchargeExchange; }
+        @VerificationTrace {
+            requirementId = "R135";
+            subsystem = "surchargeExchange";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A return to the surface cancels the corresponding storage debit.";
+            smtProof = "verification/smt/R135.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R136> surchargeTiming {
+        subject system : Orion;
+        doc /* Reserve all inlet grants before surface returns. Neither this tick’s inlet
+               credits nor its returned stock may fund the opposite transfer. Commit surface,
+               device and node changes together or none. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R136";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surchargeTiming by player;
+    verification def SurchargeTiming {
+        subject sut : Orion;
+        doc /* Attempt immediate recapture and return of new credits. Reject an invalid late
+               request and retry from the opening state. */
+        objective { verify surchargeTiming; }
+        @VerificationTrace {
+            requirementId = "R136";
+            subsystem = "surchargeTiming";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Returned stock cannot increase opening capture availability.";
+            smtProof = "verification/smt/R136.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R137> floodContinuity {
+        subject system : Orion;
+        doc /* Keep mobile stock by fluid, retained water and fractional balances keyed by
+               stable cell ID across active tile changes. Reject unknown remaps without
+               replacing the active set. Reject direct rain on inactive cells while allowing
+               routed arrivals there. Fresh sessions start dry with all cells active. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R137";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy floodContinuity by player;
+    verification def FloodContinuity {
+        subject sut : Orion;
+        doc /* Stream overlapping and disjoint tiles out and back. Reject a bad remap, retry
+               and compare a fresh field. */
+        objective { verify floodContinuity; }
+        @VerificationTrace {
+            requirementId = "R137";
+            subsystem = "floodContinuity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An inactive retained cell keeps its opening balance.";
+            smtProof = "verification/smt/R137.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R138> surfaceExits {
+        subject system : Orion;
+        doc /* Book only mobile contributions routed to explicit boundary terminals as exports,
+               by exit ID. Retain other mobile contributions even when their destination is
+               outside the active window. Reconcile whole precipitation with infiltration,
+               retention, storage and exports. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R138";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surfaceExits by player;
+    verification def SurfaceExits {
+        subject sut : Orion;
+        doc /* Compare an exit with an unmounted inlet and a closed hollow. Reconcile all
+               volumes and verify a dry step exports nothing. */
+        objective { verify surfaceExits; }
+        @VerificationTrace {
+            requirementId = "R138";
+            subsystem = "surfaceExits";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Retained and exported water equal the pre-stream volume.";
+            smtProof = "verification/smt/R138.py";
+            component = "include/orion/Drainage.h, src/core/Drainage.cpp";
+            runtimeTest = "tests/DrainageTests.cpp";
         }
     }
 }

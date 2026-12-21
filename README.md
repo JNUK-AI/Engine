@@ -53,7 +53,17 @@ Orion::GravityDesign sewer = Orion::fitGravity(
     { { { 0, 10, 0 }, 8 }, { { 3, 10, 4 } } }, 0.5, 1, 3, 0.1);
 ```
 
-In this example the recorded inlet invert stays at 8 metres. The five-metre span needs half a metre of fall, so the derived outlet invert is 7.5 metres and the centreline is at 7.75 metres. Inspect `failedSample` and `failedSpan` before using a profile. [Phases 10–12](ARCHITECTURE.md#planned-utility-generation) remain planned.
+In this example the recorded inlet invert stays at 8 metres. The five-metre span needs half a metre of fall, so the derived outlet invert is 7.5 metres and the centreline is at 7.75 metres. Inspect `failedSample` and `failedSpan` before using a profile.
+
+Phase 10 adds [surface drainage](ARCHITECTURE.md#surface-drainage). Include [Drainage.h](include/orion/Drainage.h) and supply terrain neighbours that water can cross. This pulse deposits one litre of mobile runoff at inlet 2.
+
+```cpp
+Orion::FloodField field({ { 1, { 5 } }, { 2, { 4, Orion::DrainTarget::Inlet } } },
+    { { 1, 2 } }, "runoff");
+field.rain({ { 1, 1000000 } });
+```
+
+Bind an inlet to cell 2 and pass the field to the hydraulic step to capture available water. [Phases 11–12](ARCHITECTURE.md#planned-utility-generation) remain planned.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
@@ -152,7 +162,7 @@ Top-level builds use the sibling Vanguard checkout. Embedded library builds skip
 
 The first configure downloads and verifies pinned versions of GLM, Dear ImGui, ImGuizmo and nlohmann/json.
 
-Vanguard checks one [model property](model/Orion.sysml) for each of the 127 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
+Vanguard checks one [model property](model/Orion.sysml) for each of the 137 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
 
 ## Quick start
 
