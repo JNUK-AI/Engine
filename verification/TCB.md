@@ -41,3 +41,13 @@ R78 assumes remaining feed, product space and an integral per-step limit. R79 ch
 R82 checks one capped debit and repair with no subsequent input using unbounded integers. R83 checks a single rated device with manual and current supply permissions after missed ticks. R84 checks a direct route and a two-edge bypass with one source. These proofs assume the supplied control values. Runtime tests cover cumulative counter overflow, rollback, shared port budgets, power restoration and directed traversal. The proofs do not establish arbitrary graph traversal or electrical network behaviour.
 
 R85 compares two exact centreline elevations at a common surface. It assumes positive depths and leaves floating-point projection, picking, collision independence and renderer state to the graphics tests. R86 checks that a read without a commit preserves the step counter. It assumes an integer step and does not prove C++ ownership, units or the classification of constraints. Runtime tests exercise retained snapshots, invalid reads, rejected controls, pressure, discharge, loss and Play restart.
+
+## Utility generation
+
+R88 assumes evidence flags, R89 a two-level ancestor and R90 positive unit scaling. R91 checks exact inclusive bounds. R92 checks a reserved key and R93 a deterministic tie. R94 assumes an independently evaluated digest mismatch. R95 checks a missing endpoint and R96 a failed publication. [Generation tests](../tests/GenerationTests.cpp) exercise the actual traversal, files and graph. The proofs do not establish source accuracy, licensing, numerical calibration, library digest correctness or crash durability.
+
+## Planned utility generation
+
+U06–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
+
+U06–U16 use small idealised paths, exact demands and supplied design limits. U17–U26 assume known elevations, device flags, assignments and bounded volumes. U27–U32 check individual accounting or lifecycle steps. U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.

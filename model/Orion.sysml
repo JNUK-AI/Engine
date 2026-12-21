@@ -1,7 +1,9 @@
 package OrionDesign {
     private import VanguardNormative::*;
     doc /* Orion engine, host contracts and behavioural verification objectives.
-           R68–R87 define optional utility networks in shared simulation and rendering. */
+           R68–R87 define optional utility networks in shared simulation and rendering.
+           Phase 6 U01–U05 maps to R88–R96. U06–U38 for Phases 7–12 remain in
+           proposals/UtilityGeneration.sysml without product satisfaction claims. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -263,10 +265,102 @@ package OrionDesign {
         action controlPreview;
         action captureView;
     }
+    enum def EvidenceClass {
+        doc /* Classification describes support for this individual value. */
+        enum surveyedValue;
+        enum derivedValue;
+        enum inferredValue;
+        enum assumedValue;
+    }
+    item def FieldValue {
+        doc /* Exactly one finite scalar, nonempty label or nonempty ordered path.
+               A point is a path with one sample. Omit the item for an unknown. */
+        attribute numericValue : ScalarValues::Real[0..1];
+        attribute labelValue : ScalarValues::String[0..1];
+        item geometrySamples : UtilityPoint[0..*] ordered nonunique;
+    }
+    item def AttributeEvidence {
+        doc /* An absent value has no class. Parent keys identify input attributes,
+               including estimates, across the full derivation chain.
+               Source keys come from observations grouped by asset and field.
+               The method string holds either a profile key or a rule name
+               and version separated at the final slash. */
+        item chosenValue : FieldValue[0..1];
+        attribute assetKey : ScalarValues::String;
+        attribute fieldKey : ScalarValues::String;
+        attribute profileKey : ScalarValues::String[0..1];
+        attribute basis : EvidenceClass[0..1];
+        derived attribute sourceKeys : ScalarValues::String[0..*];
+        attribute parentKeys : ScalarValues::String[0..*];
+        attribute ruleName : ScalarValues::String[0..1];
+        attribute ruleVersion : ScalarValues::String[0..1];
+        attribute units : ScalarValues::String[0..1];
+    }
+    item def SourceObservation {
+        doc /* Original source feature, field and value. Retain each competing source. */
+        item originalValue : FieldValue;
+        attribute datasetKey : ScalarValues::String;
+        attribute featureKey : ScalarValues::String;
+        attribute assetKey : ScalarValues::String;
+        attribute fieldKey : ScalarValues::String;
+        attribute units : ScalarValues::String;
+    }
+    enum def FieldKind {
+        doc /* Representation required for each populated value and observation. */
+        enum numberValue;
+        enum textValue;
+        enum geometryValue;
+    }
+    item def FieldRule {
+        doc /* Each field name has one declaration across all assets. Bounds
+               are finite and ordered. Numeric values include both endpoints. */
+        attribute fieldKey : ScalarValues::String;
+        attribute kind : FieldKind;
+        attribute units : ScalarValues::String;
+        attribute minimumValue : ScalarValues::Real;
+        attribute maximumValue : ScalarValues::Real;
+    }
+    item def GenerationInput {
+        doc /* A dataset name is unique within a manifest. Different datasets
+               may have the same SHA-256 digest. */
+        attribute datasetKey : ScalarValues::String;
+        attribute inputDigest : ScalarValues::String;
+    }
+    item def GeneratedIdentity {
+        doc /* One shared namespace for semantic port and pipe names. */
+        attribute assetKey : ScalarValues::String;
+        attribute graphId : ScalarValues::Integer;
+    }
+    item def GenerationPolicy {
+        doc /* Project expectations independent of the optional candidate. Bind
+               input digests to named datasets and constrain every populated field. */
+        attribute expectedSchema : ScalarValues::Integer;
+        attribute expectedVersion : ScalarValues::String;
+        attribute expectedSeed : ScalarValues::Integer;
+        item expectedInputs : GenerationInput[1..*];
+        attribute expectedProfile : ScalarValues::String;
+        item declaredFields : FieldRule[0..*];
+        attribute reservedIds : ScalarValues::Integer[0..*];
+    }
+    item def GenerationRun {
+        doc /* Immutable reproducibility inputs and validation results. */
+        item graph : UtilityGraph;
+        attribute schemaVersion : ScalarValues::Integer;
+        attribute generatorVersion : ScalarValues::String;
+        attribute seed : ScalarValues::Integer;
+        item inputDigests : GenerationInput[1..*];
+        item identities : GeneratedIdentity[0..*];
+        attribute profileDigest : ScalarValues::String;
+        attribute outputDigest : ScalarValues::String;
+        item fields : AttributeEvidence[0..*];
+        item observations : SourceObservation[0..*];
+        attribute reviewKeys : ScalarValues::String[0..*];
+    }
     part def Orion {
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
+        item generatedUtilities : GenerationRun[0..*];
         part catalog : Registry;
         part files : ProjectStore;
         part workspace : Document[0..1];
@@ -3267,6 +3361,291 @@ package OrionDesign {
             smtProof = "verification/smt/R87.py";
             component = "include/orion/Utility.h, src/core/Utility.cpp";
             runtimeTest = "tests/UtilityTests.cpp";
+        }
+    }
+
+    requirement <R88> attributeBasis {
+        subject system : Orion;
+        doc /* Key each attribute by asset and field. Accept surveyed values only with matching
+               direct observations of that field, derived calculations and inferred hypotheses
+               only with versioned rules and parents, and assumed values only with profile keys.
+               Distinguish a measured zero from an unclassified absent value. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R88";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy attributeBasis by editor;
+    verification def AttributeBasis {
+        subject sut : Orion;
+        doc /* Combine a surveyed position, inferred route and assumed rating. Reject a copied
+               label and missing support. Retry with an unknown and a measured zero. */
+        objective { verify attributeBasis; }
+        @VerificationTrace {
+            requirementId = "R88";
+            subsystem = "attributeBasis";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A location observation alone cannot verify a rating.";
+            smtProof = "verification/smt/R88.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R89> lineageClosure {
+        subject system : Orion;
+        doc /* Resolve all parent references to known fields before publication. Reject missing,
+               repeated, cyclic or unresolved parents. Retain direct parent keys and expose every
+               transitive ancestor including assumptions and hypotheses, once per key. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R89";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy lineageClosure by player;
+    verification def LineageClosure {
+        subject sut : Orion;
+        doc /* Trace a diamond with mixed evidence. Reject dangling, cyclic and repeated parents,
+               correct and retry. */
+        objective { verify lineageClosure; }
+        @VerificationTrace {
+            requirementId = "R89";
+            subsystem = "lineageClosure";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An estimated grandparent remains visible through a derived parent.";
+            smtProof = "verification/smt/R89.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R90> observationRetention {
+        subject system : Orion;
+        doc /* Keep original source identity, units, values and ordered geometry. Group
+               observations by asset and field. For disagreement retain all alternatives and flag
+               the field for review without a selected value until an explicit matching
+               observation is chosen. Preserve unrelated observations. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R90";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy observationRetention by player;
+    verification def ObservationRetention {
+        subject sut : Orion;
+        doc /* Reverse input order, resolve a conflict and reopen it. Compare original geometry
+               and an unaffected field. */
+        objective { verify observationRetention; }
+        @VerificationTrace {
+            requirementId = "R90";
+            subsystem = "observationRetention";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two distinct measurements remain distinguishable under unit scaling.";
+            smtProof = "verification/smt/R90.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R91> generationMeasures {
+        subject system : Orion;
+        doc /* Validate populated fields against project declarations of kind, units and finite
+               inclusive numeric bounds. Require nonempty textual labels and finite ordered XYZ
+               geometry in metres. Reject invalid alternatives as well as invalid selected
+               values. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R91";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy generationMeasures by editor;
+    verification def GenerationMeasures {
+        subject sut : Orion;
+        doc /* Check both endpoints of an interval and reject mismatched units, out-of-range
+               observations and nonfinite coordinates. */
+        objective { verify generationMeasures; }
+        @VerificationTrace {
+            requirementId = "R91";
+            subsystem = "generationMeasures";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An inclusive interval retains both endpoints and excludes values above its maximum.";
+            smtProof = "verification/smt/R91.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R92> generationIdentity {
+        subject system : Orion;
+        doc /* Assign stable nonzero 32-bit IDs from semantic asset keys independent of
+               enumeration, geometry, seed and unrelated additions. Reject collisions among
+               generated identities or with reserved IDs without renumbering. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R92";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy generationIdentity by editor;
+    verification def GenerationIdentity {
+        subject sut : Orion;
+        doc /* Permute a branch, add another and reserve a generated ID. Check rejection and
+               retry with the original IDs. */
+        objective { verify generationIdentity; }
+        @VerificationTrace {
+            requirementId = "R92";
+            subsystem = "generationIdentity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A reserved generated ID cannot be admitted even when nonzero.";
+            smtProof = "verification/smt/R92.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R93> stableGeneration {
+        subject system : Orion;
+        doc /* Canonicalise source, field and parent keys and normalise reversible generated
+               routes by semantic endpoint order. Preserve directed routes and original source
+               observations. Equivalent inputs with equal generator version, seed and digests
+               produce byte-identical bundles. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R93";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stableGeneration by editor;
+    verification def StableGeneration {
+        subject sut : Orion;
+        doc /* Permute observations, reverse a reversible route and compare output bytes and
+               digests. Verify directed orientation remains distinct. */
+        objective { verify stableGeneration; }
+        @VerificationTrace {
+            requirementId = "R93";
+            subsystem = "stableGeneration";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The smaller stable key wins a tie in either enumeration.";
+            smtProof = "verification/smt/R93.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R94> generationManifest {
+        subject system : Orion;
+        doc /* Bind each run to a supported schema, generator version, seed, profile digest and
+               nonempty named input digests. Compare against independent expected metadata.
+               Verify the output digest and complete canonical encoding before loading. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R94";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy generationManifest by player;
+    verification def GenerationManifest {
+        subject sut : Orion;
+        doc /* Round trip and reject stale inputs, altered bytes, trailing records, unsupported
+               versions and truncation. Load a corrected bundle. */
+        objective { verify generationManifest; }
+        @VerificationTrace {
+            requirementId = "R94";
+            subsystem = "generationManifest";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A failed digest check blocks replacement even with a valid schema.";
+            smtProof = "verification/smt/R94.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R95> generatedTopology {
+        subject system : Orion;
+        doc /* Resolve generated ports from known position fields and links from known routes
+               with matching endpoints. Reject missing identities, conflicting required fields
+               and invalid R68–R70 topology or opening stock. Keep the evidence and validated
+               graph in the same immutable run. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R95";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy generatedTopology by player;
+    verification def GeneratedTopology {
+        subject sut : Orion;
+        doc /* Build a usable graph with an interior bend. Reject a disconnected endpoint,
+               incompatible service, bad stock and mismatched geometry. */
+        objective { verify generatedTopology; }
+        @VerificationTrace {
+            requirementId = "R95";
+            subsystem = "generatedTopology";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A compatible link still needs both endpoints.";
+            smtProof = "verification/smt/R95.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R96> candidatePublication {
+        subject system : Orion;
+        doc /* Stage the entire optional run before replacing the active snapshot. Publish
+               completed files by atomic sibling rename. Preserve previous graph, review findings
+               and retained snapshots on malformed input or write failure. Support independent
+               consumers in both hosts. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R96";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy candidatePublication by editor;
+    verification def CandidatePublication {
+        subject sut : Orion;
+        doc /* Interrupt a file, force a write failure and recover. Compare old reports and graph
+               after rejection and after later publication. */
+        objective { verify candidatePublication; }
+        @VerificationTrace {
+            requirementId = "R96";
+            subsystem = "candidatePublication";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A failed write retains the previously published revision.";
+            smtProof = "verification/smt/R96.py";
+            component = "include/orion/Generation.h, src/core/Generation.cpp, src/core/GenerationFile.cpp, src/core/GenerationInternal.h, src/core/Publication.h, src/core/Project.cpp";
+            runtimeTest = "tests/GenerationTests.cpp";
         }
     }
 }

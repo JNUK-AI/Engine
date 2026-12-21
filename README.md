@@ -15,6 +15,19 @@ You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed
 
 ## Optional utility networks
 
+Phase 6 adds [evidence and reproducible bundles](ARCHITECTURE.md#utility-generation) to Orion::Core. Use [Generation.h](include/orion/Generation.h) to validate a project candidate and retain a graph for simulation. A project provides a `GenerationPlan` and an independent `GenerationPolicy`. The [synthetic tests](tests/GenerationTests.cpp) include a complete two-port example.
+
+```cpp
+Orion::GenerationStore store;
+store.publish(plan, policy, "network.og");
+Orion::GenerationSnapshot snapshot = store.current();
+Orion::UtilityNetwork network(snapshot->graph);
+```
+
+Omit the path for in-memory use. Call `store.load("network.og", policy)` to verify a saved bundle. Catch invalid input and file errors before replacing an active simulation. A failed load preserves the previous snapshot. Use `snapshot->review` for unresolved alternatives and `snapshot->ancestors(key)` for supporting fields.
+
+[Phases 7–12](ARCHITECTURE.md#planned-utility-generation) remain planned. Projects still supply candidate routes and operating settings.
+
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
 Register a [utility system](include/orion/Utility.h) from a project extension in either host. This example starts with a litre and moves up to one millilitre per fixed step. The endpoints share the same service key. Intermediate points describe the pipe in world metres.
@@ -108,11 +121,11 @@ PYTHONPATH="$PWD/build/geo" ctest --preset headless -R '^(TerrainImport|FeatureI
 Top-level builds use the sibling Vanguard checkout. Embedded library builds skip these gates.
 
 - **Tools** — C++23 compiler, CMake 3.25+, Ninja, Python 3.11+ and Doxygen. The release preset uses `/usr/bin/g++`.
-- **Development libraries** — OpenGL 3.3+, SDL2, yaml-cpp, zlib and GoogleTest. To skip GoogleTest, add `-DBUILD_TESTING=OFF` to the configure command.
+- **Development libraries** — OpenGL 3.3+, SDL2, yaml-cpp, OpenSSL Crypto, zlib and GoogleTest. To skip GoogleTest, add `-DBUILD_TESTING=OFF` to the configure command.
 
 The first configure downloads and verifies pinned versions of GLM, Dear ImGui, ImGuizmo and nlohmann/json.
 
-Vanguard checks one [model property](model/Orion.sysml) for each of the 86 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
+Vanguard checks one [model property](model/Orion.sysml) for each of the 95 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
 
 ## Quick start
 

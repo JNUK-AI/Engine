@@ -2,13 +2,17 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R87. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R96. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
 
-All 86 scoped properties passed. Independent Z3 replay of the 258 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+All 95 scoped properties passed, including the nine Phase 6 requirements R88–R96. Independent Z3 replay of the 285 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
 
-All 355 headless tests passed with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. No physical GPU was tested.
+The Phase 6 run passed all 367 headless tests, including 96 demo cases, with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. No physical GPU was tested.
 
 ## Utility networks and inspection
+
+The [proposal checker](../verification/check_utility_proposals.py) passed all 33 planned contracts U06–U38 for Phases 7–12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 95 active requirements or establish a working network for a particular project.
+
+[GenerationTests.cpp](../tests/GenerationTests.cpp) covers R88–R96. All 12 generation cases passed in the development build and under the sanitizer preset. They exercise per-field support, conflicts, ancestry, canonical ordering, stable IDs, manifest checks, graph validation and atomic replacement. These tests use synthetic inputs and temporary files.
 
 R68–R87 have 20 compiled suites. The 37 Core cases cover [graph validation and balance](../tests/UtilityTests.cpp), [hydraulic controls](../tests/HydraulicTests.cpp), [processing and drainage](../tests/ProcessTests.cpp) and [failures and diagnostics](../tests/IncidentTests.cpp). The R87 comparison uses two simulation sessions with the same registry. It does not test an operational survey network in a graphical host.
 

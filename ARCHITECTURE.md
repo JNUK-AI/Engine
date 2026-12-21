@@ -26,7 +26,7 @@ flowchart TD
 
 | Boundary | Responsibility and entry points |
 |---|---|
-| `Orion::Core` | [World and components](include/orion/World.h), [document history](include/orion/Document.h), [simulation](include/orion/Simulation.h), [motion and tracking](include/orion/Motion.h), [project files](include/orion/Project.h) and [frame extraction](include/orion/Frame.h). Uses GLM for maths and yaml-cpp for persistence. |
+| `Orion::Core` | [World and components](include/orion/World.h), [document history](include/orion/Document.h), [simulation](include/orion/Simulation.h), [motion and tracking](include/orion/Motion.h), [project files](include/orion/Project.h) and [frame extraction](include/orion/Frame.h). Uses GLM for maths, yaml-cpp for persistence and OpenSSL Crypto for generation digests. |
 | `Orion::Graphics` | [Renderer](src/graphics/Renderer.cpp) and [shaders](src/graphics/Shaders.cpp). Converts a frame into OpenGL colour, depth and picking data. |
 | `orion_desktop` | [Desktop](src/desktop/Desktop.cpp) owns the SDL window and GL context, samples movement and swaps buffers. |
 | `project_module` | [Project registration](extensions/Project.cpp) installs the same compiled behaviours and optional extension in both hosts. |
@@ -369,6 +369,15 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R85 | [Inspection meshes](src/core/UtilityView.cpp), [depth layers](src/graphics/Renderer.cpp) and [rendering checks](tests/GraphicsTests.cpp) |
 | R86 | [Completed-step diagnostics](src/core/Hydraulics.cpp) and [snapshot tests](tests/IncidentTests.cpp) |
 | R87 | [Session-owned utility systems](include/orion/Utility.h) and [restart and pause checks](tests/UtilityTests.cpp) |
+| R88 | U01 field evidence and direct support, [AttributeBasis](tests/GenerationTests.cpp) |
+| R89 | U02 acyclic parent closure, [LineageClosure](tests/GenerationTests.cpp) |
+| R90 | U03 original observations and conflicts, [ObservationRetention](tests/GenerationTests.cpp) |
+| R91 | U01 types, units and bounds, [GenerationMeasures](tests/GenerationTests.cpp) |
+| R92 | U04 stable semantic IDs and collision checks, [GenerationIdentity](tests/GenerationTests.cpp) |
+| R93 | U04 canonical output, [StableGeneration](tests/GenerationTests.cpp) |
+| R94 | U05 input manifest and payload integrity, [GenerationManifest](tests/GenerationTests.cpp) |
+| R95 | U05 evidence to validated graph, [GeneratedTopology](tests/GenerationTests.cpp) |
+| R96 | U05 publication and recovery, [CandidatePublication](tests/GenerationTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -421,3 +430,81 @@ R86 provides [immutable diagnostics](include/orion/Hydraulics.h) on demand or vi
 Node records pair the opening demand decision with closing pressure head in metres. Route status is available only for marked consumers. Link records distinguish signed requests, receipts and diversion from positive actual and cumulative leakage. Outlet records pair ordinary requests with actual release, including overflow at overflow outlets. All snapshot volumes are litres. Count each release at its outlet only. Use the integer step report for exact microlitre accounting.
 
 A link reports the first applicable constraint in order of break, valve, supply, pump permission, rating, driving head or rounding, then available stock and receiving space. Node demand checks isolation, minimum head and stock. Outlet limits describe permissions and ordinary requests. An idle overflow outlet need not indicate a fault. Projects own legends, evidence, service rules and controls.
+
+## Utility generation
+
+Phase 6 promotes U01–U05 to R88–R96 in [OrionDesign](model/Orion.sysml). [Generation.h](include/orion/Generation.h) is available to offline tools and extensions in either host. As elsewhere, the verification map names one representative host per shared contract. Projects supply the generation algorithm, asset identities, field declarations, survey observations, rules and profile values. Orion validates their structure and assembles the graph. The default editor has no generated network.
+
+### Field evidence
+
+[Generation.cpp](src/core/Generation.cpp) keys a field by asset and attribute. Declare its kind, units and inclusive numeric limits separately in the project policy. Points and paths use finite XYZ metres. Keep nonempty text labels distinct from numbers. Use `m` for geometry and a nonempty unit token for every populated field. A missing value has no basis, units, method or parents. Zero is a value.
+
+| Basis | Required support |
+| --- | --- |
+| Surveyed | Exact direct observation for the same field, units and value from a named input dataset and feature |
+| Derived | Calculation name/version and one or more known parent fields |
+| Inferred | Hypothesis name/version and one or more known parent fields |
+| Assumed | Nonempty profile entry key, with the profile digest pinned in the manifest |
+
+Store a rule as `name/version` in `AttributeEvidence::method`, or use the profile key for an assumption. Leave the method empty for a surveyed field.
+
+An observation describes one field. A mapped boundary gives no direct evidence for a pipe connection or a rate. Preserve ordered geometry and every observation even after selecting an alternative. Equal observations select one value. Different observations remain unknown in the review set until the project supplies an explicit surveyed choice matching one of them. Unresolved fields cannot support other values or required graph geometry. Traverse `ancestors(key)` to expose all parent fields, including estimates behind a derived result. The engine checks references and cycles iteratively. It cannot verify the truth of observations or execute a project's derivation rules.
+
+### Reproducible graph
+
+Use a single namespace of semantic port and pipe names. Each ID is the first eight lowercase SHA-256 hex digits of its exact name bytes interpreted as an unsigned hexadecimal integer. Reject zero, shared IDs and collisions with the project's reserved set. The seed controls project generation, never enumeration or ID assignment.
+
+A port requires one `position` point. A pipe requires an ordered `route` with endpoint positions and optional bends. Preserve the declared direction of a directed pipe. For reversible links order endpoints by semantic name. Orient the generated path accordingly, using lexicographic XYZ order to break ties on co-located endpoints. Keep surveyed source order intact. Validate service and fluid compatibility, opening stock, references and length through R68–R70 before installation.
+
+### Generation file
+
+[GenerationFile.cpp](src/core/GenerationFile.cpp) serialises schema 1 with a classic locale, round-trip double precision, quoted strings and sorted input, source, field, parent and graph keys. The header contains `ORION-GENERATION`, a space and the SHA-256 hex digest of the remaining bytes. The payload records schema, versioned generator, seed and profile digest followed by input digests, observations, selected fields, ports, pipes and an end marker. Values use explicit type tags. Field class codes are −1 for unknown and 0–3 in the table order. The loader recomputes graph identities and review findings and requires exact canonical re-encoding.
+
+Pin the expected manifest independently, including input digests computed from the actual input bytes. Projects own source permissions, attribution, rule semantics and trust decisions. A checksum alone cannot establish provenance. File publication shares the project writer in [Project.cpp](src/core/Project.cpp) and replaces the destination by synchronising a complete sibling and renaming it. A single owner thread controls the store. Readers retain immutable snapshots. Failures leave prior handles and the live graph unchanged.
+
+## Planned utility generation
+
+[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 7–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
+
+- **7. Demand and routing.** Feed R68–R71 topology and balances from constrained paths and unique consumers. An unmatched load remains visible in coverage reports.
+- **8. Supply.** Build on R72–R77 head, resistance, storage, pump and valve behavior and R84 connectivity. Generation takes design ranges and catalogues from projects.
+- **9. Wastewater.** Keep R74 gravity links separate from directed R76 lifts. Apply R79 fluid compatibility and R83 power gates.
+- **10. Drainage.** Extend R08 and R80 surface capture with explicit catchments, storage and return paths. Track boundary exports separately from viewport changes.
+- **11. Operations.** Integrate R71 and R78–R84 accounting with R87 session ownership. Balance volumes at each committed tick across every participating store.
+- **12. Validation.** Preserve the existing prescribed-head mode. A coupled solver needs explicit convergence limits and a rollback path. Extend R85–R86 inspection with lineage while keeping project legends and controls outside the engine.
+
+| ID | Phase | Requirement | Intended allocation |
+| --- | --- | --- | --- |
+| U06 | 7 | Unique consumers | offline |
+| U07 | 7 | Periodic loads | editorPlay, standalone |
+| U08 | 7 | Corridor topology | offline |
+| U09 | 7 | Constrained paths | offline |
+| U10 | 7 | Catchment partition | offline |
+| U11 | 8 | Supply boundaries | offline, editorPlay, standalone |
+| U12 | 8 | Pressure districts | offline |
+| U13 | 8 | Storage sizing | offline |
+| U14 | 8 | Catalogue sizing | offline |
+| U15 | 8 | Boost selection | offline |
+| U16 | 8 | Isolation design | offline |
+| U17 | 9 | Gravity profiles | offline |
+| U18 | 9 | Collector loads | offline |
+| U19 | 9 | Lift control | editorPlay, standalone |
+| U20 | 9 | Rising mains | offline, editorPlay, standalone |
+| U21 | 9 | Sewer separation | offline |
+| U22 | 10 | Surface partition | offline |
+| U23 | 10 | Runoff yield | editorPlay, standalone |
+| U24 | 10 | Inlet allocation | editorPlay, standalone |
+| U25 | 10 | Surcharge exchange | editorPlay, standalone |
+| U26 | 10 | Flood continuity | editorPlay, standalone |
+| U27 | 11 | Process chains | offline, editorPlay, standalone |
+| U28 | 11 | Outlet budgets | editorPlay, standalone |
+| U29 | 11 | Duty schedules | editorPlay, standalone |
+| U30 | 11 | Delayed returns | editorPlay, standalone |
+| U31 | 11 | System ledger | editorPlay, standalone |
+| U32 | 11 | Restart continuity | editorPlay, standalone |
+| U33 | 12 | Network balance | offline, editorPlay, standalone |
+| U34 | 12 | Solver limits | offline, editorPlay, standalone |
+| U35 | 12 | Scenario validation | offline |
+| U36 | 12 | Generation budgets | offline, editorPlay, standalone |
+| U37 | 12 | Evidence selection | editorPlay, standalone |
+| U38 | 12 | Diagnostic trace | editorPlay, standalone |

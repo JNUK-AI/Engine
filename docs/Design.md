@@ -22,6 +22,7 @@ flowchart TD
     Extensions --> Core
     Core --> GLM
     Core --> yaml-cpp
+    Core --> Crypto["OpenSSL Crypto"]
 ```
 
 1. Construct a registry, install built-ins and link-time modules, then load a candidate world. Reject unknown keys. Treat project data as data only.
@@ -46,6 +47,6 @@ The SysML model describes reusable Orion capabilities. Verify those capabilities
 ## Decisions and limits
 
 * OpenGL 3.3 core with SDL2 keeps context creation small and allows software testing. No device index is assumed. Frame extraction is the boundary for a future backend.
-* GLM supplies coordinate math. System yaml-cpp provides inspectable project files. Dear ImGui and ImGuizmo provide docking, controls and transform manipulation. The UI has no dependency path into the player.
+* GLM supplies coordinate math. System yaml-cpp provides inspectable project files. OpenSSL Crypto computes SHA-256 for generation manifests and semantic keys. Dear ImGui and ImGuizmo provide docking, controls and transform manipulation. The UI has no dependency path into the player.
 * Bounded full snapshots simplify rollback. Track memory before replacing them with incremental commands. A bounded fixed step prevents a long stall from causing an unbounded catch-up loop.
 * The first extension contract is source-level C++ built into both hosts. It makes no binary compatibility promise. Next candidates are independent project libraries, typed asset IDs, glTF and texture streaming, then profiling-driven rendering changes. For each change to Orion behaviour, identify the model requirement and write a failing verification case before implementation.

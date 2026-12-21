@@ -1,3 +1,4 @@
+#include "Publication.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -184,29 +185,29 @@ namespace {
         validateEntity(e);
         return e;
     }
+}
 
-    /// @brief Publish a completed project file.
-    /// @details Writes and synchronizes a unique sibling before an atomic rename. Failed writes throw
-    /// std::runtime_error and leave the old file intact.
-    /// @param path Final project destination.
-    /// @param data Complete serialized project bytes.
-    void publish(const fs::path& path, const std::string& data)
-    {
-        std::string temporary = path.string() + ".XXXXXX";
-        int fd = mkstemp(temporary.data());
-        require(fd >= 0, "Cannot create a file beside " + path.string());
-        size_t written = 0;
-        while (written < data.size()) {
-            ssize_t count = write(fd, data.data() + written, data.size() - written);
-            if (count <= 0)
-                break;
-            written += static_cast<size_t>(count);
-        }
-        bool complete = written == data.size() && !fsync(fd);
-        if (close(fd) || !complete || rename(temporary.c_str(), path.c_str())) {
-            unlink(temporary.c_str());
-            throw std::runtime_error("Cannot save " + path.string());
-        }
+/// @brief Publish a completed file.
+/// @details Writes and synchronizes a unique sibling before an atomic rename. Failed writes throw
+/// std::runtime_error and leave the old file intact.
+/// @param path Final project destination.
+/// @param data Complete serialized project bytes.
+void publishFile(const fs::path& path, const std::string& data)
+{
+    std::string temporary = path.string() + ".XXXXXX";
+    int fd = mkstemp(temporary.data());
+    require(fd >= 0, "Cannot create a file beside " + path.string());
+    size_t written = 0;
+    while (written < data.size()) {
+        ssize_t count = write(fd, data.data() + written, data.size() - written);
+        if (count <= 0)
+            break;
+        written += static_cast<size_t>(count);
+    }
+    bool complete = written == data.size() && !fsync(fd);
+    if (close(fd) || !complete || rename(temporary.c_str(), path.c_str())) {
+        unlink(temporary.c_str());
+        throw std::runtime_error("Cannot save " + path.string());
     }
 }
 
@@ -222,7 +223,7 @@ void saveProject(const std::filesystem::path& path, const World& world)
         node["parent"] = world.parent(id);
         root["entities"].push_back(node);
     }
-    publish(path, YAML::Dump(root) + "\n");
+    publishFile(path, YAML::Dump(root) + "\n");
 }
 
 World loadProject(const std::filesystem::path& path, const Registry& registry)
