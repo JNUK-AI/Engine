@@ -2,7 +2,8 @@ package OrionDesign {
     private import VanguardNormative::*;
     doc /* Orion engine, host contracts and behavioural verification objectives.
            R68–R87 define optional utility networks in shared simulation and rendering.
-           Phase 6 U01–U05 maps to R88–R96. U06–U38 for Phases 7–12 remain in
+           Phase 6 U01–U05 maps to R88–R96. Phase 7 U06–U10 maps to R97–R106.
+           U11–U38 for Phases 8–12 remain in
            proposals/UtilityGeneration.sysml without product satisfaction claims. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -356,10 +357,112 @@ package OrionDesign {
         item observations : SourceObservation[0..*];
         attribute reviewKeys : ScalarValues::String[0..*];
     }
+    item def ConsumerLoad {
+        doc /* One input row per alias. Rows with the same canonical key repeat the
+               full request. An absent access key means disconnected. */
+        attribute consumerKey : ScalarValues::String;
+        attribute aliasKey : ScalarValues::String;
+        attribute accessKey : ScalarValues::String[0..1];
+        attribute microlitres : ScalarValues::Integer;
+    }
+    item def ConsumerInventory {
+        doc /* Resolve each input alias and each canonical key to one owner.
+               Retain the least supplied alias as each owner's representative.
+               Both totals count each owner once in microlitres per cycle. */
+        ref item inputRows : ConsumerLoad[0..*];
+        ref item representatives : ConsumerLoad[0..*];
+        attribute totalVolume : ScalarValues::Integer;
+        attribute disconnectedVolume : ScalarValues::Integer;
+    }
+    item def LoadWeights {
+        doc /* Immutable validated relative shares common to multiple site budgets. */
+        attribute weights : ScalarValues::Integer[1..*] ordered nonunique;
+    }
+    item def LoadCycle {
+        doc /* Disposable playback state with integer remainder in weight units. */
+        attribute budget : ScalarValues::Integer;
+        ref item curve : LoadWeights;
+        attribute slot : ScalarValues::Integer;
+        attribute carry : ScalarValues::Integer;
+    }
+    item def CorridorJunction {
+        doc /* Generated junctions require project validation. Position alone never joins paths. */
+        attribute junctionKey : ScalarValues::String;
+        item locationPoint : UtilityPoint;
+        attribute corridorLevel : ScalarValues::Integer;
+        attribute generated : ScalarValues::Boolean;
+    }
+    item def CorridorSegment {
+        doc /* A level mismatch or any prohibition removes this edge from traversal. */
+        attribute segmentKey : ScalarValues::String;
+        attribute endpointKeys : ScalarValues::String[2] ordered;
+        attribute corridorLevel : ScalarValues::Integer;
+        attribute penaltyMetres : ScalarValues::Real;
+        attribute barrier : ScalarValues::Boolean;
+        attribute forbiddenFootprint : ScalarValues::Boolean;
+        attribute prohibitedCrossing : ScalarValues::Boolean;
+    }
+    item def RoutePolicy {
+        doc /* Project grade cost and inclusive absolute rise over horizontal run. */
+        attribute gradeWeight : ScalarValues::Real;
+        attribute maximumGrade : ScalarValues::Real;
+    }
+    item def CatchmentDestination {
+        doc /* Capacity in microlitres per cycle. With restricted eligibility,
+               only listed canonical consumer keys can use this destination. */
+        attribute destinationKey : ScalarValues::String;
+        attribute junctionKey : ScalarValues::String;
+        attribute capacityVolume : ScalarValues::Integer;
+        attribute restrictedEligibility : ScalarValues::Boolean;
+        attribute eligibleKeys : ScalarValues::String[0..*];
+    }
+    item def CorridorPath {
+        doc /* A path includes both endpoints. A zero-cost path to the start
+               contains one junction and no segments. Cost uses equivalent metres. */
+        attribute junctionKeys : ScalarValues::String[1..*] ordered;
+        attribute segmentKeys : ScalarValues::String[0..*] ordered;
+        attribute costMetres : ScalarValues::Real;
+    }
+    enum def Unmatched {
+        doc /* First failed test in order of access, eligibility, reachability and capacity. */
+        enum disconnected;
+        enum ineligible;
+        enum unreachable;
+        enum capacity;
+    }
+    item def CatchmentDecision {
+        doc /* One entry per canonical key. A match has an inferred basis,
+               destination and path. An unmatched request has only a reason. */
+        attribute consumerKey : ScalarValues::String;
+        attribute destinationKey : ScalarValues::String[0..1];
+        item selectedPath : CorridorPath[0..1];
+        attribute assignmentBasis : EvidenceClass[0..1];
+        attribute unmatchedReason : Unmatched[0..1];
+    }
+    item def DestinationTotal {
+        doc /* Assigned microlitres per cycle, including zero for unused sinks. */
+        attribute destinationKey : ScalarValues::String;
+        attribute assignedVolume : ScalarValues::Integer;
+    }
+    item def CatchmentReport {
+        doc /* A separate partition per service and common cycle. Destination
+               totals plus unmatched volume reconcile to the inventory total. */
+        item decisions : CatchmentDecision[0..*];
+        item assigned : DestinationTotal[0..*];
+        attribute totalVolume : ScalarValues::Integer;
+        attribute unmatchedVolume : ScalarValues::Integer;
+    }
     part def Orion {
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
+        item inventories : ConsumerInventory[0..*];
+        item routingPolicies : RoutePolicy[0..*];
+        item destinations : CatchmentDestination[0..*];
+        item loadProfiles : LoadCycle[0..*];
+        item corridorPoints : CorridorJunction[0..*];
+        item corridorLinks : CorridorSegment[0..*];
+        item catchments : CatchmentReport[0..*];
         item generatedUtilities : GenerationRun[0..*];
         part catalog : Registry;
         part files : ProjectStore;
@@ -3646,6 +3749,323 @@ package OrionDesign {
             smtProof = "verification/smt/R96.py";
             component = "include/orion/Generation.h, src/core/Generation.cpp, src/core/GenerationFile.cpp, src/core/GenerationInternal.h, src/core/Publication.h, src/core/Project.cpp";
             runtimeTest = "tests/GenerationTests.cpp";
+        }
+    }
+
+    requirement <R97> uniqueConsumers {
+        subject system : Orion;
+        doc /* Count one request per nonempty canonical consumer key. Each alias including the
+               canonical key has one owner. Reject conflicting access or volume for the same
+               consumer and ambiguous aliases independent of order. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R97";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy uniqueConsumers by editor;
+    verification def UniqueConsumers {
+        subject sut : Orion;
+        doc /* Repeat and permute aliases. Reject conflicting canonical ownership and retry
+               with corrected data. */
+        objective { verify uniqueConsumers; }
+        @VerificationTrace {
+            requirementId = "R97";
+            subsystem = "uniqueConsumers";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Deduplicating a repeated consumer preserves its single request.";
+            smtProof = "verification/smt/R97.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R98> demandInventory {
+        subject system : Orion;
+        doc /* Retain disconnected sites separately from connected zero requests. Sum
+               nonnegative integer microlitres once per consumer and reject overflow before
+               returning an inventory. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R98";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy demandInventory by editor;
+    verification def DemandInventory {
+        subject sut : Orion;
+        doc /* Compare connected zero and disconnected demand. Reject negative and overflowing
+               totals and retry at the limit. */
+        objective { verify demandInventory; }
+        @VerificationTrace {
+            requirementId = "R98";
+            subsystem = "demandInventory";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Connected and disconnected requests reconcile at the signed volume limit.";
+            smtProof = "verification/smt/R98.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R99> periodicLoads {
+        subject system : Orion;
+        doc /* Distribute a nonnegative cycle budget in whole microlitres over one integer
+               weight per 60 Hz tick. Require nonnegative weights with positive sum at most
+               4294967295. Carry the exact division remainder across slots and finish each
+               cycle with zero remainder. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R99";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy periodicLoads by player;
+    verification def PeriodicLoads {
+        subject sut : Orion;
+        doc /* Compare two cycles including zero weights and maximum volume. Reject negative
+               weights, zero sum and oversized sums and recover. */
+        objective { verify periodicLoads; }
+        @VerificationTrace {
+            requirementId = "R99";
+            subsystem = "periodicLoads";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two weighted slots with carried remainder conserve an odd budget.";
+            smtProof = "verification/smt/R99.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R100> loadPlayback {
+        subject system : Orion;
+        doc /* Advance one slot per committed simulation tick. A paused call emits zero and
+               preserves phase and remainder. Reset clears both. Independent copies resume
+               without shared mutable state. Allow a new nonnegative budget to reuse the
+               immutable weights at slot zero with no carry. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R100";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy loadPlayback by player;
+    verification def LoadPlayback {
+        subject sut : Orion;
+        doc /* Pause inside a cycle and at wrap. Reset one copy and compare the other against
+               uninterrupted playback. Reuse a curve with a different budget after the
+               original is destroyed. Reject negative budgets. */
+        objective { verify loadPlayback; }
+        @VerificationTrace {
+            requirementId = "R100";
+            subsystem = "loadPlayback";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Pausing preserves nonzero phase and fractional carry.";
+            smtProof = "verification/smt/R100.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R101> corridorTopology {
+        subject system : Orion;
+        doc /* Build bidirectional segments only through declared junction keys at the segment
+               level. Keep coincident or crossing geometry disconnected without shared keys.
+               Retain parallel segments and distinguish project-validated generated junctions
+               from explicit input junctions. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R101";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy corridorTopology by editor;
+    verification def CorridorTopology {
+        subject sut : Orion;
+        doc /* Cross different levels, join a validated same-level branch and keep an
+               independent parallel segment. Reject dangling endpoints and retry. */
+        objective { verify corridorTopology; }
+        @VerificationTrace {
+            requirementId = "R101";
+            subsystem = "corridorTopology";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An explicit crossing on different levels cannot form a junction.";
+            smtProof = "verification/smt/R101.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R102> corridorExclusions {
+        subject system : Orion;
+        doc /* Exclude each segment marked as a barrier, forbidden footprint or prohibited
+               crossing. Reject nonfinite geometry, degenerate horizontal spans and invalid
+               penalties even on excluded segments. Never invent a direct connection. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R102";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy corridorExclusions by editor;
+    verification def CorridorExclusions {
+        subject sut : Orion;
+        doc /* Block each of three shortcuts independently, isolate a destination, reject
+               malformed segments and restore access. */
+        objective { verify corridorExclusions; }
+        @VerificationTrace {
+            requirementId = "R102";
+            subsystem = "corridorExclusions";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A footprint exclusion alone prevents traversal despite an open crossing.";
+            smtProof = "verification/smt/R102.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R103> constrainedPaths {
+        subject system : Orion;
+        doc /* Minimise total horizontal metres plus absolute rise times the project grade
+               weight plus nonnegative segment penalties. Apply an inclusive absolute rise over
+               run limit. Reject invalid costs or limits. Return ordered junctions and segments
+               or explicit absence. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R103";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy constrainedPaths by editor;
+    verification def ConstrainedPaths {
+        subject sut : Orion;
+        doc /* Compare hand-enumerated detours, a cheaper blocked shortcut, a steep route, the
+               exact grade limit and an isolated endpoint. */
+        objective { verify constrainedPaths; }
+        @VerificationTrace {
+            requirementId = "R103";
+            subsystem = "constrainedPaths";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A cheaper blocked route cannot displace an eligible detour.";
+            smtProof = "verification/smt/R103.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R104> routeOrdering {
+        subject system : Orion;
+        doc /* Break equal total cost ties by the lexicographically least full sequence of
+               segment keys independent of insertion order. A route to its own start has zero
+               cost and no segments. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R104";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy routeOrdering by editor;
+    verification def RouteOrdering {
+        subject sut : Orion;
+        doc /* Reverse parallel and diamond inputs where the last edge alone would favour the
+               other path. Check the empty path. */
+        objective { verify routeOrdering; }
+        @VerificationTrace {
+            requirementId = "R104";
+            subsystem = "routeOrdering";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal costs select the same smallest first differing key in either order.";
+            smtProof = "verification/smt/R104.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R105> catchmentPartition {
+        subject system : Orion;
+        doc /* Process consumers in ascending canonical key order. Assign each whole request to
+               the cheapest reachable eligible destination with sufficient remaining capacity,
+               then by destination key. Debit only the chosen capacity. Mark each generated
+               assignment inferred. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R105";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy catchmentPartition by editor;
+    verification def CatchmentPartition {
+        subject sut : Orion;
+        doc /* Compare equal-cost destinations, an ineligible sink, a full sink and a farther
+               fallback. Reject invalid capacity and retry. */
+        objective { verify catchmentPartition; }
+        @VerificationTrace {
+            requirementId = "R105";
+            subsystem = "catchmentPartition";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A reachable fallback receives a request too large for the preferred sink.";
+            smtProof = "verification/smt/R105.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
+        }
+    }
+
+    requirement <R106> catchmentBalance {
+        subject system : Orion;
+        doc /* Return one decision per canonical consumer with path or reason. Distinguish
+               missing access, no eligible destination, no feasible path and insufficient
+               capacity. Reconcile per-destination and unmatched microlitres to the
+               deduplicated total including zero loads. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R106";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy catchmentBalance by editor;
+    verification def CatchmentBalance {
+        subject sut : Orion;
+        doc /* Combine blocked, disconnected, ineligible and saturated sites with a served site
+               and reconcile every volume. */
+        objective { verify catchmentBalance; }
+        @VerificationTrace {
+            requirementId = "R106";
+            subsystem = "catchmentBalance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Assigned and unmatched volumes partition total demand.";
+            smtProof = "verification/smt/R106.py";
+            component = "include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/RoutingTests.cpp";
         }
     }
 }

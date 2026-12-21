@@ -44,14 +44,14 @@ def planned(root, package, prefix, expected):
         result = subprocess.check_output([TOOLS / "z3-venv/bin/python", VANGUARD / "verification/check_obligation.py", root / proof])
         require(json.loads(result)["scope"] == attrs["proofScope"], code)
         records[code] = (name, phase, dependencies, block)
-    first_phase = 7 if prefix == "U" else 6
+    first_phase = 8 if prefix == "U" else 6
     require(set(records) == expected and {r[1] for r in records.values()} == set(map(str, range(first_phase, 13))), path)
     return records
 
 
 def engine_plan():
     """Read the planned reusable requirements by stable ID."""
-    return planned(ROOT, "UtilityGeneration", "U", {f"U{i:02}" for i in range(6, 39)})
+    return planned(ROOT, "UtilityGeneration", "U", {f"U{i:02}" for i in range(11, 39)})
 
 
 if __name__ == "__main__":

@@ -46,8 +46,12 @@ R85 compares two exact centreline elevations at a common surface. It assumes pos
 
 R88 assumes evidence flags, R89 a two-level ancestor and R90 positive unit scaling. R91 checks exact inclusive bounds. R92 checks a reserved key and R93 a deterministic tie. R94 assumes an independently evaluated digest mismatch. R95 checks a missing endpoint and R96 a failed publication. [Generation tests](../tests/GenerationTests.cpp) exercise the actual traversal, files and graph. The proofs do not establish source accuracy, licensing, numerical calibration, library digest correctness or crash durability.
 
+## Demand and routing
+
+R97 assumes repeated identical demand. R98 bounds a connected and a disconnected amount. R99 uses two equal weights with odd demand. R100 assumes a paused nonzero slot and carry. R101 checks different levels and R102 a forbidden footprint alone. R103 compares two costs with one exclusion. R104 compares two integer key ranks at equal cost. R105 assumes a reachable fallback and R106 a nonempty served subset. These symbolic cases do not prove general shortest paths, arbitrary cycle lengths, numerical accuracy or geographic validity. [Routing tests](../tests/RoutingTests.cpp) exercise the C++ arithmetic, graph search and greedy capacity decisions.
+
 ## Planned utility generation
 
-U06–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
+U11–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
 
-U06–U16 use small idealised paths, exact demands and supplied design limits. U17–U26 assume known elevations, device flags, assignments and bounded volumes. U27–U32 check individual accounting or lifecycle steps. U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.
+U11–U16 use small idealised paths, exact demands and supplied design limits. U17–U26 assume known elevations, device flags, assignments and bounded volumes. U27–U32 check individual accounting or lifecycle steps. U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.

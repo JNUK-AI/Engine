@@ -32,6 +32,12 @@ flowchart TD
 5. Extract a GPU-independent frame. Resolve parent transforms and visibility together. Pick the first enabled camera by ID at runtime. Editor navigation uses a separate view. Use a studio key light even without lamps.
 6. The renderer owns the resizable offscreen colour, integer identity and depth target, the directional shadow array, point-light depth cubemaps and screen-space ambient occlusion buffers. The editor samples colour in its viewport. The player presents colour directly. Release cached GPU buffers on eviction and destroy the renderer before its GL context. All graphics calls belong to the host thread.
 
+## Utility generation and playback
+
+Project tools use [Core routing](../ARCHITECTURE.md#demand-and-routing) to evaluate candidate corridors. The project supplies the geometry, exclusions and eligible destinations. It records the chosen routes as inferred fields with their rules and parents before passing a candidate to the [generation store](../ARCHITECTURE.md#utility-generation). Only the project decides when to activate a validated graph.
+
+In Play, the editor and player can share immutable demand weights across sites. Each consumer has a separate budget, slot and carry. Advance a copy of its cycle when preparing a step and retain the copy only when the step commits. Record actual grants separately from requests so an unmet request never appears as a stock withdrawal.
+
 ## Model control
 
 The optional [model adapter](ModelControl.md) borrows the editor state. Standard I/O receives bounded lines. The host dispatches requests on the same thread as UI actions and rendering. The adapter compares document snapshots before each operation. The model can supply a revision precondition to reject a stale request. Registered tool schemas also drive input validation.

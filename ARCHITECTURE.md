@@ -378,6 +378,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R94 | U05 input manifest and payload integrity, [GenerationManifest](tests/GenerationTests.cpp) |
 | R95 | U05 evidence to validated graph, [GeneratedTopology](tests/GenerationTests.cpp) |
 | R96 | U05 publication and recovery, [CandidatePublication](tests/GenerationTests.cpp) |
+| R97 | U06 [UniqueConsumers](tests/RoutingTests.cpp) |
+| R98 | U06 [DemandInventory](tests/RoutingTests.cpp) |
+| R99 | U07 [PeriodicLoads](tests/RoutingTests.cpp) |
+| R100 | U07 [LoadPlayback](tests/RoutingTests.cpp) |
+| R101 | U08 [CorridorTopology](tests/RoutingTests.cpp) |
+| R102 | U08 [CorridorExclusions](tests/RoutingTests.cpp) |
+| R103 | U09 [ConstrainedPaths](tests/RoutingTests.cpp) |
+| R104 | U09 [RouteOrdering](tests/RoutingTests.cpp) |
+| R105 | U10 [CatchmentPartition](tests/RoutingTests.cpp) |
+| R106 | U10 [CatchmentBalance](tests/RoutingTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -462,11 +472,41 @@ A port requires one `position` point. A pipe requires an ordered `route` with en
 
 Pin the expected manifest independently, including input digests computed from the actual input bytes. Projects own source permissions, attribution, rule semantics and trust decisions. A checksum alone cannot establish provenance. File publication shares the project writer in [Project.cpp](src/core/Project.cpp) and replaces the destination by synchronising a complete sibling and renaming it. A single owner thread controls the store. Readers retain immutable snapshots. Failures leave prior handles and the live graph unchanged.
 
+## Demand and routing
+
+Phase 7 promotes U06–U10 to R97–R106. [Routing.h](include/orion/Routing.h) exposes independent Core values for offline tools and both hosts. [Routing.cpp](src/core/Routing.cpp) operates on project declarations. The engine never reads a street map or edits the active utility graph during routing.
+
+### Consumer requests
+
+Submit one `ConsumerLoad` per alias with the same canonical key, access junction and full cycle volume. Use the canonical key as its own alias when needed. The inventory resolves ownership across both namespaces before summing nonnegative volumes in signed 64-bit microlitres. Look up an alias or canonical name in `owners`. The `consumers` map keeps the row with the lexicographically least supplied alias for each canonical key. Conflicting owners, volumes or access keys invalidate the batch. Empty access means disconnected. A nonempty key must identify a declared junction during partitioning. A connected site requesting zero still participates.
+
+Give each disposable Play session its own `LoadCycle`. Use `forBudget` to start additional sites on the same immutable curve with independent budgets, slots and remainders. Supply one integer weight per 60 Hz tick with a positive sum at most 4,294,967,295. For each committed tick the emitted amount is the increase in the floor of cumulative weight times budget divided by total weight. Splitting the budget into quotient and remainder avoids overflowing the product. Pause retains the remainder. Reset at restart. When a simulation step can fail, advance a copy and keep it only on success. This computes requests. Utility grants and stock changes remain separate.
+
+### Corridor search
+
+Supply junctions in XYZ metres and straight bidirectional segments between them. Split curves at bends and insert shared keys only after validating a connection. Record generated junctions separately from input junctions with the `generated` flag. Retain their rule and parents in the project evidence. The project determines level, barriers, forbidden footprints and unsupported crossings. Coincident points with distinct keys remain independent. Endpoints and segment must have matching levels. A vertical connection needs a different model because this cost requires positive horizontal run.
+
+For each traversable edge use horizontal run plus absolute rise times grade weight plus penalty, all in equivalent metres. Exclude grades above the inclusive absolute rise/run limit. Dijkstra search uses positive finite double costs and breaks exact ties by the entire segment key sequence. Overflow or a positive increment lost to rounding raises an error. `route` returns no path for isolated endpoints. Reconstruct ordered points from the returned junction keys and retain the segment references when supplying inferred geometry to [Phase 6](#utility-generation).
+
+### Capacity and coverage
+
+Partition each service independently. For each canonical consumer in key order, search once across eligible sinks and choose the lowest cost that can accept the full volume. Equal costs prefer the smallest destination key. This deterministic greedy allocation can leave demand unmatched even where a different global allocation would fit. An omitted eligibility set allows all consumers. An empty set allows none.
+
+Look up the canonical consumer key in `CatchmentReport::decisions`. A match carries an inferred destination and an ordered path. Otherwise the first applicable reason explains why the request was unmatched.
+
+| Reason | Condition |
+| --- | --- |
+| `Disconnected` | The consumer has no access key. |
+| `Ineligible` | No destination admits this consumer. |
+| `Unreachable` | No eligible destination has a feasible path. |
+| `Capacity` | Every reachable eligible destination lacks room for the whole request. |
+
+The `assigned` map includes unused destinations at zero. Its sum plus `unmatched` equals `total`. Keep the inventory, destination declarations and policy alongside the report to audit a decision. The report does not establish physical service or hydraulic feasibility. See [routing tests](tests/RoutingTests.cpp) for examples.
+
 ## Planned utility generation
 
-[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 7–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
+[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 8–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
 
-- **7. Demand and routing.** Feed R68–R71 topology and balances from constrained paths and unique consumers. An unmatched load remains visible in coverage reports.
 - **8. Supply.** Build on R72–R77 head, resistance, storage, pump and valve behavior and R84 connectivity. Generation takes design ranges and catalogues from projects.
 - **9. Wastewater.** Keep R74 gravity links separate from directed R76 lifts. Apply R79 fluid compatibility and R83 power gates.
 - **10. Drainage.** Extend R08 and R80 surface capture with explicit catchments, storage and return paths. Track boundary exports separately from viewport changes.
@@ -475,11 +515,6 @@ Pin the expected manifest independently, including input digests computed from t
 
 | ID | Phase | Requirement | Intended allocation |
 | --- | --- | --- | --- |
-| U06 | 7 | Unique consumers | offline |
-| U07 | 7 | Periodic loads | editorPlay, standalone |
-| U08 | 7 | Corridor topology | offline |
-| U09 | 7 | Constrained paths | offline |
-| U10 | 7 | Catchment partition | offline |
 | U11 | 8 | Supply boundaries | offline, editorPlay, standalone |
 | U12 | 8 | Pressure districts | offline |
 | U13 | 8 | Storage sizing | offline |

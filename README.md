@@ -26,7 +26,17 @@ Orion::UtilityNetwork network(snapshot->graph);
 
 Omit the path for in-memory use. Call `store.load("network.og", policy)` to verify a saved bundle. Catch invalid input and file errors before replacing an active simulation. A failed load preserves the previous snapshot. Use `snapshot->review` for unresolved alternatives and `snapshot->ancestors(key)` for supporting fields.
 
-[Phases 7–12](ARCHITECTURE.md#planned-utility-generation) remain planned. Projects still supply candidate routes and operating settings.
+Phase 7 adds [demand and routing](ARCHITECTURE.md#demand-and-routing). Use [Routing.h](include/orion/Routing.h) to deduplicate aliases, distribute requests over simulation ticks and assign sites to reachable destinations. For example, a project can supply two junctions and a candidate corridor.
+
+```cpp
+Orion::CorridorNetwork corridors(
+    { { "site", { 0, 0, 0 } }, { "main", { 8, 0, 0 } } },
+    { { "lateral", "site", "main" } });
+Orion::CatchmentReport report = corridors.partition(
+    { { "home", "door", "site", 5000 } }, { { "supply", "main", 6000 } });
+```
+
+Here `report.assigned.at("supply")` is 5,000 microlitres for the cycle. The inferred path in `report.decisions.at("home")` uses the eight-metre lateral. If capacity falls below 5,000, the entire request stays unmatched with reason `Unmatched::Capacity`. Keep the project’s evidence and operating rules with any generated graph. [Phases 8–12](ARCHITECTURE.md#planned-utility-generation) remain planned.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
@@ -125,7 +135,7 @@ Top-level builds use the sibling Vanguard checkout. Embedded library builds skip
 
 The first configure downloads and verifies pinned versions of GLM, Dear ImGui, ImGuizmo and nlohmann/json.
 
-Vanguard checks one [model property](model/Orion.sysml) for each of the 95 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
+Vanguard checks one [model property](model/Orion.sysml) for each of the 105 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
 
 ## Quick start
 
