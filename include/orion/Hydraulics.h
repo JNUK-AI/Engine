@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <orion/Sewer.h>
 #include <orion/Utility.h>
 #include <set>
 
@@ -93,6 +94,7 @@ struct PipeProfile {
     PumpState pump = { }; ///< Initial permissions when a pump is installed.
     PipeCondition condition = { }; ///< Initial damage.
     std::optional<Id> power = { }; ///< Required signal for through-flow, if any.
+    std::optional<RisingMain> rising = { }; ///< Optional wet-well control for a directed wastewater pump.
 };
 
 /// @brief Convert stock between two distinct ports.
@@ -207,6 +209,7 @@ struct HydraulicResult {
     std::map<Id, Microlitres> totalLoss; ///< Cumulative leakage by link since initialisation.
     std::map<Id, bool> connected; ///< Eligible path to each marked consumer before demand.
     std::map<Id, SupplyKind> origins; ///< Bounded input origins. Grants appear exactly once in input.
+    std::map<Id, bool> liftRunning; ///< Committed level commands by rising main, before equipment gates.
 };
 
 /// @brief Inspect one service port after a successful step.

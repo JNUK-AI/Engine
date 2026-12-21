@@ -35,7 +35,7 @@ Keep the environment variable set in subsequent shells or use the local cache li
 
 ### Planned utility requirements
 
-Keep [Phases 9–12](proposals/UtilityGeneration.sysml) separate from the active model. With the [SysML CLI](docs/Verification.md) installed under `build/model-tools` and the sibling Vanguard checkout available, run `python3 -B verification/check_utility_proposals.py` from the Orion root. It checks syntax, the requirements profile, [phase assignments and allocations](ARCHITECTURE.md#planned-utility-generation), objectives and individual Z3 obligations.
+Keep [Phases 10–12](proposals/UtilityGeneration.sysml) separate from the active model. With the [SysML CLI](docs/Verification.md) installed under `build/model-tools` and the sibling Vanguard checkout available, run `python3 -B verification/check_utility_proposals.py` from the Orion root. It checks syntax, the requirements profile, [phase assignments and allocations](ARCHITECTURE.md#planned-utility-generation), objectives and individual Z3 obligations.
 
 When implementing a proposal, map its U ID to the active R IDs in the [verification map](ARCHITECTURE.md#verification-map). Move its obligations into the active workflow, update the expected proposal IDs and check downstream project references. Only active requirements have host satisfaction claims and compiled test suites.
 

@@ -40,6 +40,8 @@ In Play, the editor and player can share immutable demand weights across sites. 
 
 [Supply studies](../ARCHITECTURE.md#supply-design) reuse hydraulic connectivity from the current session without stepping it. Projects pass scenario power and route losses explicitly. Candidate storage, bore and pump designs are independent values. Only the project chooses how to bind them into a validated graph. Bounded supply enters through the existing atomic hydraulic step.
 
+[Sewer design](../ARCHITECTURE.md#sewer-design) keeps offline collector peaks and wall clearances separate from tick volumes. Project extensions supply the service mapping, equipment permissions and evidence. Each hydraulic session owns its wet-well commands. The same transaction updates the pump latch, transfers and diagnostics in either host.
+
 ## Model control
 
 The optional [model adapter](ModelControl.md) borrows the editor state. Standard I/O receives bounded lines. The host dispatches requests on the same thread as UI actions and rendering. The adapter compares document snapshots before each operation. The model can supply a revision precondition to reject a stale request. Registered tool schemas also drive input validation.

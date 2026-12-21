@@ -400,6 +400,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R116 | U15 [DirectedBoost](tests/SupplyTests.cpp) |
 | R117 | U16 [IsolationDesign](tests/SupplyTests.cpp) |
 | R118 | U16 [IsolationImpact](tests/SupplyTests.cpp) |
+| R119 | U17 [GravityProfiles](tests/SewerTests.cpp) |
+| R120 | U17 [GravitySpans](tests/SewerTests.cpp) |
+| R121 | U18 [CollectorLoads](tests/SewerTests.cpp) |
+| R122 | U18 [CollectorBalance](tests/SewerTests.cpp) |
+| R123 | U19 [LiftControl](tests/SewerTests.cpp) |
+| R124 | U19 [LiftPermissions](tests/SewerTests.cpp) |
+| R125 | U20 [RisingMains](tests/SewerTests.cpp) |
+| R126 | U20 [LiftGrants](tests/SewerTests.cpp) |
+| R127 | U21 [SewerSeparation](tests/SewerTests.cpp) |
+| R128 | U21 [SewerClearance](tests/SewerTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -539,22 +549,46 @@ Supply losses for the actual scenario being evaluated. Recalculate losses when r
 
 Design outputs do not alter a survey or install equipment. Keep the supporting scenario, rule versions and parent fields with each derived value or inferred link for [bundle validation](#utility-generation).
 
+## Sewer design
+
+Phase 9 promotes U17–U21 to R119–R128. [Sewer.h](include/orion/Sewer.h) provides offline design functions and the optional rising-main profile. [HydraulicNetwork](include/orion/Hydraulics.h) applies the profile in the shared 60 Hz simulation. Projects choose the survey, terrain, fluid keys, operating limits and permission to connect equipment. The [tests](tests/SewerTests.cpp) use synthetic data.
+
+### Gravity profiles
+
+Call `fitGravity` with ordered XYZ terrain samples including the endpoints and every bend. For a constant crown-to-invert distance D, each invert lies between ground minus maximum cover minus D and ground minus minimum cover minus D. Intersect that interval with local bounds and any observed invert. Keep each recorded level fixed. For every subsequent sample, lower the upper bound by requiring the preceding invert minus the minimum grade times the horizontal XZ run. Choose the highest remaining value. If rounding would leave too little fall, lower the limit to the next representable value and check the bounds again. A conflicting observed level fails the span and stays fixed. It leaves the most room for downstream fall because there is no upper grade constraint.
+
+A local conflict returns `failedSample`. A fall conflict returns `failedSpan` identifying the upstream sample of the span. Both use zero-based indices and return no partial route. Invalid declarations, nonfinite inputs and zero horizontal runs throw. Centreline Y equals invert plus D/2. Only a directly supplied observation has surveyed status. Record the parents of derived levels separately. Neither the fitting operation nor the use of surveyed terrain establishes where a sewer was laid.
+
+### Collector loads
+
+Pass `collectLoads` a single service scenario in litres per second. Repeated canonical keys must agree on access and flow. Declare the eligible works as terminal junction keys. The engine traverses the directed graph in topological order and rejects splits, duplicate pipe keys and cycles, including disconnected cycles.
+
+For sizing, `peak` includes all upstream design loads before any capacity limit. For accounting, each reach accepts up to its capacity from the flow still available. Only that accepted amount continues downstream. Local excess plus flow missing an access or destination makes up `unmatched`. The sum of receipts plus unmatched flow reconciles to the unique total subject to floating-point precision. Convert design loads to tick requests separately. This calculation does not dispatch fluid.
+
+### Wet wells and rising mains
+
+Set `PipeProfile::rising` only on a directed pumped link. The sending and receiving stores must have compatible services and the same effective foul or combined fluid. Supply three distinct fluid keys, an explicit power binding, positive gain no higher than the project rating and positive design flow no higher than the pipe rating. The gain in metres must cover positive endpoint rise plus R73 resistance times design litres per second.
+
+Supply thresholds in whole microlitres with zero ≤ stop < start ≤ wet-well capacity. At each opening, start at or above the upper volume and stop at or below the lower volume. Between them retain the previous level command. Read `HydraulicResult::liftRunning` for that command and `flow` for the actual grant. Power loss, damage, a closed valve or a disabled pump can block dispatch without resetting the latch. Rejected steps preserve both command and stock.
+
+Subtract the greater of zero, static rise and downstream minus upstream hydraulic head from pump gain. Divide the remainder by resistance and clamp to zero through the valve-adjusted rating. Existing reservations, opening stock and receiver space bound the grant. The downstream overflow cannot take the rejected part of a lift request. Uncontrolled gravity pipes and ordinary pumps retain their existing rules.
+
+### Sewer separation
+
+Run `sewerConflicts` on the sewer graph with one outside diameter per pipe and a minimum wall gap in metres. The [implementation](src/core/Sewer.cpp) sweeps expanded X intervals, then measures three-dimensional distances between finite spans. It checks interior perpendiculars and endpoint projections. Subtract both outside radii from centreline distance. Equality passes. Each violation identifies both link IDs, their zero-based span indices and the gap. Negative gaps mean overlap. Check for an empty conflict list before accepting a design.
+
+The check compares distinct pipes and exempts spans directly incident at the same node. A later bend is still checked. Coordinates never create a junction. Distinct effective fluid classes require explicit compatible conversion devices for transfer. Projects retain the original geometry and review conflicts without editing the survey.
+
 ## Planned utility generation
 
-[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 9–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
+[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 10–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
 
-- **9. Wastewater.** Keep R74 gravity links separate from directed R76 lifts. Apply R79 fluid compatibility and R83 power gates.
 - **10. Drainage.** Extend R08 and R80 surface capture with explicit catchments, storage and return paths. Track boundary exports separately from viewport changes.
 - **11. Operations.** Integrate R71 and R78–R84 accounting with R87 session ownership. Balance volumes at each committed tick across every participating store.
 - **12. Validation.** Preserve the existing prescribed-head mode. A coupled solver needs explicit convergence limits and a rollback path. Extend R85–R86 inspection with lineage while keeping project legends and controls outside the engine.
 
 | ID | Phase | Requirement | Intended allocation |
 | --- | --- | --- | --- |
-| U17 | 9 | Gravity profiles | offline |
-| U18 | 9 | Collector loads | offline |
-| U19 | 9 | Lift control | editorPlay, standalone |
-| U20 | 9 | Rising mains | offline, editorPlay, standalone |
-| U21 | 9 | Sewer separation | offline |
 | U22 | 10 | Surface partition | offline |
 | U23 | 10 | Runoff yield | editorPlay, standalone |
 | U24 | 10 | Inlet allocation | editorPlay, standalone |

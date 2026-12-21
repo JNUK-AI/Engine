@@ -61,6 +61,38 @@ namespace {
         return !signal || (commands.power.contains(*signal) && commands.power.at(*signal));
     }
 
+    /// @brief Sample the opening stock of an automatic lift.
+    /// @details Permission changes suspend actual flow without clearing this latch.
+    /// @param lift Session-local level command.
+    /// @param stock Opening wet-well microlitres.
+    void updateLift(RisingMain& lift, Microlitres stock)
+    {
+        if (stock >= lift.start)
+            lift.running = true;
+        else if (stock <= lift.stop)
+            lift.running = false;
+    }
+
+    /// @brief Validate an opt-in rising main.
+    /// @details The ordinary utility graph already requires equal service and fluid at each end.
+    /// Invalid classes, limits or insufficient installed gain throw invalid_argument.
+    /// @param network Validated topology.
+    /// @param link Directed pump connection.
+    /// @param pipe Hydraulic equipment and level settings.
+    void validateLift(const UtilityNetwork& network, const UtilityLink& link, const PipeProfile& pipe)
+    {
+        const RisingMain& lift = *pipe.rising;
+        lift.classes.validate();
+        const UtilityNode& well = network.node(link.from);
+        double rise = std::max(0.0, network.rise(link.id));
+        if ((well.fluidClass() != lift.classes.foul && well.fluidClass() != lift.classes.combined)
+            || lift.stop < 0 || lift.stop >= lift.start || lift.start > well.capacity
+            || !std::isfinite(lift.designFlow) || lift.designFlow <= 0 || lift.designFlow > pipe.rated
+            || !std::isfinite(lift.maximumGain) || !pipe.gain || !pipe.power || link.reversible
+            || *pipe.gain <= 0 || *pipe.gain > lift.maximumGain || *pipe.gain < rise + pipe.resistance * lift.designFlow)
+            throw std::invalid_argument("Invalid rising main " + std::to_string(link.id));
+    }
+
     /// @brief Resolve link permissions shared by dispatch and routing.
     /// @details Head and port stock affect the grant independently.
     /// @param pipe Current link settings.
@@ -74,7 +106,7 @@ namespace {
             return UtilityBlock::Closed;
         if (!supplied(pipe.power, commands))
             return UtilityBlock::Power;
-        if (pipe.gain && (!pipe.pump.enabled || !pipe.pump.available))
+        if (pipe.gain && (!pipe.pump.enabled || !pipe.pump.available || (pipe.rising && !pipe.rising->running)))
             return UtilityBlock::Disabled;
         return pipe.opening * pipe.rated > 0 ? UtilityBlock::None : UtilityBlock::Capacity;
     }
@@ -137,11 +169,14 @@ namespace {
     /// @param reversible Whether reverse flow is permitted.
     /// @param from Source hydraulic head in metres.
     /// @param to Destination hydraulic head in metres.
+    /// @param rise Elevation change in metres, used only by declared rising mains.
     /// @return Requested litres per second after device and rating limits.
-    double flowRate(const PipeProfile& pipe, bool reversible, double from, double to)
+    double flowRate(const PipeProfile& pipe, bool reversible, double from, double to, double rise)
     {
         double limit = pipe.rated * pipe.opening;
         long double difference = static_cast<long double>(from) - to + pipe.gain.value_or(0);
+        if (pipe.rising)
+            difference = *pipe.gain - std::max({ 0.0L, static_cast<long double>(rise), static_cast<long double>(to) - from });
         return static_cast<double>(std::clamp<long double>(difference / pipe.resistance, reversible ? -limit : 0, limit));
     }
 
@@ -320,6 +355,9 @@ namespace {
                 if (!report.origins.contains(id))
                     offer.diverted = divert(id, offer.rejected());
             for (auto& [id, offer] : report.flow) {
+                // A lift can only pump into reserved receiver space.
+                if (report.liftRunning.contains(id))
+                    continue;
                 const UtilityLink& link = network.link(id);
                 bool reverse = offer.requested < 0;
                 Id sender = reverse ? link.to : link.from;
@@ -352,13 +390,17 @@ HydraulicNetwork::HydraulicNetwork(const UtilityGraph& graph, std::map<Id, HeadP
     for (const UtilityLink& link : graph.links) {
         if (!m_pipes.contains(link.id))
             throw std::invalid_argument("Missing pipe profile");
-        const PipeProfile& pipe = m_pipes.at(link.id);
+        PipeProfile& pipe = m_pipes.at(link.id);
         if (!std::isfinite(pipe.resistance) || pipe.resistance <= 0 || !std::isfinite(pipe.rated) || pipe.rated < 0
             || (pipe.gain && (link.reversible || !std::isfinite(*pipe.gain) || *pipe.gain < 0)))
             throw std::invalid_argument("Invalid hydraulic profile on link " + std::to_string(link.id));
         validateOpening(pipe.opening);
         validateRating(pipe.condition.leakRate);
         stepVolume(pipe.rated);
+        if (pipe.rising) {
+            validateLift(m_network, link, pipe);
+            updateLift(*pipe.rising, stock(link.from));
+        }
     }
 }
 
@@ -483,6 +525,12 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
         profile.source = enabled;
     }
     HydraulicResult report;
+    for (auto& [id, pipe] : pipes) {
+        if (pipe.rising) {
+            updateLift(*pipe.rising, stock(m_network.link(id).from));
+            report.liftRunning[id] = pipe.rising->running;
+        }
+    }
     report.connected = connectivity(m_network, heads, pipes, devices, commands);
     report.totalLoss = m_last.totalLoss;
     UtilityBatch batch;
@@ -545,7 +593,7 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
     for (const auto& [id, profile] : pipes) {
         const UtilityLink& link = m_network.link(id);
         UtilityBlock block = pipeBlock(profile, commands);
-        double rate = block == UtilityBlock::None ? flowRate(profile, link.reversible, head(heads.at(link.from), stock(link.from)), head(heads.at(link.to), stock(link.to))) : 0;
+        double rate = block == UtilityBlock::None ? flowRate(profile, link.reversible, head(heads.at(link.from), stock(link.from)), head(heads.at(link.to), stock(link.to)), profile.rising ? m_network.rise(id) : 0) : 0;
         Microlitres requested = stepVolume(rate);
         Microlitres& source = available.at(requested < 0 ? link.to : link.from);
         Microlitres& sink = space.at(requested < 0 ? link.from : link.to);

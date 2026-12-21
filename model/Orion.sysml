@@ -3,7 +3,8 @@ package OrionDesign {
     doc /* Orion engine, host contracts and behavioural verification objectives.
            R68–R87 define optional utility networks in shared simulation and rendering.
            Phase 6 U01–U05 maps to R88–R96. Phase 7 U06–U10 maps to R97–R106.
-           Phase 8 U11–U16 maps to R107–R118. U17–U38 for Phases 9–12 remain in
+           Phase 8 U11–U16 maps to R107–R118. Phase 9 U17–U21 maps to R119–R128.
+           U22–U38 for Phases 10–12 remain in
            proposals/UtilityGeneration.sysml without product satisfaction claims. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -575,10 +576,104 @@ package OrionDesign {
         attribute initialIsolation : ScalarValues::Integer[0..*];
         item outages : OutageImpact[0..*];
     }
+    item def InvertSample {
+        doc /* Ground XYZ in metres, with optional measured invert and local bounds. */
+        item terrainPoint : UtilityPoint;
+        attribute observedInvert : ScalarValues::Real[0..1];
+        attribute minimumInvert : ScalarValues::Real[0..1];
+        attribute maximumInvert : ScalarValues::Real[0..1];
+    }
+    item def GravityDesign {
+        doc /* Ordered samples, constant bore, crown cover in metres and fall per
+               horizontal metre. A conflict identifies a zero-based sample or span. */
+        item samples : InvertSample[2..*] ordered;
+        attribute diameterMetres : ScalarValues::Real;
+        attribute minimumCover : ScalarValues::Real;
+        attribute maximumCover : ScalarValues::Real;
+        attribute minimumGrade : ScalarValues::Real;
+        attribute invertLevels : ScalarValues::Real[0..*] ordered nonunique;
+        attribute bases : EvidenceClass[0..*] ordered nonunique;
+        item centreline : UtilityPoint[0..*] ordered nonunique;
+        attribute failedSample : ScalarValues::Integer[0..1];
+        attribute failedSpan : ScalarValues::Integer[0..1];
+    }
+    item def CollectorService {
+        doc /* A canonical service has one design load. Omit access for disconnected sites. */
+        attribute serviceKey : ScalarValues::String;
+        attribute accessKey : ScalarValues::String[0..1];
+        attribute litresPerSecond : ScalarValues::Real;
+    }
+    item def CollectorReach {
+        doc /* Directed design rates in litres per second. Peak precedes all
+               capacity limits. Excess is local to this link. */
+        attribute linkKey : ScalarValues::String;
+        attribute upstreamKey : ScalarValues::String;
+        attribute downstreamKey : ScalarValues::String;
+        attribute capacityRate : ScalarValues::Real;
+        attribute peakRate : ScalarValues::Real;
+        attribute acceptedRate : ScalarValues::Real;
+        attribute excessRate : ScalarValues::Real;
+    }
+    item def CollectorReceipt {
+        doc /* Admitted design litres per second at one declared destination. */
+        attribute worksKey : ScalarValues::String;
+        attribute receivedRate : ScalarValues::Real;
+    }
+    item def CollectorStudy {
+        doc /* Declared works are terminal keys. Unmatched includes overloaded
+               and disconnected flows, each accounted once. */
+        item services : CollectorService[0..*];
+        item reaches : CollectorReach[0..*];
+        item receipts : CollectorReceipt[0..*];
+        attribute disconnectedRate : ScalarValues::Real;
+        attribute totalRate : ScalarValues::Real;
+        attribute unmatchedRate : ScalarValues::Real;
+    }
+    item def SewerClasses {
+        doc /* Distinct effective fluid keys supplied by the project. */
+        attribute foulKey : ScalarValues::String;
+        attribute combinedKey : ScalarValues::String;
+        attribute surfaceKey : ScalarValues::String;
+    }
+    item def RisingMain {
+        doc /* Optional pumped profile on a directed pipe. Opening volumes
+               use whole microlitres. Gains and pressure rating use metres. */
+        ref item pipe : UtilityLink;
+        item classes : SewerClasses;
+        attribute stopVolume : ScalarValues::Integer;
+        attribute startVolume : ScalarValues::Integer;
+        attribute designFlow : ScalarValues::Real;
+        attribute maximumGain : ScalarValues::Real;
+        attribute running : ScalarValues::Boolean;
+    }
+    item def SewerWall {
+        doc /* Outside diameter determines clearance independently of invert fitting. */
+        attribute linkId : ScalarValues::Integer;
+        attribute outsideDiameter : ScalarValues::Real;
+    }
+    item def ClearanceConflict {
+        doc /* A pair of pipe IDs and corresponding zero-based span indices.
+               Negative wall clearance means overlap. */
+        attribute linkIds : ScalarValues::Integer[2] ordered;
+        attribute spanIndices : ScalarValues::Integer[2] ordered nonunique;
+        attribute gapMetres : ScalarValues::Real;
+    }
+    item def ClearanceStudy {
+        doc /* Project wall gap in metres for the supplied sewer-only graph. */
+        ref item networkGraph : UtilityGraph;
+        item classes : SewerClasses;
+        item walls : SewerWall[0..*];
+        attribute minimumGap : ScalarValues::Real;
+        item conflicts : ClearanceConflict[0..*];
+    }
     part def Orion {
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
+        item gravityDesigns : GravityDesign[0..*];
+        item collectorStudies : CollectorStudy[0..*];
+        item pumpedMains : RisingMain[0..*];
+        item clearanceStudies : ClearanceStudy[0..*];
         item boundaryOffers : SupplyOffer[0..*];
         item admissions : SupplyAdmissionRecord[0..*];
         item storageProfiles : StorageSeries[0..*];
@@ -4582,6 +4677,325 @@ package OrionDesign {
             smtProof = "verification/smt/R118.py";
             component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
             runtimeTest = "tests/SupplyTests.cpp";
+        }
+    }
+
+    requirement <R119> gravityProfiles {
+        subject system : Orion;
+        doc /* Fit the highest feasible invert at each ordered terrain sample within inclusive
+               crown cover and optional invert bounds. Keep observed inverts surveyed and
+               fixed. Label calculated inverts derived. Report the first incompatible sample
+               without publishing a partial profile. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R119";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy gravityProfiles by editor;
+    verification def GravityProfiles {
+        subject sut : Orion;
+        doc /* Fit variable ground, hold an observed inlet and reject an incompatible recorded
+               bend. Check recovery and independent centreline heights. */
+        objective { verify gravityProfiles; }
+        @VerificationTrace {
+            requirementId = "R119";
+            subsystem = "gravityProfiles";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Crown cover and diameter both reduce the highest permitted invert.";
+            smtProof = "verification/smt/R119.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R120> gravitySpans {
+        subject system : Orion;
+        doc /* Require a positive finite horizontal run and at least the specified nonnegative
+               fall per horizontal metre on every downstream span including bends. Report the
+               failing span when fall conflicts with a level bound. Return centreline
+               elevations one radius above invert. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R120";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy gravitySpans by editor;
+    verification def GravitySpans {
+        subject sut : Orion;
+        doc /* Test exact minimum fall, a midspan hump, a flat recorded span, duplicate plan
+               points, rounding at large elevations and a feasible retry. */
+        objective { verify gravitySpans; }
+        @VerificationTrace {
+            requirementId = "R120";
+            subsystem = "gravitySpans";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An exact positive minimum grade implies downhill flow.";
+            smtProof = "verification/smt/R120.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R121> collectorLoads {
+        subject system : Orion;
+        doc /* Aggregate nonnegative design litres per second once per canonical service key
+               along directed converging branches. Reject conflicting repeats, ambiguous
+               splits, duplicate pipes and cycles even without demand. Retain peak demand
+               before bottlenecks. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R121";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy collectorLoads by editor;
+    verification def CollectorLoads {
+        subject sut : Orion;
+        doc /* Merge tributaries and repeat a service. Reject a conflicting load, a cycle and a
+               split. Restore the original graph and compare totals. */
+        objective { verify collectorLoads; }
+        @VerificationTrace {
+            requirementId = "R121";
+            subsystem = "collectorLoads";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two distinct positive contributions exceed either branch alone.";
+            smtProof = "verification/smt/R121.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R122> collectorBalance {
+        subject system : Orion;
+        doc /* Cap each collector by its rated flow. Forward only accepted loads. Reconcile
+               unique input to received flow at explicit destinations, local overloads and
+               disconnected flow without recounting rejected flow downstream. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R122";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy collectorBalance by editor;
+    verification def CollectorBalance {
+        subject sut : Orion;
+        doc /* Overload an upstream branch and its trunk, add an unconnected site and an
+               unmatched terminal and verify all losses once. */
+        objective { verify collectorBalance; }
+        @VerificationTrace {
+            requirementId = "R122";
+            subsystem = "collectorBalance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Removing a branch excess before the trunk prevents double counting.";
+            smtProof = "verification/smt/R122.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R123> liftControl {
+        subject system : Orion;
+        doc /* For a declared rising main use opening wet-well microlitres to latch on at or
+               above start and off at or below stop. Preserve the previous command between
+               thresholds. Reject nonpositive bands or start above store capacity. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R123";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy liftControl by player;
+    verification def LiftControl {
+        subject sut : Orion;
+        doc /* Traverse both thresholds, hold in the band and restart a copied session. Reject
+               equal and excessive thresholds and retry. */
+        objective { verify liftControl; }
+        @VerificationTrace {
+            requirementId = "R123";
+            subsystem = "liftControl";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Inside the hysteresis band the prior running command persists.";
+            smtProof = "verification/smt/R123.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R124> liftPermissions {
+        subject system : Orion;
+        doc /* Gate wet-well dispatch by explicit power, pump permission, valve, damage and
+               available opening stock. Retain the level command through power loss inside the
+               band. Commit changes only with the hydraulic tick and report level command
+               separately from actual flow. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R124";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy liftPermissions by player;
+    verification def LiftPermissions {
+        subject sut : Orion;
+        doc /* Lose power and restore it inside the band. Reject a tick, compare state and
+               retry. Block an empty well and a disabled pump. */
+        objective { verify liftPermissions; }
+        @VerificationTrace {
+            requirementId = "R124";
+            subsystem = "liftPermissions";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A retained running command without power cannot grant flow.";
+            smtProof = "verification/smt/R124.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R125> risingMains {
+        subject system : Orion;
+        doc /* Admit only explicitly declared directed pumped links between compatible foul or
+               combined stores with distinct project fluid keys, power binding, positive design
+               flow within rating and gain within the pressure rating. Require gain for
+               positive static elevation lift plus R73 linear loss at design flow. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R125";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy risingMains by player;
+    verification def RisingMains {
+        subject sut : Orion;
+        doc /* Compare exact design gain with insufficient gain and pressure rating. Reject
+               reversible, unpowered and surface connections and retain a neighbouring gravity
+               branch. */
+        objective { verify risingMains; }
+        @VerificationTrace {
+            requirementId = "R125";
+            subsystem = "risingMains";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Positive static lift consumes part of the available gain.";
+            smtProof = "verification/smt/R125.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R126> liftGrants {
+        subject system : Orion;
+        doc /* Subtract the maximum of zero, endpoint rise and downstream minus upstream
+               head from pump gain. Divide by linear resistance and clamp the rate between
+               zero and the valve-adjusted rating. Cap forward grants by
+               remaining opening stock and receiving space. Never reverse or divert rejected
+               rising-main transfers to overflow. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R126";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy liftGrants by player;
+    verification def LiftGrants {
+        subject sut : Orion;
+        doc /* Fill a nearly full elevated receiver, oppose the pump, interrupt power and
+               compare an independent gravity transfer. Confirm no diversion. */
+        objective { verify liftGrants; }
+        @VerificationTrace {
+            requirementId = "R126";
+            subsystem = "liftGrants";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A receiving space limit leaves the unaccepted lift volume upstream.";
+            smtProof = "verification/smt/R126.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R127> sewerSeparation {
+        subject system : Orion;
+        doc /* Require distinct foul, combined and surface fluid identifiers. Reject ordinary
+               links crossing fluid classes. Only explicit compatible conversion devices may
+               transfer between them. A geometric crossing creates no connection. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R127";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy sewerSeparation by editor;
+    verification def SewerSeparation {
+        subject sut : Orion;
+        doc /* Cross separate foul and surface links without transfer. Reject an ordinary
+               interconnection and a mismatched device. Confirm a declared conversion. */
+        objective { verify sewerSeparation; }
+        @VerificationTrace {
+            requirementId = "R127";
+            subsystem = "sewerSeparation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A cross-class flow without a declared converter is barred.";
+            smtProof = "verification/smt/R127.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
+        }
+    }
+
+    requirement <R128> sewerClearance {
+        subject system : Orion;
+        doc /* Compare straight centreline spans of distinct pipes in three dimensions,
+               including spans at bends. Subtract both outside radii. Report both pipe and
+               span identities when the wall gap is strictly below the project minimum.
+               Exempt only spans incident at a shared node. Preserve the graph. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R128";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy sewerClearance by editor;
+    verification def SewerClearance {
+        subject sut : Orion;
+        doc /* Compare a safe crossing, exact clearance, a skew near miss, parallel spans and a
+               conflicting bend. Reject missing dimensions and retry. */
+        objective { verify sewerClearance; }
+        @VerificationTrace {
+            requirementId = "R128";
+            subsystem = "sewerClearance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A plan crossing with sufficient vertical clearance meets separation.";
+            smtProof = "verification/smt/R128.py";
+            component = "include/orion/Sewer.h, src/core/Sewer.cpp";
+            runtimeTest = "tests/SewerTests.cpp";
         }
     }
 }
