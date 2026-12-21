@@ -580,6 +580,37 @@ def ring_fixture(flow=0, reverse=False):
 
 class RoundaboutEntries(unittest.TestCase):
 
+    def test_exit_corner(self):
+        from orion_roundabouts import exit_corner, departure
+
+        incoming = sh.LineString([(10, 90), (90, 90)])
+        outgoing = sh.LineString([(90, 90), (90, 10)])
+        corner = exit_corner(incoming, 8, outgoing, 6, 20)
+        self.assertTrue(corner.contains(sh.Point(85, 84)))
+        self.assertFalse(corner.contains(sh.Point(80, 77)))
+        centre = sh.Point(67, 66)
+        self.assertAlmostEqual(corner.distance(centre), 20, delta=0.005)
+        self.assertIsNone(exit_corner(incoming, 8, outgoing.reverse(), 6, 20))
+        self.assertIsNone(
+            exit_corner(incoming, 8, sh.LineString([(90, 90), (90, 85)]), 6, 20)
+        )
+        self.assertIsNone(exit_corner(incoming, 8, outgoing, 6, 20, sh.Point(85, 84)))
+        pavement = incoming.buffer(4) | outgoing.buffer(3) | corner
+        points = [(75, 88), (90, 87), (90, 82), (90, 78), (90, 74)]
+        path = departure(points, (1, 0), pavement, 1)
+        self.assertLess(path[1][0], 90)
+        self.assertTrue(pavement.covers(sh.LineString(path).buffer(1)))
+        self.assertIsNone(departure(points, (1, 0), outgoing.buffer(3), 1))
+
+    def test_approach_dashes(self):
+        from orion_roundabouts import approach_dashes
+
+        arcs = [(sh.LineString([(50, 50), (60, 50)]), 8)]
+        clear = sh.box(55, 42, 55.1, 45)
+        crossing = sh.box(55, 44, 55.1, 47)
+        self.assertEqual(approach_dashes([clear, crossing], arcs), [clear])
+        self.assertEqual(approach_dashes([clear, crossing], []), [clear, crossing])
+
     def test_circulating_bends(self):
         from orion_roundabouts import circulating_marks
 
@@ -1483,6 +1514,37 @@ class RoadControls(unittest.TestCase):
 
 
 class RoadsideLayout(unittest.TestCase):
+    def test_deck_lane(self):
+        from orion_roads import deck_lane
+
+        deck = sh.LineString([(4, 10), (44, 10)])
+        self.assertTrue(np.allclose(deck_lane(deck, (20, 6), (5, 1), 8, -2), (20, 8)))
+        self.assertTrue(
+            np.allclose(deck_lane(deck, (20, 14), (-5, 1), 8, -2), (20, 12))
+        )
+        for position, heading in [
+            ((3, 8), (1, 0)),
+            ((20, 8), (0, 1)),
+            ((20, 19), (1, 0)),
+        ]:
+            self.assertIsNone(deck_lane(deck, position, heading, 8, -2))
+
+    def test_lane_centres(self):
+        from orion_roads import lane_centres, lane_links
+
+        self.assertEqual(lane_centres([5]), [0])
+        self.assertEqual(lane_centres([3, 4, 3]), [-3.5, 0, 3.5])
+        for widths in ([], [0], [3, -1], [np.nan]):
+            with self.assertRaises(ValueError):
+                lane_centres(widths)
+        a, b, c = (50, 10), (70, 10), (86, 22)
+        offset = lane_centres([3.6, 3.6])[0]
+        nodes = lane_links([(a, b, offset, 10), (b, c, offset, 10)])
+        axis = sh.LineString([a, b, c])
+        self.assertLess(nodes[0][1], a[1])
+        for x, y, *_ in nodes:
+            self.assertAlmostEqual(axis.distance(sh.Point(x, y)), 1.8)
+
     def test_yield_setback(self):
         from orion_roadside import Approach
         from orion_roads import yield_setbacks, lane_links

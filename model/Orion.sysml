@@ -580,7 +580,7 @@ package OrionDesign {
         doc /* Fit supplied dash lengths, gaps and widths in metres. Follow connected alternating lane allocations with a continuous separator and taper across the change of direction.
                Continue the separator to the island tip at matched one-way forks.
                Offset paired strokes symmetrically and distribute markers across connected spans within supplied pitch limits.
-               Orient transverse markings and roadside offsets using the
+               Derive signed lane centres from ordered widths and align them with the constructed deck axis within its span. Orient transverse markings and roadside offsets using the
                travel direction. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
                rails at exclusions and bound panel length by the supplied pitch. */
@@ -887,7 +887,7 @@ package OrionDesign {
     }
     verification def RoadsideLayout {
         subject sut : Orion;
-        doc /* Check rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, reversed and split passing lanes, paired strokes and marker pitch, island tips, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
+        doc /* Check rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, lane centres on single and divided bends, deck alignment and crossing exclusions, reversed and split passing lanes, paired strokes and marker pitch, island tips, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
     }
     verification def GeometrySections {
@@ -1214,12 +1214,12 @@ package OrionDesign {
     }
     requirement <R57> roundaboutEntries {
         subject system : Orion;
-        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit broken markings across incoming lanes outside circulating traffic at the supplied export precision. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
+        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit tangent exit kerbs at supplied radii and ease directed departures inside the available road. Preserve short or obstructed corners. Exclude approach dashes overlapping circulating surfaces. Fit broken markings across incoming lanes outside circulating traffic at the supplied export precision. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
     }
     assert satisfy roundaboutEntries by player;
     verification def RoundaboutEntries {
         subject sut : Orion;
-        doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, one-way exits, rounded and full precision rows, both driving sides and short approaches. */
+        doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, tangent exits, protected and short corners, departure clearance, one-way exits, intrusive and clear approach dashes, rounded and full precision rows, both driving sides and short approaches. */
         objective { verify roundaboutEntries; }
     }
     requirement <R58> roundaboutBoards {

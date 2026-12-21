@@ -1153,6 +1153,38 @@ def yield_setbacks(controls, clearance):
     return result
 
 
+def deck_lane(deck, position, heading, width, offset):
+    """Project a running station onto a compatible straight deck lane in metres.
+
+    Supply a span on the same carriageway. Ignore crossing traffic and stations
+    beyond the seats or farther than half a deck width from the target lane.
+    """
+    a, b = np.asarray(deck.coords)
+    length = np.linalg.norm(b - a)
+    if not length or not 0 < width or abs(offset) >= width / 2:
+        raise ValueError("Invalid deck lane")
+    axis = (b - a) / length
+    alignment = heading @ axis
+    if abs(alignment) <= 0.8 * np.linalg.norm(heading):
+        return None
+    along = (position - a) @ axis
+    if not 0 <= along <= length:
+        return None
+    target = a + along * axis + np.sign(alignment) * offset * axis[::-1] * [-1, 1]
+    return target if np.linalg.norm(position - target) <= width / 2 else None
+
+
+def lane_centres(widths):
+    """Return signed lane offsets in metres, ordered from negative to positive.
+
+    In east/south coordinates supply widths from travel-left to travel-right.
+    """
+    if not len(widths) or not np.isfinite(widths).all() or min(widths) <= 0:
+        raise ValueError("Expected positive finite lane widths")
+    total = sum(widths)
+    return [sum(widths[:i]) + width / 2 - total / 2 for i, width in enumerate(widths)]
+
+
 def lane_features(sections, rings):
     """Index circulating segments, junctions and available exits by station range.
 

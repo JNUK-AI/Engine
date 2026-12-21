@@ -8,6 +8,92 @@ from orion_roads import roundabout_limits
 from orion_roadside import Approach, dashes
 
 
+def exit_corner(incoming, width, outgoing, exit_width, radius, protected=None):
+    """Fit a left-hand tangent fillet between connected directed road axes.
+
+    Use metres in east/south coordinates. The intersection of the two parallel
+    offsets locates the rolling circle. Reject extrapolated contacts, ambiguities
+    and new paving on protected features. Return an overlapping paving polygon for union or None.
+    """
+    if not all(0 < d < np.inf for d in (width, exit_width, radius)):
+        raise ValueError("Invalid exit dimensions")
+    joint = incoming.coords[-1]
+    if joint != outgoing.coords[0]:
+        return None
+    axes = (incoming, outgoing)
+    distances = (radius + width / 2, radius + exit_width / 2)
+    centre = sh.intersection(
+        *[sh.offset_curve(line, -d, quad_segs=128) for line, d in zip(axes, distances)]
+    )
+    if centre.is_empty or centre.geom_type != "Point":
+        return None
+    contacts = []
+    for line, d in zip(axes, distances):
+        station = line.project(centre)
+        if not 0 < station < line.length or abs(line.distance(centre) - d) > 0.005:
+            return None
+        contacts.append(line.interpolate(station).coords[0])
+    sector = sh.Polygon([joint, contacts[0], centre.coords[0], contacts[1]])
+    if not sector.is_valid or sector.area == 0:
+        return None
+    road = incoming.buffer(width / 2) | outgoing.buffer(exit_width / 2)
+    paving = sector - centre.buffer(radius, quad_segs=128)
+    patch = paving - road
+    if patch.is_empty or patch.geom_type != "Polygon" or patch.area < 0.01:
+        return None
+    if protected is not None and patch.intersects(protected):
+        return None
+    return paving
+
+
+def departure(points, heading, pavement, clearance):
+    """Ease a dedicated exit link from the rim heading to the outgoing tangent.
+
+    Keep endpoints and station count. Reject reversals, turns with insufficient
+    space for the swept half-width in metres and already straighter paths.
+    """
+    if len(points) < 3 or not np.linalg.norm(heading) or clearance <= 0:
+        return None
+    path = np.asarray(points, dtype=float)
+    a, b = path[0], path[-1]
+    length = np.linalg.norm(b - a)
+    tail = b - path[-2]
+    if not length or not np.linalg.norm(tail):
+        return None
+    start = heading / np.linalg.norm(heading)
+    end = tail / np.linalg.norm(tail)
+    if min(start @ (b - a), end @ (b - a)) <= 0:
+        return None
+    c = a + start * length / 3
+    d = b - end * length / 3
+    t = np.linspace(0, 1, len(path))[:, None]
+    u = 1 - t
+    curve = u**3 * a + 3 * u * u * t * c + 3 * u * t * t * d + t**3 * b
+
+    def bend(samples):
+        steps = np.diff(samples, axis=0)
+        tangents = steps / np.linalg.norm(steps, axis=1)[:, None]
+        return np.linalg.norm(
+            np.diff(np.vstack([start, tangents, end]), axis=0), axis=1
+        ).max()
+
+    if bend(curve) >= bend(path) or not pavement.covers(
+        sh.LineString(curve).buffer(clearance)
+    ):
+        return None
+    return curve
+
+
+def approach_dashes(marks, arcs):
+    """Keep complete approach dashes outside same-level circulating lanes.
+
+    Each arc supplies a directed axis and full carriageway width in metres.
+    """
+    surface = sh.union_all([line.buffer(width / 2) for line, width in arcs])
+    sh.prepare(surface)
+    return [mark for mark in marks if not surface.intersects(mark)]
+
+
 def _smooth_ring(line, tolerance):
     """Round each join with a tangent quadratic within the supplied metre limit."""
     points = sh.get_coordinates(sh.remove_repeated_points(line))[:-1]
