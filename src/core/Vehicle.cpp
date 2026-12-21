@@ -159,6 +159,26 @@ LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes, std::vector<std::pair<size
             throw std::invalid_argument("Degenerate or duplicate lane branch");
         m_branches[from].push_back(to);
     }
+    for (size_t i = 0; i < size(); ++i) {
+        if (!m_nodes[i].circulating)
+            continue;
+        size_t next = m_nodes[i].next;
+        if (!m_nodes[next].circulating)
+            next = i;
+        if (auto branchesAt = m_branches.find(i); branchesAt != m_branches.end()) {
+            for (size_t branch : branchesAt->second) {
+                if (!m_nodes[branch].circulating)
+                    continue;
+                if (next != i) {
+                    next = i;
+                    break;
+                }
+                next = branch;
+            }
+        }
+        if (next != i)
+            m_rim.emplace(i, next);
+    }
 }
 
 std::vector<size_t> LaneNetwork::search(size_t origin, std::optional<size_t> destination, float minimum, float maximum) const
@@ -432,7 +452,41 @@ float LaneNetwork::nextHold(LanePosition at) const
     return std::numeric_limits<float>::infinity();
 }
 
-float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict) const
+bool LaneNetwork::approachesOnRim(const LaneTraffic& other, glm::vec2 merge, float reach) const
+{
+    // Allow lateral motion within a running lane and roughly 30 degrees
+    // of heading error on bends. Never snap an adjacent queue to the rim.
+    float nearest = 1.75f;
+    size_t node = size();
+    float remaining = 0;
+    for (auto [from, to] : m_rim) {
+        glm::vec2 a = m_nodes[from].point;
+        glm::vec2 edge = m_nodes[to].point - a;
+        float length = glm::length(edge);
+        glm::vec2 axis = edge / length;
+        if (glm::dot(axis, other.direction) < .86f)
+            continue;
+        float along = std::clamp(glm::dot(other.origin - a, axis), 0.f, length);
+        float error = glm::distance(other.origin, a + along * axis);
+        if (error < nearest) {
+            nearest = error;
+            node = to;
+            remaining = reach - (length - along);
+        }
+    }
+    for (size_t steps = 0; node != size() && remaining >= 0 && steps < m_rim.size(); ++steps) {
+        if (m_nodes[node].point == merge)
+            return true;
+        auto link = m_rim.find(node);
+        if (link == m_rim.end())
+            break;
+        remaining -= glm::distance(m_nodes[node].point, m_nodes[link->second].point);
+        node = link->second;
+    }
+    return false;
+}
+
+float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict, const LaneNetwork* roads) const
 {
     if (conflict)
         conflict->reset();
@@ -466,6 +520,13 @@ float LaneNetwork::giveWay(LanePosition at, float current, float clear, std::spa
                 float reach = std::min(500.f, horizon * other.speed);
                 if (glm::distance(start, joint) > reach + m_lengths[node] + 7)
                     continue;
+                const LaneNode& receiving = m_nodes[m_nodes[node].next];
+                if (free && other.speed > 0 && receiving.circulating
+                    && (roads ? roads : this)->approachesOnRim(other, receiving.point, reach + 3.25f)) {
+                    if (conflict)
+                        *conflict = start;
+                    return hold;
+                }
                 // A crossing vehicle may turn into the road we are leaving.
                 // Project the mouth onto its measured course, then test whether
                 // the indicated side leads back along our approach. Keep the

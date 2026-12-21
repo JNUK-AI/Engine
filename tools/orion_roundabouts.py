@@ -85,14 +85,18 @@ def entries(roads, members, directions):
             yield Entry(Approach(i, line, s, d), width, *zones[region])
 
 
-def marking(site, side, incoming, mark, gap, thickness):
+def marking(site, side, incoming, mark, gap, thickness, *, surface=None, grid_size=0):
     """Fit a row of full dashes to the outer arc within the inbound lane band.
 
     Side +1 selects the left edge in travel coordinates, -1 the right.
     The incoming width may include multiple lanes of unequal widths.
+    A positive grid size in metres matches the receiving surface precision
+    before testing coverage on the optional surface. Reject grids that join
+    or collapse dashes.
     """
     if (
         side not in (-1, 1)
+        or not 0 <= grid_size < np.inf
         or not 0 < incoming <= site.width
         or not all(0 < v < np.inf for v in (mark, gap, thickness))
     ):
@@ -122,8 +126,21 @@ def marking(site, side, incoming, mark, gap, thickness):
     count = int((arc.length + gap) / (mark + gap))
     inset = max(0, (arc.length - count * mark - (count - 1) * gap) / 2)
     ink = sh.union_all(list(dashes(arc, mark, gap, thickness, inset)))
-    if ink.is_empty or ink.intersects(site.rim):
+    if grid_size:
+        rounded = sh.set_precision(ink, grid_size)
+        if sh.get_num_geometries(rounded) != sh.get_num_geometries(ink):
+            return None
+        ink = rounded
+    if ink.is_empty or site.rim.intersects(ink):
         return None
+    if surface is not None and not surface.covers(ink):
+        # Predicates use exact coordinates even after precision reduction.
+        # Check for overhang at the same resolution as the exported overlay.
+        if (
+            not grid_size
+            or not sh.difference(ink, surface, grid_size=grid_size).is_empty
+        ):
+            return None
     return ink
 
 

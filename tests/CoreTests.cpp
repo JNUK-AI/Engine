@@ -1823,6 +1823,35 @@ TEST(LaneFollowing, Motion)
     EXPECT_THROW((LaneNetwork(nodes)), std::invalid_argument);
 }
 
+/// @brief Check a visible circulating vehicle whose tangent misses the entry.
+/// @details A separate planned route lacks the upstream arc. Keep the rim
+/// forecast through a possible exit, excluding adjacent and receding cars.
+TEST(LaneFollowing, CirculatingPriority)
+{
+    LaneNetwork roads({ { { 0, -15 }, 1, 10 }, { { 0, -2 }, 2, 10, 4 },
+                          { { 0, 2 }, 3, 10, 0, true }, { { 10, 2 }, 3, 10, 0, true },
+                          { { -24, 14 }, 5, 10, 0, true }, { { -16, 14 }, 6, 10, 0, true },
+                          { { -8, 6 }, 7, 10, 0, true }, { { -8, -20 }, 7, 10 } },
+        { { 6, 2 } });
+    const std::shared_ptr<const LaneNetwork> route = roads.route(0, 3);
+    ASSERT_TRUE(route);
+    std::array<LaneTraffic, 1> seen { LaneTraffic { { }, 9, { -23, 14 }, { 1, 0 } } };
+    std::optional<glm::vec2> conflict;
+    EXPECT_FLOAT_EQ(route->giveWay({ }, 8, 50, seen, &conflict, &roads), 9);
+    ASSERT_TRUE(conflict);
+    EXPECT_EQ(*conflict, seen[0].origin);
+    seen[0].speed = 2;
+    EXPECT_FLOAT_EQ(roads.giveWay({ }, 8, 50, seen), 50);
+    seen[0].speed = 9;
+    seen[0].direction.x = -1;
+    EXPECT_FLOAT_EQ(roads.giveWay({ }, 8, 50, seen), 50);
+    seen[0].direction.x = 1;
+    seen[0].origin.y += 4;
+    EXPECT_FLOAT_EQ(roads.giveWay({ }, 8, 50, seen), 50);
+    EXPECT_FLOAT_EQ(roads.giveWay({ }, 8, 50, { }, &conflict), 50);
+    EXPECT_FALSE(conflict);
+}
+
 /// @brief Hold a turning driver upstream of conflicting through lanes.
 /// @details Test crossing, merge, a blocked exit, unaffected neighbours and recovery.
 TEST(LaneFollowing, GiveWay)

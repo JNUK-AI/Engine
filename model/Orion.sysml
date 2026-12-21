@@ -1214,12 +1214,12 @@ package OrionDesign {
     }
     requirement <R57> roundaboutEntries {
         subject system : Orion;
-        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit broken markings across incoming lanes outside circulating traffic. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
+        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit broken markings across incoming lanes outside circulating traffic at the supplied export precision. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
     }
     assert satisfy roundaboutEntries by player;
     verification def RoundaboutEntries {
         subject sut : Orion;
-        doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, one-way exits, both driving sides and short approaches. */
+        doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, one-way exits, rounded and full precision rows, both driving sides and short approaches. */
         objective { verify roundaboutEntries; }
     }
     requirement <R58> roundaboutBoards {
@@ -1300,13 +1300,13 @@ package OrionDesign {
                two seconds, correct on a fresh sighting and discard expired tracks.
                Validate links and speeds before use. At designated yields, forecast crossing and merging
                traffic including a possible turn towards the waiting approach from a flash
-               observed within the last second. Preserve the straight prediction and hold upstream until the exit and time gap are clear. Limit travel to available
+               observed within the last second. For observed motion aligned with a circulating lane, also forecast along the rim to the merge. Preserve the straight prediction and hold upstream until the exit and time gap are clear. Limit travel to available
                clearance and brake for obstacles, curves and terminal nodes. */
     }
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
         subject sut : Orion;
-        doc /* Check braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, observed turns and expiry, clear adjacent paths,
+        doc /* Check braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, curved priority lanes and adjacent traffic, observed turns and expiry, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }

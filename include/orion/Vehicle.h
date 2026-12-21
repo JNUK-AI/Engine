@@ -233,8 +233,9 @@ public:
     /// @param clear Unobstructed distance on the intended route in metres.
     /// @param others Nearby vehicles on the same level, excluding the caller.
     /// @param conflict Optional output for the current centre of the conflicting vehicle, empty for queues or clear travel.
+    /// @param roads Public lane geometry for observed traffic. Defaults to this network.
     /// @return Travel in metres to the holding point or the original clearance.
-    float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict = nullptr) const;
+    float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, std::optional<glm::vec2>* conflict = nullptr, const LaneNetwork* roads = nullptr) const;
 
     /// @brief Advance along an ordered route at each segment's limit.
     /// @details Clamp at the destination. Reject invalid positions, times and traversed branches or loops.
@@ -286,6 +287,16 @@ private:
     /// @return Ordered route when targeting a station, otherwise all reachable candidates in range.
     std::vector<size_t> search(size_t origin, std::optional<size_t> destination, float minimum, float maximum) const;
 
+    /// @brief Check whether observed motion can follow the rim to a merge.
+    /// @details Match position and heading to a directed circulating segment.
+    /// Follow only unambiguous circulating links, independently of intended exits.
+    /// @param other Observed traffic on the same level.
+    /// @param merge First shared station in horizontal metres.
+    /// @param reach Forecast travel plus clearance in metres.
+    /// @return True if the matched arc reaches the merge in range.
+    bool approachesOnRim(const LaneTraffic& other, glm::vec2 merge, float reach) const;
+
+    std::unordered_map<size_t, size_t> m_rim; ///< Unique circulating successor by station.
     std::unordered_map<size_t, std::vector<size_t>> m_branches; ///< Non-default outgoing edges.
     std::vector<LaneNode> m_nodes; ///< Validated immutable lane data.
     std::vector<float> m_lengths; ///< Segment lengths, zero at terminal nodes.

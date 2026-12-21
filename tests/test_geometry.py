@@ -612,6 +612,24 @@ class RoundaboutEntries(unittest.TestCase):
         with self.assertRaises(ValueError):
             circulating_marks(ring, 4, 0, 0.1)
 
+    def test_export_precision(self):
+        from orion_roundabouts import marking
+
+        (site,) = ring_fixture(1)
+        args = site, 1, 6, 0.6, 0.3, 0.203
+        original = marking(*args)
+        surface = sh.set_precision(original.envelope, 0.01)
+        self.assertFalse(surface.covers(original))
+        self.assertIsNone(marking(*args, surface=surface))
+        self.assertIsNone(marking(*args, surface=surface.buffer(-0.05), grid_size=0.01))
+        rounded = marking(*args, surface=surface, grid_size=0.01)
+        self.assertTrue(surface.covers(rounded))
+        self.assertEqual(len(rounded.geoms), len(original.geoms))
+        self.assertFalse(rounded.intersects(site.rim))
+        self.assertTrue(marking(*args).equals(original))
+        with self.assertRaises(ValueError):
+            marking(*args, grid_size=-1)
+
     def test_directions(self):
         from orion_roundabouts import marking, entries
 
