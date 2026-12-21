@@ -22,6 +22,59 @@ from orion_geography import grade_roads, mosaic
 
 class TerrainTests(unittest.TestCase):
 
+    def test_deck_seats(self):
+        from orion_geography import fit_deck_seats, deck_errors
+
+        heights = np.full((25, 25), 1200, dtype=np.int16)
+        locked = np.zeros_like(heights, dtype=bool)
+        # A diagonal span over an independent lower carriageway.
+        a, b = (3, 11, 17), (33, 51, 19)
+        seats = [(a, b, 10, 0.018), (b, a, 10, 0.018)]
+        args = seats, 5, (-40, -30), 1
+        locked[12, 12] = True
+        fit_deck_seats(heights, locked, *args)
+        self.assertLess(max(deck_errors(heights, *args)), 0.015)
+        self.assertEqual(heights[12, 12], 1200)
+        self.assertEqual(heights[0, 0], 1200)
+        original = heights.copy()
+        fit_deck_seats(heights, locked, *args)
+        np.testing.assert_array_equal(heights, original)
+        with self.assertRaises(ValueError):
+            fit_deck_seats(heights, locked, [((3, 11, 22), b, 10, 0)], *args[1:])
+        np.testing.assert_array_equal(heights, original)
+
+    def test_shared_seat_vertex(self):
+        from orion_geography import fit_deck_seats, deck_errors
+
+        # One corner of the narrow gap between carriageways belongs to
+        # triangles supporting both decks, with very different weights.
+        a = ((10, 7.4, 8), (35, 7.4, 8), 5, 0)
+        b = ((10, 18.49, 8.12), (35, 18.49, 8.12), 7, 0)
+        results = []
+        for seats in ([a, b], [b, a]):
+            heights = np.zeros((10, 10), dtype=np.int16)
+            args = seats, 5, (0, 0), 1
+            fit_deck_seats(heights, np.zeros_like(heights, bool), *args)
+            self.assertLess(max(deck_errors(heights, *args)), 0.015)
+            results.append(heights)
+        np.testing.assert_array_equal(*results)
+
+    def test_deck_ceiling(self):
+        from orion_geography import deck_ceiling, deck_errors, grade_vertices
+
+        h = np.full((12, 12), 12.0)
+        seat = ((10, 20, 11), (45, 20, 11), 6, 0)
+        self.assertEqual(deck_errors(h * 100, [seat], 5, (0, 0), None), [1])
+        cap = deck_ceiling(h.shape, [seat], 5, (0, 0))
+        fixed = np.zeros_like(h, bool)
+        fixed[4, 6] = True
+        h[4, 6] = 10.5
+        grade_vertices(h, np.ones((11, 11), bool), fixed, 5, 0.16, ceiling=cap)
+        self.assertLessEqual(h[4, 4], 11)
+        self.assertLess(deck_errors(h * 100, [seat], 5, (0, 0), None)[0], 1e-6)
+        self.assertEqual(h[4, 6], 10.5)
+        self.assertEqual(h[0, 0], 12)
+
     def test_path_bank(self):
         from orion_geography import grade_paths, audit_grid_roads
         from orion_validation import GeometryAudit
@@ -58,6 +111,28 @@ class TerrainTests(unittest.TestCase):
         audit_grid_roads(audit, cm * 0.01, paths, 5, (0, 0), **profile)
         self.assertNotIn("tyre_step", audit.metrics)
         self.assertFalse(audit.findings)
+
+    def test_constrained_approach(self):
+        from orion_geography import repair_grid_roads
+
+        cm = np.tile(np.array([0, 90, 170, 250, 300], dtype=np.int16), (2, 1))
+        locked = np.zeros_like(cm, bool)
+        locked[:, [0, -1]] = True
+        repair_grid_roads(
+            cm,
+            np.ones((1, 4), bool),
+            locked,
+            [(sh.LineString([(1, 0), (1, 5)]), 2)],
+            5,
+            (0, 0),
+            budget_cm=20,
+            step=1,
+            span=5,
+            tyres=None,
+            limits=dict(grade=0.16, crossfall=0.2, grade_change=0.1),
+        )
+        self.assertLessEqual(np.diff(cm, axis=1).max(), 80)
+        self.assertTrue((cm[:, [0, -1]] == [0, 300]).all())
 
     def test_grid_repair(self):
         from orion_geography import repair_grid_roads

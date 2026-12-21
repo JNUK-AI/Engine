@@ -333,6 +333,119 @@ def _grid_triangles(points, shape):
     return corners, weights
 
 
+def _seat_support(shape, seat, spacing, origin, apron):
+    """Clip terrain triangles to the full-width approach and extend the deck grade."""
+    start, adjacent, width, lift = seat
+    a, b = np.asarray(start), np.asarray(adjacent)
+    length = np.linalg.norm(b[:2] - a[:2])
+    inside = apron is None
+    if inside:
+        apron = length
+    if (
+        not all(0 < d < np.inf for d in (spacing, apron, width, length))
+        or not np.isfinite([a[2], b[2], lift]).all()
+    ):
+        raise ValueError("Invalid deck dimensions")
+    along = (b[:2] - a[:2]) / length
+    side = along[::-1] * [1, -1] * width / 2
+    edge = a[:2] + np.array([side, -side])
+    strip = (np.vstack([edge, edge[::-1] + (apron if inside else -apron) * along]) - origin) / spacing
+    _grid_triangles(strip, shape)
+    left, top = np.floor(strip.min(axis=0)).astype(int)
+    right, bottom = np.ceil(strip.max(axis=0)).astype(int)
+    z, x = np.mgrid[top:bottom, left:right]
+    base = np.column_stack([x.ravel(), z.ravel()])
+    corners = np.array([[[0, 0], [1, 0], [1, 1]], [[0, 0], [0, 1], [1, 1]]])
+    faces = (base[:, None, None, :] + corners).reshape(-1, 3, 2)
+    pieces = sh.intersection(sh.polygons(faces), sh.Polygon(strip))
+    used = sh.area(pieces) > 0
+    vertices = np.unique(faces[used].reshape(-1, 2), axis=0)
+    # Both planes are affine within each clipped polygon, so all extrema
+    # are at polygon vertices, including the grid diagonal crossings.
+    probes = sh.get_coordinates(pieces[used])
+
+    def plane(points):
+        return (
+            a[2]
+            - lift
+            + ((points * spacing + origin - a[:2]) @ along) * ((b[2] - a[2]) / length)
+        )
+
+    return vertices, plane(vertices), probes, plane(probes)
+
+
+def deck_ceiling(shape, spans, spacing, origin):
+    """Bound terrain beneath straight spans given in deck seat format.
+
+    Return metre ceilings for each supporting vertex and infinity elsewhere.
+    """
+    ceiling = np.full(shape, np.inf)
+    for span in spans:
+        vertices, targets, _, _ = _seat_support(shape, span, spacing, origin, None)
+        x, z = vertices.T
+        ceiling[z, x] = np.minimum(ceiling[z, x], np.floor(targets * 100) / 100)
+    return ceiling
+
+
+def deck_errors(cm, seats, spacing, origin, apron):
+    """Measure maximum absolute deck mismatch per approach in metres.
+
+    With apron=None measure only protrusion above each span, allowing
+    the terrain and other roads to pass underneath.
+    """
+    errors = []
+    for seat in seats:
+        _, _, probes, target = _seat_support(cm.shape, seat, spacing, origin, apron)
+        corners, weights = _grid_triangles(probes, cm.shape)
+        actual = (cm.flat[corners] * weights).sum(axis=1) / 100
+        delta = actual - target
+        errors.append(
+            float(np.max(np.maximum(delta, 0) if apron is None else np.abs(delta)))
+        )
+    return errors
+
+
+def fit_deck_seats(cm, fixed, seats, spacing, origin, apron, *, tolerance=0.015):
+    """Lock terrain supporting each deck joint and its approach strip.
+
+    Seats contain two (east, south, height) stations, starting at the joint
+    and pointing onto the deck, width and ground surfacing lift relative to
+    the deck, all in metres. Round down to centimetres to avoid protrusion.
+    Reject conflicting constraints before writing either grid.
+    """
+    if not 0 < tolerance < np.inf or cm.shape != fixed.shape:
+        raise ValueError("Invalid seat tolerance or grid")
+    changes = {}
+    checks = []
+    for seat in seats:
+        vertices, targets, probes, expected = _seat_support(
+            cm.shape, seat, spacing, origin, apron
+        )
+        corners, weights = _grid_triangles(probes, cm.shape)
+        checks.append((corners, weights, expected))
+        # Adjacent spans can share a grid vertex. Prefer the deck for which
+        # it contributes most to the interpolated surface, then verify both.
+        for (x, z), height in zip(vertices, targets):
+            if fixed[z, x]:
+                continue
+            value = math.floor(height * 100 + 1e-8)
+            if not -32768 <= value <= 32767:
+                raise ValueError("Deck seat outside centimetre range")
+            index = z * cm.shape[1] + x
+            influence = weights[corners == index].max(initial=0)
+            changes[index] = max(changes.get(index, (-1, 0)), (influence, value))
+    for corners, weights, expected in checks:
+        levels = cm.flat[corners].copy()
+        for index in np.unique(corners):
+            if index in changes:
+                levels[corners == index] = changes[index][1]
+        if np.max(abs((levels * weights).sum(axis=1) / 100 - expected)) > tolerance:
+            raise ValueError("Incompatible deck or protected approach height")
+    for index, (_, value) in changes.items():
+        cm.flat[index] = value
+        fixed.flat[index] = True
+
+
 def _road_summary(values, limit):
     """Count breaches and describe the distribution including compliant samples."""
     return dict(
@@ -610,16 +723,17 @@ def repair_grid_roads(
     candidates &= free
     if not candidates.any():
         return []
-    # Include one ring of shared support where adjacent measurements
+    # Include two rings of shared support where adjacent measurements
     # already consume at least 85% of their allowance. This spreads a
     # correction across the shoulder without following an entire road.
-    expanded = candidates.copy()
-    for ids, weights, limit in constraints:
-        active = (candidates.flat[ids] & (weights != 0)).any(axis=1)
-        values = (heights.flat[ids] * weights).sum(axis=1)
-        close = active & (abs(values) > 0.85 * limit)
-        expanded.flat[ids[close][weights[close] != 0]] = True
-    candidates = expanded & free
+    for _ in range(2):
+        expanded = candidates.copy()
+        for ids, weights, limit in constraints:
+            active = (candidates.flat[ids] & (weights != 0)).any(axis=1)
+            values = (heights.flat[ids] * weights).sum(axis=1)
+            close = active & (abs(values) > 0.85 * limit)
+            expanded.flat[ids[close][weights[close] != 0]] = True
+        candidates = expanded & free
     # Include all measurements that could change, even compliant ones.
     rows = []
     for ids, weights, limit in constraints:
@@ -891,6 +1005,7 @@ def grade_vertices(
     spacing,
     limit,
     *,
+    ceiling=None,
     curvature=None,
     sections=None,
     crossfall=None,
@@ -899,6 +1014,7 @@ def grade_vertices(
 
     The cells mask is one smaller in each axis than the elevation grid. Keep
     protected heights and reject an infeasible proposal before writing back.
+    An optional ceiling grid limits free vertices beneath elevated roads.
     Optional curvature in inverse metres softens crests and dips on connected
     triples before enforcing the hard edge bound. Optional N by 2 by 2 pairs
     of XZ points in metres from the grid origin target a crossfall ratio.
@@ -924,6 +1040,11 @@ def grade_vertices(
     edges = edges.reshape(-1, 2)
     values = heights.flat[ids].astype(float)
     locked = fixed.flat[ids]
+    if ceiling is not None and (
+        ceiling.shape != heights.shape or np.isnan(ceiling).any()
+    ):
+        raise ValueError("Invalid terrain ceiling")
+    upper = np.where(locked, values, np.inf if ceiling is None else ceiling.flat[ids])
     if (sections is None) != (crossfall is None):
         raise ValueError("Supply both road sections and crossfall")
     lateral = None
@@ -977,11 +1098,12 @@ def grade_vertices(
                 values[free] += 0.25 * correction[free] / counts[free]
         if lateral is not None:
             _relax_sections(values, lateral, iterations)
+        np.minimum(values, upper, out=values)
         project_edges(
             values,
             edges,
             np.where(locked, values, -np.inf),
-            np.where(locked, values, np.inf),
+            upper,
             bounds,
             1200,
         )

@@ -689,7 +689,7 @@ package OrionDesign {
                rejecting incompatible grids and missing coverage. Fit road
                elevations from centreline profiles while preserving constant
                grades, protected cells and terrain beyond the three metre margin.
-               Blend intersecting roads independently of input order.
+               Blend intersecting roads independently of input order. Continue the deck plane across each supplied approach strip on the terrain triangles within the specified tolerance. Reject incompatible locked heights. Keep free terrain beneath deck planes during grading.
                Fit all corners supporting coarse road triangles before blending
                into bordering terrain. Relax crossfall across supplied road sections and abrupt
                changes of grade before
@@ -948,7 +948,7 @@ package OrionDesign {
         subject sut : Orion;
         doc /* Check synthetic cropped tiles, registration, gaps, slope,
                lane sections, crossfall, curvature, isolated height errors, exclusions,
-               junctions, sloping verges, fixed coarse-grid edges, offset
+               junctions, skewed deck seats, protected underpasses, deck protrusions, sloping verges, fixed coarse-grid edges, offset
                origins, smooth inclines, path banks, tyre support failures, bounded repairs
                and rejection of protected or infeasible changes. */
         objective { verify terrainImport; }
