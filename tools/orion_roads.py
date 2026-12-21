@@ -1174,13 +1174,16 @@ def deck_lane(deck, position, heading, width, offset):
     return target if np.linalg.norm(position - target) <= width / 2 else None
 
 
-def lane_centres(widths):
+def lane_centres(widths, *, reverse=False):
     """Return signed lane offsets in metres, ordered from negative to positive.
 
-    In east/south coordinates supply widths from travel-left to travel-right.
+    Supply widths from left to right along the mapped east/south axis.
+    For reverse travel return offsets in the driver's reversed frame.
     """
     if not len(widths) or not np.isfinite(widths).all() or min(widths) <= 0:
         raise ValueError("Expected positive finite lane widths")
+    if reverse:
+        widths = widths[::-1]
     total = sum(widths)
     return [sum(widths[:i]) + width / 2 - total / 2 for i, width in enumerate(widths)]
 

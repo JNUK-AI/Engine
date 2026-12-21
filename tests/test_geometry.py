@@ -1529,6 +1529,17 @@ class RoadsideLayout(unittest.TestCase):
         ]:
             self.assertIsNone(deck_lane(deck, position, heading, 8, -2))
 
+    def test_reversed_lane_centres(self):
+        from orion_roads import lane_centres
+
+        # Offsets are relative to travel, including unequal outer lanes.
+        widths = [3, 3, 4]
+        self.assertEqual(lane_centres(widths), [-3.5, -0.5, 3])
+        self.assertEqual(lane_centres(widths, reverse=True), [-3, 0.5, 3.5])
+        self.assertEqual(lane_centres([3, 3], reverse=True), [-1.5, 1.5])
+        with self.assertRaises(ValueError):
+            lane_centres([3, 0], reverse=True)
+
     def test_lane_centres(self):
         from orion_roads import lane_centres, lane_links
 
