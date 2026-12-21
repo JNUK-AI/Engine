@@ -5,6 +5,7 @@ from itertools import combinations
 import numpy as np
 import shapely as sh
 from shapely.ops import substring
+from orion_returns import tangent_corner
 from orion_roadside import Approach, approaches, dashes
 
 
@@ -34,6 +35,7 @@ class Entry:
     rank: int
     cross: bool
     limit: float
+    through: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -444,6 +446,12 @@ def junctions(roads, blocked, audit):
             )
             continue
         i, j, minor, rank = pair
+
+        def available(arm):
+            distances = [(arm.station - s) * arm.direction for s in stops[arm.road]]
+            return min([arm.length] + [d for d in distances if d > 0.001])
+
+        through = tuple((arm, available(arm)) for arm in (arms[i], arms[j]))
         main = sh.union_all(
             [
                 _upstream(a, 20).buffer(roads[a.road].width / 2)
@@ -455,9 +463,45 @@ def junctions(roads, blocked, audit):
             road = roads[a.road]
             if road.flow == -a.direction:
                 continue
-            distances = [(a.station - s) * a.direction for s in stops[a.road]]
-            limit = min([a.length] + [d for d in distances if d > 0.001])
-            yield Entry(a, road.width, main, rank, len(arms) == 4, limit)
+            yield Entry(
+                a, road.width, main, rank, len(arms) == 4, available(a), through
+            )
+
+
+def priority_returns(site, roads, radius, protected=None):
+    """Fit left-hand turns on both sides of a two-way priority approach.
+
+    Use the directed arms from the same priority decision as the markings.
+    Each fit stops at the next junction, never extending a short survey line.
+    Return the fitted corners and their tangent arcs.
+    """
+    if roads[site.arm.road].flow or any(roads[a.road].flow for a, _ in site.through):
+        return []
+    minor = _upstream(site.arm, min(site.limit, 3 * radius + site.width))
+    patches = []
+    for arm, available in site.through:
+        width = roads[arm.road].width
+        major = _upstream(arm, min(available, 3 * radius + width))
+        # Substring interpolation can differ by a few ulps at a shared node.
+        if major.geom_type != "LineString" or minor.geom_type != "LineString":
+            continue
+        if np.linalg.norm(np.subtract(major.coords[-1], minor.coords[-1])) > 0.001:
+            continue
+        major = sh.LineString([*major.coords[:-1], minor.coords[-1]])
+        u = site.arm.at(min(3, site.limit / 2))[1]
+        v = arm.at(min(3, available / 2))[1]
+        if abs(u @ v) > 0.5:
+            continue
+        if u @ (v[::-1] * [1, -1]) > 0:
+            incoming, outgoing, w, size = minor, major.reverse(), site.width, width
+        else:
+            incoming, outgoing, w, size = major, minor.reverse(), width, site.width
+        patch = tangent_corner(
+            incoming, w, outgoing, size, radius, protected, details=True
+        )
+        if patch is not None:
+            patches.append(patch)
+    return patches
 
 
 def _row(main, lane, distance, profile, width):

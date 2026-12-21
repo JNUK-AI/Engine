@@ -277,6 +277,62 @@ class PedestrianSubways(unittest.TestCase):
 
 
 class JunctionPriority(unittest.TestCase):
+
+    def test_priority_returns(self):
+        from orion_junctions import Road, junctions, priority_returns
+
+        main = sh.LineString([(0, 40), (40, 40), (80, 40)])
+        minor = sh.LineString([(40, 40), (40, 0)])
+        for line in (minor, minor.reverse()):
+            roads = [Road(main, 8, 3), Road(line, 6, 1)]
+            (site,) = junctions(roads, set(), GeometryAudit())
+            for radius in (6, 10):
+                patches = priority_returns(site, roads, radius)
+                self.assertEqual(len(patches), 2)
+                paving = sh.union_all([p.paving for p in patches])
+                for side in (-1, 1):
+                    centre = sh.Point(40 + side * (3 + radius), 36 - radius)
+                    self.assertAlmostEqual(paving.distance(centre), radius, delta=0.002)
+            blocked = priority_returns(site, roads, 6, sh.Point(36.5, 35.5))
+            self.assertEqual(len(blocked), 1)
+            self.assertTrue(blocked[0].paving.covers(sh.Point(43.5, 35.5)))
+        short = Road(sh.LineString([(40, 40), (40, 32)]), 6, 1)
+        (site,) = junctions([roads[0], short], set(), GeometryAudit())
+        self.assertFalse(priority_returns(site, [roads[0], short], 6))
+
+    def test_neighbouring_returns(self):
+        from orion_returns import conflicting_returns
+        from orion_junctions import Road, junctions, priority_returns
+
+        main = Road(sh.LineString([(0, 40), (30, 40), (44, 40), (90, 40)]), 8, 2)
+        roads = [main] + [
+            Road(sh.LineString([(x, 40), (x, 0)]), 6, 1) for x in (30, 44)
+        ]
+        corners = [
+            c
+            for e in junctions(roads, set(), GeometryAudit())
+            for c in priority_returns(e, roads, 6)
+        ]
+        self.assertEqual(len(corners), 4)
+        self.assertEqual(len(conflicting_returns(corners)), 2)
+        self.assertFalse(conflicting_returns(corners[:2]))
+
+    def test_return_walks(self):
+        from orion_returns import return_walks
+        from orion_junctions import Road, junctions, priority_returns
+
+        roads = [
+            Road(sh.LineString([(0, 40), (40, 40), (80, 40)]), 8, 2),
+            Road(sh.LineString([(40, 0), (40, 40)]), 6, 1),
+        ]
+        (site,) = junctions(roads, set(), GeometryAudit())
+        corners = priority_returns(site, roads, 6)
+        first = sh.box(0, 34.4, 80, 36)
+        self.assertFalse(return_walks(corners, [first], 1.6))
+        walks = return_walks(corners, [first, sh.box(35.4, 0, 37, 40)], 1.6)
+        self.assertEqual(len(walks), 1)
+        self.assertTrue(walks[0].covers(sh.Point(34.6, 33.6)))
+
     def test_diagonal_connector(self):
         from orion_junctions import Road, junctions
 
@@ -1895,6 +1951,15 @@ class RoadsideLayout(unittest.TestCase):
         np.testing.assert_allclose(fit.position((25, 0), (0, -1), 0.9), (25, -0.9))
         with self.assertRaises(ValueError):
             FootwayPosts(walks, 0.2, 0.1, 1)
+
+    def test_widened_kerb(self):
+        from orion_roadside import FootwayPosts
+
+        fit = FootwayPosts(
+            sh.box(0, 2, 10, 3.6), 0.12, 0.16, 1, returns=[sh.box(0, -3, 10, 2)]
+        )
+        np.testing.assert_allclose(fit.position((5, 0), (0, 1), 0.85), (5, 3.44))
+        np.testing.assert_allclose(fit.position((15, 0), (0, 1), 0.85), (15, 0.85))
 
     def test_furniture_validation(self):
         from orion_roadside import FootwayPosts

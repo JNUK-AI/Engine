@@ -581,7 +581,7 @@ package OrionDesign {
                Continue the separator to the island tip at matched one-way forks. Audit shared junctions and way joins for lane count and width discontinuities. Carry each matched directional lane group from the full stem width to the divided arms across overlapping approach segments.
                Offset paired strokes symmetrically and distribute markers across connected spans within supplied pitch limits.
                Derive signed lane centres from ordered widths and align them with the constructed deck axis within its span. Orient transverse markings and roadside offsets using the
-               travel direction. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
+               travel direction. Follow the fitted kerb at a widened corner. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
                rails at exclusions and bound panel length by the supplied pitch. */
     }
@@ -1234,12 +1234,12 @@ package OrionDesign {
     }
     requirement <R59> junctionPriority {
         subject system : Orion;
-        doc /* Select a unique priority pair at connected three-arm and four-arm intersections using topology, alignment and project evidence. Exclude outgoing arms and report unresolved priority. */
+        doc /* Select a unique priority pair at connected three-arm and four-arm intersections using topology, alignment and project evidence. Exclude outgoing arms and report unresolved priority. Fit tangent returns at the supplied radius between two-way minor and major arms without crossing the next junction or protected surfaces. Continue existing walks around supported returns. */
     }
     assert satisfy junctionPriority by player;
     verification def JunctionPriority {
         subject sut : Orion;
-        doc /* Check split ways, reversed travel, tied axes, unconnected crossings and blocked nodes. */
+        doc /* Check split ways, reversed travel, tied axes, unconnected crossings, blocked nodes, reversed arms, exact corner radii, adjoining walks and obstructed returns. */
         objective { verify junctionPriority; }
     }
     requirement <R60> junctionYield {

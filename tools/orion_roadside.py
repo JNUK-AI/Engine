@@ -48,10 +48,13 @@ def stations(line, spacing, setback):
 class FootwayPosts:
     """Fit a circular post base to the rear of the first adjacent walk."""
 
-    def __init__(self, walks, radius, inset, clear, *, audit=None, limit=3.0):
+    def __init__(
+        self, walks, radius, inset, clear, *, audit=None, limit=3.0, returns=()
+    ):
         if not (0 < radius <= inset < math.inf and 0 < clear < math.inf):
             raise ValueError("Invalid post or footway clearance")
         self.walks = sh.STRtree(sh.get_parts(walks))
+        self.returns = sh.STRtree(returns)
         self.radius = radius
         self.inset = inset
         self.clear = clear
@@ -64,6 +67,20 @@ class FootwayPosts:
             raise ValueError("Invalid verge or search distance")
         p = np.asarray(kerb)
         n = np.asarray(outward)
+        # An inferred return can move the kerb out from the nominal
+        # half-width. Only traverse pavement attached to this station.
+        if len(self.returns):
+            ray = sh.LineString([p, p + 2 * limit * n])
+            start = sh.Point(p)
+            ids = self.returns.query(start, predicate="intersects")
+            if len(ids):
+                parts = sh.get_parts(sh.union_all(self.returns.geometries[ids]) & ray)
+                reach = max(
+                    (part.length for part in parts if part.covers(start)), default=0
+                )
+                if reach >= ray.length:
+                    return None
+                p = p + reach * n
         ray = sh.LineString([p - self.radius * n, p + limit * n])
         ids = self.walks.query(ray, predicate="intersects")
         candidate = p + verge * n

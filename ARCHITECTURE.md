@@ -186,6 +186,8 @@ Set `Vertex::retroreflection` to one on front-facing reflector lenses. The mater
 
 ### Priority junctions
 
+Each `Entry` also carries both priority arms and their available lengths. Use `priority_returns` with the project radius in metres and protected features to fit each side of a two-way approach. The same [tangent geometry](tools/orion_returns.py) serves roundabouts. Intersect road offsets to locate a circle centre, require both tangencies inside the available lengths and reject ambiguous intersections. Use `conflicting_returns` before applying the batch so overlapping neighbours are rejected independently of processing order. `return_walks` checks both ends for pavement support. Supply the resulting road polygons to `FootwayPosts` to locate the revised kerb.
+
 [Orion R59–R60](tools/orion_junctions.py) use exact shared road vertices. A route with rank zero excludes its junctions. First look for opposed arms that permit through travel and are at least as important as the other arms. At tied crossroads require unique continuity by source way or route name. Exclude forks into paired one-way carriageways, protected nodes and outbound-only arms. Send ambiguous choices to review.
 
 When an intersection is skewed, compare the actual arm directions. An arm pointing away from another can be safe even if their projected extensions align. Require a unique higher class or a continuous route at a skewed crossroads. A diagonal side road can also be identified by tracing both through roads to a common nearby vertex. Keep a single incoming one-way split free of inferred priority controls and respect explicit exclusions on incoming arms.

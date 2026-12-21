@@ -1,7 +1,97 @@
 """Tangent kerb returns for inferred road junctions in local metres."""
 
+from dataclasses import dataclass
 import numpy as np
 import shapely as sh
+
+
+@dataclass(frozen=True)
+class Corner:
+    """Overlapping road surface and circular kerb between tangent contacts."""
+
+    paving: sh.Polygon
+    arc: sh.LineString
+    centre: sh.Point
+
+
+def conflicting_returns(corners):
+    """Reject both candidates if one would pave over another tangent arc."""
+    index = sh.STRtree([corner.paving for corner in corners])
+    conflicts = set()
+    for i, corner in enumerate(corners):
+        for j in index.query(corner.arc):
+            if i != j and (corner.arc & corners[j].paving).length > 0.001:
+                conflicts.update((i, j))
+    return conflicts
+
+
+def return_walks(corners, walks, width):
+    """Connect existing footways only where both tangencies have walk support."""
+    if not 0 < width < np.inf:
+        raise ValueError("Invalid pavement width")
+    index = sh.STRtree(walks)
+    result = []
+    for corner in corners:
+        centre = np.asarray(corner.centre.coords[0])
+        ends = np.asarray(corner.arc.coords)[[0, -1]]
+        normals = centre - ends
+        normals /= np.linalg.norm(normals, axis=1)[:, None]
+        probes = sh.points(ends + normals * width / 2)
+        if all(len(index.query(p, predicate="intersects")) for p in probes):
+            result.append(corner.arc.buffer(width))
+    return result
+
+
+def tangent_corner(
+    incoming, width, outgoing, exit_width, radius, protected=None, *, details=False
+):
+    """Fit a left-hand tangent fillet between connected directed road axes.
+
+    Use metres in east/south coordinates. The intersection of the two parallel
+    offsets locates the rolling circle. Reject extrapolated contacts, ambiguities
+    and new paving on protected features. Return the paving polygon, or a Corner with its arc when details are requested. Return None for an unsafe fit.
+    """
+    if not all(0 < d < np.inf for d in (width, exit_width, radius)):
+        raise ValueError("Invalid corner dimensions")
+    joint = incoming.coords[-1]
+    if joint != outgoing.coords[0]:
+        return None
+    axes = (incoming, outgoing)
+    distances = (radius + width / 2, radius + exit_width / 2)
+    centre = sh.intersection(
+        *[sh.offset_curve(line, -d, quad_segs=128) for line, d in zip(axes, distances)]
+    )
+    if centre.is_empty or centre.geom_type != "Point":
+        return None
+    contacts = []
+    for line, d in zip(axes, distances):
+        station = line.project(centre)
+        if not 0 < station < line.length or abs(line.distance(centre) - d) > 0.005:
+            return None
+        contacts.append(line.interpolate(station).coords[0])
+    sector = sh.Polygon([joint, contacts[0], centre.coords[0], contacts[1]])
+    if not sector.is_valid or sector.area == 0:
+        return None
+    road = incoming.buffer(width / 2) | outgoing.buffer(exit_width / 2)
+    # Keep the chord error below 2 mm at the project radius.
+    segments = (
+        max(16, int(np.ceil(np.pi / (4 * np.arccos(1 - min(0.002 / radius, 1))))))
+        if details
+        else 128
+    )
+    circle = centre.buffer(radius, quad_segs=segments)
+    paving = sector - circle
+    patch = paving - road
+    if patch.is_empty or patch.geom_type != "Polygon" or patch.area < 0.01:
+        return None
+    if protected is not None and patch.intersects(protected):
+        return None
+    if details:
+        arc = sh.line_merge(sector & circle.boundary)
+        if not isinstance(arc, sh.LineString) or arc.is_empty:
+            return None
+        return Corner(paving, arc, centre)
+    return paving
 
 
 def kerb_returns(road, arms, paving, radius):
