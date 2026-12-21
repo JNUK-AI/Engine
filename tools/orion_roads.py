@@ -104,6 +104,29 @@ def roundabout_limits(lines, members):
     return rings, {i: sh.union_all(parts) for i, parts in cuts.items()}
 
 
+def island_paths(roads, rings, paths):
+    """Return ring member indices with a mapped path inside the island.
+
+    Supply centre lines and full widths in metres, the closed polygons from
+    roundabout_limits and independent same-level path axes. A touch at the
+    kerb or an approach ending on the circulating lane is insufficient.
+    """
+    groups = {}
+    for i, region in rings.items():
+        groups.setdefault(region, []).append(i)
+    tree = sh.STRtree(list(paths))
+    supported = set()
+    for region, members in groups.items():
+        pavement = sh.union_all([roads[i][0].buffer(roads[i][1] / 2) for i in members])
+        island = region - pavement
+        if any(
+            island.relate_pattern(tree.geometries[j], "T********")
+            for j in tree.query(island)
+        ):
+            supported.update(members)
+    return supported
+
+
 def split_edges(roads):
     """Meet a two-way road with complementary one-way arms.
 

@@ -580,6 +580,58 @@ def ring_fixture(flow=0, reverse=False):
 
 class RoundaboutEntries(unittest.TestCase):
 
+    def test_exit_arms(self):
+        from orion_roundabouts import arm_corner, exit_arms
+
+        # The exit runs against digitisation, across a seam in the north rim.
+        roads = [
+            (sh.LineString([(0, 0), (30, 0), (45, 0)]), 8, 1),
+            (sh.LineString([(45, 0), (60, 0), (60, 60), (0, 60), (0, 0)]), 8, 1),
+            (sh.LineString([(60, -50), (60, 0)]), 5, -1),
+            (sh.LineString([(30, -50), (30, 0)]), 6, 0),
+        ]
+        shared, site = exit_arms(roads, [0, 1])
+        self.assertEqual(shared.road, 3)
+        self.assertEqual(shared.outgoing.coords[0], (30, 0))
+        self.assertEqual(shared.following.length, 30)
+        self.assertIsNone(site.following)
+        patch = arm_corner(shared, 8, 6, 6)
+        for point in (sh.Point(26.5, -4.5), sh.Point(33.5, -4.5)):
+            self.assertTrue(patch.covers(point))
+            self.assertIsNone(arm_corner(shared, 8, 6, 6, point))
+        # The next arm leaves only 15 m of usable arc for this entry.
+        self.assertIsNone(arm_corner(shared, 8, 6, 14))
+        self.assertEqual(site.road, 2)
+        self.assertEqual(site.outgoing.coords[0], (60, 0))
+        self.assertEqual(site.arc.length, 30)
+        self.assertFalse(list(exit_arms(roads, [0])))
+        roads[2] = (roads[2][0], 5, 1)
+        self.assertEqual([s.road for s in exit_arms(roads, [0, 1])], [3])
+
+    def test_parallel_departures(self):
+        from orion_roundabouts import ease_departures
+        from orion_validation import GeometryAudit
+
+        a, b, c = (0, 0), (10, 0), (20, -10)
+        sections = [(0, 1, a, b), (2, 3, a, b), (4, 6, b, c)]
+        points = [(4, 2), (8, 2), (4, -2), (8, -2), (11, -1), (14, -5), (17, -8)]
+        nodes = [[x, y, 10, n, 0] for (x, y), n in zip(points, [1, 4, 3, 4, 5, 6, 6])]
+        pavement = sh.box(-10, -15, 25, 10)
+        audit = GeometryAudit()
+        ease_departures(nodes, sections, [], {(a, b)}, {(b, c)}, pavement, audit)
+        self.assertEqual([tuple(n[:2]) for n in nodes[:4]], points[:4])
+        # Shortening the outer turn would sharpen the inner one here.
+        self.assertEqual(nodes[4][:2], list(points[4]))
+        nodes[4][:2] = (12, -1)
+        nodes[5][:2] = (15, -3)
+        ease_departures(nodes, sections, [], {(a, b)}, {(b, c)}, pavement, audit)
+        self.assertEqual(nodes[4][:2], [13.5, -2])
+        self.assertEqual(nodes[-1][:2], list(points[-1]))
+        # A second feeder from outside the ring makes this exit ambiguous.
+        nodes[4][:2] = points[4]
+        ease_departures(nodes, sections, [(0, 4)], {(a, b)}, {(b, c)}, pavement, audit)
+        self.assertEqual(nodes[4][:2], list(points[4]))
+
     def test_exit_corner(self):
         from orion_roundabouts import exit_corner, departure
 
@@ -1946,6 +1998,19 @@ class GeometrySections(unittest.TestCase):
         self.assertTrue(path_finishes(available, [])[0].equals(available))
         with self.assertRaises(ValueError):
             path_finishes(available, routes, precision=0)
+
+    def test_island_paths(self):
+        from orion_roads import island_paths, roundabout_limits
+
+        first = sh.LineString([(5, 5), (35, 5), (35, 35)])
+        second = sh.LineString([(5, 5), (5, 35), (35, 35)])
+        rings, _ = roundabout_limits([first, second], [0, 1])
+        roads = [(first, 8), (second, 4)]
+        for stop in (5, 8, 9):
+            path = sh.LineString([(20, 0), (20, stop)])
+            self.assertFalse(island_paths(roads, rings, [path]))
+        path = sh.LineString([(20, 0), (20, 15)])
+        self.assertEqual(island_paths(roads, rings, [path]), {0, 1})
 
     def test_roundabout(self):
         from orion_roads import roundabout_limits, footway_surface, road_surface

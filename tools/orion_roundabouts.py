@@ -8,6 +8,103 @@ from orion_roads import roundabout_limits
 from orion_roadside import Approach, dashes
 
 
+@dataclass(frozen=True)
+class ExitArm:
+    """Outward axis and available rim arcs, including the entry for a shared arm."""
+
+    road: int
+    outgoing: sh.LineString
+    arc: sh.LineString
+    members: tuple
+    diameter: float
+    following: sh.LineString | None
+
+
+def exit_arms(roads, members):
+    """Trace left-driving exits of complete clockwise rings in east/south metres.
+
+    Each road supplies its axis, width and permitted direction (0 or +/-1).
+    Follow directed pieces through survey seams but stop at the preceding
+    arm. Do not interpret a crossing without a shared vertex as a junction.
+    """
+    members = set(members)
+    rims = []
+    edges = {}
+    for i in sorted(members):
+        line, _, sign = roads[i]
+        if not sign:
+            continue
+        rim = line if sign > 0 else line.reverse()
+        rims.append(rim)
+        for a, b in zip(rim.coords, rim.coords[1:]):
+            edges[a, b] = i
+    attachments = {}
+    for i, (line, _, sign) in enumerate(roads):
+        if i in members:
+            continue
+        for p in line.coords:
+            attachments.setdefault(p, set()).add(i)
+    for loop in sh.get_parts(sh.line_merge(sh.MultiLineString(rims), directed=True)):
+        if not loop.is_ring or not sh.is_ccw(loop):
+            continue
+        points = list(loop.coords)
+        indices = tuple(sorted({edges[a, b] for a, b in zip(points, points[1:])}))
+        diameter = 2 * sh.minimum_bounding_radius(loop) + max(
+            roads[i][1] for i in indices
+        )
+        points.pop()
+        joins = [j for j, p in enumerate(points) if p in attachments]
+        if len(joins) < 2:
+            continue
+        for k, j in enumerate(joins):
+            p = points[j]
+            if len(attachments[p]) != 1:
+                continue
+            (i,) = attachments[p]
+            line, _, sign = roads[i]
+            outward = (
+                line
+                if sign > 0 or (not sign and line.coords[0] == p)
+                else line.reverse()
+            )
+            if outward.coords[0] != p or outward.is_closed:
+                continue
+            previous = joins[k - 1]
+            arc = (
+                points[previous : j + 1]
+                if previous < j
+                else points[previous:] + points[: j + 1]
+            )
+            following = None
+            if not sign:
+                stop = joins[(k + 1) % len(joins)]
+                following = sh.LineString(
+                    points[j : stop + 1]
+                    if stop > j
+                    else points[j:] + points[: stop + 1]
+                )
+            yield ExitArm(i, outward, sh.LineString(arc), indices, diameter, following)
+
+
+def arm_corner(site, width, exit_width, radius, protected=None):
+    """Fit both corners of a shared arm or neither, keeping neighbouring arms clear."""
+    if site.following is None:
+        return exit_corner(
+            site.arc, width, site.outgoing, exit_width, radius, protected
+        )
+    # Adjacent arms can each use half the intervening rim. The incoming
+    # traversal is the reverse of the same undivided outward axis.
+    before = substring(site.arc, 0.5, 1, normalized=True)
+    after = substring(site.following, 0, 0.5, normalized=True)
+    left = exit_corner(before, width, site.outgoing, exit_width, radius, protected)
+    right = exit_corner(
+        site.outgoing.reverse(), exit_width, after, width, radius, protected
+    )
+    if left is None or right is None:
+        return None
+    return left | right
+
+
 def exit_corner(incoming, width, outgoing, exit_width, radius, protected=None):
     """Fit a left-hand tangent fillet between connected directed road axes.
 
@@ -82,6 +179,66 @@ def departure(points, heading, pavement, clearance):
     ):
         return None
     return curve
+
+
+def _shared_departure(nodes, first, incoming, asphalt):
+    """Allow parallel lanes more turning room before their common station.
+
+    Move the join at most halfway towards the next station on its own
+    axis. Retain both connections unless every approach gets a gentler
+    change of heading and the swept width stays inside the road.
+    """
+    point = np.asarray(nodes[first][:2], dtype=float)
+    end = np.asarray(nodes[first + 1][:2], dtype=float)
+    join = (point + end) / 2
+
+    def bend(start, via, heading):
+        steps = np.array([heading, via - start, end - via])
+        lengths = np.linalg.norm(steps, axis=1)
+        if min(lengths) < 0.001:
+            return np.inf
+        return np.linalg.norm(np.diff(steps / lengths[:, None], axis=0), axis=1).max()
+
+    for i in incoming:
+        start = np.asarray(nodes[i][:2])
+        heading = start - nodes[i - 1][:2]
+        if bend(start, join, heading) >= bend(start, point, heading):
+            return None
+        if not asphalt.covers(sh.LineString([start, join, end]).buffer(1.1)):
+            return None
+    return [join]
+
+
+def ease_departures(nodes, sections, branches, rings, corners, asphalt, audit):
+    """Ease dedicated departure stations without changing links or rim traffic."""
+    # Only change dedicated departure stations. Shared circulating stations,
+    # successor indices and the give-way approaches stay in place.
+    predecessors = {}
+    for start, end in branches + [(i, row[3]) for i, row in enumerate(nodes)]:
+        predecessors.setdefault(end, []).append(start)
+    rim = {last: (a, b) for _, last, a, b in sections if (a, b) in rings}
+    for first, last, a, b in sections:
+        if (a, b) not in corners:
+            continue
+        incoming = predecessors.get(first, [])
+        curve = None
+        if len(incoming) == 1 and incoming[0] in rim:
+            start = incoming[0]
+            heading = np.subtract(nodes[start][:2], nodes[start - 1][:2])
+            points = [nodes[start][:2]] + [row[:2] for row in nodes[first : last + 1]]
+            fitted = departure(points, heading, asphalt, 1.1)
+            if fitted is not None:
+                curve = fitted[1:]
+        elif len(incoming) > 1 and first < last:
+            feeders = {rim.get(i) for i in incoming}
+            if len(feeders) == 1 and None not in feeders:
+                curve = _shared_departure(nodes, first, incoming, asphalt)
+        if curve is None:
+            audit.record("review", "roundabout.path", a, "Retained original exit path")
+            continue
+        for row, point in zip(nodes[first : last + 1], curve):
+            row[:2] = point
+        audit.record("confirmed", "roundabout.path", a, "Eased dedicated departure")
 
 
 def approach_dashes(marks, arcs):

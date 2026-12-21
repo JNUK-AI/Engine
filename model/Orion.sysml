@@ -596,7 +596,7 @@ package OrionDesign {
                Extend matching split carriageway edges to meet their one-way arms.
                Fit roadside walks to supplied urban areas with building support and preserve separately mapped paths. Partition path finishes at every width within the available ground footprint, respecting mapped surfaces before estimates.
                Fit tangent arcs at angular joins of distinct road surfaces only where raised paving supports the full return.
-               Protect closed roundabout islands from connected approach caps and inferred footways.
+               Protect closed roundabout islands from connected approach caps and inferred footways. Distinguish paths entering the island interior from those ending on the carriageway.
                Preserve round ends at unconnected roads and unsupported joins. */
     }
 
@@ -893,7 +893,7 @@ package OrionDesign {
     verification def GeometrySections {
         subject sut : Orion;
         doc /* Check mapped widths, shared approaches and asphalt extents at
-               urban and rural frontages, narrow path finishes, supported and constrained kerb returns, matched and ambiguous forks, crossings, closed and incomplete rings, split through roads, bends and dead ends. */
+               urban and rural frontages, narrow path finishes, supported and constrained kerb returns, matched and ambiguous forks, crossings, closed and incomplete rings, island path evidence, split through roads, bends and dead ends. */
         objective { verify geometrySections; }
     }
     verification def GeometryProfiles {
@@ -1214,12 +1214,12 @@ package OrionDesign {
     }
     requirement <R57> roundaboutEntries {
         subject system : Orion;
-        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Fit tangent exit kerbs at supplied radii and ease directed departures inside the available road. Preserve short or obstructed corners. Exclude approach dashes overlapping circulating surfaces. Fit broken markings across incoming lanes outside circulating traffic at the supplied export precision. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
+        doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Trace outgoing arms across closed ring seams up to the previous junction. Bound paired entry and exit returns on two-way arms by the adjacent junctions. Fit tangent exit kerbs at supplied radii and ease directed departures inside the available road. Preserve short or obstructed corners. Exclude approach dashes overlapping circulating surfaces. Fit broken markings across incoming lanes outside circulating traffic at the supplied export precision. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
     }
     assert satisfy roundaboutEntries by player;
     verification def RoundaboutEntries {
         subject sut : Orion;
-        doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, tangent exits, protected and short corners, departure clearance, one-way exits, intrusive and clear approach dashes, rounded and full precision rows, both driving sides and short approaches. */
+        doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, bounded exit arcs across a source seam, paired two-way returns, tangent exits, protected and short corners, departure clearance, one-way exits, intrusive and clear approach dashes, rounded and full precision rows, both driving sides and short approaches. */
         objective { verify roundaboutEntries; }
     }
     requirement <R58> roundaboutBoards {
