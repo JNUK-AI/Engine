@@ -40,10 +40,14 @@ PYTHONPATH="$PWD/build/geo" ctest --preset headless -R '^(TerrainImport|FeatureI
 
 ## Dependencies
 
-- **Tools** — C++23 compiler, CMake 3.25+, Ninja, Python 3.9+ and Doxygen. The release preset uses `/usr/bin/g++`.
+Top-level builds use the sibling Vanguard checkout. Embedded library builds skip these gates.
+
+- **Tools** — C++23 compiler, CMake 3.25+, Ninja, Python 3.11+ and Doxygen. The release preset uses `/usr/bin/g++`.
 - **Development libraries** — OpenGL 3.3+, SDL2, yaml-cpp, zlib and GoogleTest. To skip GoogleTest, add `-DBUILD_TESTING=OFF` to the configure command.
 
 The first configure downloads and verifies pinned versions of GLM, Dear ImGui, ImGuizmo and nlohmann/json.
+
+Vanguard checks one [model property](model/Orion.sysml) for each of the 66 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
 
 ## Quick start
 

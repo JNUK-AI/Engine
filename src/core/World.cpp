@@ -1,3 +1,4 @@
+#include "History.h"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -191,7 +192,7 @@ void Document::commit()
     if (m_committed == m_draft)
         return;
     m_past.push_back(std::move(m_committed));
-    if (m_past.size() > 64)
+    if (evictOldest(m_past.size()))
         m_past.pop_front();
     m_committed = m_draft;
     m_future.clear();

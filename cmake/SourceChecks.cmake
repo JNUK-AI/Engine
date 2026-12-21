@@ -1,4 +1,4 @@
-find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 find_program(DOXYGEN doxygen REQUIRED)
 
 # Check repository sources even when their project or test target is disabled.

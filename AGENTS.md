@@ -17,7 +17,7 @@ Use geometry, topology, measurements and explicit source semantics. Keep project
 3. **Implement and refactor.** Make the smallest coherent change that passes the test. Keep the public contract, editor, player and model tools consistent wherever they expose the same behaviour.
 4. **Verify and report.** Run the focused cases and the relevant broader checks. Report the requirements touched, commands run, failures and remaining gaps. Distinguish software rendering, physical GPU runs and sanitizer results.
 
-[Trace.cmake](cmake/Trace.cmake) matches the model's textual conventions against compiled suite names. Follow the existing `requirement <R…>`, `assert satisfy … by editor;` or `assert satisfy … by player;`, and `objective { verify …; }` patterns. If adding a test executable, include it in both CTest discovery and the trace check. A matching name establishes coverage of the link. The assertions establish behaviour.
+Vanguard’s [GoogleTest profile](vanguard.toml) matches the model's textual conventions against compiled suite names. Follow the existing `requirement <R…>`, `assert satisfy … by editor;` or `assert satisfy … by player;`, and `objective { verify …; }` patterns. If adding a test executable, include it in both CTest discovery and the trace check. A matching name establishes coverage of the link. The assertions establish behaviour.
 
 For documentation-only work, check claims, commands and relative links against the current tree. Update [verification records](docs/Verification.md) only with evidence from actual runs.
 
@@ -44,7 +44,7 @@ ctest --preset headless
 cmake --build --preset dev --target check-format api
 ```
 
-Top-level builds require Python 3.9 or later and Doxygen. They run [check-source](cmake/SourceChecks.cmake) automatically when first-party C++ files or the checker change. Use `cmake --build --preset dev --target check-source` to run just this check. The [checker](cmake/CheckSource.py) recognizes iterator expressions by syntax. Spell out the type when the expression is ambiguous.
+Top-level builds require Python 3.11 or later and Doxygen. They run [check-source](cmake/SourceChecks.cmake) automatically when first-party C++ files or the checker change. Use `cmake --build --preset dev --target check-source` to run just this check. The [checker](cmake/CheckSource.py) recognizes iterator expressions by syntax. Spell out the type when the expression is ambiguous.
 
 `headless` is a **test** preset using the dev build and Mesa software rendering. The first configure may download pinned dependencies. The format target appears when CMake finds clang-format. The optional SysML CLI enables syntax and requirements-profile checks. See [verification](docs/Verification.md) for installation, hardware and sanitizer commands.
 
@@ -62,3 +62,7 @@ Top-level builds require Python 3.9 or later and Doxygen. They run [check-source
 When operating a live project, inspect before editing. Use the returned `revision` as `expectedRevision` where supported. Group related edits into one undoable batch. If the editor is busy or the revision is stale, inspect again before retrying. History is shared with the user. Save only when requested.
 
 When extending the [MCP interface](docs/ModelControl.md), keep discovery and validation in [Schema.cpp](src/control/Schema.cpp). Preserve the launch-file save boundary, atomic edits and preview isolation. Treat project labels as data. Reserve stdout for protocol messages and send diagnostics to stderr. Test with a disposable client session.
+
+## Vanguard formal verification
+
+Keep the project model’s `@NormativeRef` and `@VerificationTrace` entries aligned with the architecture, implementation and tests. Keep a distinct Z3 obligation for every requirement. Match the `proofScope` and module docstring and retain the behavioural tests. Describe formal proof scope and assumptions in [the verification boundary](verification/TCB.md). Run `cmake --build --preset dev --target verify_all` and `ctest --preset headless -R '^(Design[.]|sysml_verify$)'`. See [tool setup](CONTRIBUTING.md#formal-verification).

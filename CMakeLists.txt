@@ -101,23 +101,15 @@ if(BUILD_TESTING)
         gtest_discover_tests(host_tests DISCOVERY_MODE PRE_TEST)
         add_test(NAME ModelHost.EditorOverStdio COMMAND ${CMAKE_COMMAND}
             -DEDITOR=$<TARGET_FILE:editor> -P ${PROJECT_SOURCE_DIR}/tests/Mcp.cmake)
-        add_test(NAME Design.Traceability COMMAND ${CMAKE_COMMAND}
-            -DMODEL=${PROJECT_SOURCE_DIR}/model/Orion.sysml
-            -DCONTROL=$<TARGET_FILE:control_tests>
-            -DCORE=$<TARGET_FILE:core_tests> -DGRAPHICS=$<TARGET_FILE:graphics_tests> -DHOSTS=$<TARGET_FILE:host_tests>
-            -P ${PROJECT_SOURCE_DIR}/cmake/Trace.cmake)
+        set(trace_targets control_tests core_tests graphics_tests host_tests)
     endif()
-    find_program(SYSML sysml HINTS "${PROJECT_SOURCE_DIR}/build/model-tools/bin")
-    if(SYSML)
-        add_test(NAME Design.Syntax COMMAND "${SYSML}" check "${PROJECT_SOURCE_DIR}/model")
-        add_test(NAME Design.Requirements COMMAND "${SYSML}" validate
-            --profile sysml-2.0-requirements-structure-v1 "${PROJECT_SOURCE_DIR}/model")
+    if(TARGET courageous_tests)
+        set(demo_target courageous_tests)
     endif()
 endif()
 
 add_custom_target(api COMMAND "${DOXYGEN}" Doxyfile WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 add_dependencies(api check-source)
-find_program(CLANG_FORMAT clang-format)
-if(CLANG_FORMAT)
-    add_custom_target(check-format COMMAND "${CLANG_FORMAT}" --dry-run --Werror ${orion_sources})
-endif()
+set(VANGUARD_DIR "${PROJECT_SOURCE_DIR}/../Vanguard" CACHE PATH "Vanguard checkout")
+include("${VANGUARD_DIR}/cmake/VanguardGates.cmake")
+vanguard_register_gtest(FORMAL SOURCE_LIST "${manifest}" TARGETS ${trace_targets} DEMO ${demo_target})

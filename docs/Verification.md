@@ -1,5 +1,13 @@
 # Verification record
 
+## Vanguard verification
+
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R67. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+All 66 scoped properties passed. Independent Z3 replay of the 198 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+
+All 316 headless tests passed with software rendering and the geographic dependencies on `PYTHONPATH`. This run did not exercise a physical GPU or sanitizers.
+
 ## Registered detail maps and Courageous finishes
 
 The original [surface sampling test](../projects/Courageous/ShadowBenchmark.cpp) failed on the flight deck, island wall and mess table. The [R03 checks](../tests/CoreTests.cpp) now cover invalid maps, coordinates, layer assignments and changing geometry. The [R08 tests](../tests/GraphicsTests.cpp) check colour, relief, highlight response, filtering, movement and picking. The [visual comparison](../build/finishes/compare.html) uses 14 matching 1440 × 810 views of the original and updated builds at 4× MSAA. Repeating the Swordfish view after the other cameras produced identical PNGs within each build.
@@ -62,7 +70,7 @@ All 92 checks passed in [headless dev](../build/shadow-profile.dIGyfG/headless.x
 
 ## Orion and demonstration coverage
 
-The [trace check](../cmake/Trace.cmake) initially reported an unassigned `DeckWalk` suite when the ship requirement was removed. All 18 remaining requirements now map to independent Orion suites. With a temporary copy of the model, assigning `DeckWalk` to R08 failed both [Orion traceability](../build/demo-separation/collision-engine.log) and [demo isolation](../build/demo-separation/collision-demo.log). Removing the R08 allocation also [failed traceability](../build/demo-separation/orphan.log).
+The [trace check](../vanguard.toml) initially reported an unassigned `DeckWalk` suite when the ship requirement was removed. All 18 remaining requirements now map to independent Orion suites. With a temporary copy of the model, assigning `DeckWalk` to R08 failed both [Orion traceability](../build/demo-separation/collision-engine.log) and [demo isolation](../build/demo-separation/collision-demo.log). Removing the R08 allocation also [failed traceability](../build/demo-separation/orphan.log).
 
 A fresh dev build with `-DORION_BUILD_DEMO_TESTS=OFF` compiled no Courageous sources and [passed 67 checks](../build/demo-separation/only.xml). The same [67 Orion checks](../build/demo-separation/engine.xml) passed with `ctest --preset headless -LE demo`. The [demo run](../build/demo-separation/demo.xml) passed all 22 [walkthrough cases](../projects/Courageous/CourageousTests.cpp) and `Demo.SuiteIsolation`.
 
@@ -234,7 +242,7 @@ WebKit clang-format validation and Doxygen with warnings treated as errors passe
 
 [Core tests](../tests/CoreTests.cpp), [data tests](../tests/DataTests.cpp), [graphics tests](../tests/GraphicsTests.cpp), [process tests](../tests/HostTests.cpp), [model tests](../tests/ControlTests.cpp) and [stdio integration](../tests/Mcp.cmake) are the executable specifications.
 
-The [trace check](../cmake/Trace.cmake) ignores comments and checks the one-to-one mapping between Orion requirements, allocations, verification objectives and active Orion GoogleTest suites. It also checks the declared quantity types, unit references, history bounds and clock limits against the assumptions exercised above. Changing those assumptions requires reviewing both the declarations and the corresponding behavioural tests. The check is specific to this model's textual conventions.
+The [trace check](../vanguard.toml) ignores comments and checks the one-to-one mapping between Orion requirements, allocations, verification objectives and active Orion GoogleTest suites. It also checks the declared quantity types, unit references, history bounds and clock limits against the assumptions exercised above. Changing those assumptions requires reviewing both the declarations and the corresponding behavioural tests. The check is specific to this model's textual conventions.
 
 ## Client interoperability
 
@@ -277,14 +285,14 @@ SDL_VIDEODRIVER=offscreen \
 
 ### Model checks
 
-Use `.sysml.txt` for modified copies of the model used to test [Trace.cmake](../cmake/Trace.cmake). It reads plain text. VS Code's SysML file watcher picked up two `.sysml` copies under `build/` and reported 220 issues against the original model. [Renaming the copies](../build/model-validation/rename.log) cleared all 220 in the same language server session. Both negative fixtures still triggered the expected trace failures.
+Use `.sysml.txt` for modified copies of the model used to test [Vanguard traceability](../vanguard.toml). It reads plain text. VS Code's SysML file watcher picked up two `.sysml` copies under `build/` and reported 220 issues against the original model. [Renaming the copies](../build/model-validation/rename.log) cleared all 220 in the same language server session. Both negative fixtures still triggered the expected trace failures.
 
 The [SysML v2 model](../model/Orion.sysml) uses requirement usages and verification objectives following the [Systems Modeling release example](https://github.com/Systems-Modeling/SysML-v2-Release/blob/master/sysml/src/training/34.%20Verification/Verification%20Case%20Definition%20Example.sysml). The local [sysml2 CLI](https://github.com/iancleary/sysml2) checks syntax and a bounded requirements profile. If the CLI is absent, CMake still registers traceability and executable tests. To restore the model checks on a clean checkout, install the tool locally and configure again.
 
 ```sh
 cargo install sysml2 --version 0.3.1 --locked --root "$PWD/build/model-tools"
-build/model-tools/bin/sysml check model
-build/model-tools/bin/sysml validate --profile sysml-2.0-requirements-structure-v1 model
+build/model-tools/bin/sysml check model ../Vanguard/sysml
+build/model-tools/bin/sysml validate --profile sysml-2.0-requirements-structure-v1 model ../Vanguard/sysml
 cmake --preset dev
 ```
 

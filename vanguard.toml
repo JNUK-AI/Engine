@@ -1,0 +1,56 @@
+[project]
+name = "Orion"
+
+[gtest]
+model = "model/Orion.sysml"
+single_host = true
+contracts = [
+    "attribute translation : ISQ::LengthValue[3] ordered nonunique { attribute :>> mRef = SI::metre;",
+    "attribute rotation : ISQ::AngularMeasureValue[3] ordered nonunique { attribute :>> mRef = SI::degree;",
+    "attribute verticalFov : ISQ::AngularMeasureValue { attribute :>> mRef = SI::degree;",
+    "attribute look : ISQ::AngularMeasureValue[2] ordered nonunique { attribute :>> mRef = SI::degree;",
+    "attribute fast : ScalarValues::Boolean;",
+    "attribute value : Quantities::ScalarQuantityValue;",
+    "attribute def Unitless :> MeasurementReferences::DimensionOneValue { attribute :>> mRef = MeasurementReferences::one;",
+    "attribute scale : Unitless[3] ordered nonunique;",
+    "attribute baseColor : Unitless[3] ordered nonunique;",
+    "attribute color : Unitless[3] ordered nonunique;",
+    "attribute movement : Unitless[3] ordered nonunique;",
+    "attribute metallic : Unitless;",
+    "attribute roughness : Unitless;",
+    "attribute intensity : Unitless;",
+    "item undoHistory : World[0..64];",
+    "item redoHistory : World[0..64];",
+    "attribute stepsPerSecond : ISQ::FrequencyValue = 60 [SI::hertz];",
+    "attribute maxStepsPerFrame : MeasurementReferences::CountValue = 8 [MeasurementReferences::one];"
+]
+
+[sysml]
+roots = ["model"]
+include_vanguard_normative = true
+stdlib_mode = "path"
+stdlib_path = "${VANGUARD_TOOLS_DIR}/sysml.library"
+strict_hygiene = true
+
+[traceability]
+impl_roots = ["src", "include", "editor", "player", "extensions", "examples", "tools", "cmake"]
+extensions = [".cpp", ".h", ".py"]
+strict_tcb_paths = true
+tcb_files = ["verification/TCB.md"]
+tcb_path_regex = 'TCB_FILE:\s*`([^`]+)`'
+
+[traceability.exclude_under]
+"." = ["build", ".git", ".cache", "prototype", "verification", "assets", "data"]
+
+[[abi.enums]]
+sysml_file = "model/Orion.sysml"
+sysml_part = "MouseModeCodes"
+cpp_file = "include/orion/Simulation.h"
+cpp_enum = "MouseMode"
+ordinal_fallback = true
+
+[proofs]
+per_requirement = true
+smt_dirs = ["verification/smt"]
+tla_dirs = ["verification/tla"]
+bmc_dirs = ["verification/bmc"]

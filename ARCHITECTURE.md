@@ -312,6 +312,8 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 
 ## Verification map
 
+Each requirement below has a scoped [symbolic proof](verification/smt/) and a runtime suite. The [verification boundary](verification/TCB.md) describes assumptions and remaining test responsibilities. The generated matrix records the exact property proved for each ID.
+
 | Requirements | Where to look |
 |---|---|
 | R35 | [Finite deck support for walkers and tyres](include/orion/Navigation.h) and [approach and joint tests](tests/CoreTests.cpp) |
@@ -332,6 +334,9 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R58 | [RoundaboutBoards](tests/test_geometry.py) — Placement fallback, clearance, facing and paint validation. |
 | R59 | [JunctionPriority](tests/test_geometry.py) — Topology, split ways, travel and ambiguous priority. |
 | R60 | [JunctionYield](tests/test_geometry.py) — Incoming widths, short approaches, sign and paint validation. |
+| R61 | [FacilityLayout](tests/test_geometry.py) — Classification, placement and provenance of mapped equipment. |
+| R62 | [RecreationGeometry](tests/test_geometry.py) — Ground profiles, pitches, playgrounds and skate bowls. |
+| R63 | [AmenityPlacement](tests/test_geometry.py) — Furniture alignment and pedestrian clearance. |
 | R53 | [BoundaryValidation](tests/test_geometry.py) — Exercise clearance, invalid profiles, duplicate removal and recovery. |
 | R49 | [CrossingInference](tests/test_geometry.py) — Opposed signals, split alignments, conflicting purposes and walking evidence. |
 | R50 | [CrossingLayout](tests/test_geometry.py) — Transverse studs, flush approaches, obstacle rejection, missing controls and unmarked refuges. |
@@ -359,6 +364,6 @@ Wrap an import in `with GeometryAudit(path) as audit` from [orion_validation](to
 | R67 | [Terrain paging, interpolation and distance bands](tests/DataTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
-[Trace.cmake](cmake/Trace.cmake) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
+Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
 
 Demonstrations own their content and regression tests. The [Courageous demonstration](projects/Courageous/README.md) exercises the public extension interfaces. Its [walkthrough tests](projects/Courageous/CourageousTests.cpp) run in a separate executable under the CTest label `demo`. Orion traceability runs independently of that executable.

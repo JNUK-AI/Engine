@@ -1,4 +1,6 @@
 package OrionDesign {
+    private import VanguardNormative::*;
+    doc /* Orion engine, host contracts and behavioural verification objectives. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -224,15 +226,36 @@ package OrionDesign {
     part editor : Orion;
     part player : Orion;
 
+    part def MouseModeCodes {
+        doc /* Ordinals of the MouseMode enumeration in include/orion/Simulation.h. */
+        attribute Free : ScalarValues::Integer = 0;
+        attribute Relative : ScalarValues::Integer = 1;
+    }
+    part codes : MouseModeCodes;
+
     requirement <R01> hierarchy {
         subject system : Orion;
         doc /* An empty world shall support stable nonzero IDs, acyclic local-space
                parenting, inherited visibility, subtree removal and independent duplication. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R01";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R02> edits {
         subject system : Orion;
         doc /* A gesture shall create at most one undo record. A new change after
                undo shall clear redo. Retain up to 64 changes and track saved state. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R02";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R03> modules {
         subject system : Orion;
@@ -260,6 +283,13 @@ package OrionDesign {
                a project light field and configurable diffuse reflections.
                Registered meshes may share detail maps. Reject malformed maps,
                nonfinite texture coordinates and inconsistent or missing layers. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R03";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R04> simulation {
         subject system : Orion;
@@ -267,17 +297,38 @@ package OrionDesign {
                eight ticks per frame, support pause and single step and discard on stop.
                Share accumulated look displacement across the next frame with ticks.
                Pausing shall clear pending displacement. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R04";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R05> assets {
         subject system : Orion;
         doc /* Import finite OBJ positions and convex faces with valid positive or
                relative indices. Reject malformed geometry before GPU allocation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R05";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R06> persistence {
         subject system : Orion;
         doc /* Versioned project files shall preserve hierarchy, components and mesh
                references. Load into a candidate. Failed validation shall leave the
                active world intact. Publish saves by same-directory rename. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R06";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R07> extraction {
         subject system : Orion;
@@ -285,6 +336,13 @@ package OrionDesign {
                and apply runtime camera orientation offsets in world axes without moving the eye. Apply optional runtime eye lift equally to eye and target.
                Retain both surfaces under the same ID during timed replacements and release the outgoing mesh at completion.
                Snapshot runtime aperture fractions independently of the graphics API. Supply a fallback view. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R07";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R08> raster {
         subject system : Orion;
@@ -374,6 +432,13 @@ package OrionDesign {
                across the vertical gap within their common footprint. Reject
                missing, overlapping or upward links. Unlinked gaps remain outside.
                Lighting shall preserve picking identity. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R08";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R09> interaction {
         subject system : Orion;
@@ -381,6 +446,13 @@ package OrionDesign {
                navigate, undo, save and preview from an interactive desktop editor.
                Allow sample selection at launch and in the View menu. Apply it
                to the viewport and model captures without modifying the project. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R09";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R10> standalone {
         subject system : Orion;
@@ -396,6 +468,13 @@ package OrionDesign {
                Accept the same sample selection at launch as the editor.
                Keep text input disabled so held WASD movement keys do not
                invoke character selection. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R10";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R11> worldSystems {
@@ -406,12 +485,26 @@ package OrionDesign {
                numbered action presses once on the next fixed tick, including short
                frames. Share runtime aperture fractions with behaviours after system
                updates. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R11";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R20> flightMotion {
         subject system : Orion;
         doc /* Provide fixed-step animation cues, eased transitions, continuous straight
                and banked flight legs with climb rates and level tracking cameras. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R20";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R21> payloadMotion {
@@ -419,6 +512,13 @@ package OrionDesign {
         doc /* Released objects shall preserve their world pose, inherit velocity and fall
                independently under gravity. Water entry shall trigger one drifting splash
                on a moving wave surface. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R21";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R22> bipedMotion {
@@ -438,6 +538,13 @@ package OrionDesign {
                moving turns. When turning in place, alternate small steps while keeping
                the supporting shoe fixed, then settle both feet without translating the
                walker. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R22";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R23> cameraFollow {
@@ -447,6 +554,13 @@ package OrionDesign {
                without changing the requested pitch. Support rate-limited follow yaw with
                immediate reversal and optional exponential smoothing of bounded input.
                Decay to rest without queuing excess yaw. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R23";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R24> surfaceClearance {
@@ -455,6 +569,13 @@ package OrionDesign {
                shall account for finite rail thickness on stairs and at landing entries
                and detect contact between a circular walker and a convex obstacle outline.
                */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R24";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R25> doorAndLift {
@@ -465,6 +586,13 @@ package OrionDesign {
                reverse in transit, protect intermediate wells and preserve rider clearance
                at each stop. Reversible drives shall pause at obstructions and carry
                riders without allowing entry into an open shaft. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R25";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R26> walkerDynamics {
@@ -474,6 +602,13 @@ package OrionDesign {
                under gravity in fixed ticks and stop on the supporting floor.
                Provide critically damped visual step motion, settling faster at running
                speed without changing physical support or adding oscillation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R26";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R27> walkerJump {
@@ -482,6 +617,13 @@ package OrionDesign {
                Integrate ascent and descent at 9.81 metres per second squared.
                Stop ascent at a supplied clearance limit, reject airborne
                relaunch and restore grounded state on contact with support. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R27";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R28> vehicleMotion {
@@ -491,6 +633,13 @@ package OrionDesign {
                before reversing, centre released steering and account for
                surface grip, rolling resistance and longitudinal grade.
                Stationary vehicles shall not pivot. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R28";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R29> fourWheelDynamics {
@@ -502,6 +651,13 @@ package OrionDesign {
                Integrate lateral speed, yaw rate,
                heave, pitch and roll. Track independent steering and rotation.
                Reject invalid contact input before changing state. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R29";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R30> vehicleImpact {
@@ -511,6 +667,13 @@ package OrionDesign {
                at the contact, conserving pair momentum. Off-centre forces
                shall affect yaw. Ignore separating contacts and reject invalid
                contact geometry without mutation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R30";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R31> mechanicalDamage {
@@ -519,6 +682,13 @@ package OrionDesign {
                dissipated impact energy above a low-speed threshold. Reduce
                propulsion, steering authority and braking as damage increases.
                Repair shall restore baseline performance. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R31";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R35> deckSupport {
@@ -527,63 +697,161 @@ package OrionDesign {
                between end planes and inside the supplied edge clearance.
                Support the outside wedge of consecutive spans meeting at
                one elevation. Reject unreachable levels and open gaps. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R35";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R34> geometryValidation {
         subject system : Orion;
         doc /* Record repairs, confirmed observations, review items and errors
                with local coordinates in JSON. Export unresolved findings separately in CSV. Reject imports
                with blocked routes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R34";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R54> trafficCalming {
         subject system : Orion;
         doc /* Fit a continuous single-lane throat between two wider through approaches. Resolve priority against the source direction and keep missing priority unknown. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R54";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R55> informalCrossing {
         subject system : Orion;
         doc /* Model dropped kerbs with a flush edge, a sloping approach and lateral tapers. Select a crossing inside a narrowing with explicit access or bilateral walking evidence. Suppress conflicting and obstructed sites. Check protective bollards against the supplied kerb distance at all four corners. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R55";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R56> calmingValidation {
         subject system : Orion;
         doc /* Verify clear travel, approach control direction, one yielding approach and an unobstructed opening. Report missing controls and reject blocked travel. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R56";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R51> boundaryContext {
         subject system : Orion;
         doc /* Select shared edges between qualifying plots with matching land use and required building support. Keep unshared fronts and excluded sites open. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R51";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R52> boundaryAccess {
         subject system : Orion;
         doc /* Fit paired entrance posts and folded gate leaves outside travel corridors. Blend panel ends towards surveyed neighbours within the supplied transition distance. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R52";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R53> boundaryValidation {
         subject system : Orion;
         doc /* Clip context runs to exclusions, suppress fragments and reject conflicting or malformed generated panels. Report adjustments and unresolved sites in local metres. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R53";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R49> crossingInference {
         subject system : Orion;
         doc /* Identify stand-alone pedestrian signals using explicit evidence or opposing approaches with aligned walking access on both sides. Suppress inference near conflicting controls and report unexplained signals. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R49";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R50> crossingLayout {
         subject system : Orion;
         doc /* Fit two transverse rows and two flush landings across a clear carriageway. Reject obstructed or incomplete crossings and report missing controls at the site. Fit explicit signal islands with clear running lanes and a flush gap between raised ends. Fit mapped or inferred unmarked refuges only with connected transverse paths, clear traffic lanes and a flush central opening. Preserve both carriageways at an existing splitter island. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R50";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R46> parcelNetwork {
         subject system : Orion;
         doc /* Clip original parcel rings to the supplied extent, node shared edges once and retain holes without adding crop edges. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R46";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R47> boundaryEvidence {
         subject system : Orion;
         doc /* Prefer mapped features and retain sustained narrow vegetation or crown sequences only with independent vegetation support. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R47";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R48> boundaryClearance {
         subject system : Orion;
         doc /* Keep obstacles and access openings free, bound panel length, report corrections and flag incompatible mapped alignments. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R48";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R45> roadControls {
         subject system : Orion;
         doc /* Split centreline geometry at shared vertices. Resolve incoming
                and outgoing station directions, turn sense and equal-width
                transverse bands within a supplied width range. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R45";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R44> roadsideLayout {
@@ -599,6 +867,13 @@ package OrionDesign {
                Follow the fitted kerb at a widened corner. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
                rails at exclusions and bound panel length by the supplied pitch. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R44";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R36> geometrySections {
@@ -613,6 +888,13 @@ package OrionDesign {
                Fit tangent arcs at angular joins of distinct road surfaces only where raised paving supports the full return.
                Protect closed roundabout islands from connected approach caps and inferred footways. Distinguish paths entering the island interior from those ending on the carriageway.
                Preserve round ends at unconnected roads and unsupported joins. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R36";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R37> geometryProfiles {
@@ -629,6 +911,13 @@ package OrionDesign {
                40 cm of accumulated rise disagreement and require consistent
                direction and comparable slopes. Wider fits must share the
                original movement and incidental grade limits. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R37";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R38> geometryGrades {
@@ -637,6 +926,13 @@ package OrionDesign {
                Preserve steady grades, protected samples and previously compliant
                cells. Correct abrupt banks only with neighbouring road support.
                Report steep cells and counts touching protected samples. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R38";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R39> geometryWalls {
@@ -645,6 +941,13 @@ package OrionDesign {
                Restrict wall adjustments to one metre from a wall and towards a
                supported road profile. Preserve foundations, building interiors and
                hard exclusions. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R39";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R40> geometryDecks {
@@ -653,6 +956,13 @@ package OrionDesign {
                approaches only with survey support. Reject railing returns
                only when a continuous lower surface supports the deck. Report
                unresolved deck grades and approach steps. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R40";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R41> geometryUnderpasses {
@@ -661,6 +971,13 @@ package OrionDesign {
                approaches. Preserve steady slopes and protected samples. Report
                crossings without reliable anchors. Follow a unique aligned
                continuation of equal width across a split lower road. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R41";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R42> geometryBuildings {
@@ -684,6 +1001,13 @@ package OrionDesign {
                For separate tenants fit disjoint frontage intervals to uniquely
                supported exterior walls with clear approaches. Reject crowded
                or ambiguous placements without labelling nearby buildings. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R42";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R43> geometryTrees {
@@ -694,6 +1018,13 @@ package OrionDesign {
                support as corroborated observations, separate from repairs.
                At a canopy edge require contiguous returns on the same
                terrain level and a supported summit. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R43";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R33> featureImport {
@@ -710,6 +1041,13 @@ package OrionDesign {
                Choose crown peaks using project evidence and exclusions,
                enforce seven metre spacing for additional trees and omit
                protected hedge samples. Preserve local east and south axes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R33";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R32> terrainImport {
@@ -737,6 +1075,13 @@ package OrionDesign {
                and mapped dimensions. Fit crossfall independently from
                longitudinal slopes and smooth abrupt grade changes while
                preserving constant climbs and endpoint elevations. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R32";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
 
     requirement <R12> modelProtocol {
@@ -744,30 +1089,65 @@ package OrionDesign {
         doc /* Opt-in stdio JSON-RPC shall identify the server as orion,
                negotiate MCP, advertise schemas, ignore
                notifications and recover after bad input. Only known tools may execute. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R12";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R13> modelEditing {
         subject system : Orion;
         doc /* Inspect the current document and registered components. Stage up to 64
                edits as one undoable transaction. Dry runs, invalid, busy and stale
                requests shall leave authoring data and history unchanged. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R13";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R14> modelPreview {
         subject system : Orion;
         doc /* The model may select and frame a view, drive the same preview with bounded
                fixed steps, movement, look, fast input and seven one-shot actions, inspect runtime state and
                stop without altering the draft. Edits during preview shall fail. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R14";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R15> modelHost {
         subject system : Orion;
         doc /* Serve calls on the host thread. Return a rendered PNG via MCP and
                restrict persistence to an explicit launch project. No model-supplied
                file path, command or executable code shall be accepted as an operation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R15";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R16> clientLaunch {
         subject system : Orion;
         doc /* The optional local launcher shall supply a client with a session-only
                stdio configuration for its sibling editor and at most one .world path.
                It shall not install a global server configuration. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R16";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R18> mouseLook {
         subject system : Orion;
@@ -776,6 +1156,13 @@ package OrionDesign {
                button. Release on pause, stop or loss of focus and discard stale
                motion. Both hosts shall forward number keys 1 through 7 once per press
                during focused Play, ignoring auto-repeat. Leave other projects and authoring navigation unchanged. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R18";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     requirement <R19> sourceChecks {
         subject system : Orion;
@@ -786,6 +1173,13 @@ package OrionDesign {
                Require explicit types except for obvious typed initializers,
                iterators, structured bindings and lambda closures.
                Embedded consumers shall have no build-time checking dependency. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R19";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy sourceChecks by editor;
     assert satisfy mouseLook by editor;
@@ -847,132 +1241,372 @@ package OrionDesign {
         subject sut : Orion;
         doc /* Probe both approaches, bends, separated levels and disconnected spans. */
         objective { verify deckSupport; }
+        @VerificationTrace {
+            requirementId = "R35";
+            subsystem = "deckSupport";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Deck interpolation stays between endpoint elevations on the supported span.";
+            smtProof = "verification/smt/R35.py";
+            component = "src/core/Navigation.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def GeometryValidation {
         subject sut : Orion;
         doc /* Check confirmation and review exports, route rejection and
                successful recovery. */
         objective { verify geometryValidation; }
+        @VerificationTrace {
+            requirementId = "R34";
+            subsystem = "geometryValidation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Blocked routes prevent publication even when all other findings are advisory.";
+            smtProof = "verification/smt/R34.py";
+            component = "tools/orion_validation.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def TrafficCalming {
         subject sut : Orion;
         doc /* Check tapered widths, reversal, ambiguous joins and short throats. */
         objective { verify trafficCalming; }
+        @VerificationTrace {
+            requirementId = "R54";
+            subsystem = "trafficCalming";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Reversing the source direction exchanges priority sides and preserves unknown priority.";
+            smtProof = "verification/smt/R54.py";
+            component = "tools/orion_calming.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def InformalCrossing {
         subject sut : Orion;
         doc /* Check ramp and warning strip geometry, pedestrian links, contextual support, absent and prohibited access. */
         objective { verify informalCrossing; }
+        @VerificationTrace {
+            requirementId = "R55";
+            subsystem = "informalCrossing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A tapered kerb joins full pavement height to a flush landing without overshoot.";
+            smtProof = "verification/smt/R55.py";
+            component = "tools/orion_crossings.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def CalmingValidation {
         subject sut : Orion;
         doc /* Exercise failed travel clearance, missing and reversed controls, and recovery. */
         objective { verify calmingValidation; }
+        @VerificationTrace {
+            requirementId = "R56";
+            subsystem = "calmingValidation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A valid narrowing has exactly one yielding end and a clear opening.";
+            smtProof = "verification/smt/R56.py";
+            component = "tools/orion_validation.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def BoundaryContext {
         subject sut : Orion;
         doc /* Check mixed uses, missing buildings, adjacent fields and unsupported edges. */
         objective { verify boundaryContext; }
+        @VerificationTrace {
+            requirementId = "R51";
+            subsystem = "boundaryContext";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Unshared or excluded plots cannot produce a context divider.";
+            smtProof = "verification/smt/R51.py";
+            component = "tools/orion_boundaries.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def BoundaryAccess {
         subject sut : Orion;
         doc /* Check approach orientation, clear passage, transitions, fallback posts and rejected entrances. */
         objective { verify boundaryAccess; }
+        @VerificationTrace {
+            requirementId = "R52";
+            subsystem = "boundaryAccess";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A linear panel transition stays between the two surveyed end heights.";
+            smtProof = "verification/smt/R52.py";
+            component = "tools/orion_boundaries.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def BoundaryValidation {
         subject sut : Orion;
         doc /* Check blocked routes, duplicate candidates, height bounds, rejected geometry and recovery. */
         objective { verify boundaryValidation; }
+        @VerificationTrace {
+            requirementId = "R53";
+            subsystem = "boundaryValidation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Clipping a boundary at an exclusion preserves only disjoint qualifying fragments.";
+            smtProof = "verification/smt/R53.py";
+            component = "tools/orion_validation.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def CrossingInference {
         subject sut : Orion;
         doc /* Check split roads, missing links, contrary evidence and competing controls. */
         objective { verify crossingInference; }
+        @VerificationTrace {
+            requirementId = "R49";
+            subsystem = "crossingInference";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Conflicting controls veto an otherwise inferred pedestrian signal.";
+            smtProof = "verification/smt/R49.py";
+            component = "tools/orion_crossings.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def CrossingLayout {
         subject sut : Orion;
         doc /* Check rotation, width, clearance, failed placements and recovery. Test split road and path links, blocked islands and narrow lanes. */
         objective { verify crossingLayout; }
+        @VerificationTrace {
+            requirementId = "R50";
+            subsystem = "crossingLayout";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A centred island with sufficient carriageway width preserves both lane clearances.";
+            smtProof = "verification/smt/R50.py";
+            component = "tools/orion_crossings.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def ParcelNetwork {
         subject sut : Orion;
         doc /* Test reversed neighbours, inner rings, crop limits and rejected geometry. */
         objective { verify parcelNetwork; }
+        @VerificationTrace {
+            requirementId = "R46";
+            subsystem = "parcelNetwork";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Clipping an existing parcel edge cannot create length outside the crop interval.";
+            smtProof = "verification/smt/R46.py";
+            component = "tools/orion_plots.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def BoundaryEvidence {
         subject sut : Orion;
         doc /* Check ground-relative height, unsupported returns and mapped precedence. */
         objective { verify boundaryEvidence; }
+        @VerificationTrace {
+            requirementId = "R47";
+            subsystem = "boundaryEvidence";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Inferred vegetation needs independent support and cannot override a mapped boundary.";
+            smtProof = "verification/smt/R47.py";
+            component = "tools/orion_boundaries.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def BoundaryClearance {
         subject sut : Orion;
         doc /* Check blocked segments, duplication, contradictory features and recovery. */
         objective { verify boundaryClearance; }
+        @VerificationTrace {
+            requirementId = "R48";
+            subsystem = "boundaryClearance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Ceiling division of a run into panels respects the maximum panel length.";
+            smtProof = "verification/smt/R48.py";
+            component = "tools/orion_boundaries.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def RoadControls {
         subject sut : Orion;
         doc /* Check internal and terminal nodes, reversed approaches,
                left and right turns, band pitch and infeasible widths. */
         objective { verify roadControls; }
+        @VerificationTrace {
+            requirementId = "R45";
+            subsystem = "roadControls";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Reversing a directed road swaps turn sense at fixed outgoing direction.";
+            smtProof = "verification/smt/R45.py";
+            component = "tools/orion_roadside.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def RoadsideLayout {
         subject sut : Orion;
         doc /* Check shared lane groups, split and reversed shared approaches, ambiguous stops, rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, lane centres on single and divided bends, deck alignment and crossing exclusions, reversed and split passing lanes, paired strokes and marker pitch, island tips, two-way forks, both ends of a splitter, through lane discontinuities, curved forks with unequal branch widths and rejected ambiguous splits, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
+        @VerificationTrace {
+            requirementId = "R44";
+            subsystem = "roadsideLayout";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A repeated dash and gap pattern preserves the specified clear interval.";
+            smtProof = "verification/smt/R44.py";
+            component = "tools/orion_roadside.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometrySections {
         subject sut : Orion;
         doc /* Check mapped widths, shared approaches and asphalt extents at
                urban and rural frontages, narrow path finishes, supported and constrained kerb returns, matched and ambiguous forks, crossings, closed and incomplete rings, island path evidence, split through roads, bends and dead ends. */
         objective { verify geometrySections; }
+        @VerificationTrace {
+            requirementId = "R36";
+            subsystem = "geometrySections";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A symmetric width adjustment preserves the centreline of a connected approach.";
+            smtProof = "verification/smt/R36.py";
+            component = "tools/orion_roads.py, tools/orion_geography.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometryProfiles {
         subject sut : Orion;
         doc /* Check coupled corrections, wider road support, protected hills,
                noisy grades and accumulated drift on climbs and descents. */
         objective { verify geometryProfiles; }
+        @VerificationTrace {
+            requirementId = "R37";
+            subsystem = "geometryProfiles";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The centred second difference vanishes on a constant road grade.";
+            smtProof = "verification/smt/R37.py";
+            component = "tools/orion_roads.py, tools/orion_geography.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometryGrades {
         subject sut : Orion;
         doc /* Check climbs, descents, bank support, perimeter rounding and
                protected cells. */
         objective { verify geometryGrades; }
+        @VerificationTrace {
+            requirementId = "R38";
+            subsystem = "geometryGrades";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Centimetre rounding changes a measured height difference by at most one centimetre.";
+            smtProof = "verification/smt/R38.py";
+            component = "tools/orion_roads.py, tools/orion_geography.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometryWalls {
         subject sut : Orion;
         doc /* Vary road width, wall height and exclusions beside a sloping road.
                */
         objective { verify geometryWalls; }
+        @VerificationTrace {
+            requirementId = "R39";
+            subsystem = "geometryWalls";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Roadside wall correction cannot move protected cells or samples beyond one metre.";
+            smtProof = "verification/smt/R39.py";
+            component = "tools/orion_roads.py, tools/orion_geography.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometryDecks {
         subject sut : Orion;
         doc /* Check rail returns, steps, uncertain joins, malformed spans and
                sustained deck inclines. */
         objective { verify geometryDecks; }
+        @VerificationTrace {
+            requirementId = "R40";
+            subsystem = "geometryDecks";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A continuous sampled lower route is necessary for suppressing a deck railing return.";
+            smtProof = "verification/smt/R40.py";
+            component = "tools/orion_bridges.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometryUnderpasses {
         subject sut : Orion;
         doc /* Check split and branching roads, skew spans, lower road isolation,
                insufficient separation and survey edges. */
         objective { verify geometryUnderpasses; }
+        @VerificationTrace {
+            requirementId = "R41";
+            subsystem = "geometryUnderpasses";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Interpolation between matching approach anchors reproduces the through grade.";
+            smtProof = "verification/smt/R41.py";
+            component = "tools/orion_subways.py, include/orion/Underpass.h";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometryBuildings {
         subject sut : Orion;
         doc /* Check walking clearance, junction corners, unchanged high returns, polygon repair, cap coverage, passage protection, overlaps and
                foundation gaps, ambiguous uses, conflicting names, tenant separation and access-facing bays. */
         objective { verify geometryBuildings; }
+        @VerificationTrace {
+            requirementId = "R42";
+            subsystem = "geometryBuildings";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Partition of overlapping wall intervals preserves union length.";
+            smtProof = "verification/smt/R42.py";
+            component = "tools/orion_buildings.py, tools/orion_roofs.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def GeometryTrees {
         subject sut : Orion;
         doc /* Check connected canopy edges, repeated, unsupported and
                unusually tall crown samples. */
         objective { verify geometryTrees; }
+        @VerificationTrace {
+            requirementId = "R43";
+            subsystem = "geometryTrees";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A tall crown without independent corroboration cannot become a confirmed observation.";
+            smtProof = "verification/smt/R43.py";
+            component = "tools/orion_vegetation.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def FeatureImport {
         subject sut : Orion;
         doc /* Check synthetic overlaps, passages, height fallback, roof
                geometry, supported and ambiguous plot divisions, crown selection, spacing and hedge exclusions. */
         objective { verify featureImport; }
+        @VerificationTrace {
+            requirementId = "R33";
+            subsystem = "featureImport";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Symmetric roof planes partition the cross-section and meet at the specified ridge height.";
+            smtProof = "verification/smt/R33.py";
+            component = "tools/orion_buildings.py, tools/orion_roofs.py, tools/orion_vegetation.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def TerrainImport {
         subject sut : Orion;
@@ -982,6 +1616,16 @@ package OrionDesign {
                origins, smooth inclines, path banks, tyre support failures, bounded repairs
                and rejection of protected or infeasible changes. */
         objective { verify terrainImport; }
+        @VerificationTrace {
+            requirementId = "R32";
+            subsystem = "terrainImport";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Weighted blending of two coincident road grades preserves their common height.";
+            smtProof = "verification/smt/R32.py";
+            component = "tools/orion_geography.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def SourceChecks {
         subject sut : Orion;
@@ -990,6 +1634,16 @@ package OrionDesign {
                initializers and repair on a subsequent build. Ignore examples
                inside comments and string literals. */
         objective { verify sourceChecks; }
+        @VerificationTrace {
+            requirementId = "R19";
+            subsystem = "sourceChecks";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Missing parameter documentation prevents a declaration from passing the source gate.";
+            smtProof = "verification/smt/R19.py";
+            component = "cmake/CheckSource.py, cmake/SourceChecks.cmake";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def MouseLook {
         subject sut : Orion;
@@ -998,6 +1652,16 @@ package OrionDesign {
                Exercise pause, resume, stop and focus transitions. Check that
                only a requesting visible runtime camera takes the pointer. */
         objective { verify mouseLook; }
+        @VerificationTrace {
+            requirementId = "R18";
+            subsystem = "mouseLook";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Focus loss clears captured mouse movement before recapture.";
+            smtProof = "verification/smt/R18.py";
+            component = "include/orion/Desktop.h, src/desktop/Desktop.cpp, include/orion/Simulation.h";
+            runtimeTest = "tests/GraphicsTests.cpp";
+        }
     }
     verification def ModelLaunch {
         subject sut : Orion;
@@ -1005,6 +1669,16 @@ package OrionDesign {
                correctly and rejects multiple projects or a file without the
                .world extension. */
         objective { verify clientLaunch; }
+        @VerificationTrace {
+            requirementId = "R16";
+            subsystem = "clientLaunch";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Launcher argument validation allows at most one project.";
+            smtProof = "verification/smt/R16.py";
+            component = "tools/Codex.cpp, tools/Codex.h, tools/Settings.cpp";
+            runtimeTest = "tests/ControlTests.cpp";
+        }
     }
     verification def ModelProtocol {
         subject sut : Orion;
@@ -1012,6 +1686,16 @@ package OrionDesign {
                oversized and deeply nested messages, then check that the session
                still answers valid requests. */
         objective { verify modelProtocol; }
+        @VerificationTrace {
+            requirementId = "R12";
+            subsystem = "modelProtocol";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Unknown tools cannot execute and notifications cannot produce replies.";
+            smtProof = "verification/smt/R12.py";
+            component = "include/orion/Control.h, src/control/Control.cpp, src/control/Schema.cpp";
+            runtimeTest = "tests/ControlTests.cpp";
+        }
     }
     verification def ModelEditing {
         subject sut : Orion;
@@ -1019,6 +1703,16 @@ package OrionDesign {
                Check the complete candidate before publishing. Dry runs, busy
                or stale requests and invalid edits preserve the draft and history. */
         objective { verify modelEditing; }
+        @VerificationTrace {
+            requirementId = "R13";
+            subsystem = "modelEditing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Rejected or dry-run edit batches cannot alter revision or history.";
+            smtProof = "verification/smt/R13.py";
+            component = "src/control/Tools.cpp, src/control/Tools.h";
+            runtimeTest = "tests/ControlTests.cpp";
+        }
     }
     verification def ModelPreview {
         subject sut : Orion;
@@ -1027,6 +1721,16 @@ package OrionDesign {
                Play and check that Stop leaves the authored transform intact.
                Accept action masks 0 through 127. Reject invalid look or action input and check one-shot delivery across stepped controls. */
         objective { verify modelPreview; }
+        @VerificationTrace {
+            requirementId = "R14";
+            subsystem = "modelPreview";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Preview stepping and stopping preserve the authored draft.";
+            smtProof = "verification/smt/R14.py";
+            component = "editor/Capture.cpp, src/control/Tools.cpp";
+            runtimeTest = "tests/ControlTests.cpp";
+        }
     }
     verification def ModelHost {
         subject sut : Orion;
@@ -1035,24 +1739,64 @@ package OrionDesign {
                client supplies a path, the launch path is absent or the editor
                has switched projects. */
         objective { verify modelHost; }
+        @VerificationTrace {
+            requirementId = "R15";
+            subsystem = "modelHost";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Successful persistence can target only the launch project.";
+            smtProof = "verification/smt/R15.py";
+            component = "editor/ModelChannel.cpp, editor/ModelChannel.h, src/control/Control.cpp";
+            runtimeTest = "tests/ControlTests.cpp";
+        }
     }
     verification def WorldSystems {
         subject sut : Orion;
         doc /* Check registration order, same-tick creation and removal, parameter edits,
                session reset, seven action edges and aperture updates. */
         objective { verify worldSystems; }
+        @VerificationTrace {
+            requirementId = "R11";
+            subsystem = "worldSystems";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A buffered action survives short frames and fires once on the next tick.";
+            smtProof = "verification/smt/R11.py";
+            component = "src/core/Simulation.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def FlightMotion {
         subject sut : Orion;
         doc /* Check cue boundaries, restart, transitions, path tangency, climb rates,
                banking and tracking offsets. */
         objective { verify flightMotion; }
+        @VerificationTrace {
+            requirementId = "R20";
+            subsystem = "flightMotion";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The eased climb reaches the requested displacement with zero vertical speed at both endpoints.";
+            smtProof = "verification/smt/R20.py";
+            component = "include/orion/Motion.h, src/core/Motion.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def PayloadMotion {
         subject sut : Orion;
         doc /* Check rejected releases, independent payloads, wave contact, splash drift
                and expiry. */
         objective { verify payloadMotion; }
+        @VerificationTrace {
+            requirementId = "R21";
+            subsystem = "payloadMotion";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A descending payload produces at most one splash across consecutive submerged ticks.";
+            smtProof = "verification/smt/R21.py";
+            component = "include/orion/Motion.h, src/core/Motion.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def BipedMotion {
         subject sut : Orion;
@@ -1060,18 +1804,48 @@ package OrionDesign {
                cadence, turns, diagonal transitions, stair approaches and single or double
                tread contacts. */
         objective { verify bipedMotion; }
+        @VerificationTrace {
+            requirementId = "R22";
+            subsystem = "bipedMotion";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Crossing a single stride boundary emits one landing and retains the residual phase.";
+            smtProof = "verification/smt/R22.py";
+            component = "include/orion/Character.h, src/core/Character.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def CameraFollow {
         subject sut : Orion;
         doc /* Check headroom, stair sightlines, pitch preservation, bounded yaw, reversal
                and decay. */
         objective { verify cameraFollow; }
+        @VerificationTrace {
+            requirementId = "R23";
+            subsystem = "cameraFollow";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Obstruction clipping shortens the camera arm without moving the walker.";
+            smtProof = "verification/smt/R23.py";
+            component = "include/orion/Character.h, src/core/Character.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def SurfaceClearance {
         subject sut : Orion;
         doc /* Check rotated stairs, rail endpoints, lateral exits and convex edges and
                corners in either winding order. */
         objective { verify surfaceClearance; }
+        @VerificationTrace {
+            requirementId = "R24";
+            subsystem = "surfaceClearance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A circular walker cannot pass through the finite thickness of a rail on its normal.";
+            smtProof = "verification/smt/R24.py";
+            component = "include/orion/Navigation.h, src/core/Navigation.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def DoorAndLift {
         subject sut : Orion;
@@ -1079,39 +1853,109 @@ package OrionDesign {
                intermediate starts, passenger clearance, shaft protection and disconnected
                legs. */
         objective { verify doorAndLift; }
+        @VerificationTrace {
+            requirementId = "R25";
+            subsystem = "doorAndLift";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Distinct open and close thresholds prevent door chatter in the dead band.";
+            smtProof = "verification/smt/R25.py";
+            component = "include/orion/Navigation.h, src/core/Navigation.cpp";
+            runtimeTest = "tests/ComponentTests.cpp";
+        }
     }
     verification def FourWheelDynamics {
         subject sut : Orion;
         doc /* Check static load, single-wheel disturbance and recovery,
                motorway acceleration, partial braking, braking distance, cornering, mixed grip, reset and invalid input. */
         objective { verify fourWheelDynamics; }
+        @VerificationTrace {
+            requirementId = "R29";
+            subsystem = "fourWheelDynamics";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Scaling combined tyre demand to the friction circle bounds contact force.";
+            smtProof = "verification/smt/R29.py";
+            component = "include/orion/Vehicle.h, src/core/Vehicle.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def VehicleMotion {
         subject sut : Orion;
         doc /* Check acceleration, braking, coasting, reverse, steering
                direction, traction, incline and reset. */
         objective { verify vehicleMotion; }
+        @VerificationTrace {
+            requirementId = "R28";
+            subsystem = "vehicleMotion";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "One braking tick preserves direction or reaches rest for either direction of travel.";
+            smtProof = "verification/smt/R28.py";
+            component = "include/orion/Navigation.h, src/core/Navigation.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def WalkerJump {
         subject sut : Orion;
         doc /* Check invalid launches, apex, head contact, landing and recovery. */
         objective { verify walkerJump; }
+        @VerificationTrace {
+            requirementId = "R27";
+            subsystem = "walkerJump";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A ceiling strike stops ascent and prevents an airborne relaunch.";
+            smtProof = "verification/smt/R27.py";
+            component = "include/orion/Navigation.h, src/core/Navigation.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def WalkerDynamics {
         subject sut : Orion;
         doc /* Check thin wall crossings, sliding, corners, posts, overhead clearance,
                free fall, landing and reset. */
         objective { verify walkerDynamics; }
+        @VerificationTrace {
+            requirementId = "R26";
+            subsystem = "walkerDynamics";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Projection of incoming velocity onto a unit wall tangent preserves tangential motion.";
+            smtProof = "verification/smt/R26.py";
+            component = "include/orion/Navigation.h, src/core/Navigation.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def VehicleImpact {
         subject sut : Orion;
         doc /* Check rebound, grazing, rotation, momentum and invalid contacts. */
         objective { verify vehicleImpact; }
+        @VerificationTrace {
+            requirementId = "R30";
+            subsystem = "vehicleImpact";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal and opposite contact impulses conserve pair momentum.";
+            smtProof = "verification/smt/R30.py";
+            component = "include/orion/Vehicle.h, src/core/Vehicle.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def MechanicalDamage {
         subject sut : Orion;
         doc /* Check repeated hits, low-speed contacts, degradation and repair. */
         objective { verify mechanicalDamage; }
+        @VerificationTrace {
+            requirementId = "R31";
+            subsystem = "mechanicalDamage";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Capped impact wear stays bounded and cannot increase available drive.";
+            smtProof = "verification/smt/R31.py";
+            component = "include/orion/Vehicle.h, src/core/Vehicle.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def Hierarchy {
         subject sut : Orion;
@@ -1119,6 +1963,16 @@ package OrionDesign {
                and reject cycles. Delete the original branch and check that
                its duplicate retains its own children and components. */
         objective { verify hierarchy; }
+        @VerificationTrace {
+            requirementId = "R01";
+            subsystem = "hierarchy";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Strictly decreasing parent ranks prevent a cycle after reparenting.";
+            smtProof = "verification/smt/R01.py";
+            component = "include/orion/World.h, src/core/World.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def Edits {
         subject sut : Orion;
@@ -1126,6 +1980,18 @@ package OrionDesign {
                and check the history limit. Confirm that a new edit after undo
                clears the redo history. */
         objective { verify edits; }
+        @VerificationTrace {
+            requirementId = "R02";
+            subsystem = "edits";
+            status = "verified";
+            targetPhase = "Transition invariants";
+            proofScope = "Commit, undo and redo preserve the combined depth bound and a changed commit clears redo.";
+            smtProof = "verification/smt/R02.py";
+            component = "include/orion/Document.h, src/core/World.cpp, src/core/History.h";
+            tlaModel = "verification/tla/History.tla";
+            bmcProof = "verification/bmc/History.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def Modules {
         subject sut : Orion;
@@ -1139,6 +2005,16 @@ package OrionDesign {
                Measure Move in world metres per second, Spin in degrees per
                second and Bob in local metres at its specified frequency. */
         objective { verify modules; }
+        @VerificationTrace {
+            requirementId = "R03";
+            subsystem = "modules";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A duplicate registration cannot replace an existing binding.";
+            smtProof = "verification/smt/R03.py";
+            component = "include/orion/Simulation.h, src/core/Simulation.cpp, extensions/Project.cpp, examples/Pulse.cpp, include/orion/MeshBuilder.h, src/core/MeshBuilder.cpp, include/orion/Materials.h, src/core/Materials.cpp, include/orion/Lettering.h, src/core/Lettering.cpp";
+            runtimeTest = "tests/ComponentTests.cpp";
+        }
     }
     verification def SimulationChecks {
         subject sut : Orion;
@@ -1148,6 +2024,16 @@ package OrionDesign {
                or elapsed time. Check isolation across sessions. Accumulate look
                across sub-tick frames and check catch-up and pause behaviour. */
         objective { verify simulation; }
+        @VerificationTrace {
+            requirementId = "R04";
+            subsystem = "simulation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "At 60 Hz the accumulator emits at most eight ticks and retains a sub-tick remainder with rounding tolerance.";
+            smtProof = "verification/smt/R04.py";
+            component = "src/core/Simulation.cpp";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     verification def Assets {
         subject sut : Orion;
@@ -1155,6 +2041,16 @@ package OrionDesign {
                indices. Reject malformed, concave, nonplanar and degenerate faces
                and check that generated normals have unit length. */
         objective { verify assets; }
+        @VerificationTrace {
+            requirementId = "R05";
+            subsystem = "assets";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Valid positive and relative OBJ indices resolve inside the vertex array.";
+            smtProof = "verification/smt/R05.py";
+            component = "src/core/Mesh.cpp, include/orion/Project.h";
+            runtimeTest = "tests/DataTests.cpp";
+        }
     }
     verification def Persistence {
         subject sut : Orion;
@@ -1162,6 +2058,16 @@ package OrionDesign {
                Check that a failed load preserves the live world and an invalid
                save preserves the existing file. */
         objective { verify persistence; }
+        @VerificationTrace {
+            requirementId = "R06";
+            subsystem = "persistence";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A failed candidate load preserves both live world and revision.";
+            smtProof = "verification/smt/R06.py";
+            component = "src/core/Project.cpp";
+            runtimeTest = "tests/DataTests.cpp";
+        }
     }
     verification def Extraction {
         subject sut : Orion;
@@ -1170,6 +2076,16 @@ package OrionDesign {
                disappears and the fallback view returns. Check aperture snapshot isolation. */
         // Verify snapshot lifetime and completion during surface replacement.
         objective { verify extraction; }
+        @VerificationTrace {
+            requirementId = "R07";
+            subsystem = "extraction";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal vertical offsets on camera eye and target preserve the view vector.";
+            smtProof = "verification/smt/R07.py";
+            component = "include/orion/Frame.h, src/core/Frame.cpp";
+            runtimeTest = "tests/DataTests.cpp";
+        }
     }
     verification def Raster {
         subject sut : Orion;
@@ -1221,6 +2137,16 @@ package OrionDesign {
                frame times, resolved colours and IDs with and without the
                empty-mask check on a detailed scene. Check near, intermediate and distant foliage coverage and shadow recovery. Check complementary replacement coverage. Check fixed downlights outside the shadow set, night sky brightness and light cone exclusion. Compare on-axis and displaced light returns with an ordinary surface. */
         objective { verify raster; }
+        @VerificationTrace {
+            requirementId = "R08";
+            subsystem = "raster";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Nearest visible depth selection is independent of submission order for distinct depths.";
+            smtProof = "verification/smt/R08.py";
+            component = "include/orion/Renderer.h, src/graphics/Renderer.cpp, src/graphics/Shaders.cpp, src/graphics/Shaders.h, include/orion/Environment.h, src/core/Environment.cpp";
+            runtimeTest = "tests/GraphicsTests.cpp";
+        }
     }
     verification def Interaction {
         subject sut : Orion;
@@ -1229,6 +2155,16 @@ package OrionDesign {
                transform and run the project in the player. Check sample
                selection during editing and rejection of invalid launch values. */
         objective { verify interaction; }
+        @VerificationTrace {
+            requirementId = "R09";
+            subsystem = "interaction";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A viewport-only sample change preserves every authored field and the undo depth.";
+            smtProof = "verification/smt/R09.py";
+            component = "editor/Editor.cpp, editor/Editor.h, editor/Inspector.cpp, editor/Main.cpp, editor/Viewport.cpp";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     verification def Standalone {
         subject sut : Orion;
@@ -1241,73 +2177,205 @@ package OrionDesign {
                Check sample selection and invalid values. Remove the file
                and check that the player reports failure. */
         objective { verify standalone; }
+        @VerificationTrace {
+            requirementId = "R10";
+            subsystem = "standalone";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Saturating mixed audio preserves in-range samples and bounds output to the signed unit interval.";
+            smtProof = "verification/smt/R10.py";
+            component = "player/Main.cpp, src/desktop/Desktop.cpp";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     requirement <R57> roundaboutEntries {
         subject system : Orion;
         doc /* Identify incoming arms of closed rings by shared nodes and allowed travel direction. Trace outgoing arms across closed ring seams up to the previous junction. Bound paired entry and exit returns on two-way arms by the adjacent junctions. Fit tangent exit kerbs at supplied radii and ease directed departures inside the available road. Preserve short or obstructed corners. Exclude approach dashes overlapping circulating surfaces. Fit broken markings across incoming lanes outside circulating traffic at the supplied export precision. Distribute full-length marks around simple closed circulating axes with uniform gaps across the join. Bound optional curve smoothing by the supplied lateral tolerance. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R57";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy roundaboutEntries by player;
     verification def RoundaboutEntries {
         subject sut : Orion;
         doc /* Check circulating mark length and spacing across the seam, smoothing displacement, open axes, split rings, reversed travel, bounded exit arcs across a source seam, paired two-way returns, tangent exits, protected and short corners, departure clearance, one-way exits, intrusive and clear approach dashes, rounded and full precision rows, both driving sides and short approaches. */
         objective { verify roundaboutEntries; }
+        @VerificationTrace {
+            requirementId = "R57";
+            subsystem = "roundaboutEntries";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Forward station distance stays within one circuit across a closed ring seam.";
+            smtProof = "verification/smt/R57.py";
+            component = "tools/orion_roundabouts.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     requirement <R58> roundaboutBoards {
         subject system : Orion;
         doc /* Fit island signs facing each approach. Validate paint and board clearance, reject invalid output and report unsupported placements. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R58";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy roundaboutBoards by player;
     verification def RoundaboutBoards {
         subject sut : Orion;
         doc /* Check obstructed islands, reversed boards, missing paint and recovery. */
         objective { verify roundaboutBoards; }
+        @VerificationTrace {
+            requirementId = "R58";
+            subsystem = "roundaboutBoards";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A sign offset beyond the lane edge remains clear including its half width.";
+            smtProof = "verification/smt/R58.py";
+            component = "tools/orion_roundabouts.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     requirement <R59> junctionPriority {
         subject system : Orion;
         doc /* Select a unique priority pair at connected three-arm and four-arm intersections using topology, alignment and project evidence. Exclude outgoing arms and report unresolved priority. Fit tangent returns at the supplied radius between two-way minor and major arms without crossing the next junction or protected surfaces. Continue existing walks around supported returns. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R59";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy junctionPriority by player;
     verification def JunctionPriority {
         subject sut : Orion;
         doc /* Check split ways, reversed travel, tied axes, unconnected crossings, blocked nodes, reversed arms, exact corner radii, adjoining walks and obstructed returns. */
         objective { verify junctionPriority; }
+        @VerificationTrace {
+            requirementId = "R59";
+            subsystem = "junctionPriority";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Multiple qualifying priority pairs cannot select a unique junction winner.";
+            smtProof = "verification/smt/R59.py";
+            component = "tools/orion_junctions.py, tools/orion_returns.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     requirement <R60> junctionYield {
         subject system : Orion;
         doc /* Fit broken rows, approach triangles and facing signs on eligible arms. Support a single exit row and approach divider where opposing lanes remain. Check clear travel, paint containment and sign orientation. Reject invalid geometry and report unavailable space. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R60";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy junctionYield by player;
     verification def JunctionYield {
         subject sut : Orion;
         doc /* Test both driving sides, exit and divider coverage, full-width exclusions, short roads, blocked placement, invalid export and recovery. */
         objective { verify junctionYield; }
+        @VerificationTrace {
+            requirementId = "R60";
+            subsystem = "junctionYield";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A transverse give-way row fits inside its assigned lane with equal end margins.";
+            smtProof = "verification/smt/R60.py";
+            component = "tools/orion_junctions.py, tools/orion_returns.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     requirement <R61> facilityLayout {
         subject system : Orion;
         doc /* Classify mapped facilities and equipment. Keep explicit evidence ahead of inferred layouts, fit oriented objects within available ground and retain provenance. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R61";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy facilityLayout by player;
     verification def FacilityLayout {
         subject sut : Orion;
+        doc /* Check classification and placement of mapped equipment. */
         objective { verify facilityLayout; }
+        @VerificationTrace {
+            requirementId = "R61";
+            subsystem = "facilityLayout";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Explicit facility classification takes precedence over inference.";
+            smtProof = "verification/smt/R61.py";
+            component = "tools/orion_environment.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     requirement <R62> recreationGeometry {
         subject system : Orion;
         doc /* Generate playgrounds, skate facilities and sport-specific pitches with terrain-following surfaces and fittings. Use an unstriped surface for mapped bowls greens and constrain point playgrounds to clear public recreation land. Reserve enclosed skate bowls without levelling measured terrain. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R62";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy recreationGeometry by player;
     verification def RecreationGeometry {
         subject sut : Orion;
+        doc /* Check playground and pitch geometry on measured ground. */
         objective { verify recreationGeometry; }
+        @VerificationTrace {
+            requirementId = "R62";
+            subsystem = "recreationGeometry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A measured bowl profile retains relative elevation under vertical translation.";
+            smtProof = "verification/smt/R62.py";
+            component = "tools/orion_environment.py";
+            runtimeTest = "tests/HostTests.cpp";
+        }
     }
     requirement <R63> amenityPlacement {
         subject system : Orion;
         doc /* Fit public seating, litter bins, bicycle stands and transit stops with clear access. Permit mapped bins and racks along pedestrian edges only with a clear passing strip. Align stop furniture with the same-side rear footway edge when available. Check adjoining paths and fit constrained station furniture to the pedestrian edge without moving stands or cutting into circulation space. Reject invalid geometry and report unresolved conflicts. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R63";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy amenityPlacement by player;
     verification def AmenityPlacement {
         subject sut : Orion;
+        doc /* Check alignment and clearance of pedestrian furniture. */
         objective { verify amenityPlacement; }
+        @VerificationTrace {
+            requirementId = "R63";
+            subsystem = "amenityPlacement";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Edge furniture leaves the minimum clear pedestrian width.";
+            smtProof = "verification/smt/R63.py";
+            component = "tools/orion_environment.py";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     requirement <R64> laneFollowing {
         subject system : Orion;
@@ -1338,6 +2406,13 @@ package OrionDesign {
                traffic including a possible turn towards the waiting approach from a flash
                observed within the last second. For observed motion aligned with a circulating lane, also forecast along the rim to the merge. Preserve the straight prediction and hold upstream until the exit and time gap are clear. Limit travel to available
                clearance and brake for obstacles, curves and terminal nodes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R64";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
@@ -1345,6 +2420,16 @@ package OrionDesign {
         doc /* Check shared lane exclusion and release, lateral recovery, curved steering, local progress at crossings, braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, curved priority lanes and adjacent traffic, observed turns and expiry, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
+        @VerificationTrace {
+            requirementId = "R64";
+            subsystem = "laneFollowing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A directed lane handoff cannot cross a disconnected or vertically separated endpoint.";
+            smtProof = "verification/smt/R64.py";
+            component = "src/core/Vehicle.cpp, tools/orion_roads.py";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     requirement <R65> powerDistribution {
         subject system : Orion;
@@ -1356,12 +2441,29 @@ package OrionDesign {
                unaffected trees. Report obstructed sites and low spans. Reject invalid or unsupported
                spans. Reserve poles, cabinets and enclosures while keeping wires clear
                of ground navigation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R65";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy powerDistribution by player;
     verification def PowerDistribution {
         subject sut : Orion;
         doc /* Check synthetic networks, sloping supports, mesh sag, vegetation clearance, barriers and invalid records. */
         objective { verify powerDistribution; }
+        @VerificationTrace {
+            requirementId = "R65";
+            subsystem = "powerDistribution";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A sampled sag limit keeps each conductor at least 4.5 metres above ground.";
+            smtProof = "verification/smt/R65.py";
+            component = "src/core/Transmission.cpp, tools/orion_power.py";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     requirement <R66> transmissionScenery {
         subject system : Orion;
@@ -1371,6 +2473,13 @@ package OrionDesign {
                retain bundle counts at close detail and simplify distant runs.
                Reject invalid profiles and dangling references. Allow visible skies
                to extend the 2000 metre view range for distant scenery. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R66";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy transmissionScenery by player;
     verification def TransmissionScenery {
@@ -1378,6 +2487,16 @@ package OrionDesign {
         doc /* Check synthetic links, edge clipping, bundle detail, malformed data,
                and view range with a visible or hidden sky. */
         objective { verify transmissionScenery; }
+        @VerificationTrace {
+            requirementId = "R66";
+            subsystem = "transmissionScenery";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Symmetric taper keeps upper tower cross-sections inside the base.";
+            smtProof = "verification/smt/R66.py";
+            component = "src/core/Transmission.cpp, tools/orion_power.py";
+            runtimeTest = "tests/CoreTests.cpp";
+        }
     }
     requirement <R67> terrainPaging {
         subject system : Orion;
@@ -1386,6 +2505,13 @@ package OrionDesign {
                at joins between resolutions. Select nearby and distant
                tile spacing using distance to the tile rectangle, including
                negative origins. Reject incomplete grids and incompatible sizes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R67";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
     }
     assert satisfy terrainPaging by player;
     verification def TerrainPaging {
@@ -1393,5 +2519,15 @@ package OrionDesign {
         doc /* Check off-origin corners, height and cover, interpolation,
                moving detail selection, eviction and malformed grids. */
         objective { verify terrainPaging; }
+        @VerificationTrace {
+            requirementId = "R67";
+            subsystem = "terrainPaging";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The two terrain triangles agree along their common diagonal.";
+            smtProof = "verification/smt/R67.py";
+            component = "include/orion/Terrain.h, src/core/Terrain.cpp";
+            runtimeTest = "tests/DataTests.cpp";
+        }
     }
 }
