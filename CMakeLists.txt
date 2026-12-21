@@ -17,7 +17,7 @@ find_package(OpenGL REQUIRED)
 add_library(orion_options INTERFACE)
 target_compile_options(orion_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor)
 add_library(orion_core STATIC
-    src/core/World.cpp src/core/Simulation.cpp src/core/Mesh.cpp
+    src/core/World.cpp src/core/Simulation.cpp src/core/Utility.cpp src/core/UtilityView.cpp src/core/Hydraulics.cpp src/core/Mesh.cpp
     src/core/Project.cpp src/core/Frame.cpp
     src/core/Lettering.cpp src/core/Materials.cpp
     src/core/Environment.cpp src/core/Transmission.cpp src/core/Terrain.cpp src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp src/core/Vehicle.cpp)
@@ -75,7 +75,7 @@ add_dependencies(orion_core check-source)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
-    add_executable(core_tests tests/CoreTests.cpp tests/DataTests.cpp tests/ComponentTests.cpp)
+    add_executable(core_tests tests/CoreTests.cpp tests/DataTests.cpp tests/ComponentTests.cpp tests/UtilityTests.cpp tests/HydraulicTests.cpp tests/ProcessTests.cpp tests/IncidentTests.cpp)
     target_link_libraries(core_tests PRIVATE orion_core GTest::gtest_main orion_options)
     gtest_discover_tests(core_tests DISCOVERY_MODE PRE_TEST)
     option(ORION_BUILD_DEMO_TESTS "Include regression tests for bundled demonstrations" ON)

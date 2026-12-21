@@ -69,6 +69,7 @@ namespace {
         {
             if (native)
                 glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
+            glDepthRange(0, 1);
             glClearDepth(1);
             glDepthFunc(GL_LESS);
         }
@@ -1154,9 +1155,9 @@ struct Renderer::Impl {
     /// @brief Draw opaque and blended surfaces.
     /// @details Sorts translucent triangles across all instances by camera-space depth and blends only the
     /// colour attachment.
-    /// @param frame Scene containing visible draws.
+    /// @param draws Visible draws for one depth layer.
     /// @param view World-to-eye transform for depth ordering.
-    void drawSurfaces(const Frame& frame, const glm::mat4& view)
+    void drawSurfaces(const std::vector<Draw>& draws, const glm::mat4& view)
     {
         /// @brief Schedule a single translucent triangle.
         /// @details Stores the instance and GPU geometry alongside the eye-space depth for a stable
@@ -1167,10 +1168,9 @@ struct Renderer::Impl {
             const Geometry* geometry;
             GLint first;
         };
-        translucentDraws = 0;
         std::vector<Layer> layers;
         glUniform1i(material.location("translucent"), GL_FALSE);
-        for (const Draw& item : frame.draws) {
+        for (const Draw& item : draws) {
             const Mesh& mesh = item.surface.mesh;
             if (!mesh)
                 continue;
@@ -1400,7 +1400,23 @@ struct Renderer::Impl {
         glUniform1i(material.location("hitColour"), detailUnit + 3);
         glActiveTexture(GL_TEXTURE0 + detailUnit);
         glUniform1i(material.location("detailMaps"), detailUnit);
-        drawSurfaces(frame, view);
+        translucentDraws = 0;
+        // Keep scene sample depths for the identity resolve. Reserve the upper
+        // range for inspection so crossing pipes still occlude one another.
+        bool inspecting = frame.inspection && !frame.inspection->empty();
+        constexpr double split = 1.0 / 1024;
+        if (inspecting)
+            glDepthRange(0, split);
+        drawSurfaces(frame.draws, view);
+        if (inspecting) {
+            for (const Draw& item : *frame.inspection) {
+                if (item.surface.mesh)
+                    cache.try_emplace(item.surface.mesh, item.surface.mesh);
+            }
+            glDepthRange(split, 1);
+            drawSurfaces(*frame.inspection, view);
+            glDepthRange(0, 1);
+        }
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glActiveTexture(GL_TEXTURE0 + detailUnit + 5);
         glBindTexture(GL_TEXTURE_BUFFER, 0);

@@ -42,6 +42,10 @@ struct Draw {
     glm::vec2 coverageBand { 0, 1 }; ///< Half-open interval of stable pixel thresholds.
 };
 
+/// @brief Share inspection geometry across frames.
+/// @details The renderer uses separate depth ordering without contributing scene shadows.
+using InspectionLayer = std::shared_ptr<const std::vector<Draw>>;
+
 /// @brief Place a light in world space.
 /// @details Extraction resolves the owning entity’s origin before submission.
 struct PointLight {
@@ -62,6 +66,7 @@ struct Frame {
     /// Visible lights in deterministic order. The initial backend uses the first eight.
     std::vector<PointLight> lights;
     glm::vec3 apertures { 0 }; ///< Current opening fractions for interior lighting.
+    InspectionLayer inspection = { }; ///< Optional through-scene draws, hidden by default.
 };
 
 /// @brief Extract visible geometry, lights and a view.

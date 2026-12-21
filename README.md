@@ -13,6 +13,71 @@ You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed
 
 [Explore HMS Courageous](projects/Courageous/README.md) · Optional walkthrough with working aircraft lifts and two hangar decks.
 
+## Optional utility networks
+
+[Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
+
+Register a [utility system](include/orion/Utility.h) from a project extension in either host. This example starts with a litre and moves up to one millilitre per fixed step. The endpoints share the same service key. Intermediate points describe the pipe in world metres.
+
+```cpp
+Orion::UtilityGraph graph {
+    { { 1, { 0, 4, 0 }, "water", 1000000 }, { 2, { 3, 0, 0 }, "water" } },
+    { { 10, 1, 2, {} } }
+};
+registry.addSystem("water", Orion::utilitySystem(graph,
+    [](const Orion::UtilityNetwork& network, const Orion::Step&) {
+        Orion::UtilityBatch batch;
+        batch.transfers[10] = std::min<Orion::Microlitres>(network.stock(1), 1000);
+        return batch;
+    }));
+```
+
+Include `<algorithm>` and `<orion/Utility.h>`. The project requests transfers explicitly. See [validation, accounting and restart behaviour](ARCHITECTURE.md#utility-networks).
+
+For head-driven flow, include `<orion/Hydraulics.h>` and use the following registration instead of the manual batch above. On the same graph a four-metre drop and resistance of two would request 2 L/s. The 0.6 L/s rating and half-open valve limit flow to 0.3 L/s.
+
+```cpp
+Orion::HydraulicNetwork pipes(graph,
+    { { 1, { 4 } }, { 2, { 0 } } },
+    { { 10, { 2, 0.6, 0.5 } } });
+registry.addSystem("water", Orion::hydraulicSystem(pipes));
+```
+
+Pass a planner as the second argument to `hydraulicSystem` to read the previous report via `last()` and return `HydraulicCommands` each tick. Set node capacities and initial stock in microlitres. See [hydraulic steps](ARCHITECTURE.md#hydraulic-steps) for the units, priority rules and limitations.
+
+### Treatment and runoff
+
+A project can give each store a fluid class and route stock through an explicit conversion. In this example, a 30 L/s stage processes 500,000 microlitres per tick until it runs out of feed or product space.
+
+```cpp
+Orion::UtilityGraph stores {
+    { { 1, { 0, 0, 0 }, "water", 1000000, 1000000, "raw" },
+        { 2, { 1, 0, 0 }, "water", 0, 1000000, "treated" } },
+    {}
+};
+Orion::WaterProcesses devices;
+devices.stages[1] = { 1, 2, "raw", "treated", 30 };
+Orion::HydraulicNetwork works(stores, { { 1, { 0 } }, { 2, { 0 } } }, {}, devices);
+registry.addSystem("works", Orion::hydraulicSystem(works));
+```
+
+For typed inflow set both `commands.input[id]` and `commands.inputClasses[id]`. To collect runoff, configure `devices.inlets` before constructing the network and pass the sky entity ID as the third argument to `hydraulicSystem`. Register it after the system publishing the rain field. Ordinary outlets use `commands.releases`. Overflow outlets take only qualifying excess. Read the [processing order and limits](ARCHITECTURE.md#treatment-drainage-and-discharge) before configuring outlets.
+
+### Failures and inspection
+
+To model interruptions, set the supply node’s `HeadProfile::source` to true and each served node’s `consumer` to true. Assign an optional `power` key to each dependent pipe or process and send `commands.power[key] = true` on every supplied tick. For a break leaking 0.3 L/s use `commands.conditions[link] = { 0.3, true }`. Send `commands.conditions[link] = {}` once to repair it. Read `last().connected`, `last().loss` and `last().totalLoss` after a successful tick. See [failures, power and isolation](ARCHITECTURE.md#failures-power-and-isolation).
+
+For inspection include `<orion/UtilityView.h>`. Build the layer once from the first example’s graph. In a custom host, set `frame.inspection` after extraction and before rendering each frame. The host supplies the `inspecting` toggle. Here link 10 has a 0.25 m diameter and node 1 has a one-metre equipment envelope. Reserve pick IDs 101 and 102 in the host.
+
+```cpp
+Orion::UtilityNetwork network(graph);
+Orion::InspectionLayer layer = Orion::utilityView(network,
+    { { 10, { 101, .25f } } }, { { 1, { 102, { 1, 1, 1 } } } });
+frame.inspection = inspecting ? layer : nullptr;
+```
+
+For a directly stepped network, call `pipes.snapshot()` after `pipes.step()`. For registered systems, pass a callback accepting `Orion::HydraulicSnapshot` as the fourth argument to `hydraulicSystem` to receive the Play copy’s completed steps. Use `snapshot->nodes.at(id)`, `snapshot->links.at(id)` or `snapshot->outlets.at(id)`. See [utility inspection](ARCHITECTURE.md#utility-inspection) for units and limits.
+
 ## Optional offline geography tools
 
 [Building façades](tools/orion_buildings.py) match labelled points and outlines to fitted footprints. Supply class names, bay widths in metres, directed walls and ground access lines. The planner returns bay counts, candidate door positions and unresolved matches for review. Projects choose their own materials and details. Use `facade_names` to select a source name for a classified footprint. [MeshBuilder](include/orion/MeshBuilder.h) offers `lettering` to centre and fit vector text on an upright panel.
@@ -47,7 +112,7 @@ Top-level builds use the sibling Vanguard checkout. Embedded library builds skip
 
 The first configure downloads and verifies pinned versions of GLM, Dear ImGui, ImGuizmo and nlohmann/json.
 
-Vanguard checks one [model property](model/Orion.sysml) for each of the 66 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
+Vanguard checks one [model property](model/Orion.sysml) for each of the 86 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
 
 ## Quick start
 

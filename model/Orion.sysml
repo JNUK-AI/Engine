@@ -1,6 +1,7 @@
 package OrionDesign {
     private import VanguardNormative::*;
-    doc /* Orion engine, host contracts and behavioural verification objectives. */
+    doc /* Orion engine, host contracts and behavioural verification objectives.
+           R68–R87 define optional utility networks in shared simulation and rendering. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -88,10 +89,59 @@ package OrionDesign {
         }
         attribute fast : ScalarValues::Boolean;
     }
+    item def UtilityPoint {
+        doc /* World coordinates of a port or intermediate bend, with Y up. */
+        attribute position : ISQ::LengthValue[3] ordered nonunique {
+            attribute :>> mRef = SI::metre;
+        }
+    }
+    item def UtilityNode :> UtilityPoint {
+        doc /* One store. Initial stock and capacity use integer microlitres.
+               An omitted fluid class inherits the service key. */
+        attribute identifier : ScalarValues::Integer;
+        attribute service : ScalarValues::String;
+        attribute fluid : ScalarValues::String[0..1];
+        attribute initial : ScalarValues::Integer;
+        attribute capacity : ScalarValues::Integer;
+    }
+    item def UtilityLink {
+        doc /* A path references existing nodes by ID. Coincident points do
+               not create references. The two endpoints bound the bend list. */
+        attribute identifier : ScalarValues::Integer;
+        ref item upstream : UtilityNode;
+        ref item downstream : UtilityNode;
+        item bends : UtilityPoint[0..*] ordered;
+        attribute reversible : ScalarValues::Boolean;
+    }
+    item def UtilityGraph {
+        doc /* Validated project topology supplied to a registered system. */
+        item nodes : UtilityNode[0..*];
+        item links : UtilityLink[0..*];
+    }
+    item def HydraulicDiagnostics {
+        doc /* Immutable R86 readings indexed separately by node, link and outlet.
+               The first completed dispatch has step number one. Volumes use
+               litres, pressure heads use metres and blocks use UtilityBlockCodes. */
+        attribute completedStep : ScalarValues::Integer;
+    }
+    part def UtilitySession {
+        doc /* A registered utility system owns its Play copy of topology and
+               stock. Manual systems apply a project batch. Hydraulic systems
+               plan an R71 batch and can expose diagnostics after commit. */
+        item topology : UtilityGraph;
+        action dispatch;
+        action snapshot [0..1] { out item readings : HydraulicDiagnostics; }
+    }
+    item def InspectionLayer {
+        doc /* Immutable draws supplied by the host. Each pick key is nonzero
+               and distinct from the other keys and visible scene IDs. */
+        attribute pickKeys : ScalarValues::Integer[0..*] ordered;
+    }
     item def Frame {
         doc /* Snapshot of the view, visible surfaces, model matrices, picking IDs
                and point lights. Shared mesh references keep the geometry alive
                even if the world changes before drawing. */
+        item inspection : InspectionLayer[0..1];
     }
     part def Registry {
         doc /* Project modules register meshes, behaviour defaults and callbacks
@@ -124,6 +174,7 @@ package OrionDesign {
                advance. Each tick runs world systems before binding attachments
                so newly created entities can receive updates in that tick. */
         item playingCopy : World[0..1];
+        part utilities : UtilitySession[0..*];
         attribute stepsPerSecond : ISQ::FrequencyValue = 60 [SI::hertz];
         attribute maxStepsPerFrame : MeasurementReferences::CountValue = 8 [MeasurementReferences::one];
         action advance {
@@ -164,7 +215,8 @@ package OrionDesign {
                IDs with shared multisample depth. Cache depth independently for
                each directional cascade and point-light face. Blend translucent
                triangles after opaque surfaces. Resolve colour and picking
-               together. Picking returns zero for a miss. */
+               together. R85 inspection uses a nearer depth range and shares
+               the picking attachment. Picking returns zero for a miss. */
         attribute samplesPerPixel : MeasurementReferences::CountValue = 4 [MeasurementReferences::one];
         action extractFrame { in item data : World; out item renderData : Frame; }
         action draw { in item renderData : Frame; }
@@ -232,6 +284,20 @@ package OrionDesign {
         attribute Relative : ScalarValues::Integer = 1;
     }
     part codes : MouseModeCodes;
+
+    part def UtilityBlockCodes {
+        doc /* Dispatch limit ordinals from UtilityBlock in include/orion/Hydraulics.h. */
+        attribute None : ScalarValues::Integer = 0;
+        attribute Failed : ScalarValues::Integer = 1;
+        attribute Closed : ScalarValues::Integer = 2;
+        attribute Disabled : ScalarValues::Integer = 3;
+        attribute Power : ScalarValues::Integer = 4;
+        attribute Isolated : ScalarValues::Integer = 5;
+        attribute Pressure : ScalarValues::Integer = 6;
+        attribute Stock : ScalarValues::Integer = 7;
+        attribute Capacity : ScalarValues::Integer = 8;
+    }
+    part utilityCodes : UtilityBlockCodes;
 
     requirement <R01> hierarchy {
         subject system : Orion;
@@ -2528,6 +2594,679 @@ package OrionDesign {
             smtProof = "verification/smt/R67.py";
             component = "include/orion/Terrain.h, src/core/Terrain.cpp";
             runtimeTest = "tests/DataTests.cpp";
+        }
+    }
+
+    requirement <R68> utilityTopology {
+        subject system : Orion;
+        doc /* Represent each node and directed link by a stable identifier. Attach link ends
+               by declared node identity only. Equal coordinates and crossings shall create no
+               junction. Follow link direction or both ways for reversible links.
+               Keep node and link ID spaces separate. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R68";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy utilityTopology by player;
+    verification def UtilityTopology {
+        subject sut : Orion;
+        doc /* Cross two disconnected lines at equal elevation. Add one shared node and confirm
+               reachability only after splitting both links there. */
+        objective { verify utilityTopology; }
+        @VerificationTrace {
+            requirementId = "R68";
+            subsystem = "utilityTopology";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal positions do not join distinct endpoint identities.";
+            smtProof = "verification/smt/R68.py";
+            component = "include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/UtilityTests.cpp";
+        }
+    }
+
+    requirement <R69> utilityValidation {
+        subject system : Orion;
+        doc /* Reject duplicate IDs within a kind, unresolved endpoints and incompatible ports
+               before replacing a graph. Leave the previous graph usable on failure. Allow
+               isolated nodes. Require finite node positions and opening stock within
+               [0, capacity]. Link endpoints must share a nonempty service key and
+               the same effective fluid class under R79. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R69";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy utilityValidation by player;
+    verification def UtilityValidation {
+        subject sut : Orion;
+        doc /* Load each invalid graph over a valid graph. Compare identities and balances,
+               then load a corrected graph containing an isolated node. */
+        objective { verify utilityValidation; }
+        @VerificationTrace {
+            requirementId = "R69";
+            subsystem = "utilityValidation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An unresolved endpoint prevents replacement even when IDs and ports pass.";
+            smtProof = "verification/smt/R69.py";
+            component = "include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/UtilityTests.cpp";
+        }
+    }
+
+    requirement <R70> pipeGeometry {
+        subject system : Orion;
+        doc /* Keep ordered 3D centreline vertices in metres with positive Y up. Sum Euclidean
+               spans for length and retain signed endpoint elevation change. Reject nonfinite
+               geometry and zero total length.
+               Use the declared endpoint positions around the ordered interior vertices. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R70";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pipeGeometry by player;
+    verification def PipeGeometry {
+        subject sut : Orion;
+        doc /* Check a 3 by 4 metre sloping span, a bend, reversed order, a coincident pair and
+               a nonfinite vertex. */
+        objective { verify pipeGeometry; }
+        @VerificationTrace {
+            requirementId = "R70";
+            subsystem = "pipeGeometry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Reversing a rising span negates its elevation change.";
+            smtProof = "verification/smt/R70.py";
+            component = "include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/UtilityTests.cpp";
+        }
+    }
+
+    requirement <R71> fluidBalance {
+        subject system : Orion;
+        doc /* For every R04 step balance opening litres plus external inputs against closing
+               litres, deliveries, leaks and other external outputs. Debit and credit an
+               internal transfer once. Reject an overdrawn step before commit.
+               Represent volumes as signed 64-bit integer microlitres. Reserve all debits
+               from opening stock before credits in stable ID order. Reject invalid
+               signs, unknown IDs and overflow atomically.
+               Negative link volume denotes explicitly permitted reverse flow. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R71";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy fluidBalance by player;
+    verification def FluidBalance {
+        subject sut : Orion;
+        doc /* Transfer between two stores with an external draw, then attempt competing draws
+               above the available stock. Check unchanged balances on rejection. */
+        objective { verify fluidBalance; }
+        @VerificationTrace {
+            requirementId = "R71";
+            subsystem = "fluidBalance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An internal transfer cancels from a two-store balance with external delivery.";
+            smtProof = "verification/smt/R71.py";
+            component = "include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/UtilityTests.cpp";
+        }
+    }
+
+    requirement <R72> pressureHead {
+        subject system : Orion;
+        doc /* Report pressure head in metres as hydraulic head minus port elevation. Gate
+               demand below the configured minimum. At equality permit a request subject to
+               volume and capacity limits.
+               Use prescribed head plus stored depth for a constant-area tank.
+               Report requested and accepted demand separately. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R72";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pressureHead by player;
+    verification def PressureHead {
+        subject sut : Orion;
+        doc /* Raise a port by one metre at fixed hydraulic head. Check one metre less pressure
+               head and test both sides of the threshold and equality. */
+        objective { verify pressureHead; }
+        @VerificationTrace {
+            requirementId = "R72";
+            subsystem = "pressureHead";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "At the minimum pressure head the pressure gate admits demand.";
+            smtProof = "verification/smt/R72.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/HydraulicTests.cpp";
+        }
+    }
+
+    requirement <R73> pipeResistance {
+        subject system : Orion;
+        doc /* For an open passive pipe compute requested flow in litres per second from signed
+               head difference and positive resistance. At fixed resistance flow magnitude
+               shall be nondecreasing with head magnitude. At fixed head it shall not increase
+               with resistance. Limit by rated flow and request zero at equal head.
+               Divide head difference by resistance in metres per litre per second.
+               Allow negative transfers only on explicitly reversible passive pipes.
+               Round the absolute 60 Hz grant down to whole microlitres. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R73";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pipeResistance by player;
+    verification def PipeResistance {
+        subject sut : Orion;
+        doc /* Compare head differences of zero, one and two metres at two resistances. Reverse
+               the head and reach the flow limit. */
+        objective { verify pipeResistance; }
+        @VerificationTrace {
+            requirementId = "R73";
+            subsystem = "pipeResistance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Doubling positive resistance cannot increase the magnitude of a capped linear request.";
+            smtProof = "verification/smt/R73.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/HydraulicTests.cpp";
+        }
+    }
+
+    requirement <R74> gravityFlow {
+        subject system : Orion;
+        doc /* Allow a gravity-only link to request forward flow only for a positive upstream
+               minus downstream hydraulic head. Never reverse a one-way link.
+               Directed gravity links cannot be reversible. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R74";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy gravityFlow by player;
+    verification def GravityFlow {
+        subject sut : Orion;
+        doc /* Test level, adverse and favourable heads and restore the gradient after a
+               downstream rise. */
+        objective { verify gravityFlow; }
+        @VerificationTrace {
+            requirementId = "R74";
+            subsystem = "gravityFlow";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Nonpositive head difference closes a gravity gate.";
+            smtProof = "verification/smt/R74.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/HydraulicTests.cpp";
+        }
+    }
+
+    requirement <R75> utilityStorage {
+        subject system : Orion;
+        doc /* Constrain each store to zero through its rated capacity in litres. Accept at
+               most the available space and report the unaccepted remainder to the sender.
+               Expose accepted volume separately from the request.
+               Reserve opening stock and free space separately. After R82 losses, serve
+               external requests before links in increasing ID order. Reject invalid
+               steps atomically. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R75";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy utilityStorage by player;
+    verification def UtilityStorage {
+        subject sut : Orion;
+        doc /* Fill a partial tank beyond capacity, drain it to zero and refill. Verify the
+               sender retains the rejected amount. */
+        objective { verify utilityStorage; }
+        @VerificationTrace {
+            requirementId = "R75";
+            subsystem = "utilityStorage";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Free-space admission cannot overfill a bounded store.";
+            smtProof = "verification/smt/R75.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/HydraulicTests.cpp";
+        }
+    }
+
+    requirement <R76> pumpTransfer {
+        subject system : Orion;
+        doc /* Apply configured head gain only while a pump is enabled and available. Limit
+               forward delivery by rated litres per second times step seconds, source stock and
+               receiving space. Deliver zero with an empty intake.
+               A disabled or unavailable pump passes zero, including downhill.
+               Otherwise add its head gain before the forward resistance calculation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R76";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pumpTransfer by player;
+    verification def PumpTransfer {
+        subject sut : Orion;
+        doc /* Run against a rise below and above the gain. Empty the intake, restore it and
+               check the first resumed step. */
+        objective { verify pumpTransfer; }
+        @VerificationTrace {
+            requirementId = "R76";
+            subsystem = "pumpTransfer";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Pump grants respect source, receiving space and rating, and vanish without permission or positive net head.";
+            smtProof = "verification/smt/R76.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/HydraulicTests.cpp";
+        }
+    }
+
+    requirement <R77> valveControl {
+        subject system : Orion;
+        doc /* Apply a commanded opening in [0,1] as a fraction of rated capacity at the next
+               step. Reject invalid settings without changing the prior opening. A closed valve
+               passes zero litres.
+               Keep valid device settings across steps in one Play copy.
+               Reject invalid commands as a batch and restore defaults on restart. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R77";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy valveControl by player;
+    verification def ValveControl {
+        subject sut : Orion;
+        doc /* Check closed, half and fully open states. Submit an out-of-range setting and
+               then a valid close command. */
+        objective { verify valveControl; }
+        @VerificationTrace {
+            requirementId = "R77";
+            subsystem = "valveControl";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An invalid opening leaves the last valid setting unchanged.";
+            smtProof = "verification/smt/R77.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/HydraulicTests.cpp";
+        }
+    }
+
+    requirement <R78> treatmentRate {
+        subject system : Orion;
+        doc /* An enabled treatment stage shall process the minimum of eligible input litres,
+               free output litres and rated litres per second times step seconds. Leave the
+               remainder at the input. Process zero while disabled.
+               Reserve remaining opening stock and space in stage ID order after pipes.
+               Report processed volume per stage. Never process a same-tick receipt. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R78";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy treatmentRate by player;
+    verification def TreatmentRate {
+        subject sut : Orion;
+        doc /* Limit each term in turn. Disable for one step and reopen without accumulating
+               unused capacity. */
+        objective { verify treatmentRate; }
+        @VerificationTrace {
+            requirementId = "R78";
+            subsystem = "treatmentRate";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Treatment grants respect both stores and throughput, conserve volume and vanish when disabled.";
+            smtProof = "verification/smt/R78.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/ProcessTests.cpp";
+        }
+    }
+
+    requirement <R79> fluidClassification {
+        subject system : Orion;
+        doc /* Preserve a project-defined fluid class through ordinary links and storage.
+               Accept only classes allowed by the receiving port. Change class only for the
+               volume passing an explicit conversion stage.
+               Use one class per store, defaulting to its service key. Validate typed external
+               inflow and all equipment bindings before committing any changes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R79";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy fluidClassification by player;
+    verification def FluidClassification {
+        subject sut : Orion;
+        doc /* Transfer two unlike classes to separate stores, reject an incompatible inlet and
+               check that bypassed fluid keeps its class. */
+        objective { verify fluidClassification; }
+        @VerificationTrace {
+            requirementId = "R79";
+            subsystem = "fluidClassification";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Only an explicit conversion can credit a class different from the source.";
+            smtProof = "verification/smt/R79.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/ProcessTests.cpp";
+        }
+    }
+
+    requirement <R80> surfaceCapture {
+        subject system : Orion;
+        doc /* At an explicit R08 inlet limit capture to cell depth in millimetres times cell
+               area in square metres, remaining inlet allowance and downstream acceptance in
+               litres. Debit only credited volume. Exclude this transfer from configured loss.
+               Resolve world XZ against the current rain origin. Share each cell budget
+               across inlets in ID order. Leave absent or off-grid fields unchanged.
+               Preserve published snapshots and commit depth and stock together. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R80";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surfaceCapture by player;
+    verification def SurfaceCapture {
+        subject sut : Orion;
+        doc /* Use a half-metre square cell with 4 mm of water. Accept half a litre, block the
+               inlet, then reopen and check total litres across both systems. */
+        objective { verify surfaceCapture; }
+        @VerificationTrace {
+            requirementId = "R80";
+            subsystem = "surfaceCapture";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two inlets sharing a half-metre square cannot overdraw it and remove four millimetres per litre credited.";
+            smtProof = "verification/smt/R80.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp, include/orion/World.h";
+            runtimeTest = "tests/ProcessTests.cpp";
+        }
+    }
+
+    requirement <R81> overflowDischarge {
+        subject system : Orion;
+        doc /* After normal transfers and storage, route only remaining excess to explicit
+               eligible outlets within their remaining capacity. Record each accepted release
+               once per outlet and class. Return unaccepted excess to the sender.
+               After scheduled releases, divert only rejected external or pipe inflow at
+               a receiver with no remaining space and no opening stock debited. Serve
+               external offers before link offers in ascending ID order. Share outlet
+               budgets in outlet ID order. Report diverted
+               quantities separately from stored and returned amounts. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R81";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy overflowDischarge by player;
+    verification def OverflowDischarge {
+        subject sut : Orion;
+        doc /* Exercise a blocked outfall, two competing outlets, partial capacity and restored
+               capacity. Check no duplicated discharge. */
+        objective { verify overflowDischarge; }
+        @VerificationTrace {
+            requirementId = "R81";
+            subsystem = "overflowDischarge";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Sequential outlet grants cannot duplicate excess or discharge a blocked or non-full receiver's offer.";
+            smtProof = "verification/smt/R81.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/ProcessTests.cpp";
+        }
+    }
+
+    requirement <R82> pipeFailures {
+        subject system : Orion;
+        doc /* Deduct a configured leak once per step, capped by available stock. Report lost
+               litres separately from delivery. Stop through-flow across a failed link. Repair
+               restores eligibility without replacing lost fluid.
+               Reserve losses from each declared from-port in link ID order before demand,
+               independently of through-flow. Commit step and cumulative loss only on success. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R82";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pipeFailures by player;
+    verification def PipeFailures {
+        subject sut : Orion;
+        doc /* Leak an almost empty pipe, break a second link, repair both and check unaffected
+               branches and cumulative loss. */
+        objective { verify pipeFailures; }
+        @VerificationTrace {
+            requirementId = "R82";
+            subsystem = "pipeFailures";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Repair without input cannot replenish a previous loss.";
+            smtProof = "verification/smt/R82.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/IncidentTests.cpp";
+        }
+    }
+
+    requirement <R83> utilityPower {
+        subject system : Orion;
+        doc /* Read an explicit availability signal for each dependent device each step.
+               Unavailable devices provide zero powered capacity. Restoration applies only the
+               current step allowance. Leave independent passive links active.
+               Missing signals count as off. Apply the signal alongside manual permissions to
+               dependent links, treatment stages, inlets and outlets. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R83";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy utilityPower by player;
+    verification def UtilityPower {
+        subject sut : Orion;
+        doc /* Remove supply for three steps while a gravity link flows. Restore it and compare
+               the next grant with a single normal step. */
+        objective { verify utilityPower; }
+        @VerificationTrace {
+            requirementId = "R83";
+            subsystem = "utilityPower";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Restored capacity excludes missed steps.";
+            smtProof = "verification/smt/R83.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/IncidentTests.cpp";
+        }
+    }
+
+    requirement <R84> utilityIsolation {
+        subject system : Orion;
+        doc /* Recompute reachable consumers from eligible sources after any isolation change
+               before the next dispatch. Retain service through alternative open paths.
+               Reopening shall preserve stored volumes and identifiers.
+               Gate marked consumer withdrawals by directed connectivity from active sources
+               via open rated links and enabled conversion stages. Report connectivity
+               independently of pressure and stock. Leave unmarked demands unchanged. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R84";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy utilityIsolation by player;
+    verification def UtilityIsolation {
+        subject sut : Orion;
+        doc /* Close one arm of a loop, close the second, then reopen one. Compare a
+               disconnected branch and stored stock. */
+        objective { verify utilityIsolation; }
+        @VerificationTrace {
+            requirementId = "R84";
+            subsystem = "utilityIsolation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "One surviving parallel path preserves reachability.";
+            smtProof = "verification/smt/R84.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/IncidentTests.cpp";
+        }
+    }
+
+    requirement <R85> buriedGeometry {
+        subject system : Orion;
+        doc /* Generate pipe meshes at the authored centreline depths and equipment at supplied
+               anchors. Hide buried overlays by default. Toggling inspection shall leave
+               terrain, collisions and simulation coordinates unchanged.
+               Centre equipment envelopes on the supplied node positions. Use positive
+               pipe diameters in metres, preserve bends and depth-test
+               the inspection layer independently of ordinary scene occlusion. Preserve
+               scene picks outside the inspection silhouettes. Keep
+               inspection geometry out of shadow and collision inputs. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R85";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy buriedGeometry by player;
+    verification def BuriedGeometry {
+        subject sut : Orion;
+        doc /* Inspect two crossing pipes at unequal depths. Compare anchors, collisions and
+               world positions before and after hiding them. Check the nearest pipe at
+               the crossing and the scene identity outside the overlay. */
+        objective { verify buriedGeometry; }
+        @VerificationTrace {
+            requirementId = "R85";
+            subsystem = "buriedGeometry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two distinct pipe depths at one surface elevation remain vertically distinct.";
+            smtProof = "verification/smt/R85.py";
+            component = "include/orion/Frame.h, include/orion/UtilityView.h, src/core/UtilityView.cpp, src/graphics/Renderer.cpp, src/graphics/Shaders.cpp";
+            runtimeTest = "tests/GraphicsTests.cpp";
+        }
+    }
+
+    requirement <R86> utilityDiagnostics {
+        subject system : Orion;
+        doc /* Expose a read-only snapshot keyed by stable IDs and completed step. Include
+               requested, delivered, lost and discharged litres, pressure head in metres, fluid
+               class and blocking reason. Reject unknown IDs without changing state.
+               Publish only completed hydraulic steps. Preserve retained snapshots on
+               later steps and rejected commands. Separate node demand, signed link
+               grants, link leakage and outlet releases. Report closing pressure and
+               distinguish control, supply, isolation, pressure and capacity limits. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R86";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy utilityDiagnostics by player;
+    verification def UtilityDiagnostics {
+        subject sut : Orion;
+        doc /* Read one snapshot twice, request a missing link, then advance a step. Compare
+               the result with an uninspected run. */
+        objective { verify utilityDiagnostics; }
+        @VerificationTrace {
+            requirementId = "R86";
+            subsystem = "utilityDiagnostics";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An inspection with no advance keeps the completed step number unchanged.";
+            smtProof = "verification/smt/R86.py";
+            component = "include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/IncidentTests.cpp";
+        }
+    }
+
+    requirement <R87> utilityLifecycle {
+        subject system : Orion;
+        doc /* Keep topology and initial conditions in authored state. Run balances and device
+               state in the disposable R04 Play copy. Freeze them on pause and recreate them on
+               restart. Equal ordered inputs and step counts shall yield equal snapshots in
+               both hosts.
+               Use a registered system prototype. A paused manual step advances once. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R87";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy utilityLifecycle by editor;
+    verification def UtilityLifecycle {
+        subject sut : Orion;
+        doc /* Compare two R04 sessions using the same registered system to represent
+               editor Play and player. Check pause, manual step, resume and restart.
+               Stop Play and check the authored initial conditions. */
+        objective { verify utilityLifecycle; }
+        @VerificationTrace {
+            requirementId = "R87";
+            subsystem = "utilityLifecycle";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A restart restores authored stock independently of the preceding live balance.";
+            smtProof = "verification/smt/R87.py";
+            component = "include/orion/Utility.h, src/core/Utility.cpp";
+            runtimeTest = "tests/UtilityTests.cpp";
         }
     }
 }

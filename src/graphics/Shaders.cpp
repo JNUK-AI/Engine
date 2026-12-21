@@ -735,7 +735,7 @@ vec3 rainfall(vec3 background)
 void main()
 {
 #ifdef CAMERA_NEAR
-    gl_FragDepth = CAMERA_NEAR * gl_FragCoord.w;
+    gl_FragDepth = gl_DepthRange.near + gl_DepthRange.diff * (CAMERA_NEAR * gl_FragCoord.w);
 #endif
     // Derivatives need neighbouring lanes, including those discarded for empty coverage.
     vec2 u = dFdx(coordinates), w = dFdy(coordinates);

@@ -20,6 +20,12 @@ Select an object, choose **Add component → Pulse**, then play. A project that 
 
 Choose unique, stable keys and avoid the editor creation labels Empty, Camera and Point light. Persisted parameter names are part of the file contract. The loader supplies defaults for newly added settings and rejects unknown keys. A module should capture owned state by value. A shared pointer or reference captured in a callback shares its target across copies.
 
+## Register a utility network
+
+Choose one [utility system](../README.md#optional-utility-networks) per network. Register `utilitySystem` for explicit volume transfers or `hydraulicSystem` for automatic allocation from heads, device settings and external requests. Register rainfall before the hydraulic system if inlets share its surface. Both standard hosts run the same callbacks. Project code supplies the graph and profiles when registering the system. Saving a world does not persist those callback objects.
+
+The planner reads the previous successful report. An optional observer receives a new [immutable snapshot](../include/orion/Hydraulics.h) after commit. Keep the observer’s destination specific to the intended session and clear stale displays when Play stops. A host that owns the rendering loop can attach an [inspection layer](../include/orion/UtilityView.h) to an extracted frame. Reserve pick keys outside the scene ID range and map them back to project records before looking up readings.
+
 ## Compose a mesh
 
 Include [MeshBuilder.h](../include/orion/MeshBuilder.h) and build a mesh in metres inside `extendProject`. This example makes a stool with a round seat and four legs.

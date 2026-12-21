@@ -3,8 +3,10 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <orion/Desktop.h>
+#include <orion/Navigation.h>
 #include <orion/Renderer.h>
 #include <orion/Simulation.h>
+#include <orion/UtilityView.h>
 
 /// @file
 /// @brief Checks real OpenGL buffers. Run hidden with the desktop or SDL offscreen.
@@ -2002,4 +2004,63 @@ TEST(Raster, ShoreDepth)
     EXPECT_LT(green(2), wake);
     flow.velocity.x = 0;
     EXPECT_LT(green(2), 5);
+}
+
+/// @brief Inspect buried crossings independently of the ordinary depth buffer.
+/// @details Check the nearest pipe, true bend depth, anchored equipment and unchanged collision query.
+TEST(BuriedGeometry, InspectAndHide)
+{
+    Desktop desktop("Buried geometry", true);
+    Renderer renderer;
+    Registry registry;
+    World world;
+    Id floor = world.create("Terrain");
+    world.at(floor).surface = registry.surface("Plane");
+    world.at(floor).transform.scale = { 20, 1, 20 };
+    const World before = world;
+    View view;
+    view.eye = { 0, 5, 0 };
+    view.up = { 0, 0, -1 };
+    Frame frame = extract(world, view);
+    UtilityGraph graph { { { 1, { -2, -1, 0 }, "a" }, { 2, { 2, -1, 0 }, "a" }, { 3, { 0, -2, -2 }, "b" }, { 4, { 0, -2, 2 }, "b" } },
+        { { 10, 1, 2, { { 0, -.75, 0 } } }, { 11, 3, 4, { } } } };
+    UtilityNetwork network(graph);
+    const WalkerBarrier wall[] = { { { 1, -1 }, { 1, 1 }, 0, 2, .1f } };
+    auto walk = [&] { return slideWalker(wall, { 1.6f, .2f, .2f, 1.8f }, { 0, 0 }, 0, { 2, 0 }); };
+    glm::vec2 stop = walk();
+    renderer.render(frame, 129, 129);
+    EXPECT_EQ(renderer.pick(64, 64), floor);
+    glm::u8vec4 ground = renderer.pixel(64, 64);
+    InspectionLayer layer = utilityView(network, { { 10, { 100, .3f } }, { 11, { 101, .3f } } }, { { 1, { 102, { .5f, .5f, .5f } } } });
+    frame.inspection = layer;
+    ASSERT_EQ(layer->size(), 3u);
+    EXPECT_EQ(glm::vec3(layer->back().model[3]), glm::vec3(-2, -1, 0));
+    float highest = -100;
+    for (const Vertex& v : *layer->front().surface.mesh)
+        highest = std::max(highest, (layer->front().model * glm::vec4(v.position, 1)).y);
+    EXPECT_NEAR(highest, -.60f, .003f);
+    renderer.render(frame, 129, 129);
+    EXPECT_EQ(renderer.pick(64, 64), 100u);
+    EXPECT_EQ(renderer.pick(64, 80), 101u);
+    EXPECT_EQ(renderer.pick(24, 24), floor);
+    EXPECT_NE(renderer.pixel(64, 64), ground);
+    EXPECT_EQ(walk(), stop);
+    frame.inspection.reset();
+    renderer.render(frame, 129, 129);
+    EXPECT_EQ(renderer.pick(64, 64), floor);
+    EXPECT_EQ(renderer.pixel(64, 64), ground);
+    EXPECT_EQ(world, before);
+    EXPECT_EQ(network.node(1).position, glm::dvec3(-2, -1, 0));
+    EXPECT_EQ(walk(), stop);
+}
+
+/// @brief Reject ambiguous picks and malformed dimensions.
+/// @details Reuse the validated topology after each failed construction.
+TEST(BuriedGeometry, InvalidProfiles)
+{
+    UtilityNetwork network({ { { 1, { 0, 0, 0 }, "a" }, { 2, { 0, -1, 0 }, "a" } }, { { 1, 1, 2, { } } } });
+    EXPECT_THROW(utilityView(network, { { 1, { 2, 0 } } }, { }), std::invalid_argument);
+    EXPECT_THROW(utilityView(network, { { 1, { 2, .1f } } }, { { 2, { 2, { 1, 1, 1 } } } }), std::invalid_argument);
+    EXPECT_THROW(utilityView(network, { { 9, { 1, .1f } } }, { }), std::out_of_range);
+    EXPECT_EQ(utilityView(network, { { 1, { 1, .1f } } }, { })->size(), 1u);
 }

@@ -49,6 +49,13 @@ cpp_file = "include/orion/Simulation.h"
 cpp_enum = "MouseMode"
 ordinal_fallback = true
 
+[[abi.enums]]
+sysml_file = "model/Orion.sysml"
+sysml_part = "UtilityBlockCodes"
+cpp_file = "include/orion/Hydraulics.h"
+cpp_enum = "UtilityBlock"
+ordinal_fallback = true
+
 [proofs]
 per_requirement = true
 smt_dirs = ["verification/smt"]
