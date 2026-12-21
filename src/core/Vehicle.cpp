@@ -6,6 +6,7 @@
 #include <orion/Vehicle.h>
 #include <queue>
 #include <stdexcept>
+#include <tuple>
 
 namespace Orion {
 void DriverVision::look(float degrees)
@@ -179,6 +180,109 @@ LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes, std::vector<std::pair<size
         if (next != i)
             m_rim.emplace(i, next);
     }
+}
+
+std::vector<std::shared_ptr<const LaneNetwork>> LaneNetwork::sharedRoutes(glm::vec2 eye, float radius) const
+{
+    if (!(radius > 0 && std::isfinite(radius) && std::isfinite(glm::length(eye))))
+        throw std::invalid_argument("Invalid shared lane search");
+    unsigned section = 0;
+    for (const LaneNode& node : m_nodes) {
+        float distance = glm::distance(node.point, eye);
+        if (node.shared && distance <= radius) {
+            radius = distance;
+            section = node.shared;
+        }
+    }
+    if (!section)
+        return { };
+    std::vector<std::vector<size_t>> incoming(size());
+    for (size_t i = 0; i < size(); ++i) {
+        if (i != m_nodes[i].next)
+            incoming[m_nodes[i].next].push_back(i);
+        if (auto it = m_branches.find(i); it != m_branches.end())
+            for (size_t next : it->second)
+                incoming[next].push_back(i);
+    }
+    std::vector<std::shared_ptr<const LaneNetwork>> trips;
+    for (size_t i = 0; i < size(); ++i) {
+        if (shared(i) != section || incoming[i].empty() || !m_lengths[i])
+            continue;
+        if (std::ranges::any_of(incoming[i], [&](size_t n) { return shared(n) == section; }))
+            continue;
+        size_t first = i;
+        glm::vec2 along = glm::normalize(m_nodes[m_nodes[i].next].point - m_nodes[i].point);
+        float approach = 0;
+        while (approach < 55 && !incoming[first].empty()) {
+            auto score = [&](size_t n) {
+                return glm::dot(along, glm::normalize(m_nodes[first].point - m_nodes[n].point));
+            };
+            size_t previous = *std::ranges::max_element(incoming[first], { }, score);
+            if (shared(previous))
+                break;
+            glm::vec2 delta = m_nodes[first].point - m_nodes[previous].point;
+            along = glm::normalize(delta);
+            approach += glm::length(delta);
+            first = previous;
+        }
+        size_t last = i;
+        for (size_t step = 0; step < size() && shared(last) == section; ++step)
+            last = m_nodes[last].next;
+        if (shared(last) || approach < 12)
+            continue;
+        for (float distance = 0; distance < 55 && m_lengths[last] && !shared(m_nodes[last].next);) {
+            distance += m_lengths[last];
+            last = m_nodes[last].next;
+        }
+        std::shared_ptr<const LaneNetwork> trip = route(first, last);
+        if (trip && std::ranges::any_of(trip->m_nodes, [&](const LaneNode& n) { return n.shared == section; }))
+            trips.push_back(std::move(trip));
+    }
+    return trips;
+}
+
+void SharedTraffic::admit(std::span<LaneRequest> fleet)
+{
+    std::unordered_map<unsigned, size_t> grants;
+    std::vector<std::pair<unsigned, float>> requests(fleet.size());
+    for (size_t slot = 0; slot < fleet.size(); ++slot) {
+        LaneRequest& car = fleet[slot];
+        if (!car.path)
+            continue;
+        const LaneNetwork& path = *car.path;
+        LanePosition at = path.ahead(car.at, 0);
+        size_t n = at.node;
+        float distance = -at.offset;
+        while (!path.shared(n) && path.m_lengths[n] && distance < 50) {
+            distance += path.m_lengths[n];
+            n = path.m_nodes[n].next;
+        }
+        unsigned key = path.shared(n);
+        if (!key || distance > 50)
+            continue;
+        requests[slot] = { key, distance };
+        // A vehicle already in the passage must always be able to leave.
+        // Wait outside the junction until there is room to enter.
+        if (distance > 0 && (distance > 30 || car.clear < distance))
+            continue;
+        auto [it, fresh] = grants.emplace(key, slot);
+        if (fresh)
+            continue;
+        size_t other = it->second;
+        auto prior = m_grants.find(key);
+        auto rank = [&](size_t index) {
+            float d = requests[index].second;
+            return std::tuple(d > 0, prior == m_grants.end() || prior->second != index, d, index);
+        };
+        if (rank(slot) < rank(other))
+            it->second = slot;
+    }
+    for (size_t slot = 0; slot < fleet.size(); ++slot) {
+        auto [key, distance] = requests[slot];
+        if (key && distance > 0 && grants.contains(key) && grants.at(key) != slot)
+            fleet[slot].clear = std::min(fleet[slot].clear, std::max(0.f, distance - 11));
+    }
+    m_grants = std::move(grants);
 }
 
 std::vector<size_t> LaneNetwork::search(size_t origin, std::optional<size_t> destination, float minimum, float maximum) const

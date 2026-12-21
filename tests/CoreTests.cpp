@@ -1789,6 +1789,40 @@ TEST(WalkerDynamics, StepView)
     EXPECT_EQ(stairs.advance(0, 0), 0);
 }
 
+/// @brief Exercise opposing routes through one shared lane.
+/// @details Observe exclusion, red priority and release on departure.
+TEST(LaneFollowing, SharedLane)
+{
+    std::vector<Orion::LaneNode> nodes {
+        { { 0, 1 }, 1, 8 }, { { 15, 0 }, 2, 6 }, { { 25, 0 }, 3, 6 }, { { 40, 1 }, 3, 8 },
+        { { 40, -1 }, 5, 8 }, { { 25, 0 }, 6, 6 }, { { 15, 0 }, 7, 6 }, { { 0, -1 }, 7, 8 }
+    };
+    for (size_t i : { 1, 2, 5, 6 })
+        nodes[i].shared = 1;
+    Orion::LaneNetwork graph(nodes);
+    std::vector<std::shared_ptr<const Orion::LaneNetwork>> trips = graph.sharedRoutes({ 20, 0 }, 15);
+    ASSERT_EQ(trips.size(), 2u);
+    EXPECT_TRUE(graph.sharedRoutes({ 500, 0 }, 30).empty());
+    EXPECT_EQ(trips[0]->shared(1), 1u);
+    EXPECT_EQ(trips[0]->shared(0), 0u);
+    Orion::SharedTraffic gate;
+    std::array<Orion::LaneRequest, 2> cars { };
+    cars[0] = { trips[0].get(), { }, 3 };
+    cars[1] = { trips[1].get(), { }, 60 };
+    gate.admit(cars);
+    EXPECT_EQ(cars[0].clear, 3);
+    EXPECT_EQ(cars[1].clear, 60);
+    cars[0].clear = 60;
+    cars[1].at = { 1 };
+    gate.admit(cars);
+    EXPECT_LT(cars[0].clear, 10);
+    EXPECT_EQ(cars[1].clear, 60);
+    cars[1] = { };
+    cars[0].clear = 60;
+    gate.admit(cars);
+    EXPECT_EQ(cars[0].clear, 60);
+}
+
 /// @brief Observe a lower speed ahead on the chosen road.
 /// @details Ignore the same board facing away, on the next street or granting a higher limit.
 TEST(LaneFollowing, SpeedSigns)

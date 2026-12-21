@@ -239,6 +239,55 @@ def approaches(lines):
     return result
 
 
+def shared_stop(network, arm, shared, divided, controls):
+    """Return the incoming arm at the widening and shared distance in metres.
+
+    Supply road indices for bidirectional single lanes and roads with
+    separate directional lanes. Follow exact vertices upstream only. A
+    branch, intervening control, loop or unsupported exit needs review.
+    """
+    if arm.road not in shared:
+        return arm, 0
+    seen = set()
+    distance = 0
+    while arm.road in shared:
+        if arm.road in seen:
+            return None
+        seen.add(arm.road)
+        points = list(arm.line.coords)
+        if arm.direction > 0:
+            points.reverse()
+        # An arm can start at a junction internal to the source way.
+        remaining = arm.line.length
+        for a, b in zip(points, points[1:]):
+            length = math.dist(a, b)
+            if remaining <= arm.length + 1e-7 and length:
+                if b in controls or len(network[b]) != 2:
+                    return None
+                distance += length
+            remaining -= length
+        onward = [a for a in network[points[-1]] if a.road != arm.road]
+        if len(onward) != 1:
+            return None
+        arm = onward[0]
+    if arm.road not in divided:
+        return None
+    # Bound the search by the next junction or conflicting control.
+    points = list(arm.line.coords)
+    if arm.direction > 0:
+        points.reverse()
+    end = next(
+        (i for i, p in enumerate(points[1:], 1) if p in controls or len(network[p]) != 2),
+        len(points) - 1,
+    )
+    if end < len(points) - 1:
+        line = sh.LineString(points[: end + 1])
+        if arm.direction > 0:
+            line = sh.reverse(line)
+        arm = Approach(arm.road, line, line.length if arm.direction > 0 else 0, arm.direction)
+    return arm, distance
+
+
 def turn(incoming, outgoing):
     """Classify a left, straight or right exit from the approach in the XZ plane."""
     _, _, left = incoming.at(min(5, incoming.length / 2))

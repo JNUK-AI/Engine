@@ -592,7 +592,11 @@ package OrionDesign {
                Continue the separator to the island tip at matched one-way forks. Audit shared junctions and way joins for lane count and width discontinuities. Carry each matched directional lane group from the full stem width to the divided arms across overlapping approach segments.
                Offset paired strokes symmetrically and distribute markers across connected spans within supplied pitch limits.
                Derive signed lane centres from ordered widths and align them with the constructed deck axis within its span. Orient transverse markings and roadside offsets using the
-               travel direction. Follow the fitted kerb at a widened corner. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
+               travel direction. Group opposing centreline links through vertices with exactly two
+               neighbours. Split the group at branches. Trace shared approaches through uniquely connected
+               sections to a separate incoming lane before placing a stop.
+               Preserve ordinary arms and reject branches or conflicting controls.
+               Follow the fitted kerb at a widened corner. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
                junctions, obstructions and conflicting placements. Split mapped
                rails at exclusions and bound panel length by the supplied pitch. */
     }
@@ -913,7 +917,7 @@ package OrionDesign {
     }
     verification def RoadsideLayout {
         subject sut : Orion;
-        doc /* Check rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, lane centres on single and divided bends, deck alignment and crossing exclusions, reversed and split passing lanes, paired strokes and marker pitch, island tips, two-way forks, both ends of a splitter, through lane discontinuities, curved forks with unequal branch widths and rejected ambiguous splits, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
+        doc /* Check shared lane groups, split and reversed shared approaches, ambiguous stops, rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, lane centres on single and divided bends, deck alignment and crossing exclusions, reversed and split passing lanes, paired strokes and marker pitch, island tips, two-way forks, both ends of a splitter, through lane discontinuities, curved forks with unequal branch widths and rejected ambiguous splits, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
     }
     verification def GeometrySections {
@@ -1308,6 +1312,12 @@ package OrionDesign {
     requirement <R64> laneFollowing {
         subject system : Orion;
         doc /* Steer a four-wheel car towards a directed path using measured pose and speed. Recover from lateral displacement and measure progress locally without skipping crossings. Join directed lanes only at shared endpoints and follow metric segments across bends and loops.
+               Keep both directions of a shared lane on its axis. Preserve section
+               identity across links and planned routes. Admit one waiting
+               vehicle at a time until the section clears. Give occupants priority,
+               honour a blocked approach and release a missing holder's grant.
+               Support repeatable
+               through journeys for both approaches.
                Preserve alternate turns at shared nodes. Plan finite shortest-distance routes
                between directed stations, rejecting unreachable destinations.
                Sum remaining segment times and advance by elapsed free-flow seconds at lane limits on ordered routes. Allow a cruise
@@ -1332,7 +1342,7 @@ package OrionDesign {
     assert satisfy laneFollowing by player;
     verification def LaneFollowing {
         subject sut : Orion;
-        doc /* Check lateral recovery, curved steering, local progress at crossings, braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, curved priority lanes and adjacent traffic, observed turns and expiry, clear adjacent paths,
+        doc /* Check shared lane exclusion and release, lateral recovery, curved steering, local progress at crossings, braking beyond 50 metres, sign direction and approach speed, directed traversal, route choice, remaining time, elapsed travel across speed changes, cruise bounds, directed stop lines, missing and expired observations, turn geometry, exit order, unreachable goals, invalid links, stopping, conflicting approaches, curved priority lanes and adjacent traffic, observed turns and expiry, clear adjacent paths,
                gaze limits, selective attention, occlusion, recall, expiry and restart. */
         objective { verify laneFollowing; }
     }

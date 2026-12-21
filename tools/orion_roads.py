@@ -1211,7 +1211,7 @@ def lane_centres(widths, *, reverse=False):
     return [sum(widths[:i]) + width / 2 - total / 2 for i, width in enumerate(widths)]
 
 
-def lane_features(sections, rings):
+def lane_features(sections, rings, shared=frozenset()):
     """Index circulating segments, junctions and available exits by station range.
 
     Ring membership uses directed axis endpoints. Count distinct physical arms,
@@ -1224,10 +1224,33 @@ def lane_features(sections, rings):
         neighbours.setdefault(b, set()).add(a)
         if (a, b) not in rings:
             departures.add(a)
+    # Both directions and all degree-two continuations share a resource.
+    # An ordinary branch splits the corridor into separate encounters.
+    groups = {}
+    if shared:
+        available = {(a, b) for _, _, a, b in sections}
+        if any((b, a) not in shared or (a, b) not in available or (a, b) in rings
+               for a, b in shared):
+            raise ValueError("Expected opposing shared lanes outside rings")
+        group = 0
+        for edge in sorted(shared):
+            if edge in groups:
+                continue
+            group += 1
+            pending = [edge]
+            while pending:
+                a, b = pending.pop()
+                if (a, b) in groups:
+                    continue
+                groups[a, b] = groups[b, a] = group
+                for p in (a, b):
+                    if len(neighbours[p]) == 2:
+                        pending.extend((p, q) for q in neighbours[p] if (p, q) in shared)
     result = []
     for first, last, a, b in sections:
         ring = (a, b) in rings
         flags = int(ring) + 2 * (len(neighbours[b]) >= 3) + 4 * (ring and b in departures)
+        flags |= groups.get((a, b), 0) << 3
         if flags:
             result.append((first, last, flags))
     return result

@@ -1622,6 +1622,44 @@ class RoadControls(unittest.TestCase):
 
 
 class RoadsideLayout(unittest.TestCase):
+    def test_shared_stop(self):
+        from orion_roadside import approaches, shared_stop
+
+        lines = [
+            sh.LineString([(0, 0), (5, 0), (10, 0)]),
+            sh.LineString([(18, 6), (10, 0)]),
+            sh.LineString([(40, 6), (18, 6)]),
+        ]
+        network = approaches(lines)
+        start = network[0, 0][0]
+        result = shared_stop(network, start, {0, 1}, {2}, set())
+        arm, distance = result
+        self.assertEqual((arm.road, arm.direction), (2, 1))
+        self.assertAlmostEqual(distance, 20)
+        self.assertTrue(np.allclose(arm.at(3)[0], (21, 6)))
+        self.assertEqual(shared_stop(network, arm, {0, 1}, {2}, set()), (arm, 0))
+        self.assertIsNone(shared_stop(network, start, {0, 1}, {2}, {(5, 0)}))
+        self.assertIsNone(shared_stop(network, start, {0, 1}, set(), set()))
+        branch = approaches(lines + [sh.LineString([(5, 0), (5, 10)])])
+        self.assertIsNone(shared_stop(branch, start, {0, 1}, {2}, set()))
+
+
+    def test_shared_stop_limit(self):
+        from orion_roadside import approaches, shared_stop
+
+        lines = [
+            sh.LineString([(0, 0), (6, 0), (13, 0)]),
+            sh.LineString([(13, 0), (19, 0), (55, 0)]),
+            sh.LineString([(19, 0), (19, 10)]),
+        ]
+        network = approaches(lines)
+        arm, distance = shared_stop(network, network[6, 0][1], {0}, {1}, set())
+        self.assertEqual(distance, 7)
+        self.assertEqual(arm.length, 6)
+        self.assertTrue(np.allclose(arm.at(3)[1], (-1, 0)))
+        with self.assertRaises(ValueError):
+            arm.at(7)
+
     def test_deck_lane(self):
         from orion_roads import deck_lane
 
@@ -1676,6 +1714,18 @@ class RoadsideLayout(unittest.TestCase):
         self.assertEqual([n[4] for n in links if n[4]], [4.5])
         with self.assertRaises(ValueError):
             yield_setbacks([], -1)
+
+    def test_shared_groups(self):
+        from orion_roads import lane_features
+
+        a, b, c, d, e = [(x, 10) for x in range(0, 50, 10)]
+        edges = [(a, b), (b, a), (b, c), (c, b), (c, d), (d, c), (c, e)]
+        ranges = [(2*i, 2*i+1, p, q) for i, (p, q) in enumerate(edges)]
+        flags = lane_features(ranges, set(), set(edges[:-1]))
+        groups = [mask >> 3 for _, _, mask in flags]
+        self.assertEqual(groups, [1, 1, 1, 1, 2, 2])
+        with self.assertRaises(ValueError):
+            lane_features(ranges, set(), {(a, b)})
 
     def test_lane_features(self):
         from orion_roads import lane_links, lane_features

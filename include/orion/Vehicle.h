@@ -111,6 +111,7 @@ struct LaneNode {
     bool circulating = false; ///< Station lies on a roundabout rim.
     bool junction = false; ///< End of an approach to a multi-arm junction.
     bool exit = false; ///< An outgoing road leaves the rim at this station.
+    unsigned shared = 0; ///< Common single-lane section, zero on independent lanes.
 };
 
 /// @brief A direction change on an ordered route.
@@ -149,6 +150,20 @@ public:
     /// @param nodes Positions, speed limits and outgoing links.
     /// @param branches Additional directed connections by station index.
     explicit LaneNetwork(std::vector<LaneNode> nodes, std::vector<std::pair<size_t, size_t>> branches = { });
+
+    /// @brief Identify the single-lane section at a station.
+    /// @details A zero identifies ordinary lanes. Invalid indices throw.
+    /// @param node Index in this graph or route.
+    /// @return Shared identifier common to both travel directions.
+    unsigned shared(size_t node) const { return m_nodes.at(node).shared; }
+
+    /// @brief Find through journeys on a nearby shared road.
+    /// @details Follow the straightest incoming connection and default exit.
+    /// Reject invalid search geometry. Returned paths own their stations.
+    /// @param eye Observer position in horizontal metres.
+    /// @param radius Maximum station distance in metres.
+    /// @return Ordered exercise routes for the nearest shared section.
+    std::vector<std::shared_ptr<const LaneNetwork>> sharedRoutes(glm::vec2 eye, float radius) const;
 
     /// @brief Find reachable stations in a route distance interval.
     /// @details Exclude the origin. Reject invalid ranges and out-of-range origins.
@@ -305,10 +320,33 @@ private:
     /// @return True if the matched arc reaches the merge in range.
     bool approachesOnRim(const LaneTraffic& other, glm::vec2 merge, float reach) const;
 
+    friend class SharedTraffic;
     std::unordered_map<size_t, size_t> m_rim; ///< Unique circulating successor by station.
     std::unordered_map<size_t, std::vector<size_t>> m_branches; ///< Non-default outgoing edges.
     std::vector<LaneNode> m_nodes; ///< Validated immutable lane data.
     std::vector<float> m_lengths; ///< Segment lengths, zero at terminal nodes.
+};
+
+/// @brief One vehicle in a shared-lane admission snapshot.
+/// @details Routes and section identifiers belong to the same survey.
+struct LaneRequest {
+    const LaneNetwork* path = nullptr; ///< Ordered intent borrowed during admission, null for an empty slot.
+    LanePosition at { }; ///< Measured station along the intent.
+    float clear = 0; ///< Available metres after signals and local hazards.
+};
+
+/// @brief Coordinate entry onto opposing single-lane routes.
+/// @details Retain a grant across ticks until the holder exits or disappears.
+class SharedTraffic {
+public:
+    /// @brief Limit approach distances in a simultaneous traffic snapshot.
+    /// @details Occupants take precedence over approaching vehicles. A red
+    /// stop or blocked entrance prevents a new grant. Invalid positions throw.
+    /// @param fleet Stable vehicle slots with mutable clear distances in metres.
+    void admit(std::span<LaneRequest> fleet);
+
+private:
+    std::unordered_map<unsigned, size_t> m_grants; ///< Section to active vehicle slot.
 };
 
 /// @brief Evidence behind a driver's current braking decision.
