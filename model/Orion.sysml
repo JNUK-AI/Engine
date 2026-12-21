@@ -578,7 +578,7 @@ package OrionDesign {
     requirement <R44> roadsideLayout {
         subject system : Orion;
         doc /* Fit supplied dash lengths, gaps and widths in metres. Follow connected alternating lane allocations with a continuous separator and taper across the change of direction.
-               Continue the separator to the island tip at matched one-way forks. Carry each directional lane group from the full stem width to the divided arms across overlapping approach segments.
+               Continue the separator to the island tip at matched one-way forks. Audit shared junctions and way joins for lane count and width discontinuities. Carry each matched directional lane group from the full stem width to the divided arms across overlapping approach segments.
                Offset paired strokes symmetrically and distribute markers across connected spans within supplied pitch limits.
                Derive signed lane centres from ordered widths and align them with the constructed deck axis within its span. Orient transverse markings and roadside offsets using the
                travel direction. Fit ordinary estimated posts inside the rear edge of adjacent footways with project-supplied base and clear widths. Validate rounded furniture bases and pedestrian clearance before export. Space posts deterministically, excluding
@@ -887,7 +887,7 @@ package OrionDesign {
     }
     verification def RoadsideLayout {
         subject sut : Orion;
-        doc /* Check rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, lane centres on single and divided bends, deck alignment and crossing exclusions, reversed and split passing lanes, paired strokes and marker pitch, island tips, curved forks with unequal branch widths and rejected ambiguous splits, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
+        doc /* Check rear-edge placement, rejected obstructing posts, rounded bases, narrow paths, pitch, lane centres on single and divided bends, deck alignment and crossing exclusions, reversed and split passing lanes, paired strokes and marker pitch, island tips, two-way forks, both ends of a splitter, through lane discontinuities, curved forks with unequal branch widths and rejected ambiguous splits, ambiguous junctions, rail gaps, clearances and invalid dimensions. */
         objective { verify roadsideLayout; }
     }
     verification def GeometrySections {

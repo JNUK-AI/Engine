@@ -1622,7 +1622,6 @@ class RoadsideLayout(unittest.TestCase):
         with self.assertRaises(ValueError):
             lane_links([((1, 2), (1, 2), 0, 5)])
 
-
     def test_edge_markers(self):
         from orion_roadside import edge_markers
 
@@ -1672,6 +1671,82 @@ class RoadsideLayout(unittest.TestCase):
         network = approaches([line])
         self.assertEqual(network[0, 0][0].length, line.length)
         self.assertLess(network[10, 4][0].length, line.length)
+
+    def test_junction_alignment(self):
+        from orion_roadside import junction_forks
+        from orion_validation import GeometryAudit
+
+        stem = sh.LineString([(-22, 0), (0, 0)])
+        left = sh.LineString([(0, 0), (12, -3), (22, -3), (34, 0)])
+        right = sh.LineString([(34, 0), (22, 3), (12, 3), (0, 0)])
+        end = sh.LineString([(34, 0), (53, 0)])
+        roads = [(stem, 7, 2, 0), (left, 4, 1, 1), (right, 4, 1, 1), (end, 7, 2, 0)]
+        audit = GeometryAudit()
+        forks = list(junction_forks(roads, audit))
+        self.assertEqual(len(forks), 2)
+        for _, _, fit in forks:
+            self.assertAlmostEqual(fit.separator.length, 8.246, delta=0.01)
+            self.assertAlmostEqual(abs(fit.arms[0].running.coords[0][1]), 1.75)
+        self.assertEqual(audit.metrics["junctions"], 2)
+        changed = roads.copy()
+        changed[1] = (left, 7, 2, 1)
+        self.assertFalse(list(junction_forks(changed, audit)))
+        self.assertTrue(any(f["issue"] == "lane.allocation" for f in audit.findings))
+        # A side road, an overpass and an ordinary count transition cannot
+        # authorise construction of a new island or removal of a lane.
+        side = sh.LineString([(0, 0), (0, -12)])
+        through = sh.LineString([(0, 0), (23, 0)])
+        crossing = sh.LineString([(10, -5), (10, 5)])
+        audit = GeometryAudit()
+        self.assertFalse(
+            list(
+                junction_forks(
+                    [
+                        roads[0],
+                        (side, 6, 2, 0),
+                        (through, 10, 3, 0),
+                        (crossing, 7, 2, 0),
+                    ],
+                    audit,
+                )
+            )
+        )
+        self.assertEqual(audit.metrics["junctions"], 1)
+        self.assertEqual(audit.findings[0]["issue"], "lane.transition")
+
+    def test_through_links(self):
+        from orion_roads import lane_links
+        from orion_roadside import check_lane_links, align_fork_lanes, junction_forks
+        from orion_validation import GeometryAudit
+
+        a, b, c, d = (-20, 0), (0, 0), (20, 0), (0, 20)
+        sections, branches = [], []
+        nodes = lane_links(
+            [(a, b, -1.75, 10), (b, c, 0, 10), (b, d, 0, 8)], None, branches, sections
+        )
+        audit = GeometryAudit()
+        check_lane_links(nodes, sections, branches, audit)
+        self.assertEqual(audit.metrics["junction_movements"], 2)
+        self.assertEqual(len(audit.findings), 1)
+        self.assertAlmostEqual(audit.findings[0]["gap_m"], 1.75)
+
+        left = sh.LineString([b, (20, -5)])
+        right = sh.LineString([b, (20, 5)])
+        roads = [(sh.LineString([a, b]), 7, 2, 0), (left, 4, 1, 1), (right, 4, 1, -1)]
+        _, _, fit = next(junction_forks(roads, GeometryAudit()))
+        sections, branches = [], []
+        edge = tuple(left.coords)
+        nodes = lane_links(
+            [(a, b, -1.75, 10), (*edge, 0, 10), (d, b, 0, 8)], None, branches, sections
+        )
+        first, last, *_ = sections[1]
+        unchanged = nodes[last].copy()
+        align_fork_lanes(nodes, sections, {edge: [(left, fit.arms[0])]})
+        self.assertLess(nodes[first][1], -1.5)
+        self.assertEqual(nodes[last], unchanged)
+        audit = GeometryAudit()
+        check_lane_links(nodes, sections, branches, audit)
+        self.assertFalse(audit.findings)
 
     def test_passing_fork(self):
         from orion_roadside import passing_fork
