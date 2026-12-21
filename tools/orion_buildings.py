@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 import shapely as sh
 
-from orion_roofs import layout
+from orion_roofs import approach_distance, layout
 
 
 def polygons(shape):
@@ -30,6 +30,199 @@ def samples(shape, grid_shape):
     ]
     mask = sh.contains_xy(shape, cols + 0.5, rows + 0.5)
     return rows[mask], cols[mask]
+
+
+class WalkingClearance:
+    """Resolve edge conflicts against the actual pedestrian surface polygons.
+
+    Each record supplies a ground axis, whether it runs under a building,
+    and the walking strips (including the space back to the axis). Preserve
+    roofs over passages. At open streets trust a detailed wall unless the
+    measured surface is near ground or the walk continues through a portal.
+    """
+
+    def __init__(self, routes, ground, surface, audit, *, reach=15, carriageways=()):
+        if ground.ndim != 2 or surface.shape != ground.shape or reach <= 0:
+            raise ValueError("Expected aligned metre grids and positive reach")
+        self.ground, self.surface, self.audit = ground, surface, audit
+        routes = list(routes)
+        portals = {}
+        strips = []
+        self.priority = []
+        self.joins = []
+        self.links = []
+        self.covered = sh.union_all(
+            [walk for _, covered, walks in routes if covered for walk in walks]
+        )
+
+        def directions(line):
+            points = list(line.coords)
+            for seq in (points, points[::-1]):
+                start = seq[0]
+                for other in seq[1:]:
+                    if other != start:
+                        vector = np.subtract(other, start)
+                        yield start, vector / np.linalg.norm(vector)
+                        break
+
+        def tips(end, axis, walks):
+            # Flat-ended walk strips leave a triangular spike on the outside
+            # of a bend. Match only actual end vertices on the same side.
+            for walk in walks:
+                if walk.distance(sh.Point(end)) > 1e-6:
+                    continue
+                for vertex in sh.get_coordinates(walk):
+                    offset = vertex - end
+                    if abs(offset @ axis) < 1e-6 and np.linalg.norm(offset) > 1e-6:
+                        yield tuple(vertex)
+
+        for line, covered, walks in routes:
+            if covered and walks:
+                for end, axis in directions(line):
+                    portals.setdefault(end, []).append(
+                        (axis, set(tips(end, axis, walks)))
+                    )
+        for line, covered, walks in routes:
+            mouths = []
+            if not covered:
+                for end, axis in directions(line):
+                    for other, edges in portals.get(end, ()):
+                        if axis @ other >= -0.866:
+                            continue
+                        mouths.append(sh.Point(end).buffer(reach))
+                        for a in sorted(edges):
+                            for b in sorted(set(tips(end, axis, walks))):
+                                if np.subtract(a, end) @ np.subtract(b, end) > 0:
+                                    join = sh.Polygon([end, a, b])
+                                    if join.area > 1e-6:
+                                        self.joins.append(join)
+            for walk in walks:
+                if walk.is_empty:
+                    continue
+                priority = walk if covered else sh.Polygon()
+                for mouth in mouths:
+                    priority |= walk & mouth
+                strips.append(walk)
+                self.priority.append(priority)
+        self.priority.extend(self.joins)
+        self.strips = sh.STRtree(strips + self.joins)
+
+        # Ground carriageways supply full widths. Require a real shared
+        # vertex, including T junctions on an unsplit through road.
+        arms = {}
+        roads = {}
+        for line, width in carriageways:
+            points = list(line.coords)
+            for a, b in zip(points, points[1:]):
+                if a != b:
+                    arms.setdefault(a, set()).add(b)
+                    arms.setdefault(b, set()).add(a)
+            roads[line] = width
+        junctions = {}
+        for line, covered, walks in routes:
+            if covered or line not in roads:
+                continue
+            for node in line.coords:
+                if len(arms.get(node, ())) >= 3:
+                    junctions.setdefault(node, {})[line] = walks
+        self.corners = {}
+        for node, incident in junctions.items():
+            limit = sh.Point(node).buffer(reach)
+            for line, walks in incident.items():
+                others = [w for axis in incident if axis != line for w in incident[axis]]
+                if not others:
+                    continue
+                lane = line.buffer(roads[line] / 2, cap_style="flat") & limit
+                crossing = sh.union_all(others) & limit
+                for walk in walks:
+                    self.corners.setdefault(walk, []).append((lane, crossing))
+
+    def resolve(self, outline, passage, source):
+        """Keep ambiguous or destructive edits out of the fitted geometry."""
+        lower = outline if passage is None else outline - passage
+        cuts = []
+        for i in sorted(self.strips.query(lower, predicate="intersects")):
+            walk = self.strips.geometries[i]
+            for patch in polygons(lower & walk):
+                # A continuous conflict across two meeting pavements that
+                # also cuts into a lane is stronger than a width estimate
+                # alone. Never propagate the cut to a separate wall patch.
+                if any(
+                    (patch & lane).area > 0.1 and (patch & crossing).area > 0.1
+                    for lane, crossing in self.corners.get(walk, ())
+                ):
+                    cuts.append(patch)
+                    continue
+                priority = self.priority[i]
+                if not priority.is_empty and priority.intersection(patch).area > 0:
+                    cuts.append(priority)
+                    patch = patch - priority
+                if patch.area < 0.1:
+                    continue
+                rows, cols = samples(patch, self.ground.shape)
+                heights = self.surface[rows, cols] - self.ground[rows, cols]
+                if len(heights) >= 2 and np.mean(np.abs(heights) < 1.5) > 0.75:
+                    cuts.append(patch)
+                else:
+                    self.audit.record(
+                        "review",
+                        "building.walk",
+                        patch.centroid.coords[0],
+                        "Check walking width against surveyed wall",
+                        source=source,
+                        area_m2=round(patch.area, 2),
+                    )
+        if not cuts:
+            return outline, passage
+        cut = sh.union_all(cuts)
+        remaining = lower - cut
+        if remaining.area < lower.area * (0.25 if passage is not None else 0.7) or (
+            passage is None and remaining.geom_type != "Polygon"
+        ):
+            self.audit.record(
+                "review",
+                "building.walk_extent",
+                lower.centroid.coords[0],
+                "Check excessive loss or divided footprint",
+                source=source,
+                area_m2=round(lower.area - remaining.area, 2),
+            )
+            return outline, passage
+        self.audit.record(
+            "repaired",
+            "building.walk",
+            (lower & cut).centroid.coords[0],
+            "Reserved pedestrian width",
+            source=source,
+            area_m2=round(lower.area - remaining.area, 2),
+        )
+        if passage is not None:
+            return outline, passage | cut
+        trimmed = sh.orient_polygons(remaining.simplify(0.01))
+        for link in polygons((outline - trimmed) & self.covered):
+            rows, cols = samples(link, self.ground.shape)
+            heights = self.surface[rows, cols] - self.ground[rows, cols]
+            if len(heights) >= 2 and np.mean(heights > 3) > 0.75:
+                self.links.append((outline, link))
+        return trimmed, None
+
+    def connect(self, outline, passage):
+        """Keep measured roof over a walk only at a shared covered wall.
+
+        Run after all outlines have been resolved. Limit the added area to
+        the passage cut so that the lower obstacle cannot grow.
+        """
+        if passage is None:
+            return outline
+        roof = outline
+        for neighbour, link in self.links:
+            if (outline.boundary & neighbour.boundary).length <= 0:
+                continue
+            for patch in polygons(link & passage):
+                extended = roof | patch
+                if extended.geom_type == "Polygon" and not extended.interiors:
+                    roof = sh.orient_polygons(extended)
+        return roof
 
 
 class RouteClearance:
@@ -231,3 +424,177 @@ def cap_triangles(poly):
         points = np.round(np.asarray(tri.exterior.coords)[:3], 3)
         if len(set(map(tuple, points))) == 3:
             yield points
+
+
+def retained_station(original, fraction, candidate, tolerance=0.002):
+    """Project a wall-relative anchor onto a retained directed subsegment.
+
+    Both endpoints must lie on the original edge to survey rounding precision.
+    Require a strict majority so two non-overlapping fragments cannot qualify.
+    """
+    edge = sh.LineString(original)
+    if not 0 < fraction < 1 or not edge.length:
+        return None
+    start, end = map(sh.Point, candidate)
+    if max(edge.distance(start), edge.distance(end)) > tolerance:
+        return None
+    a, b = (edge.project(p, normalized=True) for p in (start, end))
+    if b - a > 0.5 and a < fraction < b:
+        return (fraction - a) / (b - a)
+    return None
+
+
+def facade_plan(footprints, walls, evidence, approaches, spacing, reach=35):
+    """Match labelled points or polygons to owners and fit exterior bays in metres.
+
+    Walls run with the interior to the right in east/south coordinates.
+    Return owner -> (class, [(bay count, door index or -1)]) and review items.
+    Keep unclassified solids in the access test, including detached outbuildings.
+    """
+    owners = list(footprints)
+    solids = sh.STRtree(list(footprints.values()))
+    paths = sh.STRtree(approaches)
+    labels, issues, result = {}, [], {}
+    for shape, label in evidence:
+        hits = []
+        for index in solids.query(shape, predicate="intersects"):
+            solid = solids.geometries[index]
+            if shape.geom_type == "Point" or (
+                shape.intersection(solid).area > .5 * max(shape.area, solid.area)
+            ):
+                hits.append(owners[index])
+        if len(hits) != 1:
+            issues.append((label, shape.centroid.wkt, "unmatched or ambiguous"))
+            continue
+        labels.setdefault(hits[0], set()).add(label)
+
+    for owner, classes in labels.items():
+        if len(classes) != 1 or not walls.get(owner):
+            issues.append((owner, sorted(classes), "conflict or no eligible walls"))
+            continue
+        label = next(iter(classes))
+        pitch = spacing[label]
+        if not np.isfinite(pitch) or pitch <= 0:
+            raise ValueError("Invalid facade spacing")
+        layout, candidates = [], []
+        for i, (a, b) in enumerate(walls[owner]):
+            dx, dz = np.subtract(b, a)
+            length = np.hypot(dx, dz)
+            count = int(length / pitch)
+            layout.append((count, -1))
+            if count < 2:
+                continue
+            # Test the actual bay centre, which is offset on even runs.
+            t = (count // 2 + .5) / count
+            start = np.add(a, np.array([dx, dz]) * t)
+            outward = np.array([dz, -dx]) / length
+            distance = approach_distance(start, outward, paths, reach, solids)
+            if distance < reach:
+                candidates.append((distance, i))
+        if candidates:
+            _, front = min(candidates)
+            count, _ = layout[front]
+            layout[front] = (count, count // 2)
+        result[owner] = label, layout
+    return result, issues
+
+
+def facade_names(footprints, classes, evidence):
+    """Resolve (shape, class, name, priority) evidence for classified buildings.
+
+    A point must match exactly one footprint. A site must contain the building
+    or cover a majority of its area with mutual majority overlap. Site evidence
+    never assigns a class. Higher priorities win, equal-rank conflicts stay blank.
+    """
+    owners = list(footprints)
+    solids = sh.STRtree(list(footprints.values()))
+    candidates, names, issues = {}, {}, []
+    for shape, label, name, priority in evidence:
+        name = " ".join(name.split())
+        if not name:
+            continue
+        hits = solids.query(shape, predicate="intersects")
+        point = shape.geom_type == "Point"
+        if point and len(hits) != 1:
+            issues.append((label, name, "ambiguous or unmatched point"))
+            continue
+        for index in hits:
+            owner = owners[index]
+            if classes.get(owner) != label:
+                continue
+            solid = solids.geometries[index]
+            if not point and not shape.covers(solid) and (
+                shape.intersection(solid).area <= .5 * max(shape.area, solid.area)
+            ):
+                continue
+            candidates.setdefault(owner, {}).setdefault(priority, set()).add(name)
+    for owner, ranks in candidates.items():
+        best = ranks[max(ranks)]
+        if len(best) == 1:
+            names[owner] = next(iter(best))
+        else:
+            issues.append((owner, sorted(best), "conflicting names"))
+    return names, issues
+
+
+def tenant_frontages(footprints, walls, tenants, approaches, reach=24, minimum=3.2, maximum=10):
+    """Fit disjoint tenant intervals in directed wall metres.
+
+    Tenants are (point or unit polygon, class, name). A unit needs a single
+    covering owner or majority area inside one owner. Rank visible walls by
+    walking distance from the interior anchor through a potential entrance.
+    Return (owner, wall index) -> [(start, end, class, name)] and review items.
+    """
+    if not 0 < minimum <= maximum or not reach > 0:
+        raise ValueError("Invalid tenant frontage dimensions")
+    owners = list(footprints)
+    solids = sh.STRtree(list(footprints.values()))
+    streets = sh.STRtree(approaches)
+    groups, result, issues = {}, {}, []
+    for shape, label, name in tenants:
+        hits = [owners[i] for i in solids.query(shape, predicate="intersects")
+                if shape.geom_type == "Point" or
+                shape.intersection(solids.geometries[i]).area > .5 * shape.area]
+        if len(hits) != 1:
+            issues.append((name, "unmatched or ambiguous footprint"))
+            continue
+        owner = hits[0]
+        point = shape.representative_point()
+        candidates = []
+        for index, (a, b) in enumerate(walls.get(owner, [])):
+            line = sh.LineString([a, b])
+            length = line.length
+            if length < minimum:
+                continue
+            station = min(length - minimum / 2, max(minimum / 2, line.project(point)))
+            entry = line.interpolate(station)
+            dx, dz = np.subtract(b, a)
+            normal = np.array([dz, -dx]) / length
+            if not footprints[owner].buffer(.002).covers(sh.LineString([point, entry])):
+                continue
+            distance = approach_distance(np.array(entry.coords[0]), normal, streets, reach, solids)
+            if distance < reach:
+                candidates.append((point.distance(entry) + distance, index, station))
+        candidates.sort()
+        if not candidates or (len(candidates) > 1 and candidates[1][0] - candidates[0][0] < .05):
+            issues.append((name, "no distinct accessible frontage"))
+            continue
+        _, index, station = candidates[0]
+        groups.setdefault((owner, index), []).append((station, label, name))
+
+    for key, units in groups.items():
+        owner, index = key
+        length = sh.LineString(walls[owner][index]).length
+        units.sort()
+        for i, (at, label, name) in enumerate(units):
+            # Keep the entrance on its verified ray even beside another unit.
+            half = min(at, length - at, maximum / 2)
+            if i:
+                half = min(half, (at - units[i - 1][0]) / 2)
+            if i + 1 < len(units):
+                half = min(half, (units[i + 1][0] - at) / 2)
+            if 2 * half < minimum - 1e-6:
+                issues.append((name, "crowded frontage"))
+                continue
+            result.setdefault(key, []).append((at - half, at + half, label, name))
+    return result, issues

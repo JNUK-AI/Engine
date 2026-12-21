@@ -2,6 +2,8 @@
 #include <array>
 #include <glm/gtc/constants.hpp>
 #include <initializer_list>
+#include <optional>
+#include <orion/Lettering.h>
 #include <orion/World.h>
 #include <span>
 #include <stdexcept>
@@ -14,6 +16,53 @@ namespace Orion {
 /// @param parts Surfaces in draw order. Surface material overrides are ignored.
 /// @return Independent immutable triangle storage.
 Mesh combineMeshes(std::span<const Surface> parts);
+
+/// @brief Find the lowest clear band between occupied vertical intervals.
+/// @details Return no solution for invalid dimensions or insufficient space.
+/// @param bottom Minimum allowed base elevation in metres.
+/// @param top Maximum allowed top elevation in metres.
+/// @param height Required height in metres.
+/// @param occupied Unordered pairs of lower and upper elevations in metres.
+/// @return Lowest valid base elevation, if any.
+std::optional<float> clearBand(float bottom, float top, float height, std::span<const glm::vec2> occupied);
+
+/// @brief Choose the display behind the outer window bars.
+/// @details These optional details are visual and add no obstacles.
+enum class StorefrontDisplay {
+    plain, ///< Unobstructed panes.
+    shelves, ///< Tiered merchandise.
+    bars, ///< Divided lights and brass trim.
+    pendants, ///< Suspended lamps.
+    salon, ///< Framed mirrors and styling chairs.
+    pharmacy, ///< Green crosses over dispensary counters.
+    parcels, ///< Ribbon-wrapped gifts on plinths.
+    garments, ///< Shirts hanging from a rail.
+    flowers, ///< Potted blooms.
+};
+
+/// @brief Describe a painted shopfront in metres and linear RGB.
+/// @details Projects choose the colours, display proportions and fabric treatment.
+struct StorefrontStyle {
+    glm::vec3 frame; ///< Painted woodwork and fascia.
+    glm::vec3 ink; ///< Contrasting name and fine trim.
+    float sill; ///< Height of the display base in metres.
+    float pane; ///< Maximum display pane width in metres.
+    bool awning; ///< Add a striped projecting canopy.
+    StorefrontDisplay display { StorefrontDisplay::plain }; ///< Window treatment.
+};
+
+/// @brief Build a named ground-floor frontage against a vertical wall.
+/// @details Fits a centred glazed entrance and paired window displays. Requires
+/// 2.85 metres of headroom and extends a skirt 0.65 metres below the threshold.
+/// Throws invalid_argument for invalid dimensions or reading axis.
+/// @param foot Threshold midpoint in world metres.
+/// @param right Horizontal reading unit vector viewed from the street.
+/// @param width Full width in metres from 3 to 30.
+/// @param style Project-supplied finishes and proportions.
+/// @param name Single line of supported lettering.
+/// @param signOnly Omit the door and displays to retain existing joinery.
+/// @return Immutable sign or storefront mesh facing right cross up.
+Mesh storefront(glm::vec3 foot, glm::vec3 right, float width, const StorefrontStyle& style, std::string_view name, bool signOnly = false);
 
 /// @brief Choose the horizontal faces of a box.
 /// @details Omit caps where adjacent parts already close the assembly to avoid coincident surfaces.
@@ -104,6 +153,32 @@ public:
             jet.y = .55f + .32f * std::sin(13 * a) + .12f * std::cos(5 * a);
             tube(foam, radial * .36f - glm::vec3(0, .1f, 0), jet, .14f, 6, .018f);
             tube(droplet, jet * 1.15f, jet * 1.24f, .026f, 5, .012f);
+        }
+    }
+
+    /// @brief Fit an upright line of capitals to a sign face.
+    /// @details Use the panel normal to shade even tiny curves far from the origin.
+    /// Throws invalid_argument for a nonhorizontal or nonunit axis or invalid dimensions.
+    /// @param ink Letter material.
+    /// @param centre Text centre in metres on the visible side of the panel.
+    /// @param right Horizontal unit direction of reading.
+    /// @param text Single line of ASCII lettering.
+    /// @param width Available width in metres.
+    /// @param height Maximum capital height in metres.
+    void lettering(Paint ink, glm::vec3 centre, glm::vec3 right, std::string_view text, float width, float height)
+    {
+        if (!(std::abs(right.y) < 1e-5f && std::abs(glm::length(right) - 1) < 1e-5f))
+            throw std::invalid_argument("Invalid lettering axis");
+        const glm::vec3 up(0, 1, 0), normal = glm::normalize(glm::cross(right, up));
+        auto point = [&](glm::vec2 local) {
+            return centre + right * local.x + up * local.y;
+        };
+        for (const std::array<glm::vec2, 3>& triangle : Lettering::fitLine(text, width, height)) {
+            const glm::vec3 a = point(triangle[0]), b = point(triangle[1]), c = point(triangle[2]);
+            if (glm::dot(glm::cross(b - a, c - a), normal) > 1e-8f) {
+                for (glm::vec3 corner : { a, b, c })
+                    m_vertices.push_back(ink.vertex(corner, normal, normal, 0));
+            }
         }
     }
 
@@ -271,5 +346,79 @@ public:
 
 protected:
     std::vector<Vertex> m_vertices; ///< Accumulated corners available for project finishing passes.
+};
+
+/// @brief Compose an architectural elevation in local street-facing metres.
+/// @details Local X increases to the viewer's right, Y rises from the threshold
+/// and depth projects towards the street. The caller supplies wall clearance.
+class Elevation : public MeshBuilder<> {
+public:
+    /// @brief Establish the wall frame.
+    /// @details Throws invalid_argument for a non-horizontal or non-unit axis.
+    /// @param foot Local origin in world metres.
+    /// @param right Horizontal reading unit vector.
+    Elevation(glm::vec3 foot, glm::vec3 right);
+
+    /// @brief Project a local station into world space.
+    /// @details Depth is positive towards the viewer.
+    /// @param x Horizontal station in metres.
+    /// @param y Height in metres.
+    /// @param depth Projection in metres.
+    /// @return World position in metres.
+    glm::vec3 point(float x, float y, float depth) const;
+
+    /// @brief Build a rectangular projecting panel with side returns.
+    /// @details Rejects non-positive dimensions before appending geometry.
+    /// @param tint Linear RGB.
+    /// @param x Horizontal midpoint in metres.
+    /// @param base Lower edge in metres.
+    /// @param width Horizontal span in metres.
+    /// @param height Vertical span in metres.
+    /// @param front Front depth in metres.
+    /// @param back Rear depth in metres.
+    void panel(glm::vec3 tint, float x, float base, float width, float height, float front, float back = 0);
+
+    /// @brief Divide a framed light into rectangular panes.
+    /// @details Rejects empty grids, over 64 divisions or bars wider than the pitch.
+    /// @param frame Frame tint.
+    /// @param glass Pane tint.
+    /// @param x Centre station in metres.
+    /// @param base Sill elevation in metres.
+    /// @param width Overall width in metres.
+    /// @param height Overall height in metres.
+    /// @param columns Number of panes across.
+    /// @param rows Number of panes vertically.
+    /// @param depth Frame depth in metres.
+    /// @param bar Width of glazing bars in metres.
+    void grid(glm::vec3 frame, glm::vec3 glass, float x, float base, float width, float height, int columns, int rows, float depth = .12f, float bar = .05f);
+
+    /// @brief Form a cylindrical bow with a capped top.
+    /// @details Uses a half ellipse with sixteen facets. Requires positive spans.
+    /// @param tint Linear RGB.
+    /// @param x Centre station in metres.
+    /// @param base Bottom elevation in metres.
+    /// @param width Diameter along the wall in metres.
+    /// @param height Vertical span in metres.
+    /// @param radius Outward radius in metres.
+    /// @param depth Depth of the back edge in metres.
+    /// @param text Optional capitals along the upper arc.
+    /// @param ink Linear text colour.
+    void bow(glm::vec3 tint, float x, float base, float width, float height, float radius, float depth, std::string_view text = { }, glm::vec3 ink = glm::vec3(0));
+
+    /// @brief Build a pitched slab from a rear edge to a projecting lip.
+    /// @details Requires positive width, run and thickness.
+    /// @param tint Linear RGB.
+    /// @param x Centre station in metres.
+    /// @param width Width in metres.
+    /// @param rear Height against the wall in metres.
+    /// @param lip Height at the street edge in metres.
+    /// @param run Horizontal projection in metres.
+    /// @param thickness Vertical thickness in metres.
+    void cover(glm::vec3 tint, float x, float width, float rear, float lip, float run, float thickness);
+
+private:
+    glm::vec3 m_foot; ///< World-space origin.
+    glm::vec3 m_right; ///< Unit reading direction.
+    glm::vec3 m_out; ///< Street-facing normal.
 };
 }

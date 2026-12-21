@@ -488,6 +488,23 @@ def mapped_rows(buildings):
         yield row
 
 
+def approach_distance(start, outward, streets, reach, structures=None):
+    """Return nearest unobstructed path distance in metres or reach on a miss."""
+    nearest = reach
+    ray = sh.LineString([start, start + reach * outward])
+    for i in streets.query(ray, predicate="intersects"):
+        distance = sh.Point(start).distance(ray & streets.geometries[i])
+        if 0.1 < distance < nearest:
+            if structures is not None:
+                path = sh.LineString(
+                    [start + 0.05 * outward, start + distance * outward]
+                )
+                if structures.query(path, predicate="intersects").size:
+                    continue
+            nearest = distance
+    return nearest
+
+
 def frontage(cell, axis, shared, streets, reach, structures=None):
     """Choose a non-shared eave with a clear outward ray to a street in metres."""
     best = None
@@ -501,16 +518,8 @@ def frontage(cell, axis, shared, streets, reach, structures=None):
             continue
         mid = np.add(a, b) / 2
         outward = np.array([direction[1], -direction[0]]) / length
-        ray = sh.LineString([mid, mid + reach * outward])
-        for i in streets.query(ray, predicate="intersects"):
-            distance = sh.Point(mid).distance(ray & streets.geometries[i])
-            if 0.1 < distance < nearest:
-                if structures is not None:
-                    path = sh.LineString(
-                        [mid + 0.05 * outward, mid + distance * outward]
-                    )
-                    if structures.query(path, predicate="intersects").size:
-                        continue
-                nearest = distance
-                best = edge
+        distance = approach_distance(mid, outward, streets, nearest, structures)
+        if distance < nearest:
+            nearest = distance
+            best = edge
     return best

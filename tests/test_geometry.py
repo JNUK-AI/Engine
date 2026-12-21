@@ -3125,6 +3125,193 @@ class GeometryUnderpasses(unittest.TestCase):
 
 
 class GeometryBuildings(unittest.TestCase):
+    def test_retained_station(self):
+        from orion_buildings import retained_station
+
+        wall = ((50, 10), (50, 30))
+        self.assertAlmostEqual(retained_station(wall, 0.4, ((50, 14), (50, 30))), 0.25)
+        self.assertEqual(retained_station(wall, 0.4, wall), 0.4)
+        for changed in (
+            wall[::-1],
+            ((51, 10), (51, 30)),
+            ((50, 10), (50, 17)),
+            ((50, 19), (50, 30)),
+            ((50, 10), (50, 10)),
+        ):
+            self.assertIsNone(retained_station(wall, 0.4, changed))
+
+    def test_junction_corner(self):
+        from orion_buildings import WalkingClearance
+
+        ground = np.zeros((60, 60))
+        main = sh.LineString([(2, 30), (30, 30), (55, 30)])
+        side = sh.LineString([(30, 30), (30, 56)])
+        corner = sh.box(32, 32.6, 43, 45)
+        for arm in (side, sh.reverse(side), sh.LineString([(30, 29), (30, 56)])):
+            roads = [(main, 6), (arm, 4)]
+            routes = [(axis, False, [axis.buffer(width / 2 + 1.5)])
+                      for axis, width in roads]
+            walks = WalkingClearance(routes, ground, ground + 8, GeometryAudit(),
+                                     carriageways=roads)
+            result, _ = walks.resolve(corner, None, "shop")
+            if arm == side or arm == sh.reverse(side):
+                self.assertAlmostEqual(result.bounds[1], 34.5)
+            else:
+                self.assertEqual(result, corner)
+            for wall in (sh.box(32, 33.2, 43, 45), sh.box(5, 32, 12, 40)):
+                self.assertEqual(walks.resolve(wall, None, "wall")[0], wall)
+
+    def test_walking_clearance(self):
+        from orion_buildings import WalkingClearance
+
+        ground = np.full((50, 50), 20.0)
+        surface = ground + 9
+        portal = sh.LineString([(20, 20), (28, 20)])
+        approach = sh.LineString([(20, 20), (5, 20)])
+        cross = sh.LineString([(20, 20), (20, 42)])
+        routes = [
+            (line, line == portal, [line.buffer(3, cap_style="flat")])
+            for line in (portal, approach, cross)
+        ]
+        audit = GeometryAudit(None)
+        walks = WalkingClearance(routes, ground, surface, audit)
+        gate = sh.box(20, 13, 28, 27)
+        roof, opening = walks.resolve(gate, portal.buffer(1.8), "gate")
+        self.assertEqual(roof, gate)
+        self.assertAlmostEqual((roof - opening).area, 64)
+        flank = sh.box(10, 22, 19, 30)
+        trimmed = walks.resolve(flank, None, "edge")[0]
+        self.assertAlmostEqual(trimmed.area, 63)
+        self.assertTrue(trimmed.exterior.is_ccw)
+        wall = sh.box(22, 31, 29, 40)
+        self.assertEqual(walks.resolve(wall, None, "high")[0], wall)
+        surface[31:40, 22] = 20.1
+        self.assertAlmostEqual(walks.resolve(wall, None, "low")[0].area, 54)
+        self.assertTrue(any(item["status"] == "review" for item in audit.findings))
+        with self.assertRaises(ValueError):
+            WalkingClearance(routes, ground, surface[:-1], audit)
+
+    def test_roof_connection(self):
+        from orion_buildings import WalkingClearance
+
+        ground = np.zeros((40, 40))
+        surface = ground + 8
+        axis = sh.LineString([(15, 10), (15, 20)])
+        corridor = axis.buffer(3, cap_style="flat")
+        gate = sh.box(9, 10, 17, 20)
+        neighbour = sh.box(17, 10, 23, 20)
+        for height in (8, 0):
+            surface[:, 17:] = height
+            walks = WalkingClearance(
+                [(axis, True, [corridor])], ground, surface, GeometryAudit()
+            )
+            wall, _ = walks.resolve(neighbour, None, "shop")
+            roof, opening = walks.resolve(gate, axis.buffer(2), "passage")
+            joined = walks.connect(roof, opening)
+            self.assertTrue((joined - opening).equals(roof - opening))
+            self.assertEqual(joined.touches(wall), bool(height))
+            self.assertTrue(walks.connect(gate, None).equals(gate))
+
+    def test_portal_corner(self):
+        from orion_buildings import WalkingClearance
+
+        grid = np.zeros((40, 40))
+        gate = sh.LineString([(20, 20), (10, 20)])
+        street = sh.LineString([(20, 20), (30, 24)])
+        routes = [
+            (line, line == gate, [line.buffer(3, cap_style="flat")])
+            for line in (gate, street)
+        ]
+        walks = WalkingClearance(routes, grid, grid, GeometryAudit())
+        point = sh.Point(20.4, 17.5)
+        self.assertTrue(sh.union_all(walks.joins).contains(point))
+        wall = sh.box(16, 10, 24, 18)
+        self.assertFalse(walks.resolve(wall, None, "house")[0].contains(point))
+
+    def test_tenant_intervals(self):
+        from orion_buildings import tenant_frontages
+
+        solids = {1: sh.box(0, 0, 18, 10), 2: sh.box(18, 0, 30, 10)}
+        walls = {1: [((0, 0), (18, 0))]}
+        paths = [sh.LineString([(0, -6), (30, -6)])]
+        tenants = [(sh.Point(4, 2), "studio", "A"), (sh.Point(13, 4), "office", "B")]
+
+        def fit(records):
+            return tenant_frontages(solids, walls, records, paths)
+
+        runs, review = fit(tenants)
+        self.assertFalse(review)
+        self.assertEqual(runs, fit(tenants[::-1])[0])
+        first, second = runs[1, 0]
+        self.assertLessEqual(first[1], second[0])
+        self.assertEqual([first[3], second[3]], ["A", "B"])
+        for records in [[(sh.Point(18, 2), "studio", "C")],
+                        [tenants[0], (sh.Point(5, 2), "office", "D")]]:
+            runs, review = fit(records)
+            self.assertFalse(runs)
+            self.assertTrue(review)
+        solids[3] = sh.box(0, -5, 18, -1)
+        self.assertFalse(fit(tenants)[0])
+
+    def test_facade_names(self):
+        from orion_buildings import facade_names
+
+        owner = sh.box(10, 20, 30, 40)
+        site = sh.box(0, 0, 100, 100)
+        owners = {1: owner, 2: sh.box(50, 20, 70, 40)}
+        classes = {1: "arts", 2: "workshop"}
+        evidence = [(site, "arts", "Arts Centre", 1)]
+        self.assertEqual(facade_names(owners, classes, evidence), ({1: "Arts Centre"}, []))
+        evidence.append((sh.Point(20, 30), "arts", "Theatre", 2))
+        self.assertEqual(facade_names(owners, classes, evidence), ({1: "Theatre"}, []))
+        evidence.append((sh.Point(18, 30), "arts", "Annexe", 2))
+        names, issues = facade_names(owners, classes, evidence)
+        self.assertFalse(names)
+        self.assertTrue(issues)
+
+    def test_facade_profiles(self):
+        from orion_buildings import facade_plan
+        shell = sh.box(10, 10, 30, 30)
+        shed = sh.box(32, 10, 36, 15)
+        walls = [((10, 10), (30, 10)), ((30, 30), (10, 30))]
+        access = [sh.LineString([(5, 5), (35, 5)])]
+
+        def plan(evidence):
+            return facade_plan({1: shell, 2: shed}, {1: walls}, evidence,
+                               access, {"studio": 3, "hall": 4})
+
+        result, issues = plan([(shell, "studio")])
+        self.assertFalse(issues)
+        self.assertEqual(result[1], ("studio", [(6, 3), (6, -1)]))
+        self.assertNotIn(2, result)
+        for evidence in [[(sh.box(0, 0, 50, 50), "hall")],
+                         [(shell, "studio"), (sh.Point(15, 15), "hall")]]:
+            result, issues = plan(evidence)
+            self.assertFalse(result)
+            self.assertTrue(issues)
+        self.assertEqual(plan([(sh.Point(15, 15), "hall")])[0][1][1][0], (5, 2))
+
+    def test_facade_access(self):
+        from orion_buildings import facade_plan
+
+        shell = sh.box(0, 0, 16, 12)
+        footprints = {1: shell, 2: sh.box(9, -4, 11, -2)}
+        walls = {1: [((0, 0), (16, 0))]}
+        paths = [sh.LineString([(0, -6), (16, -6)])]
+        evidence = [(shell, "hall")]
+        with self.assertRaises(ValueError):
+            facade_plan(footprints, walls, evidence, paths, {"hall": 0})
+        result, _ = facade_plan(footprints, walls, evidence, paths, {"hall": 4})
+        self.assertEqual(result[1][1], [(4, -1)])
+        result, _ = facade_plan({1: shell}, walls, evidence, paths, {"hall": 4})
+        self.assertEqual(result[1][1], [(4, 2)])
+        result, issues = facade_plan(
+            {1: shell, 2: sh.box(16, 0, 24, 12)}, walls,
+            [(sh.Point(16, 6), "hall")], paths, {"hall": 4}
+        )
+        self.assertFalse(result)
+        self.assertTrue(issues)
+
     def test_wall_and_building_joins(self):
         def fitted(name, poly, top, strip=False):
             fit = ((0, 0), (1, 0), 1, 0, top)

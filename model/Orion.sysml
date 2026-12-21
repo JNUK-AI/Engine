@@ -243,7 +243,18 @@ package OrionDesign {
                Modules shall be able to compose triangles, patches, boxes, smooth lofts and tapered
                tubes into reusable translated assemblies with project-defined vertex paint.
                Provide vector lettering with proportional capitals, decimal digits, arrows and custom
-               contours. Fill ink and background without overlapping their interiors.
+               contours. Centre proportional names within supplied width and cap height limits.
+               Retain one outward shading normal across each upright label. Fill ink and background without overlapping their interiors.
+               Compose project-authored elevations on a horizontal reading
+               axis with outward glazing grids, projecting panels, curved
+               fronts with optional fitted lettering and sloping covers. Reject invalid axes and grid sizes.
+               Build a project-coloured storefront with framed display glazing,
+               a door and a fitted fascia name inside the supplied span.
+               Allow optional shelves, glazing bars or pendant lights.
+               Fit salon, pharmacy (crosses beside the door only), parcel, garment or flower displays
+               inside individual panes and omit them in sign-only mode.
+               Find the lowest clear fascia band within supplied limits,
+               or decline placement when no opening-free band fits.
                Bake repeating detail layers from material samples with periodic noise
                and wrapped height gradients. Generate six interior lightmaps from
                a project light field and configurable diffuse reflections.
@@ -652,8 +663,23 @@ package OrionDesign {
         subject system : Orion;
         doc /* Repair invalid polygons and partition overlapping wall strips and
                minor flat roof intrusions without losing exterior coverage.
-               Preserve passages. Report ambiguous overlaps and unsupported
-               foundations. */
+               Preserve passage roofs while clearing the supplied walk
+               widths through portals and aligned approaches. Retain measured
+               overhead links across walks at shared passage walls. Clear connected pavement corners where a wall
+               enters a running lane at a shared junction. On other
+               edges require low ground-relative samples before trimming.
+               Report ambiguous conflicts and preserve unsupported walls.
+               Report ambiguous overlaps and unsupported
+               foundations. Match project facade classes to a unique covering
+               footprint or mutual majority overlap. Reject conflicting classes.
+               Fit whole bays and at most one approach-facing entrance.
+               Preserve an authored station on a retained majority of the
+               same directed wall. Reject reversed and displaced walls.
+               For classified owners select a unique name from the strongest
+               compatible evidence. Leave ambiguous names unresolved.
+               For separate tenants fit disjoint frontage intervals to uniquely
+               supported exterior walls with clear approaches. Reject crowded
+               or ambiguous placements without labelling nearby buildings. */
     }
 
     requirement <R43> geometryTrees {
@@ -928,8 +954,8 @@ package OrionDesign {
     }
     verification def GeometryBuildings {
         subject sut : Orion;
-        doc /* Check polygon repair, cap coverage, passage protection, overlaps and
-               foundation gaps. */
+        doc /* Check walking clearance, junction corners, unchanged high returns, polygon repair, cap coverage, passage protection, overlaps and
+               foundation gaps, ambiguous uses, conflicting names, tenant separation and access-facing bays. */
         objective { verify geometryBuildings; }
     }
     verification def GeometryTrees {
@@ -1100,7 +1126,7 @@ package OrionDesign {
     verification def Modules {
         subject sut : Orion;
         doc /* Compose and reuse primitive assemblies, check normals and tint,
-               and reject malformed loft profiles. Measure glyph coverage and counters,
+               and reject malformed loft profiles. Check rotated elevation dimensions, invalid grids and recovery. Check distinct pane displays and sign-only omission. Measure storefront and fitted label bounds, glyph coverage and counters,
                noise repetition, wrapped relief, packed channels, face orientation
                and diffuse bounce. Reject invalid bake dimensions.
                Resolve a registered mesh with and without detail maps. Reject invalid

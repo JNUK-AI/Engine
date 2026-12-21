@@ -55,6 +55,16 @@ void Glyph::contour(std::initializer_list<Knot> path)
 Glyph capital(char letter)
 {
     switch (letter) {
+    case '\'':
+        return { 18, { { 0, 100 }, { 18, 100 }, { 11, 72 }, { 0, 72 } } };
+    case '&':
+        return { 85, { { 82, 0 }, { 61, 0 }, { 55, 8 }, { 42, 0, 27, 0 }, { 0, 0, 0, 26 }, { 0, 41, 20, 54 }, { 9, 68, 9, 79 }, { 9, 100, 33, 100 }, { 57, 100, 57, 79 }, { 57, 64, 40, 52 }, { 55, 32 }, { 62, 45 }, { 80, 45 }, { 66, 19 } },
+            { { 32, 63 }, { 43, 72, 43, 79 }, { 43, 87, 33, 87 }, { 24, 87, 24, 79 }, { 24, 73, 32, 63 } },
+            { { 29, 41 }, { 15, 32, 16, 25 }, { 16, 13, 29, 14 }, { 38, 14, 46, 20 } } };
+    case '.':
+        return { 16, { { 0, 0 }, { 16, 0 }, { 16, 16 }, { 0, 16 } } };
+    case '-':
+        return { 42, { { 0, 42 }, { 42, 42 }, { 42, 56 }, { 0, 56 } } };
     case '^':
         return { 80, { { 0, 61 }, { 40, 100 }, { 80, 61 }, { 68, 49 }, { 49, 68 }, { 49, 0 }, { 31, 0 }, { 31, 68 }, { 12, 49 } } };
     case '0':
@@ -144,5 +154,39 @@ Glyph capital(char letter)
     default:
         return { 28 };
     }
+}
+
+std::vector<std::array<glm::vec2, 3>> fitLine(std::string_view text, float width, float height)
+{
+    if (!(width > 0 && height > 0 && std::isfinite(width) && std::isfinite(height)))
+        throw std::invalid_argument("Invalid lettering dimensions");
+    if (text.empty())
+        return { };
+    std::vector<Glyph> glyphs;
+    float extent = -12;
+    for (char letter : text) {
+        glyphs.push_back(capital(letter >= 'a' && letter <= 'z' ? char(letter - 'a' + 'A') : letter));
+        extent += glyphs.back().width + 12;
+    }
+    const float scale = std::min(height / 100, width / extent);
+    float start = -extent * .5f;
+    std::vector<std::array<glm::vec2, 3>> triangles;
+    for (const Glyph& glyph : glyphs) {
+        glyph.fill([&](glm::vec2 left, glm::vec2 right, float low, float high, bool ink) {
+            if (!ink)
+                return;
+            auto point = [&](float x, float y) {
+                return glm::vec2(start + x, y - 50) * scale;
+            };
+            const glm::vec2 a = point(left.x, low), b = point(right.x, low);
+            const glm::vec2 c = point(right.y, high), d = point(left.y, high);
+            if (b.x > a.x)
+                triangles.push_back({ a, b, c });
+            if (c.x > d.x)
+                triangles.push_back({ c, d, a });
+        });
+        start += glyph.width + 12;
+    }
+    return triangles;
 }
 }

@@ -1,11 +1,189 @@
+#include <array>
 #include <gtest/gtest.h>
 #include <orion/Lettering.h>
 #include <orion/Materials.h>
+#include <orion/MeshBuilder.h>
 #include <orion/Navigation.h>
 
 /// @file
 /// @brief Exercise reusable project components without a host or project module.
 using namespace Orion;
+
+/// @brief Fit a fascia above existing openings without masking trim.
+/// @details Overlapping obstacles may be supplied in any order.
+TEST(Modules, ClearFascia)
+{
+    const std::array<glm::vec2, 2> blocked { glm::vec2(3, 4), glm::vec2(1, 3.2f) };
+    EXPECT_EQ(clearBand(2.4f, 5, .5f, blocked), 4.f);
+    EXPECT_FALSE(clearBand(2.4f, 4.4f, .5f, blocked));
+    EXPECT_EQ(clearBand(2.4f, 4.4f, .5f, { }), 2.4f);
+}
+
+/// @brief Fit a divided sash on a rotated wall and reject invalid subdivisions.
+/// @details Check panel depths, dimensions, outward glass and recovery after rejection.
+TEST(Modules, Elevations)
+{
+    const glm::vec3 foot(20, 3, 11), right(0, 0, 1), frame(.1f), glass(.45f);
+    EXPECT_THROW(Elevation(foot, glm::vec3(0, 1, 0)), std::invalid_argument);
+    Elevation wall(foot, right);
+    EXPECT_THROW(wall.grid(frame, glass, 0, 1, 2, 2, 0, 4), std::invalid_argument);
+    EXPECT_TRUE(wall.release()->empty());
+    wall.grid(frame, glass, 0, 1, 2, 2, 3, 4);
+    const Mesh mesh = wall.release();
+    int lights = 0;
+    for (const Vertex& vertex : *mesh) {
+        EXPECT_LE(std::abs(vertex.position.z - foot.z), 1.001f);
+        EXPECT_GE(vertex.position.y, 4.f);
+        EXPECT_LE(vertex.position.y, 6.f);
+        EXPECT_LE(vertex.position.x, foot.x);
+        if (vertex.tint == glass) {
+            ++lights;
+            EXPECT_LT(vertex.normal.x, -.999f);
+        }
+    }
+    EXPECT_EQ(lights, 6 * 3 * 4);
+    EXPECT_THROW(wall.bow(frame, 0, 0, 2, 3, -1, 0), std::invalid_argument);
+    EXPECT_THROW(wall.cover(frame, 0, 4, 3, 4, 0, .1f), std::invalid_argument);
+    EXPECT_THROW(wall.panel(frame, 0, 0, 1, 1, .1f, .2f), std::invalid_argument);
+    EXPECT_TRUE(wall.release()->empty());
+    wall.bow(frame, 0, 0, 2, 3, 1, 0);
+    wall.cover(glass, 0, 4, 3, 4, 3, .1f);
+    const Mesh projection = wall.release();
+    bool crown = false, edge = false;
+    for (const Vertex& vertex : *projection) {
+        EXPECT_NEAR(glm::length(vertex.normal), 1.f, .001f);
+        if (vertex.tint == frame && vertex.position == glm::vec3(19, 6, 11))
+            crown = true;
+        if (vertex.tint == glass && vertex.position == glm::vec3(17, 7, 13))
+            edge = true;
+    }
+    EXPECT_TRUE(crown && edge);
+    wall.bow(frame, 0, 0, 4, 3, 2, 0, "ARTS", glass);
+    const Mesh labelled = wall.release();
+    int letters = 0;
+    for (const Vertex& vertex : *labelled) {
+        if (vertex.tint == glass) {
+            EXPECT_NEAR(glm::length(glm::vec2(vertex.position.x - 20, vertex.position.z - 11)), 2.018f, .001f);
+            EXPECT_LT(vertex.normal.x, 0);
+            ++letters;
+        }
+    }
+    EXPECT_GT(letters, 60);
+    EXPECT_TRUE(wall.release()->empty());
+}
+
+/// @brief Check storefront fitting in a rotated exterior wall.
+/// @details Reject undersized units and verify the glazing and outward lettering.
+TEST(Modules, Storefront)
+{
+    const StorefrontStyle style { { .1f, .2f, .3f }, { .8f, .6f, .3f }, .5f, 1.4f, true };
+    const glm::vec3 foot(40, 6, 90), right(0, 0, 1);
+    EXPECT_THROW(storefront(foot, right, 1, style, "Books"), std::invalid_argument);
+    const Mesh mesh = storefront(foot, right, 6, style, "Books & Art");
+    int ink = 0, glass = 0;
+    for (const Vertex& vertex : *mesh) {
+        EXPECT_LE(std::abs(vertex.position.z - foot.z), 3.001f);
+        EXPECT_LT(vertex.position.x, foot.x);
+        if (vertex.tint == style.ink && vertex.position.y > foot.y + 2.42f) {
+            EXPECT_LT(vertex.normal.x, -.999f);
+            ++ink;
+        }
+        glass += vertex.tint == glm::vec3(.18f, .29f, .35f);
+    }
+    EXPECT_GT(ink, 100);
+    EXPECT_GT(glass, 4);
+    EXPECT_FALSE(Lettering::fitLine("&", 1, .2f).empty());
+    StorefrontStyle display = style;
+    for (StorefrontDisplay treatment : { StorefrontDisplay::shelves, StorefrontDisplay::bars, StorefrontDisplay::pendants }) {
+        display.display = treatment;
+        const Mesh detailed = storefront(foot, right, 6, display, "Books & Art");
+        EXPECT_GT(detailed->size(), mesh->size());
+        const Mesh preserved = storefront(foot, right, 6, display, "Books & Art", true);
+        for (const Vertex& vertex : *preserved)
+            EXPECT_GT(vertex.position.y, foot.y + 2.3f);
+    }
+}
+
+/// @brief Keep each trade display inside rotated panes on either side of the door.
+/// @details Test narrow and subdivided windows, distinctive finishes and protected walls.
+TEST(Modules, TradeDisplays)
+{
+    /// @brief Window treatment identifier.
+    /// @details Shared by the fixture and storefront style.
+    using Display = StorefrontDisplay;
+    const glm::vec3 foot(8, 3, 10), right(0, 0, 1);
+    const std::pair<Display, glm::vec3> finishes[] = {
+        { Display::salon, { .64f, .12f, .11f } },
+        { Display::pharmacy, { .04f, .8f, .32f } },
+        { Display::parcels, { .91f, .24f, .33f } },
+        { Display::garments, { .16f, .62f, .68f } },
+        { Display::flowers, { .93f, .42f, .57f } }
+    };
+    for (float width : { 3.f, 9.f }) {
+        StorefrontStyle style { { .1f, .2f, .3f }, { 1, 1, 1 }, 1.2f, 1.5f, false };
+        const Mesh sign = storefront(foot, right, width, style, "Unit", true);
+        for (const auto& [display, tint] : finishes) {
+            style.display = display;
+            const Mesh front = storefront(foot, right, width, style, "Unit");
+            bool left = false, rightSide = false;
+            for (const Vertex& vertex : *front) {
+                if (vertex.tint != tint)
+                    continue;
+                const glm::vec3 offset = vertex.position - foot;
+                if (display == Display::pharmacy && offset.y > 1.5f) {
+                    EXPECT_LT(std::abs(offset.z), 1.9f);
+                }
+                EXPECT_GT(std::abs(offset.z), .62f);
+                EXPECT_LT(std::abs(offset.z), width / 2 - .12f);
+                EXPECT_GT(offset.y, style.sill);
+                EXPECT_LT(offset.y, 1.94f);
+                EXPECT_LT(vertex.normal.x, -.999f);
+                left |= offset.z < 0;
+                rightSide |= offset.z > 0;
+            }
+            EXPECT_TRUE(left && rightSide);
+            EXPECT_EQ(storefront(foot, right, width, style, "Unit", true)->size(), sign->size());
+        }
+    }
+}
+
+/// @brief Measure the centred ink limits of a fitted building name.
+/// @details Check punctuation, a narrow panel, invalid sizes and recovery.
+TEST(Modules, FittedNames)
+{
+    EXPECT_THROW(Lettering::fitLine("Hall", 0, .2f), std::invalid_argument);
+    EXPECT_TRUE(Lettering::fitLine("", 2, .2f).empty());
+    EXPECT_FALSE(Lettering::fitLine("'", 2, .2f).empty());
+    for (float width : { 1.f, 8.f }) {
+        const std::vector<std::array<glm::vec2, 3>> triangles = Lettering::fitLine("King's Hall", width, .2f);
+        ASSERT_FALSE(triangles.empty());
+        float left = width, right = -width, top = 0;
+        for (const std::array<glm::vec2, 3>& triangle : triangles) {
+            for (glm::vec2 point : triangle) {
+                left = std::min(left, point.x);
+                right = std::max(right, point.x);
+                top = std::max(top, point.y);
+                EXPECT_LE(std::abs(point.y), .10001f);
+            }
+        }
+        EXPECT_NEAR(left, -right, .001f);
+        EXPECT_NEAR(width == 1 ? right : top, width == 1 ? .5f : .1f, .001f);
+    }
+}
+
+/// @brief Keep ink normals consistent after translation to survey coordinates.
+/// @details An invalid direction must leave the builder usable for a rotated panel.
+TEST(Modules, UprightLabel)
+{
+    MeshBuilder<> builder;
+    glm::vec3 centre(4096, 30, 6000), right(.6f, 0, .8f);
+    EXPECT_THROW(builder.lettering(glm::vec3(1), centre, glm::vec3(0), "Test", 2, .2f), std::invalid_argument);
+    builder.lettering(glm::vec3(1), centre, right, "North Gate", 2, .2f);
+    const Mesh mesh = builder.release();
+    ASSERT_FALSE(mesh->empty());
+    for (const Vertex& vertex : *mesh)
+        EXPECT_GT(glm::dot(vertex.normal, glm::vec3(-.8f, 0, .6f)), .99999f);
+}
 
 /// @brief Check a custom rectangular outline with a counter.
 /// @details The ink and background partition the advance, including blank characters.

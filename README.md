@@ -15,6 +15,12 @@ You can also [embed the simulation and OpenGL renderer](docs/Extensions.md#embed
 
 ## Optional offline geography tools
 
+[Building façades](tools/orion_buildings.py) match labelled points and outlines to fitted footprints. Supply class names, bay widths in metres, directed walls and ground access lines. The planner returns bay counts, candidate door positions and unresolved matches for review. Projects choose their own materials and details. Use `facade_names` to select a source name for a classified footprint. [MeshBuilder](include/orion/MeshBuilder.h) offers `lettering` to centre and fit vector text on an upright panel.
+
+For a measured or artist-authored wall, construct [Elevation](include/orion/MeshBuilder.h) with the ground-level origin and a horizontal reading direction. Use `grid` for framed lights, `panel` for raised trim, `bow` for a curved wall with optional lettering and `cover` for a pitched slab. Compose these in metres and call `release()` to obtain the mesh. The project owns placement, reference data, clearance and collisions.
+
+For buildings with several tenants, `tenant_frontages` fits disjoint spans to approach-facing walls. [StorefrontStyle](include/orion/MeshBuilder.h) controls the display, sill, glazing, colours and awning. Call `storefront` with an entrance position, reading direction, span and name. Set `StorefrontStyle::display` to a `StorefrontDisplay` value such as `salon`, `pharmacy`, `parcels`, `garments` or `flowers` to fit merchandise or fittings to each pane. Use its sign-only option to retain existing doors and windows.
+
 [Priority junctions](tools/orion_junctions.py) resolve incoming minor arms at T-junctions and crossroads. Supply route ranks, permitted travel, protected nodes, driving side and paint dimensions. Unclear priority and missing space appear in the geometry report.
 
 [Procedural facilities](docs/Environment.md) fit playgrounds, skate bowls, sports pitches and mapped amenities to surveyed ground. The importer records placement evidence, repairs and review items.

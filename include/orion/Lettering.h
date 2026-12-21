@@ -1,9 +1,11 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <glm/vec2.hpp>
 #include <initializer_list>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace Orion::Lettering {
@@ -91,4 +93,14 @@ private:
 /// @param letter Capital letter, decimal digit or direction symbol.
 /// @return Glyph ready to tile with a paint callback.
 Glyph capital(char letter);
+
+/// @brief Fit centred vector ink to a rectangular panel.
+/// @details Uniformly scales ASCII capitals and folds lowercase to uppercase.
+/// Unsupported characters keep a blank advance. Throws invalid_argument for
+/// nonpositive or nonfinite dimensions. The origin is the panel centre.
+/// @param text Single line of lettering.
+/// @param width Available horizontal metres.
+/// @param height Maximum capital height in metres.
+/// @return Counterclockwise ink triangles in right/up metres, empty without ink.
+std::vector<std::array<glm::vec2, 3>> fitLine(std::string_view text, float width, float height);
 }
