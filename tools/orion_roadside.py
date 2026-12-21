@@ -212,12 +212,12 @@ def approaches(lines):
         points = list(line.coords)
         station = 0
         total = line.length
-        for a, b in zip(points, points[1:]):
+        for vertex, (a, b) in enumerate(zip(points, points[1:]), 1):
             length = math.dist(a, b)
             if length:
                 result[a].append(Approach(i, line, station, -1))
-                # Segment sums can exceed GEOS length by a few floating-point units.
-                station = min(total, station + length)
+                # Match the GEOS endpoint exactly despite summation roundoff.
+                station = total if vertex == len(points) - 1 else min(total, station + length)
                 result[b].append(Approach(i, line, station, 1))
     return result
 
@@ -321,6 +321,104 @@ def passing_lanes(roads, taper):
         result[i] = (solid, broken)
         pending.extend(neighbours[i])
     return result
+
+
+@dataclass(frozen=True)
+class ForkArm:
+    """Outward axis, outer traffic lane and join station on the original arm."""
+
+    axis: sh.LineString
+    running: sh.LineString
+    station: float
+
+
+@dataclass(frozen=True)
+class PassingFork:
+    """Full pavement, opposing divider and both arms up to a splitter tip."""
+
+    surface: sh.Polygon
+    separator: sh.LineString
+    arms: tuple
+
+
+def passing_fork(stem, width, offset, arms):
+    """Fit a symmetric 2+1 section to two outward ways ordered left to right.
+
+    The stem ends at the common node. Offset is the signed opposing divider
+    in the stem frame. Each arm supplies its axis and paved width in metres.
+    Return None for ambiguous or unsupported geometry, leaving inputs intact.
+    """
+    if (
+        len(arms) != 2
+        or not 0 < width < math.inf
+        or not math.isclose(abs(offset) * 6, width)
+    ):
+        return None
+    origin, along, _ = frame(stem, stem.length)
+    right = along[::-1] * [-1, 1]
+    edges = []
+    for (line, size), side in zip(arms, (-1, 1)):
+        if line.coords[0] != stem.coords[-1] or not 0 < size < math.inf:
+            return None
+        start = width / 2 - side * offset
+        if not 0.8 * start <= size <= 1.5 * start:
+            return None
+        edges.append(sh.offset_curve(line, -side * size / 2))
+    tip = edges[0] & edges[1]
+    if tip.is_empty or not isinstance(tip, sh.Point):
+        return None
+    end = np.array(tip.coords[0])
+    reach = (end - origin) @ along
+    if (
+        not width <= reach <= 6 * width
+        or abs((end - origin) @ right - offset) > width / 4
+    ):
+        return None
+
+    # Match the incoming tangent and the surveyed branch tangents. Use
+    # corresponding samples across the section for paint and wheel paths.
+    t = np.linspace(0, 1, math.ceil(reach) + 1)[:, None]
+
+    def curve(start, finish, direction):
+        a = origin + start * right
+        b = a + along * reach / 3
+        c = finish - direction * reach / 8
+        return (
+            (1 - t) ** 3 * a
+            + 3 * (1 - t) ** 2 * t * b
+            + 3 * (1 - t) * t**2 * c
+            + t**3 * finish
+        )
+
+    middle = curve(offset, end, along)
+    fitted, outer = [], []
+    for (line, size), side in zip(arms, (-1, 1)):
+        station = line.project(tip)
+        if not 0 < station < line.length or not math.isclose(
+            line.distance(tip), size / 2, abs_tol=0.001
+        ):
+            return None
+        centre = np.array(line.interpolate(station).coords[0])
+        normal = (centre - end) / (size / 2)
+        tangent = normal[::-1] * [side, -side]
+        if tangent @ along < 0.8 or tangent @ right * side <= 0:
+            return None
+        edge = curve(side * width / 2, 2 * centre - end, tangent)
+        gap = (edge - middle) @ right * side
+        # The tangent control can pull the outer edge inwards. Preserve
+        # the narrower of the two projected carriageway widths throughout.
+        minimum = min(width / 2 - side * offset, size * (tangent @ along))
+        if min(gap) < 0.9 * minimum:
+            return None
+        edge += np.maximum(0, minimum - gap)[:, None] * side * right
+        outer.append(edge)
+        axis = (middle + edge) / 2
+        running = (axis + edge) / 2 if side * offset < 0 else axis
+        fitted.append(ForkArm(sh.LineString(axis), sh.LineString(running), station))
+    surface = sh.Polygon(np.vstack([outer[0], end, outer[1][::-1]]))
+    if not surface.is_valid or not surface.buffer(0.001).covers(sh.LineString(middle)):
+        return None
+    return PassingFork(surface, sh.LineString(middle), tuple(fitted))
 
 
 def fork_separators(roads):

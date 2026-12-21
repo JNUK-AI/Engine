@@ -1663,6 +1663,39 @@ class RoadsideLayout(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(deck_strokes(deck, sh.LineString([(2, 4), (8, 4)]), 0.15))
 
+    def test_terminal_station(self):
+        from orion_roadside import approaches
+
+        line = sh.LineString(
+            [(40, 170 * 0.17), (30, 11.23), (21, 9.07), (10, 4), (0, 0)]
+        )
+        network = approaches([line])
+        self.assertEqual(network[0, 0][0].length, line.length)
+        self.assertLess(network[10, 4][0].length, line.length)
+
+    def test_passing_fork(self):
+        from orion_roadside import passing_fork
+
+        stem = sh.LineString([(-60, 0), (0, 0)])
+        left = sh.LineString([(0, 0), (12, -0.4), (45, -6)])
+        right = sh.LineString([(0, 0), (15, 2), (48, 14)])
+        arms = [(left, 7), (right, 5)]
+        fork = passing_fork(stem, 10.5, 1.75, arms)
+        self.assertIsNotNone(fork)
+        self.assertEqual(fork.separator.coords[0], (0, 1.75))
+        self.assertGreater(fork.separator.coords[-1][0], 15)
+        self.assertEqual(fork.arms[0].axis.coords[0], (0, -1.75))
+        for branch, sign in zip(fork.arms, (-1, 1)):
+            self.assertAlmostEqual(branch.running.coords[0][1], 3.5 * sign)
+            self.assertTrue(fork.surface.covers(branch.running))
+        self.assertIsNone(passing_fork(stem, 10.5, 1.75, arms[::-1]))
+        self.assertIsNone(passing_fork(stem, 10.5, 1.75, [arms[0], (left, 5)]))
+        self.assertIsNone(
+            passing_fork(
+                stem, 10.5, 1.75, [(left, 7), (sh.LineString([(0, 0), (3, 1)]), 5)]
+            )
+        )
+
     def test_fork_separator(self):
         from orion_roads import split_edges
         from orion_roadside import fork_separators
