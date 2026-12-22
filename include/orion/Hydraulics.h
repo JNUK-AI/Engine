@@ -6,6 +6,8 @@
 #include <set>
 
 namespace Orion {
+struct OperationPlan;
+struct OperationReport;
 /// @brief Distinguish origins of external supply.
 /// @details Neither origin implies permission or treatment.
 enum class SupplyKind {
@@ -357,6 +359,18 @@ public:
     const HydraulicResult& step(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field);
 
 private:
+    friend class WaterOperation;
+    /// @brief Run dispatch with optional scheduled operation budgets.
+    /// @details Plan and report must both be present or both absent. Only an
+    /// unpublished operating candidate receives pending return grants.
+    /// @param commands Inputs after applying duty permissions.
+    /// @param rain Legacy rain snapshot.
+    /// @param field Optional persistent surface.
+    /// @param plan Validated operation policy or null for standalone dispatch.
+    /// @param operation Mutable candidate accounting or null.
+    /// @return Hydraulic grants borrowed until the next successful step.
+    const HydraulicResult& dispatch(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field, const OperationPlan* plan, OperationReport* operation);
+
     /// @brief Reserve against one opening network state.
     /// @details Borrows transaction-local balances only during step.
     struct ProcessStep;

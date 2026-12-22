@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <orion/Hydraulics.h>
+#include <orion/Operation.h>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -243,6 +243,24 @@ struct HydraulicNetwork::ProcessStep {
     UtilityBatch& batch; ///< Pending debits and credits.
     HydraulicResult& report; ///< Pending observations.
 
+    const OperationPlan* plan; ///< Optional boundary assignments.
+    std::map<Id, Microlitres> budgets; ///< Residual shared allowance.
+
+    /// @brief Reserve a release at a receiving boundary.
+    /// @details Without a plan the outlet rating alone applies.
+    /// @param id Outlet identity.
+    /// @param amount Eligible microlitres.
+    /// @return Accepted volume.
+    Microlitres reserve(Id id, Microlitres amount)
+    {
+        if (!plan)
+            return amount;
+        Microlitres& left = budgets.at(plan->receivers.at(id));
+        amount = std::min(amount, left);
+        left -= amount;
+        return amount;
+    }
+
     /// @brief Convert only the volume granted to each stage.
     /// @details Devices debit the input class and credit exactly as much product.
     void treat()
@@ -332,7 +350,7 @@ struct HydraulicNetwork::ProcessStep {
             if (!outlet.enabled || !supplied(outlet.power, commands) || !outlet.overflow || outlet.node != receiver)
                 continue;
             Microlitres& released = report.discharge.at(id).volume;
-            Microlitres amount = std::min(remaining, stepVolume(outlet.rated) - released);
+            Microlitres amount = reserve(id, std::min(remaining, stepVolume(outlet.rated) - released));
             remaining -= amount;
             released += amount;
             if (!remaining)
@@ -365,7 +383,7 @@ struct HydraulicNetwork::ProcessStep {
             release.requested = amount;
             if (release.block != UtilityBlock::None)
                 continue;
-            Microlitres granted = std::min({ stock, amount, stepVolume(outlet.rated) });
+            Microlitres granted = reserve(id, std::min({ stock, amount, stepVolume(outlet.rated) }));
             if (granted < amount)
                 release.block = granted == stock ? UtilityBlock::Stock : UtilityBlock::Capacity;
             stock -= granted;
@@ -375,7 +393,7 @@ struct HydraulicNetwork::ProcessStep {
         if (devices.outlets.empty())
             return;
         for (auto& [id, offer] : report.input)
-            if (!report.origins.contains(id))
+            if (!report.origins.contains(id) && offer.block != UtilityBlock::Disabled)
                 offer.diverted = divert(id, offer.rejected());
         for (auto& [id, offer] : report.flow) {
             // A lift can only pump into reserved receiver space.
@@ -515,6 +533,11 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
 
 const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field)
 {
+    return dispatch(commands, rain, field, nullptr, nullptr);
+}
+
+const HydraulicResult& HydraulicNetwork::dispatch(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field, const OperationPlan* plan, OperationReport* operation)
+{
     if (m_completed == std::numeric_limits<std::uint64_t>::max())
         throw std::overflow_error("Hydraulic step counter exhausted");
     WaterProcesses devices = m_processes;
@@ -606,7 +629,7 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
         if (commands.input.contains(id) || offer.fluid != fluidClass(id) || offer.offered < 0 || offer.limit < 0
             || (offer.kind != SupplyKind::Import && offer.kind != SupplyKind::Abstraction))
             throw std::invalid_argument("Invalid supply boundary");
-        bool enabled = offer.authorised && offer.available;
+        bool enabled = offer.authorised && offer.available && (!plan || !plan->sources.contains(id) || heads.at(id).source.value());
         Microlitres admitted = enabled ? std::min({ offer.offered, offer.limit, space.at(id) }) : 0;
         space.at(id) -= admitted;
         batch.external[id].input = admitted;
@@ -617,10 +640,23 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
     for (const auto& [id, amount] : commands.input) {
         if (amount < 0 || (!m_network.node(id).fluid.empty() && !commands.inputClasses.contains(id)))
             throw std::invalid_argument("Invalid hydraulic input or missing fluid class");
+        if (plan && plan->sources.contains(id) && !heads.at(id).source.value()) {
+            report.input[id] = { amount, 0, 0, UtilityBlock::Disabled };
+            continue;
+        }
         Microlitres accepted = std::min(amount, space.at(id));
         space.at(id) -= accepted;
         batch.external[id].input = accepted;
         report.input[id] = { amount, accepted };
+    }
+    if (operation) {
+        for (const auto& [id, amount] : operation->pending) {
+            Id port = plan->routes.at(id).receiver;
+            Microlitres accepted = std::min(amount, space.at(port));
+            operation->offers[id] = { amount, accepted, 0, accepted == amount ? UtilityBlock::None : UtilityBlock::Capacity };
+            space.at(port) -= accepted;
+            batch.external[port].input += accepted;
+        }
     }
     for (const auto& [id, profile] : pipes) {
         const UtilityLink& link = m_network.link(id);
@@ -641,7 +677,9 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
         report.flow[id] = { requested, signedAmount, 0, block };
         batch.transfers[id] = signedAmount;
     }
-    ProcessStep processes { m_network, commands, devices, available, space, batch, report };
+    ProcessStep processes { m_network, commands, devices, available, space, batch, report, plan, { } };
+    if (plan)
+        processes.budgets = plan->limits;
     processes.treat();
     std::map<Id, FloodField::Balance> pending;
     std::shared_ptr<const RainField> next = processes.capture(rain, field, pending);

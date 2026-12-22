@@ -420,6 +420,18 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R136 | U25 [SurchargeTiming](tests/DrainageTests.cpp) |
 | R137 | U26 [FloodContinuity](tests/DrainageTests.cpp) |
 | R138 | U26 [SurfaceExits](tests/DrainageTests.cpp) |
+| R139 | U27 [ProcessChains](tests/OperationTests.cpp) |
+| R140 | U27 [ProcessBuffers](tests/OperationTests.cpp) |
+| R141 | U28 [OutletBudgets](tests/OperationTests.cpp) |
+| R142 | U28 [OutletAccounting](tests/OperationTests.cpp) |
+| R143 | U29 [DutySchedules](tests/OperationTests.cpp) |
+| R144 | U29 [DutyPermissions](tests/OperationTests.cpp) |
+| R145 | U30 [DelayedReturns](tests/OperationTests.cpp) |
+| R146 | U30 [ReturnExpiry](tests/OperationTests.cpp) |
+| R147 | U31 [SystemLedger](tests/OperationTests.cpp) |
+| R148 | U31 [LedgerLimits](tests/OperationTests.cpp) |
+| R149 | U32 [RestartContinuity](tests/OperationTests.cpp) |
+| R150 | U32 [OperationIsolation](tests/OperationTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -609,21 +621,28 @@ Bind `SurfaceInlet::cell` to an inlet terminal and pass the field to `HydraulicN
 
 After treatment, capture in ascending device ID order using remaining receiver space, mobile stock of the declared class, rating, enable and power. Then process eligible returns in ascending device ID order through `HydraulicCommands::returns` by declared `WaterProcesses::returns` device ID. The project determines eligibility from its operating policy. Each return uses unreserved opening node stock and the positive difference between the cell ceiling and all remaining water, including immobile storage. An inactive destination receives zero. A return request targeting a boundary exit rejects the step. Returns precede ordinary releases. Read `HydraulicResult::returns` separately from outlet discharge. No new arrival can fund a transfer back in the same tick. A failed dispatch leaves both surface sources and the network unchanged.
 
+## Continuous water operation
+
+Phase 11 promotes U27–U32 to R139–R150. Construct a [WaterOperation](include/orion/Operation.h) with a fresh hydraulic network, a project plan and optionally a persistent flood field. Register `operationSystem` once per network in either host. The registry copies the initial session for Play. Pause holds the clock and stepping advances it once. [Tests](tests/OperationTests.cpp) cover independent copies, restart and failed ticks.
+
+Each [update](src/core/Operation.cpp) stages a copy of the session and legacy rain snapshot. Remap before effective rainfall. Use distinct rain contributions for the persistent field and R08. Index each repeating permission vector by successful ticks modulo its length. Off slots mask source connectivity and external admission, pump permission or stage enablement. Existing stored water remains available to ordinary pipes. Manual settings survive schedule changes. Power, damage and availability still apply.
+
+[Hydraulic dispatch](src/core/Hydraulics.cpp) reserves opening stock and space. After external admission, offer the previous delivery queues in ascending delivery node ID order before pipe dispatch. Rejected returns expire separately from overflow. Stages run in ID order using remaining feed, power, rated throughput and remaining product space. New product and newly freed space become available next tick. Assign every outlet to a boundary with a shared per-tick microlitre limit. Ordinary releases precede overflow. Read individual outlet grants from the network and totals by boundary and fluid from `received`.
+
+Multiply actual delivery by the return share in basis points. Carry the fractional remainder by delivery node and queue whole microlitres for the next successful tick. The balance counts the rest as consumption. The project declares compatible return destinations and conversion policies. Delivery without a route counts entirely as consumption.
+
+For example, a return share of 5,000 basis points on two successive one-microlitre deliveries leaves a half-unit remainder on the first tick and queues one whole microlitre on the second. The third tick offers that microlitre. If the receiver is full, the ledger records one rejected microlitre and the offer expires. A failed third tick instead preserves the pending offer for retry.
+
+Opening stores, persistent surface water and pending returns plus admitted supply, diverted external offers, effective whole rain and R08 capture must equal closing stocks plus consumption, leakage, infiltration, surface exports, outlet releases and expired returns. Internal transfers cancel. Check the tick, reporting period and session totals before publication. Each sum must fit signed 64-bit microlitres. The period defaults to 5,184,000 ticks at 60 Hz. A failed tick preserves the previous clock, balances, diagnostics and rain. The observer runs after commit.
+
 ## Planned utility generation
 
-[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phases 11–12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
+[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phase 12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
 
-- **11. Operations.** Integrate R71 and R78–R84 accounting with R87 session ownership. Balance volumes at each committed tick across every participating store.
 - **12. Validation.** Preserve the existing prescribed-head mode. A coupled solver needs explicit convergence limits and a rollback path. Extend R85–R86 inspection with lineage while keeping project legends and controls outside the engine.
 
 | ID | Phase | Requirement | Intended allocation |
 | --- | --- | --- | --- |
-| U27 | 11 | Process chains | offline, editorPlay, standalone |
-| U28 | 11 | Outlet budgets | editorPlay, standalone |
-| U29 | 11 | Duty schedules | editorPlay, standalone |
-| U30 | 11 | Delayed returns | editorPlay, standalone |
-| U31 | 11 | System ledger | editorPlay, standalone |
-| U32 | 11 | Restart continuity | editorPlay, standalone |
 | U33 | 12 | Network balance | offline, editorPlay, standalone |
 | U34 | 12 | Solver limits | offline, editorPlay, standalone |
 | U35 | 12 | Scenario validation | offline |

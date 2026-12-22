@@ -38,6 +38,8 @@ Project tools use [Core routing](../ARCHITECTURE.md#demand-and-routing) to evalu
 
 [Surface drainage](../ARCHITECTURE.md#surface-drainage) uses stable project cells because a moving weather grid cannot identify stored water after a tile leaves view. Rain remains a separate input. The project assigns intercepted depth to one contributing surface. A typed field preserves combined surcharge independently of runoff, and the network commits both directions of exchange together.
 
+[Continuous operation](../ARCHITECTURE.md#continuous-water-operation) stages a private copy of the network and any persistent flood field per tick. This allows a late accounting failure to roll back earlier hydraulic grants and rainfall. Copy cost grows with the entire field, including inactive cells. Projects should measure their intended network and terrain sizes before selecting a simulation budget.
+
 In Play, the editor and player can share immutable demand weights across sites. Each consumer has a separate budget, slot and carry. Advance a copy of its cycle when preparing a step and retain the copy only when the step commits. Record actual grants separately from requests so an unmet request never appears as a stock withdrawal.
 
 [Supply studies](../ARCHITECTURE.md#supply-design) reuse hydraulic connectivity from the current session without stepping it. Projects pass scenario power and route losses explicitly. Candidate storage, bore and pump designs are independent values. Only the project chooses how to bind them into a validated graph. Bounded supply enters through the existing atomic hydraulic step.

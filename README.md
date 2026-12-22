@@ -63,7 +63,9 @@ Orion::FloodField field({ { 1, { 5 } }, { 2, { 4, Orion::DrainTarget::Inlet } } 
 field.rain({ { 1, 1000000 } });
 ```
 
-Bind an inlet to cell 2 and pass the field to the hydraulic step to capture available water. [Phases 11–12](ARCHITECTURE.md#planned-utility-generation) remain planned.
+Bind an inlet to cell 2 and pass the field to the hydraulic step to capture available water.
+
+Phase 11 adds [continuous water operation](ARCHITECTURE.md#continuous-water-operation). Use [Operation.h](include/orion/Operation.h) for scheduled equipment, shared discharge budgets, next-tick returns and checked water balances. [Phase 12](ARCHITECTURE.md#planned-utility-generation) remains planned.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
@@ -162,7 +164,7 @@ Top-level builds use the sibling Vanguard checkout. Embedded library builds skip
 
 The first configure downloads and verifies pinned versions of GLM, Dear ImGui, ImGuizmo and nlohmann/json.
 
-Vanguard checks one [model property](model/Orion.sysml) for each of the 137 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
+Vanguard checks one [model property](model/Orion.sysml) for each of the 149 active requirements. R02 also has transition checks for edit history. See the [verification boundary](verification/TCB.md) for assumptions and limits. See [formal verification](CONTRIBUTING.md#formal-verification) for the pinned tools required by the `sysml_verify` test and `verify_all` target.
 
 ## Quick start
 

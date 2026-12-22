@@ -141,6 +141,14 @@ Microlitres FloodField::stock(Id id, const std::string& fluid) const
     return found == balance.mobile.end() ? 0 : found->second;
 }
 
+Microlitres FloodField::volume() const
+{
+    Microlitres total = 0;
+    for (const auto& [id, balance] : m_balances)
+        accumulateWater(total, balance.total);
+    return total;
+}
+
 Microlitres FloodField::retained(Id id) const
 {
     return m_balances.at(id).held;

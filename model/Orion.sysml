@@ -5,7 +5,8 @@ package OrionDesign {
            Phase 6 U01–U05 maps to R88–R96. Phase 7 U06–U10 maps to R97–R106.
            Phase 8 U11–U16 maps to R107–R118. Phase 9 U17–U21 maps to R119–R128.
            Phase 10 U22–U26 maps to R129–R138.
-           U27–U38 for Phases 11–12 remain in
+           Phase 11 U27–U32 maps to R139–R150.
+           U33–U38 for Phase 12 remain in
            proposals/UtilityGeneration.sysml without product satisfaction claims. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -707,10 +708,68 @@ package OrionDesign {
         attribute requestedVolume : ScalarValues::Integer;
         attribute acceptedVolume : ScalarValues::Integer;
     }
+    item def DutyCycle {
+        doc /* Repeating permission sampled at the opening successful tick count. */
+        attribute deviceId : ScalarValues::Integer;
+        attribute slots : ScalarValues::Boolean[1..*] ordered nonunique;
+    }
+    item def ReturnQueue {
+        doc /* Delivery-specific one-tick queue. Fractional carry is in ten-thousandths. */
+        ref item deliveryNode : UtilityNode;
+        ref item returnNode : UtilityNode;
+        attribute returnClass : ScalarValues::String;
+        attribute basisPoints : ScalarValues::Integer;
+        attribute pendingVolume : ScalarValues::Integer;
+        attribute offeredVolume : ScalarValues::Integer;
+        attribute acceptedVolume : ScalarValues::Integer;
+        attribute fractionCarry : ScalarValues::Integer;
+    }
+    item def ReceivingBudget {
+        doc /* One limit shared by ordinary and overflow outlets per tick. */
+        attribute boundaryId : ScalarValues::Integer;
+        attribute outletIds : ScalarValues::Integer[0..*];
+        attribute volumeLimit : ScalarValues::Integer;
+    }
+    item def OperationLedger {
+        doc /* Opening and closing stocks include stores, floodwater and pending returns. */
+        attribute openingVolume : ScalarValues::Integer;
+        attribute closingVolume : ScalarValues::Integer;
+        attribute importedVolume : ScalarValues::Integer;
+        attribute rainfallVolume : ScalarValues::Integer;
+        attribute capturedExternalVolume : ScalarValues::Integer;
+        attribute consumedVolume : ScalarValues::Integer;
+        attribute leakedVolume : ScalarValues::Integer;
+        attribute infiltratedVolume : ScalarValues::Integer;
+        attribute exportedVolume : ScalarValues::Integer;
+        attribute releasedVolume : ScalarValues::Integer;
+        attribute rejectedReturnVolume : ScalarValues::Integer;
+    }
+    item def BoundaryReceipt {
+        doc /* Sum of actual outlet releases for one boundary and fluid this tick. */
+        attribute boundaryId : ScalarValues::Integer;
+        attribute fluidKey : ScalarValues::String;
+        attribute releasedVolume : ScalarValues::Integer;
+    }
+    item def WaterOperation {
+        doc /* Disposable session, advancing only after reconciliation. */
+        attribute successfulTicks : ScalarValues::Integer;
+        attribute periodTicks : ScalarValues::Integer;
+        item sourceDuties : DutyCycle[0..*];
+        item stageDuties : DutyCycle[0..*];
+        item pumpDuties : DutyCycle[0..*];
+        item queues : ReturnQueue[0..*];
+        item boundaries : ReceivingBudget[0..*];
+        item receipts : BoundaryReceipt[0..*];
+        item surfaceField : FloodField[0..1];
+        item tickLedger : OperationLedger;
+        item periodLedger : OperationLedger;
+        item sessionLedger : OperationLedger;
+    }
     part def Orion {
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
+        item operations : WaterOperation[0..*];
         item floodFields : FloodField[0..*];
         item surfaceReturns : SurfaceReturn[0..*];
         item gravityDesigns : GravityDesign[0..*];
@@ -5355,6 +5414,380 @@ package OrionDesign {
             smtProof = "verification/smt/R138.py";
             component = "include/orion/Drainage.h, src/core/Drainage.cpp";
             runtimeTest = "tests/DrainageTests.cpp";
+        }
+    }
+
+    requirement <R139> processChains {
+        subject system : Orion;
+        doc /* Validate declared feed and product classes against distinct storage ports.
+               Dispatch treatment stages by ascending device ID. Bound grants by powered
+               throughput, remaining opening feed and remaining product space. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R139";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy processChains by player;
+    verification def ProcessChains {
+        subject sut : Orion;
+        doc /* Reject an incompatible product then compete for limited feed and space in
+               reverse declaration order. */
+        objective { verify processChains; }
+        @VerificationTrace {
+            requirementId = "R139";
+            subsystem = "processChains";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An empty intermediate store supplies no same-step feed.";
+            smtProof = "verification/smt/R139.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R140> processBuffers {
+        subject system : Orion;
+        doc /* Do not spend new product or reuse space freed by a debit until the following
+               successful tick. Disabled stages retain their feed. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R140";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy processBuffers by player;
+    verification def ProcessBuffers {
+        subject sut : Orion;
+        doc /* Run two serial stages through an empty buffer. Stop the second, fill the buffer
+               and resume without same-step reuse. */
+        objective { verify processBuffers; }
+        @VerificationTrace {
+            requirementId = "R140";
+            subsystem = "processBuffers";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An opening-full buffer has no space for new product despite a debit.";
+            smtProof = "verification/smt/R140.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R141> outletBudgets {
+        subject system : Orion;
+        doc /* Bind each operation outlet to one explicit receiving boundary with a nonnegative
+               shared per-tick volume limit. Reserve ordinary releases before overflow,
+               observing outlet ratings, stock and power. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R141";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy outletBudgets by player;
+    verification def OutletBudgets {
+        subject sut : Orion;
+        doc /* Compete ordinary and overflow releases at a shared boundary. Reject a missing
+               binding and negative budget. */
+        objective { verify outletBudgets; }
+        @VerificationTrace {
+            requirementId = "R141";
+            subsystem = "outletBudgets";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A remaining boundary allowance limits overflow after ordinary release.";
+            smtProof = "verification/smt/R141.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R142> outletAccounting {
+        subject system : Orion;
+        doc /* Record accepted releases by outlet, boundary and fluid. Count signed link
+               diversions and diverted external offers once through actual outlet releases.
+               Leave unaccepted stock upstream. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R142";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy outletAccounting by player;
+    verification def OutletAccounting {
+        subject sut : Orion;
+        doc /* Reverse a link feeding a full receiver. Share the boundary across classes and
+               reconcile receiver totals with outlet grants. */
+        objective { verify outletAccounting; }
+        @VerificationTrace {
+            requirementId = "R142";
+            subsystem = "outletAccounting";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A diverted volume already credited to an outlet cannot increase its total again.";
+            smtProof = "verification/smt/R142.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R143> dutySchedules {
+        subject system : Orion;
+        doc /* Resolve nonempty repeating source, pump and stage permission patterns at the
+               zero-based successful tick modulo each pattern length. A rejected step cannot
+               consume a slot. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R143";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy dutySchedules by player;
+    verification def DutySchedules {
+        subject sut : Orion;
+        doc /* Reject an unknown role and empty pattern. Fail and retry the cycle boundary. */
+        objective { verify dutySchedules; }
+        @VerificationTrace {
+            requirementId = "R143";
+            subsystem = "dutySchedules";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Retrying the same successful tick preserves the duty slot.";
+            smtProof = "verification/smt/R143.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R144> dutyPermissions {
+        subject system : Orion;
+        doc /* Intersect schedule permissions with persistent operator settings and current
+               supply, availability and damage. Restrict scheduled sources in connectivity and
+               incoming offers. Duty changes must not erase manual settings. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R144";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy dutyPermissions by player;
+    verification def DutyPermissions {
+        subject sut : Orion;
+        doc /* Interrupt pump power, fail a pipe and disable a stage across on slots. Restore
+               each independently. */
+        objective { verify dutyPermissions; }
+        @VerificationTrace {
+            requirementId = "R144";
+            subsystem = "dutyPermissions";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A scheduled permission cannot override a failed device.";
+            smtProof = "verification/smt/R144.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R145> delayedReturns {
+        subject system : Orion;
+        doc /* Partition actual delivery by a declared return fraction from zero to 10000 basis
+               points, carrying fractional microlitres per delivery node. Queue the whole
+               return for a declared receiving node of the specified class. Count the rest as
+               consumption, including the full delivery at nodes without a route. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R145";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy delayedReturns by player;
+    verification def DelayedReturns {
+        subject sut : Orion;
+        doc /* Reject malformed bindings. Split repeated small deliveries and compare with one
+               combined delivery. */
+        objective { verify delayedReturns; }
+        @VerificationTrace {
+            requirementId = "R145";
+            subsystem = "delayedReturns";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A consumed share and its pending remainder exhaust delivery.";
+            smtProof = "verification/smt/R145.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R146> returnExpiry {
+        subject system : Orion;
+        doc /* Offer each queue once on the next successful tick in delivery node ID order. Use
+               remaining receiver capacity after external admission. Record accepted and
+               rejected volumes separately. Expire rejection without overflow. Preserve the
+               queue on failure. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R146";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy returnExpiry by player;
+    verification def ReturnExpiry {
+        subject sut : Orion;
+        doc /* Fail a tick with pending returns. Retry against a full receiver then restore
+               space and check no expired volume is offered again. */
+        objective { verify returnExpiry; }
+        @VerificationTrace {
+            requirementId = "R146";
+            subsystem = "returnExpiry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A full receiver rejects the entire pending offer.";
+            smtProof = "verification/smt/R146.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R147> systemLedger {
+        subject system : Orion;
+        doc /* Reconcile opening and closing network, surface and pending volumes every tick.
+               Include admitted imports, externally diverted input, legacy rain capture and
+               whole rainfall. Subtract consumption, leakage, infiltration, surface exports,
+               outlet releases and rejected returns. Cancel all internal transfers. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R147";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy systemLedger by player;
+    verification def SystemLedger {
+        subject sut : Orion;
+        doc /* Run repeated operating periods with conversion, rain, a leak and an outage.
+               Check each tick independently including stored and queued volumes. */
+        objective { verify systemLedger; }
+        @VerificationTrace {
+            requirementId = "R147";
+            subsystem = "systemLedger";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An internal transfer cancels from a two-store ledger with an import.";
+            smtProof = "verification/smt/R147.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R148> ledgerLimits {
+        subject system : Orion;
+        doc /* Accumulate fluxes for the current reporting period and session in whole
+               microlitres. Require a positive reporting period, defaulting to 5184000 ticks.
+               Reset period totals at the first committed tick of each period. Reject
+               negative or overflowing sums and any imbalance before publication. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R148";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy ledgerLimits by player;
+    verification def LedgerLimits {
+        subject sut : Orion;
+        doc /* Force overflow after dispatch, verify the preceding diagnostics and retry.
+               Compare running and period totals at rollover. */
+        objective { verify ledgerLimits; }
+        @VerificationTrace {
+            requirementId = "R148";
+            subsystem = "ledgerLimits";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A nonnegative increment above remaining signed capacity overflows.";
+            smtProof = "verification/smt/R148.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R149> restartContinuity {
+        subject system : Orion;
+        doc /* Keep clock, device commands, rain balances, fractional remainders, queues and
+               diagnostics in each Play copy. Pause preserves state, a paused manual step
+               advances once and restart repeats the opening trace. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R149";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy restartContinuity by player;
+    verification def RestartContinuity {
+        subject sut : Orion;
+        doc /* Pause, step, stop and restart through the registry. Compare initial and replayed
+               grants and queues. */
+        objective { verify restartContinuity; }
+        @VerificationTrace {
+            requirementId = "R149";
+            subsystem = "restartContinuity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A paused manual step advances exactly one successful tick.";
+            smtProof = "verification/smt/R149.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Simulation.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R150> operationIsolation {
+        subject system : Orion;
+        doc /* Isolate copies of one operating session. Stage surface remapping, rainfall,
+               hydraulic controls, pending offers and accounting together. Failed ticks leave
+               live balances, published rain and diagnostics unchanged. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R150";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy operationIsolation by player;
+    verification def OperationIsolation {
+        subject sut : Orion;
+        doc /* Drive copies with different controls. Reject a late error after rain and retry
+               from unchanged opening state. */
+        objective { verify operationIsolation; }
+        @VerificationTrace {
+            requirementId = "R150";
+            subsystem = "operationIsolation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Rejecting a proposed update preserves the opening balance.";
+            smtProof = "verification/smt/R150.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/OperationTests.cpp";
         }
     }
 }

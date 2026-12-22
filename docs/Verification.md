@@ -2,15 +2,21 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R138. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R150. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
 
-All 137 scoped properties passed, including the ten Phase 10 requirements R129–R138. Independent Z3 replay of the 411 exported queries confirmed that each claim had no counterexample under its assumptions, each witness was reachable and each mutant was detected. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+All 149 scoped properties passed, including the twelve Phase 11 requirements R139–R150. Independent Z3 replay confirmed all 447 exported queries. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
 
-The Phase 10 run passed all 426 headless tests, including 96 demo cases, with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. No physical GPU was tested.
+The Phase 11 headless run passed 437 of 438 tests with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. All 238 core tests passed. No physical GPU was tested.
+
+The Courageous demo failed during setup for `DeckWalk.SwordfishRearGun`. The Swordfish mesh contained a green component of 1.0625 outside the allowed range. An earlier run reported the same value at a different vertex during setup for `DeckWalk.PortholesLookThroughBothWallsAndHull`. Both cases passed three consecutive isolated reruns each. The intermittent setup failure remains unresolved.
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) passed all 12 planned contracts U27–U38 for Phases 11–12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 137 active requirements or establish a working network for a particular project.
+The [proposal checker](../verification/check_utility_proposals.py) passed all 6 planned contracts U33–U38 for Phase 12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 149 active requirements or establish a working network for a particular project.
+
+[OperationTests.cpp](../tests/OperationTests.cpp) covers R139–R150. All 12 cases passed in development and under the sanitizer preset. The storm case uses two shortened reporting periods to check every stock total and rollover. The registry case covers pause, manual stepping and restart.
+
+A separate release run extended the storm fixture to 10,368,000 ticks. It used the default 5,184,000-tick reporting day, raised the three tank capacities to one billion microlitres each and retained the four-slot pump cycle. Each tick matched the independent stock calculation. Whole rainfall totalled 414,720,000 microlitres across two days. This synthetic case checks conservation and rollover at a small network size.
 
 [DrainageTests.cpp](../tests/DrainageTests.cpp) covers R129–R138. All 13 cases passed in development and under the sanitizer preset. Cases include equal-height catchments, fractional pulses, competing capture, typed surcharge, failed transactions, streaming and boundary exports.
 

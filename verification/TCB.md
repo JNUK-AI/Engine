@@ -62,8 +62,12 @@ R119 assumes a constant positive diameter and crown cover. R120 uses one positiv
 
 R129 assumes a blocked exit. R130 orders two reachable terminals with ordered IDs. R131 checks a unit pulse and R132 checks two positive fixed-point contributions. R133 bounds two grants and R134 uses a shared stock after the first debit. R135 equates a store debit with a surface credit. R136 bounds capture by opening stock before a positive return. R137 updates a different array index and R138 balances one export. These ideal integer, array and real properties do not prove graph search, finite arithmetic, device sequencing, survey interpretation or flood prediction. [Drainage tests](../tests/DrainageTests.cpp) exercise the implementation and rollback paths.
 
+## Continuous water operation
+
+R139–R140 assume empty or full buffers. R141–R142 bound a shared release and count one diversion. R143–R144 model a repeating slot and a failed device. R145–R146 partition one delivery and reject a full receiver. R147–R148 check transfer cancellation and one signed limit. R149–R150 model a paused step and rollback. These local properties do not prove session composition, runtime cost, project policy or physical accuracy. [Operation tests](../tests/OperationTests.cpp) exercise the integrated dispatcher.
+
 ## Planned utility generation
 
-U27–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
+U33–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
 
-U27–U32 check individual accounting or lifecycle steps. U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.
+U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.

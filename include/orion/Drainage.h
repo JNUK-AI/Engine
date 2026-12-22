@@ -70,6 +70,12 @@ public:
     /// @return Available microlitres of that class.
     Microlitres stock(Id id, const std::string& fluid) const;
 
+    /// @brief Sum all persistent surface water.
+    /// @details Includes mobile and retained volumes in inactive cells.
+    /// Throws overflow_error if their sum exceeds the volume range.
+    /// @return Total whole microlitres.
+    Microlitres volume() const;
+
     /// @brief Inspect immobile water.
     /// @details Unknown cells throw out_of_range.
     /// @param id Stable cell.
