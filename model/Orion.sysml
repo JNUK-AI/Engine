@@ -12,7 +12,8 @@ package OrionDesign {
            Phase 15 U49–U53 maps to R183–R192.
            Phase 16 U54–U58 maps to R193–R202.
            Phase 17 U59–U63 maps to R203–R212.
-           Planned Phases 18–19 (U64–U73) live in proposals/UtilityGeneration.sysml. */
+           Phase 18 U64–U68 maps to R213–R222.
+           Planned Phase 19 requirements (U69–U73) live in proposals/UtilityGeneration.sysml. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -1258,6 +1259,29 @@ package OrionDesign {
         item portStocks : CollectionAmount[0..*];
         item currentLedger : StormLedger;
     }
+    item def OperatingBundle {
+        doc /* Accepted schema 1 publication. Each session copies the immutable opening. */
+        ref item candidate : OperatingCandidate;
+        attribute profileKey : ScalarValues::String;
+        attribute profileBytes : ScalarValues::String;
+        item opening : WaterOperation;
+    }
+    item def OperatingPlay {
+        doc /* Session state isolated from authored data and other readers. */
+        ref item installation : OperatingBundle;
+        item live : WaterOperation[0..1];
+        attribute sessionKey : ScalarValues::String;
+        attribute paused : ScalarValues::Boolean;
+        attribute running : ScalarValues::Boolean;
+    }
+    item def DistributionRecord {
+        doc /* Per-product ancestry and independent grants for content and instructions. */
+        attribute parents : ScalarValues::String[0..*];
+        attribute digest : ScalarValues::String;
+        attribute redistribute : ScalarValues::Boolean = false;
+        attribute publicInstructions : ScalarValues::String[0..1];
+    }
+
     part def Orion {
         item stormSessions : StormSession[0..*];
         item stormPlans : StormPlan[0..*];
@@ -1307,6 +1331,9 @@ package OrionDesign {
         item corridorPoints : CorridorJunction[0..*];
         item corridorLinks : CorridorSegment[0..*];
         item catchments : CatchmentReport[0..*];
+        item installation : OperatingBundle[0..1];
+        item waterSessions : OperatingPlay[0..*];
+        item sourcePermissions : DistributionRecord[0..*];
         item generatedUtilities : GenerationRun[0..*];
         part catalog : Registry;
         part files : ProjectStore;
@@ -8241,6 +8268,313 @@ package OrionDesign {
             smtProof = "verification/smt/R212.py";
             component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
             runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R213> bundleEncoding {
+        subject system : Orion;
+        doc /* Encode schema 1 with exact profile key and payload plus canonical assembly bytes
+               covering topology, typed identities, units, policy, seed, parent hashes and field
+               evidence. Require exact agreement with independent assembly and profile pins. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R213";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy bundleEncoding by editor;
+    verification def BundleEncoding {
+        subject sut : Orion;
+        doc /* Round trip binary settings. Reject altered schema, parent digest, profile key and
+               trailing bytes. */
+        objective { verify bundleEncoding; }
+        @VerificationTrace {
+            requirementId = "R213";
+            subsystem = "bundleEncoding";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Stale content cannot pass bundle validation.";
+            smtProof = "verification/smt/R213.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R214> bundleClosure {
+        subject system : Orion;
+        doc /* Decode pinned settings through the project adapter and validate the opening
+               hydraulic operation. Match converter IDs and directed endpoints exactly. Require
+               a works policy for converters or discharge outlets and resolve each referenced
+               flood cell before publication. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R214";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy bundleClosure by player;
+    verification def BundleClosure {
+        subject sut : Orion;
+        doc /* Reject incomplete settings and mismatched converter references before publication.
+               Recover with complete bindings. */
+        objective { verify bundleClosure; }
+        @VerificationTrace {
+            requirementId = "R214";
+            subsystem = "bundleClosure";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Acceptance requires complete typed bindings.";
+            smtProof = "verification/smt/R214.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R215> installationConflicts {
+        subject system : Orion;
+        doc /* Require distinct nonzero IDs across assembly bindings, inlets, surface returns
+               and outlets. Reject IDs reserved by the base graph or scene before changing
+               the installed snapshot. Never renumber during installation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R215";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy installationConflicts by editor;
+    verification def InstallationConflicts {
+        subject sut : Orion;
+        doc /* Collide each namespace separately, including an inlet specified in the profile.
+               Reject an orphan flood cell and recover with valid settings. Preserve the
+               previous installation on failure. */
+        objective { verify installationConflicts; }
+        @VerificationTrace {
+            requirementId = "R215";
+            subsystem = "installationConflicts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A rejected installation preserves the installed identity.";
+            smtProof = "verification/smt/R215.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R216> installationReaders {
+        subject system : Orion;
+        doc /* Replace the optional installation only after validation. Retain immutable readers
+               and semantic selection keys across replacement and detach without changing the
+               base. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R216";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy installationReaders by player;
+    verification def InstallationReaders {
+        subject sut : Orion;
+        doc /* Hold a reader during replacement and removal. Compare keys and opening state. */
+        objective { verify installationReaders; }
+        @VerificationTrace {
+            requirementId = "R216";
+            subsystem = "installationReaders";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Detached installations cannot supply new readers.";
+            smtProof = "verification/smt/R216.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R217> playCopies {
+        subject system : Orion;
+        doc /* Copy the installed opening operation for each Play instance. A paused step shall
+               leave water, controls and elapsed ticks unchanged. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R217";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy playCopies by player;
+    verification def PlayCopies {
+        subject sut : Orion;
+        doc /* Advance two copies independently and compare the resumed session with a control. */
+        objective { verify playCopies; }
+        @VerificationTrace {
+            requirementId = "R217";
+            subsystem = "playCopies";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A paused session does not advance its water clock.";
+            smtProof = "verification/smt/R217.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R218> playRestart {
+        subject system : Orion;
+        doc /* Stop shall discard live state. Restart from the accepted opening with fresh session
+               identity, controls, stocks, queues and clock. Never persist simulation balances
+               into the bundle. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R218";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy playRestart by player;
+    verification def PlayRestart {
+        subject sut : Orion;
+        doc /* Queue a return and change a control. Stop and restart, then compare with fresh
+               Play. */
+        objective { verify playRestart; }
+        @VerificationTrace {
+            requirementId = "R218";
+            subsystem = "playRestart";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A successful restart requires the opening state.";
+            smtProof = "verification/smt/R218.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R219> publicationPicks {
+        subject system : Orion;
+        doc /* Select original observations by dataset, feature, asset key and field separately from
+               generated bindings by kind, identity and field. Preserve method lineage and review
+               flags. Never attach simulation to an original pick. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R219";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy publicationPicks by player;
+    verification def PublicationPicks {
+        subject sut : Orion;
+        doc /* Resolve coincident measured and inferred records. Reject mismatched types and
+               retain parent observations. */
+        objective { verify publicationPicks; }
+        @VerificationTrace {
+            requirementId = "R219";
+            subsystem = "publicationPicks";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A coincident original observation cannot receive a generated reading.";
+            smtProof = "verification/smt/R219.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R220> publicationReadings {
+        subject system : Orion;
+        doc /* Expose a reading only while installation, Play session and completed tick match the
+               captured frame. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R220";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy publicationReadings by player;
+    verification def PublicationReadings {
+        subject sut : Orion;
+        doc /* Suppress retained readings after a step, restart or replacement even with identical
+               bytes. */
+        objective { verify publicationReadings; }
+        @VerificationTrace {
+            requirementId = "R220";
+            subsystem = "publicationReadings";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A displayed reading requires the installed run, active session and completed tick.";
+            smtProof = "verification/smt/R220.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R221> exportAncestry {
+        subject system : Orion;
+        doc /* Compute sharing eligibility over the complete declared source graph. Omit denied
+               payloads and every dependent product. Reject missing parents and cycles. Export
+               retrieval instructions only with separate permission. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R221";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy exportAncestry by editor;
+    verification def ExportAncestry {
+        subject sut : Orion;
+        doc /* Exclude a branch with a restricted grandparent and retain an unrelated public
+               product. */
+        objective { verify exportAncestry; }
+        @VerificationTrace {
+            requirementId = "R221";
+            subsystem = "exportAncestry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An excluded ancestor prevents sharing its dependent product.";
+            smtProof = "verification/smt/R221.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R222> sourceRecovery {
+        subject system : Orion;
+        doc /* Require exact offline payload membership and pinned digests for the requested
+               manifest before returning reconstructed data. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R222";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy sourceRecovery by player;
+    verification def SourceRecovery {
+        subject sut : Orion;
+        doc /* Reconstruct the eligible subset alone and reject missing, unexpected and changed
+               bytes. */
+        objective { verify sourceRecovery; }
+        @VerificationTrace {
+            requirementId = "R222";
+            subsystem = "sourceRecovery";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Matching membership cannot authorize changed bytes.";
+            smtProof = "verification/smt/R222.py";
+            component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
+            runtimeTest = "tests/OperatingBundleTests.cpp";
         }
     }
 }

@@ -494,6 +494,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R210 | U62 [WorksReceipts](tests/WorksTests.cpp) |
 | R211 | U63 [WorksBalance](tests/WorksTests.cpp) |
 | R212 | U63 [WorksRollback](tests/WorksTests.cpp) |
+| R213 | U64 [BundleEncoding](tests/OperatingBundleTests.cpp) |
+| R214 | U64 [BundleClosure](tests/OperatingBundleTests.cpp) |
+| R215 | U65 [InstallationConflicts](tests/OperatingBundleTests.cpp) |
+| R216 | U65 [InstallationReaders](tests/OperatingBundleTests.cpp) |
+| R217 | U66 [PlayCopies](tests/OperatingBundleTests.cpp) |
+| R218 | U66 [PlayRestart](tests/OperatingBundleTests.cpp) |
+| R219 | U67 [PublicationPicks](tests/OperatingBundleTests.cpp) |
+| R220 | U67 [PublicationReadings](tests/OperatingBundleTests.cpp) |
+| R221 | U68 [ExportAncestry](tests/OperatingBundleTests.cpp) |
+| R222 | U68 [SourceRecovery](tests/OperatingBundleTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -840,21 +850,21 @@ Read `OperationReport::works` together with `WaterOperation::network().last()`. 
 
 The dispatcher stages controls, weather, stock, carries and receipts on a private copy. Only successful reconciliation publishes the candidate and caller rain snapshot. A rejected tick can be corrected and retried without advancing duty. The [works tests](tests/WorksTests.cpp) cover overflow after a surface debit, recovery, shared limits and legacy operation. This API uses the operation’s own flood field. Independent storm and collection trials still require explicit project bindings and must not debit the same stock twice.
 
+## Operational publication
+
+Phase 18 promotes U64–U68 to R213–R222. [OperatingBundle.h](include/orion/OperatingBundle.h) supplies the shared Core API. The [publication tests](tests/OperatingBundleTests.cpp) show a synthetic project adapter with surveyed endpoints and an inferred conversion route.
+
+1. Rebuild a trusted AssemblyStore reader from project pins. Encode the ASCII line `ORION-OPERATING 1`, the decimal byte count of the profile key and the exact key, each terminated by LF. Append the binary settings then the complete canonical assembly. Its independently known size fixes the payload boundary. The assembly retains units, topology, evidence, bindings, policy, seed and parent hashes.
+2. Supply the expected adapter key, settings SHA-256 and deterministic decoder independently. Installation checks the header, assembly suffix and settings before decoding. The project owns the settings schema and source permissions. Core validates equipment endpoints, flood cells, schedules and hydraulic profiles. Converters and discharge outlets require a works policy.
+3. Pass both sets of reserved identities for the base graph and scene. Assembly bindings and profile inlets, surface returns and outlets share one nonzero ID space. A single host thread stages the overlay before replacing its shared reader. Failed installs leave existing keys intact. Detach drops the overlay. Readers retain their original opening state.
+4. Create one `OperatingPlay` per session from the accepted reader. Pause ignores commands, stop discards the copy, and restart creates a new session. Original picks return measurements by dataset, feature, asset key and field. Generated picks resolve semantic key, kind and field with transitive evidence. Display simulated pressure or delivered litres only through `reading` against the active session. A retained trace keeps its evidence, but its reading expires on the next successful step, stop, restart, detach or replacement. Reinstalling identical bytes creates a new installation.
+5. Declare every source and derived product with its complete direct parents and exact digest. Grants default to denied. Use public identifiers. A nonempty `publicInstructions` value is exported with its key even if the payload is denied. Leave it empty unless both are cleared for sharing. `shareOperatingData` filters the complete local graph. Rebuild locally with project tools and use `recoverOperatingData` against independent pins for the intended subset. These functions perform no downloads and cannot infer missing legal or provenance information.
+
 ## Planned operational networks
 
-[U64–U73](proposals/UtilityGeneration.sysml) extend active R88–R212. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
+[U69–U73](proposals/UtilityGeneration.sysml) extend active R88–R222. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
 
 Keep direct survey observations immutable. A surveyed footprint does not establish the presence, position or rating of equipment. Derivations retain their inputs, inferred topology retains its rule and alternatives, and assumptions identify their policy. Unknowns have no evidence class. Simulated readings belong to a completed session step. Generation, acceptance and publication must preserve these distinctions.
-
-### Phase 18 — Operational publication
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U64 | 18 | Bundle closure | offline, editorPlay, standalone |
-| U65 | 18 | Atomic installation | editorPlay, standalone |
-| U66 | 18 | Play instances | editorPlay, standalone |
-| U67 | 18 | Run bound inspection | editorPlay, standalone |
-| U68 | 18 | Distribution closure | offline, editorPlay, standalone |
 
 ### Phase 19 — Regional acceptance
 

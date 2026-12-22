@@ -180,7 +180,11 @@ Now `report.tick.disconnected` is 4, consumption is still 1 and the queue is emp
 
 An explicit works policy requires permission for every outlet. Leaving `authorised` empty denies all releases. Omitting the works policy entirely preserves existing manual controls.
 
-[Planned Phases 18–19](ARCHITECTURE.md#planned-operational-networks) cover installation and acceptance. Assembly alone leaves treatment and distribution inactive.
+Phase 18 adds [operating publication](ARCHITECTURE.md#operational-publication). Use [OperatingStore](include/orion/OperatingBundle.h) with a separately validated assembly and pinned project profile. The project supplies the settings decoder and reserves authored graph and scene IDs. Start one `OperatingPlay` per session from `store.current()` after successful installation. Detaching leaves existing readers intact.
+
+Use `original` for survey records and `generated` for a bound asset’s field and ancestry. Call `store.reading(trace, play)` before displaying simulated values. Shared exports require explicit grants across every ancestor. Retrieval instructions have separate permission and can accompany a withheld source. See the [publication tests](tests/OperatingBundleTests.cpp) for a complete synthetic example.
+
+[Phase 19](ARCHITECTURE.md#planned-operational-networks) covers planned regional acceptance. Assembly alone leaves treatment and distribution inactive.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 

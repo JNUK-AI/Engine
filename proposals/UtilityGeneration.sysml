@@ -1,12 +1,12 @@
 package UtilityGeneration {
     private import VanguardNormative::*;
-    doc /* U01–U63 are active in OrionDesign R88–R212. U64–U73 describe planned
+    doc /* U01–U68 are active in OrionDesign R88–R222. U69–U73 describe planned
            composition of those capabilities. Allocations identify intended users.
            Rates are L/s, lengths metres and tick volumes whole microlitres at 60 Hz. */
     part def GenerationSystem {
         item staged : OrionDesign::OperatingCandidate[0..1];
-        item installed : OrionDesign::OperatingCandidate[0..1];
-        item sessions : OrionDesign::WaterOperation[0..*];
+        item installed : OrionDesign::OperatingBundle[0..1];
+        item sessions : OrionDesign::OperatingPlay[0..*];
         item diagnostics : OrionDesign::FieldInspection[0..*];
         item evaluations : OrionDesign::ScenarioReport[0..*];
         item benchmarks : OrionDesign::WorkloadReport[0..*];
@@ -14,165 +14,6 @@ package UtilityGeneration {
     part offline : GenerationSystem;
     part editorPlay : GenerationSystem;
     part standalone : GenerationSystem;
-
-    // Phase 18 — Operational publication
-
-    requirement <U64> bundleClosure {
-        subject system : GenerationSystem;
-        doc /* Encode a versioned operating bundle with topology, units, typed bindings, profiles,
-               evidence, policy, seed and parent digests. Reject missing references, incompatible
-               versions and stale hashes before installing. */
-        @NormativeRef {
-            'standard' = "Orion Architecture";
-            volume = "Planned operational networks";
-            clause = "U64";
-            normType = "shall";
-            uri = "ARCHITECTURE.md";
-        }
-    }
-    allocate bundleClosure to offline;
-    allocate bundleClosure to editorPlay;
-    allocate bundleClosure to standalone;
-    verification def BundleClosure {
-        subject sut : GenerationSystem;
-        doc /* Round-trip a valid bundle and independently corrupt a parent hash, profile key and
-               schema version. */
-        objective { verify bundleClosure; }
-        @VerificationTrace {
-            requirementId = "U64";
-            subsystem = "bundleClosure";
-            status = "planned";
-            targetPhase = "Phase 18";
-            proofScope = "Stale content cannot pass bundle validation.";
-            smtProof = "verification/proposals/U64.py";
-            component = "proposals/UtilityGeneration.sysml";
-        }
-    }
-
-    requirement <U65> atomicInstallation {
-        subject system : GenerationSystem;
-        doc /* Stage optional bundles independently of the authored world. Reject collisions with
-               reserved graph or scene identities. On failure preserve the prior graph, readers
-               and selection keys. Support removal back to the base. */
-        @NormativeRef {
-            'standard' = "Orion Architecture";
-            volume = "Planned operational networks";
-            clause = "U65";
-            normType = "shall";
-            uri = "ARCHITECTURE.md";
-        }
-    }
-    allocate atomicInstallation to editorPlay;
-    allocate atomicInstallation to standalone;
-    verification def AtomicInstallation {
-        subject sut : GenerationSystem;
-        doc /* Load a valid candidate, collide a generated ID, restore it and detach the optional
-               graph. */
-        objective { verify atomicInstallation; }
-        @VerificationTrace {
-            requirementId = "U65";
-            subsystem = "atomicInstallation";
-            status = "planned";
-            targetPhase = "Phase 18";
-            proofScope = "A rejected installation preserves the installed identity.";
-            smtProof = "verification/proposals/U65.py";
-            component = "proposals/UtilityGeneration.sysml";
-        }
-    }
-
-    requirement <U66> playInstances {
-        subject system : GenerationSystem;
-        doc /* Instantiate independent Play copies from the accepted opening state. Pause without
-               advancing water. Restart without retaining prior controls, queue entries or elapsed
-               ticks. Never write live balances into the authored bundle. */
-        @NormativeRef {
-            'standard' = "Orion Architecture";
-            volume = "Planned operational networks";
-            clause = "U66";
-            normType = "shall";
-            uri = "ARCHITECTURE.md";
-        }
-    }
-    allocate playInstances to editorPlay;
-    allocate playInstances to standalone;
-    verification def PlayInstances {
-        subject sut : GenerationSystem;
-        doc /* Run two sessions out of phase, stop one and restart it. Compare the other session
-               with its control. */
-        objective { verify playInstances; }
-        @VerificationTrace {
-            requirementId = "U66";
-            subsystem = "playInstances";
-            status = "planned";
-            targetPhase = "Phase 18";
-            proofScope = "A paused session does not advance its water clock.";
-            smtProof = "verification/proposals/U66.py";
-            component = "proposals/UtilityGeneration.sysml";
-        }
-    }
-
-    requirement <U67> runBoundInspection {
-        subject system : GenerationSystem;
-        doc /* Resolve generated and original picks independently by typed identity and field.
-               Retain parent methods, observations and review flags. Bind readings only to the
-               active generation, session and completed tick. */
-        @NormativeRef {
-            'standard' = "Orion Architecture";
-            volume = "Planned operational networks";
-            clause = "U67";
-            normType = "shall";
-            uri = "ARCHITECTURE.md";
-        }
-    }
-    allocate runBoundInspection to editorPlay;
-    allocate runBoundInspection to standalone;
-    verification def RunBoundInspection {
-        subject sut : GenerationSystem;
-        doc /* Replace a run while retaining an old reading and a coincident surveyed asset.
-               Confirm the old reading is suppressed. */
-        objective { verify runBoundInspection; }
-        @VerificationTrace {
-            requirementId = "U67";
-            subsystem = "runBoundInspection";
-            status = "planned";
-            targetPhase = "Phase 18";
-            proofScope = "Matching session and tick cannot revive a replaced run.";
-            smtProof = "verification/proposals/U67.py";
-            component = "proposals/UtilityGeneration.sysml";
-        }
-    }
-
-    requirement <U68> distributionClosure {
-        subject system : GenerationSystem;
-        doc /* Track redistribution decisions through all source ancestors. Omit restricted
-               payloads and dependent products from shared exports. Preserve permitted retrieval
-               metadata and reject incomplete reconstruction. */
-        @NormativeRef {
-            'standard' = "Orion Architecture";
-            volume = "Planned operational networks";
-            clause = "U68";
-            normType = "shall";
-            uri = "ARCHITECTURE.md";
-        }
-    }
-    allocate distributionClosure to offline;
-    allocate distributionClosure to editorPlay;
-    allocate distributionClosure to standalone;
-    verification def DistributionClosure {
-        subject sut : GenerationSystem;
-        doc /* Export a public graph with a private grandparent on one branch. Rebuild from
-               eligible inputs alone. */
-        objective { verify distributionClosure; }
-        @VerificationTrace {
-            requirementId = "U68";
-            subsystem = "distributionClosure";
-            status = "planned";
-            targetPhase = "Phase 18";
-            proofScope = "An excluded ancestor prevents sharing its dependent product.";
-            smtProof = "verification/proposals/U68.py";
-            component = "proposals/UtilityGeneration.sysml";
-        }
-    }
 
     // Phase 19 — Regional acceptance
 
