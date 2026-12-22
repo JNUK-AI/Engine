@@ -6,8 +6,7 @@ package OrionDesign {
            Phase 8 U11–U16 maps to R107–R118. Phase 9 U17–U21 maps to R119–R128.
            Phase 10 U22–U26 maps to R129–R138.
            Phase 11 U27–U32 maps to R139–R150.
-           U33–U38 for Phase 12 remain in
-           proposals/UtilityGeneration.sysml without product satisfaction claims. */
+           Phase 12 U33–U38 maps to R151–R162. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -765,7 +764,58 @@ package OrionDesign {
         item periodLedger : OperationLedger;
         item sessionLedger : OperationLedger;
     }
+    item def BalanceProfile {
+        doc /* Unlisted nodes prescribe heads. Each free junction has a signed storage target. */
+        attribute freeNodes : ScalarValues::Integer[1..*] ordered;
+        attribute storageChanges : ScalarValues::Integer[1..*] ordered nonunique;
+        attribute headToleranceMetres : ScalarValues::Real;
+        attribute volumeToleranceMicrolitres : ScalarValues::Real;
+        attribute iterationLimit : ScalarValues::Integer;
+    }
+    item def BalanceReport {
+        doc /* Residuals are keyed separately by junction and link. */
+        attribute outcome : ScalarValues::String;
+        attribute trials : ScalarValues::Integer;
+        attribute affectedNodes : ScalarValues::Integer[0..*];
+        attribute affectedLinks : ScalarValues::Integer[0..*];
+        attribute volumeResiduals : ScalarValues::Real[0..*] nonunique;
+        attribute headResiduals : ScalarValues::Real[0..*] nonunique;
+    }
+    item def ScenarioReport {
+        doc /* Inclusive limits with separate failed and unmeasured checks. */
+        attribute scenarioName : ScalarValues::String;
+        attribute siteIds : ScalarValues::Integer[0..*];
+        attribute unreachableIds : ScalarValues::Integer[0..*];
+        attribute unservedVolume : ScalarValues::Integer;
+        attribute lowPressure : ScalarValues::Real[0..1];
+        attribute highPressure : ScalarValues::Real[0..1];
+        attribute outcome : ScalarValues::String;
+    }
+    item def WorkloadReport {
+        doc /* Elapsed nanoseconds and Linux process peak resident bytes. */
+        attribute workloadVersion : ScalarValues::String;
+        attribute hardwareName : ScalarValues::String;
+        attribute generationTime : ScalarValues::Integer[0..1];
+        attribute peakBytes : ScalarValues::Integer[0..1];
+        attribute stepTimes : ScalarValues::Integer[0..*] ordered nonunique;
+    }
+    item def FieldInspection {
+        doc /* Immutable source evidence and optional session reading remain distinct. */
+        ref item run : GenerationRun;
+        attribute pickId : ScalarValues::Integer;
+        attribute assetKey : ScalarValues::String;
+        attribute fieldName : ScalarValues::String;
+        attribute reviewRequired : ScalarValues::Boolean;
+        attribute sessionKey : ScalarValues::String[0..1];
+        attribute completedTick : ScalarValues::Integer[0..1];
+        attribute signedLitres : ScalarValues::Real[0..1];
+    }
     part def Orion {
+        item balanceProfiles : BalanceProfile[0..*];
+        item balanceReports : BalanceReport[0..*];
+        item scenarios : ScenarioReport[0..*];
+        item workloads : WorkloadReport[0..*];
+        item inspections : FieldInspection[0..*];
         doc /* The editor and player share the registry, project store, simulation,
                renderer and desktop host. Only the editor owns an authoring
                document and can expose it to an MCP client. */
@@ -5788,6 +5838,382 @@ package OrionDesign {
             smtProof = "verification/smt/R150.py";
             component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Drainage.cpp";
             runtimeTest = "tests/OperationTests.cpp";
+        }
+    }
+
+    requirement <R151> networkBalance {
+        subject system : Orion;
+        doc /* Offer coupled head and signed flow iteration for declared junctions on branched
+               and looped networks. Keep other heads prescribed. Preserve default hydraulic
+               dispatch without a solve request. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R151";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy networkBalance by player;
+    verification def NetworkBalance {
+        subject sut : Orion;
+        doc /* Compare parallel paths, a branch at minimum delivery pressure and reverse
+               flow in a loop with analytic heads.
+               Compare default grants. */
+        objective { verify networkBalance; }
+        @VerificationTrace {
+            requirementId = "R151";
+            subsystem = "networkBalance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal parallel branches each carry half the imposed demand.";
+            smtProof = "verification/smt/R151.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Hydraulics.cpp, src/core/Operation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R152> balanceResiduals {
+        subject system : Orion;
+        doc /* Measure signed closing minus opening stock less requested storage change at
+               every free junction in microlitres. Measure the resistance-weighted mismatch
+               between constrained rate and actual signed throughput for every pipe in metres.
+               Require both absolute tolerances. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R152";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy balanceResiduals by player;
+    verification def BalanceResiduals {
+        subject sut : Orion;
+        doc /* Change the storage target and constrain a pipe by available stock. Check
+               equality and failed residual IDs. */
+        objective { verify balanceResiduals; }
+        @VerificationTrace {
+            requirementId = "R152";
+            subsystem = "balanceResiduals";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A positive storage change reduces the through-flow needed for continuity.";
+            smtProof = "verification/smt/R152.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Hydraulics.cpp, src/core/Operation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R153> solverLimits {
+        subject system : Orion;
+        doc /* Require finite nonnegative head and volume tolerances, a positive iteration cap
+               and a prescribed anchor reachable from each free component over operating links.
+               Identify invalid or singular inputs without advancing the session. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R153";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy solverLimits by player;
+    verification def SolverLimits {
+        subject sut : Orion;
+        doc /* Remove the last anchor and close the only feed. Reject nonfinite tolerances then
+               retry. */
+        objective { verify solverLimits; }
+        @VerificationTrace {
+            requirementId = "R153";
+            subsystem = "solverLimits";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A residual above tolerance cannot authorise a solve commit.";
+            smtProof = "verification/smt/R153.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Hydraulics.cpp, src/core/Operation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R154> solverRollback {
+        subject system : Orion;
+        doc /* Run each trial from the same opening state. Publish only a converged candidate.
+               Return iterations, affected IDs and available residuals on singularity,
+               numerical failure or exhaustion. Preserve controls, diagnostics, surface and
+               queues on failure. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R154";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy solverRollback by player;
+    verification def SolverRollback {
+        subject sut : Orion;
+        doc /* Exhaust a one-trial limit then retry the same hydraulic and operating tick.
+               Check snapshot and stock continuity. */
+        objective { verify solverRollback; }
+        @VerificationTrace {
+            requirementId = "R154";
+            subsystem = "solverRollback";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An exhausted unsuccessful trial preserves opening stock.";
+            smtProof = "verification/smt/R154.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Hydraulics.cpp, src/core/Operation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R155> scenarioValidation {
+        subject system : Orion;
+        doc /* Report scenario identity, assessed coverage, unreachable sites, capacity excess,
+               unserved microlitres and pressure extrema from stable-ID samples. Retain signed
+               conservation errors and compare their magnitudes. Report the assigned fraction
+               only for a nonempty register with all assignments known. Preserve offending IDs. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R155";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy scenarioValidation by editor;
+    verification def ScenarioValidation {
+        subject sut : Orion;
+        doc /* Compare served and unreachable sites. Withhold coverage for an unknown
+               assignment and retain known failures. */
+        objective { verify scenarioValidation; }
+        @VerificationTrace {
+            requirementId = "R155";
+            subsystem = "scenarioValidation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Positive unmet volume breaches a zero shortfall allowance.";
+            smtProof = "verification/smt/R155.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R156> scenarioLimits {
+        subject system : Orion;
+        doc /* Apply inclusive project thresholds. Treat missing evidence, empty scenarios and
+               absent limits as unevaluated. Retain failures even when other checks are
+               missing. Reject invalid measurements. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R156";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy scenarioLimits by editor;
+    verification def ScenarioLimits {
+        subject sut : Orion;
+        doc /* Test equality, absent values, missing limits and a failure beside unknown
+               pressure. */
+        objective { verify scenarioLimits; }
+        @VerificationTrace {
+            requirementId = "R156";
+            subsystem = "scenarioLimits";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A missing limit cannot pass even with a zero measurement.";
+            smtProof = "verification/smt/R156.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R157> generationBudgets {
+        subject system : Orion;
+        doc /* Measure generation duration, process peak resident bytes and each timed fixed
+               step for a named versioned workload and hardware description. Exclude warm-up
+               ticks. Preserve workload execution when profiling is disabled. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R157";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy generationBudgets by editor;
+    verification def GenerationBudgets {
+        subject sut : Orion;
+        doc /* Run one-element and thousand-element synthetic workloads with profiling
+               enabled and disabled. Compare resulting state and sample counts. */
+        objective { verify generationBudgets; }
+        @VerificationTrace {
+            requirementId = "R157";
+            subsystem = "generationBudgets";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Exceeding memory alone prevents a joint performance pass.";
+            smtProof = "verification/smt/R157.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R158> latencyDistribution {
+        subject system : Orion;
+        doc /* Report nearest-rank median, 95th percentile and maximum latency in nanoseconds.
+               Compare generation time, memory and 95th percentile independently to inclusive
+               ceilings. Mark incomplete samples and missing limits unevaluated. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R158";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy latencyDistribution by editor;
+    verification def LatencyDistribution {
+        subject sut : Orion;
+        doc /* Use an ordered reference distribution and exceed each ceiling independently.
+               Remove a sample. */
+        objective { verify latencyDistribution; }
+        @VerificationTrace {
+            requirementId = "R158";
+            subsystem = "latencyDistribution";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The nearest 95th percentile rank covers at least 95 percent.";
+            smtProof = "verification/smt/R158.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R159> evidenceSelection {
+        subject system : Orion;
+        doc /* Filter inspection picks by independent service and evidence sets for one
+               selected attribute. Keep absent or unresolved values explicitly unknown. Do not
+               change other attributes on mixed assets. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R159";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy evidenceSelection by player;
+    verification def EvidenceSelection {
+        subject sut : Orion;
+        doc /* Select a surveyed measurement and inferred geometry independently. Toggle
+               unknowns and service exclusions. */
+        objective { verify evidenceSelection; }
+        @VerificationTrace {
+            requirementId = "R159";
+            subsystem = "evidenceSelection";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A hidden class remains invisible when its service is enabled.";
+            smtProof = "verification/smt/R159.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Generation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R160> inspectionIsolation {
+        subject system : Orion;
+        doc /* Return a detached selection retaining original pick and stable feature
+               identities including coincident and disconnected observations. Never mutate
+               terrain, simulation, source fields or unrelated picks. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R160";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy inspectionIsolation by player;
+    verification def InspectionIsolation {
+        subject sut : Orion;
+        doc /* Select coincident features then restore all picks. Compare the source run and
+               hydraulic state. */
+        objective { verify inspectionIsolation; }
+        @VerificationTrace {
+            requirementId = "R160";
+            subsystem = "inspectionIsolation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Hiding one pick leaves a distinct pick in the result.";
+            smtProof = "verification/smt/R160.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Generation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R161> diagnosticTrace {
+        subject system : Orion;
+        doc /* Resolve a pick to a generation snapshot, selected field, transitive parents,
+               source observations and review flags. Preserve method, units and run identity
+               independently of simulated data. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R161";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy diagnosticTrace by player;
+    verification def DiagnosticTrace {
+        subject sut : Orion;
+        doc /* Trace an inferred field through multiple parents to survey records and inspect a
+               disputed observation. */
+        objective { verify diagnosticTrace; }
+        @VerificationTrace {
+            requirementId = "R161";
+            subsystem = "diagnosticTrace";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A derived child retains its parent source identifier.";
+            smtProof = "verification/smt/R161.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Generation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R162> readingLifetime {
+        subject system : Orion;
+        doc /* Attach optional completed-step readings by stable feature and generation run.
+               Distinguish missing values from zero, retain signed flow and units, and mark old
+               sessions, runs or superseded steps stale. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R162";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy readingLifetime by player;
+    verification def ReadingLifetime {
+        subject sut : Orion;
+        doc /* Reverse a link, inspect a measured zero and retain a pick across restart and
+               generation replacement. */
+        objective { verify readingLifetime; }
+        @VerificationTrace {
+            requirementId = "R162";
+            subsystem = "readingLifetime";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A retained report from another session cannot be current.";
+            smtProof = "verification/smt/R162.py";
+            component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Generation.cpp";
+            runtimeTest = "tests/ValidationTests.cpp";
         }
     }
 }

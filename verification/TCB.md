@@ -66,8 +66,8 @@ R129 assumes a blocked exit. R130 orders two reachable terminals with ordered ID
 
 R139–R140 assume empty or full buffers. R141–R142 bound a shared release and count one diversion. R143–R144 model a repeating slot and a failed device. R145–R146 partition one delivery and reject a full receiver. R147–R148 check transfer cancellation and one signed limit. R149–R150 model a paused step and rollback. These local properties do not prove session composition, runtime cost, project policy or physical accuracy. [Operation tests](../tests/OperationTests.cpp) exercise the integrated dispatcher.
 
-## Planned utility generation
+## Water validation and inspection
 
-U33–U38 in [the proposal](../proposals/UtilityGeneration.sysml) are outside the active product matrix. Run `python3 -B verification/check_utility_proposals.py` with the SysML CLI and pinned verification tools. Each [proposal obligation](proposals/) tests one stated invariant, a satisfiable witness and a counterexample to a faulty variant.
+R151–R152 assume ideal parallel paths and one signed storage change. R153–R154 check a breached tolerance and rollback of one failed trial. R155–R156 check one positive shortfall and an absent limit. R157–R158 check a memory breach and the nearest-rank percentile bound. R159–R160 check independent visibility and distinct picks. R161–R162 assume a known parent identity and distinct session keys. These local obligations do not prove convergence, graph connectivity, source truth, benchmark repeatability or display correctness. [Validation tests](../tests/ValidationTests.cpp) exercise the implementation.
 
-U33–U38 use idealised solver, timing and selection inputs. These checks cannot establish source truth, algorithmic determinism, hydraulic accuracy, convergence, runtime performance or rendering. Promotion requires behavioral tests and active requirement IDs.
+All generation proposals are now active. The [promotion check](check_utility_proposals.py) verifies the architecture mapping. Project generation and regional acceptance remain separate.

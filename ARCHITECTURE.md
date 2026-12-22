@@ -432,6 +432,18 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R148 | U31 [LedgerLimits](tests/OperationTests.cpp) |
 | R149 | U32 [RestartContinuity](tests/OperationTests.cpp) |
 | R150 | U32 [OperationIsolation](tests/OperationTests.cpp) |
+| R151 | U33 [NetworkBalance](tests/ValidationTests.cpp) |
+| R152 | U33 [BalanceResiduals](tests/ValidationTests.cpp) |
+| R153 | U34 [SolverLimits](tests/ValidationTests.cpp) |
+| R154 | U34 [SolverRollback](tests/ValidationTests.cpp) |
+| R155 | U35 [ScenarioValidation](tests/ValidationTests.cpp) |
+| R156 | U35 [ScenarioLimits](tests/ValidationTests.cpp) |
+| R157 | U36 [GenerationBudgets](tests/ValidationTests.cpp) |
+| R158 | U36 [LatencyDistribution](tests/ValidationTests.cpp) |
+| R159 | U37 [EvidenceSelection](tests/ValidationTests.cpp) |
+| R160 | U37 [InspectionIsolation](tests/ValidationTests.cpp) |
+| R161 | U38 [DiagnosticTrace](tests/ValidationTests.cpp) |
+| R162 | U38 [ReadingLifetime](tests/ValidationTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -635,17 +647,26 @@ For example, a return share of 5,000 basis points on two successive one-microlit
 
 Opening stores, persistent surface water and pending returns plus admitted supply, diverted external offers, effective whole rain and R08 capture must equal closing stocks plus consumption, leakage, infiltration, surface exports, outlet releases and expired returns. Internal transfers cancel. Check the tick, reporting period and session totals before publication. Each sum must fit signed 64-bit microlitres. The period defaults to 5,184,000 ticks at 60 Hz. A failed tick preserves the previous clock, balances, diagnostics and rain. The observer runs after commit.
 
-## Planned utility generation
+## Water validation and inspection
 
-[UtilityGeneration.sysml](proposals/UtilityGeneration.sysml) specifies proposed Phase 12. The allocations below identify future offline work, editor Play and standalone services. Neither allocation nor a symbolic check establishes implementation. Project extensions own source selection, permissions, geography, design parameters and presentation.
+Phase 12 promotes U33–U38 to R151–R162. [Validation.h](include/orion/Validation.h) exposes optional Core functions to offline tools and both Play hosts. Projects supply topology, boundaries, service keys, acceptance policies, workloads and display conventions. [Synthetic tests](tests/ValidationTests.cpp) use independent analytic solutions and explicit failure cases.
 
-- **12. Validation.** Preserve the existing prescribed-head mode. A coupled solver needs explicit convergence limits and a rollback path. Extend R85–R86 inspection with lineage while keeping project legends and controls outside the engine.
+### Coupled hydraulic step
 
-| ID | Phase | Requirement | Intended allocation |
-| --- | --- | --- | --- |
-| U33 | 12 | Network balance | offline, editorPlay, standalone |
-| U34 | 12 | Solver limits | offline, editorPlay, standalone |
-| U35 | 12 | Scenario validation | offline |
-| U36 | 12 | Generation budgets | offline, editorPlay, standalone |
-| U37 | 12 | Evidence selection | editorPlay, standalone |
-| U38 | 12 | Diagnostic trace | editorPlay, standalone |
+Call `balanceStep` instead of the ordinary step for a tick that requires joint head adjustment. List free junction IDs and their signed storage changes in whole microlitres. All other nodes prescribe opening heads, including tank depth where present. Head commands at free nodes provide initial base guesses. An operating connection to at least one prescribed node is necessary in each component. The anchor check uses physical adjacency in either direction. Actual dispatch still enforces check valves, power, pump permissions, damage and ratings.
+
+The [solver](src/core/Validation.cpp) dispatches each trial from the unchanged opening session. At a free junction the signed volume residual is closing stock less opening stock less the target change. It includes actual admissions, leaks, grants and withdrawals. Divide the excess rate in litres per second by summed incident conductance to correct the head. Each active pipe contributes the reciprocal of its linear resistance. Test the inclusive pressure threshold when a correction crosses a delivery cutoff. For every link compare the constrained requested rate with accepted plus diverted signed volume converted to litres per second. Multiply that difference by resistance to report a residual in metres.
+
+Both absolute tolerances must hold. Whole-volume rounding, stock limits, valves and nonlinear controls can prevent convergence. A connected graph alone cannot guarantee a solution. Inspect status, trial count, affected IDs and available residuals before using the result. Only convergence advances the caller. The operating overload includes persistent field weather, duty cycles, queues and ledgers. It does not sample the external R08 snapshot. Existing prescribed-head calls remain unchanged. Convergence reflects actual grants and does not guarantee that requests were served.
+
+### Scenario and performance checks
+
+Pass a stable site map including missing rows to `assessScenario`. Coverage is the fraction of all declared sites assigned to a service. An empty register or any unknown assignment leaves coverage unevaluated. Reachability is independent of assignment. The unreachable count applies across the scenario. Capacity excess, unserved volume, pressure bounds and absolute conservation error are assessed per site. Shortfall totals and pressure extrema describe measured values. Missing measurements or thresholds leave the corresponding checks unevaluated. A known violation takes precedence. A missing population cannot pass.
+
+Use `measureWorkload` with a versioned workload and machine description. It runs generation once and the same warm-up and measured steps whether timed or untimed. A monotonic clock measures elapsed nanoseconds. Linux reports peak resident bytes for the whole process lifetime, so compare isolated runs in fresh processes. Retain raw samples with build and workload details. `assessPerformance` reports nearest-rank median, 95th percentile and maximum for complete nonempty series. Generation time, peak memory and 95th percentile have independent inclusive ceilings.
+
+### Field inspection
+
+Pass stable pick bindings, a generation snapshot and a field key to `selectEvidence`. Restrict service and evidence independently. Empty filter sets permit all values. A null evidence category selects absent or unresolved fields. Each pick retains its own feature identity, field, transitive parents, source observations and review state. The immutable run provides the manifest, output digest and ancestor values. Restrict visibility using the returned IDs without changing terrain, other picks or simulation state.
+
+For optional readings, bind the originating generation snapshot, a unique Play session key and the latest completed hydraulic snapshot. Reuse the same snapshot object for the current frame. Link readings are signed delivered litres per step and port readings are closing pressure head in metres. A zero is a measurement. Missing readings stay absent. Call `current` against the active frame before labelling a value live. Restart, a new snapshot or replacement generation invalidates that label.

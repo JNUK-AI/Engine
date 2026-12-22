@@ -2,17 +2,19 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R150. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R162. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
 
-All 149 scoped properties passed, including the twelve Phase 11 requirements R139–R150. Independent Z3 replay confirmed all 447 exported queries. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+All 161 scoped properties passed, including the twelve Phase 12 requirements R151–R162. Independent Z3 replay confirmed all 483 exported queries. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
 
-The Phase 11 headless run passed 437 of 438 tests with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. All 238 core tests passed. No physical GPU was tested.
+The Phase 12 headless run passed 448 of 451 tests with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. All 251 core tests passed. No physical GPU was tested. The formal audit failed during that run because a documentation edit omitted an SDL diagnostic entry. After restoring it, all five design and formal checks passed.
 
-The Courageous demo failed during setup for `DeckWalk.SwordfishRearGun`. The Swordfish mesh contained a green component of 1.0625 outside the allowed range. An earlier run reported the same value at a different vertex during setup for `DeckWalk.PortholesLookThroughBothWallsAndHull`. Both cases passed three consecutive isolated reruns each. The intermittent setup failure remains unresolved.
+The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAtEachEnd` and `DeckWalk.UptakeStopsWalkerButLeavesLobbyOpen`. The Sphere and Swordfish meshes each reported a green component of 1.0625 outside the allowed range. Both tests passed three consecutive isolated reruns each. The intermittent vertex paint failure remains unresolved.
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) passed all 6 planned contracts U33–U38 for Phase 12, including syntax and requirements profile checks. These results cover the planned model and its symbolic examples. They do not count toward the 149 active requirements or establish a working network for a particular project.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of all 38 utility proposals into 75 active requirements. Project-specific network acceptance remains a separate check.
+
+[ValidationTests.cpp](../tests/ValidationTests.cpp) covers R151–R162. All 13 cases passed in development and under the sanitizer preset. They include a branched network at a pressure cutoff, rollback on failed balancing, incomplete scenario evidence, workload limits and stale inspection readings. The [README](../README.md) balancing example compiled and ran against a two-port fixture.
 
 [OperationTests.cpp](../tests/OperationTests.cpp) covers R139–R150. All 12 cases passed in development and under the sanitizer preset. The storm case uses two shortened reporting periods to check every stock total and rollover. The registry case covers pause, manual stepping and restart.
 
