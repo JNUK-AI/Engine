@@ -84,6 +84,7 @@ public:
 
 private:
     friend class HydraulicNetwork;
+    friend class StormSession;
     /// @brief Account for all classes at one cell.
     /// @details Total includes immobile water. Carries stay with the contributing patch.
     struct Balance {
@@ -94,6 +95,13 @@ private:
         std::uint64_t infiltrationCarry = 0; ///< Ten-thousandths of one microlitre.
         std::uint64_t retentionCarry = 0; ///< Ten-thousandths of one microlitre.
     };
+    /// @brief Stage a pulse without publishing stocks or fractional carries.
+    /// @details Uses the validation and units of rain. Discard the batch on error.
+    /// @param depths Nanometres per active source.
+    /// @param pending Transaction-local balances.
+    /// @return Pulse ledger in microlitres.
+    RunoffReport stageRain(const std::map<Id, std::int64_t>& depths, std::map<Id, Balance>& pending) const;
+
     /// @brief Open one cell for a transaction.
     /// @details Unknown IDs throw out_of_range. Existing reservations are reused.
     /// @param pending Local changes by stable cell ID.

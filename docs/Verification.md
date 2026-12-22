@@ -2,7 +2,13 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R192. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R202. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+At Phase 16, the audit covered 201 active requirements and independent Z3 replay confirmed 603 queries. All 295 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The twelve [storm tests](../tests/StormTests.cpp) exercise R193–R202. Both parts of the [README trial](../README.md) compiled together. One litre remained mobile after unloading the patch, restoring it and supplying a dry tick. A separate synthetic trial applied one millimetre of rain to 49,912 disjoint quarter-square-metre patches and accounted for all 12,478 litres. This check covers units and conservation only. It uses no surveyed geometry.
+
+The Mesa software run with `ctest --preset headless -LE demo -j2` passed 398 of 399 cases on the first attempt. The sole failure was an ESBMC executable checksum mismatch during `sysml_verify`. A fresh read matched the pinned digest. With the lock unchanged, `verify_all` and a full rerun of all 399 non-demo tests passed, including all five design and formal checks. No physical GPU was tested.
+
+Resolution’s `verification/check_water_proposals.py` at `bf9572f` confirmed 295 generation links and 51 earlier water links. Its planned W75–W79 reference Orion R193–R202. The dependency check establishes model alignment only. The regional adapter remains planned.
 
 At Phase 15, all 191 active requirements passed the scoped audit. A second Z3 run confirmed all 573 exported queries. All 387 tests selected by `ctest --preset headless -LE demo -j2` passed with Mesa software rendering, including all five design and formal checks. All 283 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The eleven [collection tests](../tests/CollectionTests.cpp) cover R183–R192. An initial regression demonstrated that a second route could bypass the pump controls. It now rejects that path and accepts a connection downstream of the lift.
 
@@ -24,7 +30,7 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of the first 53 utility proposals into 105 active requirements. The [Phase 16–19 proposals](../ARCHITECTURE.md#planned-operational-networks) have separate scoped obligations and remain outside that active count. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of the first 58 utility proposals into 115 active requirements. The [Phase 17–19 proposals](../ARCHITECTURE.md#planned-operational-networks) have separate scoped obligations and remain outside that active count. Project-specific network acceptance remains a separate check.
 
 [AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 

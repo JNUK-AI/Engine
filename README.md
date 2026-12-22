@@ -113,7 +113,34 @@ const Orion::CollectionSlot& slot = session.step(input);
 
 Terminal 2 receives 40 of the opening 60. Reach 7 has 10 of its budget left. Origin 42 retains 20 and takes 10 new arrivals, so the next tick opens with 30. Copy the slot to keep a snapshot across calls. The reference follows the session’s latest successful step.
 
-[Planned Phases 16–19](ARCHITECTURE.md#planned-operational-networks) cover drainage, coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
+Phase 16 adds [surface drainage trials](ARCHITECTURE.md#surface-drainage-trials). Use [Storm.h](include/orion/Storm.h) for one catchment at a time. Supply live or scripted increments for each exposed patch. In this sealed square metre, a millimetre of rain leaves one litre of mobile water.
+
+```cpp
+Orion::StormPlan plan;
+plan.classes = { "foul", "combined", "runoff" };
+plan.patches[1] = { 10, 1, { 0, Orion::DrainTarget::None, 1000000 } };
+Orion::StormSession storm(plan);
+Orion::StormInput input;
+input.scenario[1] = 1000000;
+storm.step(input);
+const Orion::StormLedger interval = storm.close();
+```
+
+Here `interval.mobile` and the next `storm.ledger().openingSurface` both equal 1,000,000 µL. To continue the example, unload the patch for a tick and restore it in dry weather.
+
+```cpp
+storm.remap({});
+storm.step({});
+storm.remap({ 1 });
+Orion::StormInput dry;
+dry.live[1] = 0;
+storm.step(dry);
+const Orion::StormLedger next = storm.close();
+```
+
+The second interval has two ticks, zero precipitation and the same litre of mobile water. An empty input is valid while no exposed patch is mounted. After remapping, every mounted owner needs one explicit depth, even on a dry tick. See the [device tests](tests/StormTests.cpp) for competing inlets and delayed returns. An inferred gully retains its inferred status throughout a trial.
+
+[Planned Phases 17–19](ARCHITECTURE.md#planned-operational-networks) cover coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 

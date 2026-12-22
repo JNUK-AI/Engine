@@ -474,6 +474,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R190 | U52 [CollectionReceipts](tests/CollectionTests.cpp) |
 | R191 | U53 [CollectionPersistence](tests/CollectionTests.cpp) |
 | R192 | U53 [CollectionSurcharge](tests/CollectionTests.cpp) |
+| R193 | U54 [StormOwnership](tests/StormTests.cpp) |
+| R194 | U54 [StormConnectivity](tests/StormTests.cpp) |
+| R195 | U55 [StormSources](tests/StormTests.cpp) |
+| R196 | U55 [StormCarry](tests/StormTests.cpp) |
+| R197 | U56 [StormBindings](tests/StormTests.cpp) |
+| R198 | U56 [StormCapture](tests/StormTests.cpp) |
+| R199 | U57 [StormReturns](tests/StormTests.cpp) |
+| R200 | U57 [StormBackpressure](tests/StormTests.cpp) |
+| R201 | U58 [StormBalance](tests/StormTests.cpp) |
+| R202 | U58 [StormRollover](tests/StormTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -759,21 +769,41 @@ For each origin, opening stock equals admitted plus equipment-blocked plus capac
 
 The session accounts for end-to-end reservations within a slot. It does not model travel time through individual reaches or automatically send surcharge into a surface simulation. [Collection tests](tests/CollectionTests.cpp) show the offline and session APIs.
 
+## Surface drainage trials
+
+Phase 16 promotes U54–U58 to R193–R202. [StormSession](include/orion/Storm.h) owns one catchment, a persistent [FloodField](include/orion/Drainage.h) and a [UtilityNetwork](include/orion/Utility.h) of receiving stores. The project owns the survey, clipping, live weather sampling, eligibility decisions and permission to export. A trial does not install infrastructure or operate treatment works.
+
+### Rain ownership
+
+Split overlapping polygons into disjoint horizontal pieces before creating a plan. Give the layers above each piece one footprint ID and the same projected area in mm². The unique highest patch owns rain. Lower layers can still convey water. A barrier or a change of level blocks a seam. Repeating the same seam in reverse leaves the route unchanged. Conflicting barrier declarations reject the plan. The exit mask must equal the declared exit terminals. Within a connected flat, the nearest terminal wins, with lower terminal ID breaking ties. Water without a reachable terminal stays local.
+
+For every mounted owner supply one incremental depth in nanometres in either `live` or `scenario`. A dry tick needs an explicit zero. Never reuse accumulated standing water as a new pulse. Remapping changes which patches can receive rain and operate devices. Routing can still reach a stored off-window sink. The window preserves exposure, retained water, class-specific mobile water and fractional carries.
+
+### Device order and conservation
+
+An observed feature may stay passive indefinitely. Commissioning requires a surveyed or inferred inlet, an explicit positive rating in µL per tick, a unique inlet cell and a runoff or combined store. Keep evidence for location separate from assumptions about rating and permission. Explicitly bound routes alone allow surcharge. Untreated releases and inter-catchment transfers remain outside this trial.
+
+1. Stage rain, infiltration, retention and named boundary exports.
+2. Reserve capture by ascending device ID against mobile water and opening port space. Combined ports take runoff first and may then take combined water. A separate runoff port cannot collect combined water.
+3. Reserve returns by ascending route ID against opening port stock and remaining surface room, including held water. Refusals stay in the store. Returned water retains its class until a later capture.
+4. Check opening surface plus rain and returns against closing mobile and retained water, infiltration, capture and exports. Check opening ports plus capture against closing ports and returns. Apply the utility batch before publishing staged cells and the ledger. Any failure leaves the previous tick intact.
+
+The session starts with a dry surface and the plan’s initial port stocks. `owners()` includes unloaded patches. Intersect those keys with the mounted window when preparing the next input. Depth increments range from zero through UINT32_MAX nanometres. A closure applies to one tick and must name a commissioned inlet.
+
+`step` and `ledger` return references to the current cumulative ledger. Copy it to retain a snapshot. `close` returns a detached interval, resets the tick and transfer counters and carries all physical stock into the next opening. Retained and mobile volumes are closing stocks. The following equalities use accepted transfers and whole microlitres summed over the interval.
+
+| Account | Opening stock and inputs | Closing stock and outputs |
+| --- | --- | --- |
+| Surface | Opening surface + precipitation + returns | Mobile + retained + infiltration + capture + exports |
+| Ports | Opening ports + capture | Closing ports + returns |
+
+`balanced()` checks both equalities independently. Capture and returns cancel when combining the accounts. The [storm tests](tests/StormTests.cpp) include partial roof coverage, conflicting barriers, competition, delayed recapture, rollover and rollback.
+
 ## Planned operational networks
 
-[U54–U73](proposals/UtilityGeneration.sysml) extend active R88–R192. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
+[U59–U73](proposals/UtilityGeneration.sysml) extend active R88–R202. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
 
 Keep direct survey observations immutable. A surveyed footprint does not establish the presence, position or rating of equipment. Derivations retain their inputs, inferred topology retains its rule and alternatives, and assumptions identify their policy. Unknowns have no evidence class. Simulated readings belong to a completed session step. Generation, acceptance and publication must preserve these distinctions.
-
-### Phase 16 — Surface drainage
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U54 | 16 | Surface ownership | offline |
-| U55 | 16 | Rain source selection | offline, editorPlay, standalone |
-| U56 | 16 | Inlet commissioning | offline, editorPlay, standalone |
-| U57 | 16 | Surcharge routing | editorPlay, standalone |
-| U58 | 16 | Storm reconciliation | offline, editorPlay, standalone |
 
 ### Phase 17 — Treatment and return flows
 

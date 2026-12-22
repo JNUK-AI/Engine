@@ -10,7 +10,8 @@ package OrionDesign {
            Phase 13 U39–U43 maps to R163–R172.
            Phase 14 U44–U48 maps to R173–R182.
            Phase 15 U49–U53 maps to R183–R192.
-           Planned Phases 16–19 (U54–U73) live in proposals/UtilityGeneration.sysml. */
+           Phase 16 U54–U58 maps to R193–R202.
+           Planned Phases 17–19 (U59–U73) live in proposals/UtilityGeneration.sysml. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -1068,7 +1069,7 @@ package OrionDesign {
         attribute levelCall : ScalarValues::Boolean[0..1];
     }
     item def CollectionAmount {
-        doc /* A terminal, link or surcharge device and its volume in this slot. */
+        doc /* A named device, link or terminal and its volume for the reported period. */
         attribute assetId : ScalarValues::Integer;
         attribute microlitres : ScalarValues::Integer;
     }
@@ -1090,7 +1091,87 @@ package OrionDesign {
         item surcharge : CollectionAmount[0..*];
         attribute completedTick : ScalarValues::Integer;
     }
+    item def StormPatch {
+        doc /* A horizontal footprint can have several levels. Exposure is derived from the
+               highest elevation across all layers and remains fixed when tiles unload. */
+        item terrain : DrainageCell;
+        attribute footprintId : ScalarValues::Integer;
+        attribute levelId : ScalarValues::Integer;
+        attribute exposed : ScalarValues::Boolean;
+    }
+    item def StormEdge {
+        doc /* Declared neighbour pair subject to barriers and level separation. */
+        attribute firstId : ScalarValues::Integer;
+        attribute secondId : ScalarValues::Integer;
+        attribute blocked : ScalarValues::Boolean;
+    }
+    item def StormInlet {
+        doc /* Asset evidence is independent of explicit permission and rating. */
+        attribute deviceId : ScalarValues::Integer;
+        attribute cellId : ScalarValues::Integer;
+        attribute portId : ScalarValues::Integer;
+        attribute basis : EvidenceClass;
+        attribute commissioned : ScalarValues::Boolean;
+        attribute ratingMicrolitres : ScalarValues::Integer;
+    }
+    item def StormReturn {
+        doc /* Stable return device. The source port determines fluid class. */
+        attribute deviceId : ScalarValues::Integer;
+        attribute portId : ScalarValues::Integer;
+        attribute cellId : ScalarValues::Integer;
+    }
+    item def StormPlan {
+        doc /* One catchment with explicitly permitted exits and typed receiving stores. */
+        item patches : StormPatch[1..*];
+        item edges : StormEdge[0..*];
+        attribute exitIds : ScalarValues::Integer[0..*];
+        item classes : SewerClasses;
+        item ports : UtilityNode[0..*];
+        item devices : StormInlet[0..*];
+        item returnRoutes : StormReturn[0..*];
+    }
+    item def StormDepth {
+        doc /* Exactly one source per mounted exposed patch, including dry intervals. */
+        attribute patchId : ScalarValues::Integer;
+        attribute liveNanometres : ScalarValues::Integer[0..1];
+        attribute scenarioNanometres : ScalarValues::Integer[0..1];
+    }
+    item def StormInput {
+        doc /* Tick controls and requested surcharge by device in microlitres. */
+        item depths : StormDepth[0..*];
+        attribute closedIds : ScalarValues::Integer[0..*];
+        item requests : CollectionAmount[0..*];
+    }
+    item def StormLedger {
+        doc /* Whole microlitres over one catchment interval. Retention is part of storage. */
+        attribute ticks : ScalarValues::Integer;
+        attribute openingSurface : ScalarValues::Integer;
+        attribute openingPorts : ScalarValues::Integer;
+        attribute precipitation : ScalarValues::Integer;
+        attribute infiltrated : ScalarValues::Integer;
+        attribute retained : ScalarValues::Integer;
+        attribute mobile : ScalarValues::Integer;
+        attribute closingPorts : ScalarValues::Integer;
+        item captures : CollectionAmount[0..*];
+        item returned : CollectionAmount[0..*];
+        item exportsByExit : CollectionAmount[0..*];
+    }
+    item def StormSession {
+        doc /* One disposable catchment trial. The field owns the mounted window, mobile
+               water, retention and fractional carries. Port stocks are whole microlitres
+               by node ID. Only the current interval belongs to the session. */
+        ref item configuration : StormPlan;
+        item surfaceField : FloodField;
+        attribute ownerIds : ScalarValues::Integer[1..*];
+        attribute commissionedIds : ScalarValues::Integer[0..*];
+        item portStocks : CollectionAmount[0..*];
+        item currentLedger : StormLedger;
+    }
     part def Orion {
+        item stormSessions : StormSession[0..*];
+        item stormPlans : StormPlan[0..*];
+        item stormInputs : StormInput[0..*] ordered;
+        item stormLedgers : StormLedger[0..*] ordered;
         item collectionPlans : CollectionPlan[0..*];
         item collectionInputs : CollectionInput[0..*] ordered;
         item collectorExtensions : CollectorExtension[0..*];
@@ -7443,6 +7524,318 @@ package OrionDesign {
             smtProof = "verification/smt/R192.py";
             component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
             runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R193> stormOwnership {
+        subject system : Orion;
+        doc /* Assign each disjoint footprint in square millimetres once to its highest exposed
+               patch. Require equal projected areas and a unique highest elevation per footprint.
+               Keep covered patches available for routing. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R193";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormOwnership by editor;
+    verification def StormOwnership {
+        subject sut : Orion;
+        doc /* Split a partial roof overlap. Verify that one millimetre on a square metre
+               contributes one litre in total and that covered ground can still convey water.
+               Reject ties at the top and inconsistent areas. */
+        objective { verify stormOwnership; }
+        @VerificationTrace {
+            requirementId = "R193";
+            subsystem = "stormOwnership";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Roof and remaining exposed area partition the footprint.";
+            smtProof = "verification/smt/R193.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R194> stormConnectivity {
+        subject system : Orion;
+        doc /* Allow flow only across declared unblocked neighbours on the same level. Require a
+               matching exit mask for every open boundary. Resolve flats by hop count then
+               terminal ID and preserve sealed depressions. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R194";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormConnectivity by editor;
+    verification def StormConnectivity {
+        subject sut : Orion;
+        doc /* Reverse equal routes, block one edge and split levels. Reject an unmasked
+               export and conflicting barrier declarations for the same pair. */
+        objective { verify stormConnectivity; }
+        @VerificationTrace {
+            requirementId = "R194";
+            subsystem = "stormConnectivity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A blocked or cross-level edge cannot convey water.";
+            smtProof = "verification/smt/R194.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R195> stormSources {
+        subject system : Orion;
+        doc /* Require exactly one live or scenario depth in nanometres per active exposed patch
+               each tick, including explicit zero. Reject missing, overlapping, inactive and
+               covered inputs atomically. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R195";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormSources by player;
+    verification def StormSources {
+        subject sut : Orion;
+        doc /* Compare live and scripted pulses. Retry missing and duplicate depths without losing
+               stock. */
+        objective { verify stormSources; }
+        @VerificationTrace {
+            requirementId = "R195";
+            subsystem = "stormSources";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A patch cannot accept two simultaneous rain sources.";
+            smtProof = "verification/smt/R195.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R196> stormCarry {
+        subject system : Orion;
+        doc /* Preserve fractional depth, infiltration and retention by stable patch through dry
+               ticks, source changes and window remaps. Do not transfer ownership to a covered
+               patch during unloading. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R196";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormCarry by player;
+    verification def StormCarry {
+        subject sut : Orion;
+        doc /* Split a pulse across remapping and compare against one pulse with the same total. */
+        objective { verify stormCarry; }
+        @VerificationTrace {
+            requirementId = "R196";
+            subsystem = "stormCarry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Splitting a depth pulse preserves whole volume and remainder.";
+            smtProof = "verification/smt/R196.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R197> stormBindings {
+        subject system : Orion;
+        doc /* Activate only explicitly commissioned surveyed or inferred inlets with a positive
+               whole tick rating, one inlet terminal and a runoff or combined receiver. Preserve
+               surveyed or inferred basis independently of permission. Indicative features stay
+               passive. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R197";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormBindings by player;
+    verification def StormBindings {
+        subject sut : Orion;
+        doc /* Contrast a surveyed passive feature with an inferred inlet. Reject foul ports,
+               missing cells and zero ratings. */
+        objective { verify stormBindings; }
+        @VerificationTrace {
+            requirementId = "R197";
+            subsystem = "stormBindings";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A commissioned inlet requires a compatible receiver and positive rating.";
+            smtProof = "verification/smt/R197.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R198> stormCapture {
+        subject system : Orion;
+        doc /* Reserve mobile water in ascending inlet ID order after rainfall. Limit each
+               grant by rating and shared opening port space. Combined ports take runoff
+               first and may then take combined water. Separate runoff ports take only
+               runoff. Skip inactive cells and closed devices. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R198";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormCapture by player;
+    verification def StormCapture {
+        subject sut : Orion;
+        doc /* Compete for one patch and one receiver, close the first inlet and check residual
+               water and class separation. */
+        objective { verify stormCapture; }
+        @VerificationTrace {
+            requirementId = "R198";
+            subsystem = "stormCapture";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Successive grants share opening stock and receiving space.";
+            smtProof = "verification/smt/R198.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R199> stormReturns {
+        subject system : Orion;
+        doc /* After capture decisions, reserve surcharge in ascending route ID order
+               against opening port stock. Credit only the declared patch and preserve the
+               port class. Exclude new receipts and returned water from further dispatch
+               this tick. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R199";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormReturns by player;
+    verification def StormReturns {
+        subject sut : Orion;
+        doc /* Return to a working inlet and verify next-tick recapture only. */
+        objective { verify stormReturns; }
+        @VerificationTrace {
+            requirementId = "R199";
+            subsystem = "stormReturns";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A same-tick return is unavailable to the opening inlet.";
+            smtProof = "verification/smt/R199.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R200> stormBackpressure {
+        subject system : Orion;
+        doc /* Share remaining surface return space including retained water across devices. Leave
+               refused volume at the port for full or inactive patches. Reject negative requests
+               and exit destinations without publishing partial changes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R200";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormBackpressure by player;
+    verification def StormBackpressure {
+        subject sut : Orion;
+        doc /* Fill a cell, remap it away, reject a late invalid request and retry. */
+        objective { verify stormBackpressure; }
+        @VerificationTrace {
+            requirementId = "R200";
+            subsystem = "stormBackpressure";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Inactive or full patches leave the requested opening stock untouched.";
+            smtProof = "verification/smt/R200.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R201> stormBalance {
+        subject system : Orion;
+        doc /* Report whole microlitres of rain, infiltration, retained and mobile stock, port
+               stock, capture, return and exports by exit per catchment. Require both surface and
+               port balances before publication. Count retention once within surface stock.
+               Paired capture and return cancel across the two accounts. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R201";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormBalance by player;
+    verification def StormBalance {
+        subject sut : Orion;
+        doc /* Reconcile simultaneous internal transfers, infiltration, retention and one named
+               boundary. */
+        objective { verify stormBalance; }
+        @VerificationTrace {
+            requirementId = "R201";
+            subsystem = "stormBalance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A paired capture cancels across surface and pipe stocks.";
+            smtProof = "verification/smt/R201.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R202> stormRollover {
+        subject system : Orion;
+        doc /* Close an interval by returning its accumulated ledger and carrying closing stocks
+               into the next opening. Preserve depressions, port stock, active window and
+               fractional remainders. Reject arithmetic overflow atomically. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R202";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormRollover by player;
+    verification def StormRollover {
+        subject sut : Orion;
+        doc /* Cross two reports with ponding and a fractional pulse. Exercise a failed aggregate
+               and recovery. */
+        objective { verify stormRollover; }
+        @VerificationTrace {
+            requirementId = "R202";
+            subsystem = "stormRollover";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Carrying the first closing stock cancels the interval boundary.";
+            smtProof = "verification/smt/R202.py";
+            component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/StormTests.cpp";
         }
     }
 }

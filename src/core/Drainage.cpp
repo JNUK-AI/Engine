@@ -101,8 +101,15 @@ void FloodField::commit(std::map<Id, Balance>& pending) noexcept
 
 RunoffReport FloodField::rain(const std::map<Id, std::int64_t>& depths)
 {
-    RunoffReport report;
     std::map<Id, Balance> pending;
+    RunoffReport report = stageRain(depths, pending);
+    commit(pending);
+    return report;
+}
+
+RunoffReport FloodField::stageRain(const std::map<Id, std::int64_t>& depths, std::map<Id, Balance>& pending) const
+{
+    RunoffReport report;
     for (const auto& [id, depth] : depths) {
         const DrainageCell& cell = m_cells.at(id);
         if (!m_active.contains(id) || depth < 0 || depth > UINT32_MAX)
@@ -130,7 +137,6 @@ RunoffReport FloodField::rain(const std::map<Id, std::int64_t>& depths)
             receiver.mobile[m_fluid] += mobile;
         }
     }
-    commit(pending);
     return report;
 }
 
