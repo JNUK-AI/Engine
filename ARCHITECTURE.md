@@ -464,6 +464,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R180 | U47 [DistributionBands](tests/DistributionTests.cpp) |
 | R181 | U48 [SupplyContingency](tests/DistributionTests.cpp) |
 | R182 | U48 [DistributionReplay](tests/DistributionTests.cpp) |
+| R183 | U49 [CollectorContinuation](tests/CollectionTests.cpp) |
+| R184 | U49 [ExtensionBounds](tests/CollectionTests.cpp) |
+| R185 | U50 [ProfileCompatibility](tests/CollectionTests.cpp) |
+| R186 | U50 [CollectionClearance](tests/CollectionTests.cpp) |
+| R187 | U51 [TransferStations](tests/CollectionTests.cpp) |
+| R188 | U51 [TransferDuty](tests/CollectionTests.cpp) |
+| R189 | U52 [TerminalReservations](tests/CollectionTests.cpp) |
+| R190 | U52 [CollectionReceipts](tests/CollectionTests.cpp) |
+| R191 | U53 [CollectionPersistence](tests/CollectionTests.cpp) |
+| R192 | U53 [CollectionSurcharge](tests/CollectionTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -727,21 +737,33 @@ Use the same baseline plan and tick count for each comparison. Report the trial 
 
 A trial describes simulated conditions. Keep its measurements separate from direct observations, inferred routes and assumed source settings. See the [branched and standby supply fixtures](tests/DistributionTests.cpp) for examples.
 
+## Sewer collection and transfer
+
+Phase 15 promotes U49–U53 to R183–R192. [Collection.h](include/orion/Collection.h) separates route proposals, gravity checks and 60 Hz collection trials. Projects provide eligible sites and terminals, class keys, costs, dimensions and capacities.
+
+Route permission and receiving capacity come from the project. A permitted extension remains an inferred path even when its endpoints are surveyed. Keep measured geometry, inferred connections and simulated flows separate when exporting a trial.
+
+### Route and profile review
+
+`extendCollector` searches permitted directed reaches for a matching foul or combined terminal. Exclude all earlier upstream junctions. Nonnegative costs, ascending node and link IDs and strict improvements give deterministic paths. The settlement budget includes the start and terminal. A remaining frontier at the limit means exhausted. An empty frontier means unreachable. Neither outcome supplies a partial route.
+
+`reviewGravity` fits a simple ordered chain. Each pair must meet at the same horizontal position and invert. The highest mutually feasible joint leaves the most downstream fall. Measured inverts remain fixed and calculated inverts remain derived. A missing bore prevents fitting. A missing outside diameter or an empty nearby trace leaves clearance unknown. Provide the actual wall diameter even when the bore is known. Known conflicts, undersized bores, joint failures and unknowns each block acceptance. Only spans meeting at an explicit joint are exempt across reaches. The sweep ignores unrelated pairs of neighbouring assets.
+
+### Slot accounting
+
+Use one `CollectionSession` per scenario. Each origin has a finite store and a complete permitted path. A lift owns its first reach exclusively. The hydraulic trial uses the receiving elevation as the free outlet head, checks installed gain against rise and design loss, and preserves the level call across power and duty interruptions. Collection trials require leak-free rising mains. Gravity offers the full opening balance. Allocate in ascending origin ID order against all remaining path and terminal limits, deducting only the final grant. A zero budget closes a reach or terminal for that tick. Every used budget must be supplied again each tick.
+
+Key arrivals and duty interruptions by origin ID, reach limits by link ID, terminal limits by junction ID and power signals by supply ID. A missing power signal means off. A second path may join downstream of a lift. It cannot share the pumped reach and bypass the station controls.
+
+For each origin, opening stock equals admitted plus equipment-blocked plus capacity excess. Only admitted volume reaches the terminal. New typed arrivals fill remaining space after dispatch and become available next tick. Only configured compatible devices can receive surcharge, up to their shared limit. Any further arrivals are rejected. Opening plus arrivals equals receipts plus closing stock, surcharge and rejection. Blocked and excess stock stays in the well. Before the first step, `last()` reports tick zero with empty balances. If a step throws, correct the input and retry. The tick, ledger, stock and pump latches remain unchanged.
+
+The session accounts for end-to-end reservations within a slot. It does not model travel time through individual reaches or automatically send surcharge into a surface simulation. [Collection tests](tests/CollectionTests.cpp) show the offline and session APIs.
+
 ## Planned operational networks
 
-[U49–U73](proposals/UtilityGeneration.sysml) extend active R88–R182. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
+[U54–U73](proposals/UtilityGeneration.sysml) extend active R88–R192. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
 
 Keep direct survey observations immutable. A surveyed footprint does not establish the presence, position or rating of equipment. Derivations retain their inputs, inferred topology retains its rule and alternatives, and assumptions identify their policy. Unknowns have no evidence class. Simulated readings belong to a completed session step. Generation, acceptance and publication must preserve these distinctions.
-
-### Phase 15 — Sewer collection and transfer
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U49 | 15 | Collector continuation | offline |
-| U50 | 15 | Profile compatibility | offline |
-| U51 | 15 | Transfer stations | offline, editorPlay, standalone |
-| U52 | 15 | Terminal reservations | offline |
-| U53 | 15 | Collection persistence | editorPlay, standalone |
 
 ### Phase 16 — Surface drainage
 

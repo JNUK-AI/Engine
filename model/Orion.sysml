@@ -9,7 +9,8 @@ package OrionDesign {
            Phase 12 U33–U38 maps to R151–R162.
            Phase 13 U39–U43 maps to R163–R172.
            Phase 14 U44–U48 maps to R173–R182.
-           Planned Phases 15–19 (U49–U73) live in proposals/UtilityGeneration.sysml. */
+           Phase 15 U49–U53 maps to R183–R192.
+           Planned Phases 16–19 (U54–U73) live in proposals/UtilityGeneration.sysml. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -954,7 +955,147 @@ package OrionDesign {
         attribute partial : ScalarValues::Integer[0..*];
         attribute unserved : ScalarValues::Integer[0..*];
     }
+    item def CollectorArc {
+        doc /* Directed alternative with a finite nonnegative cost in common project units. */
+        attribute linkId : ScalarValues::Integer;
+        attribute upstreamId : ScalarValues::Integer;
+        attribute downstreamId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute cost : ScalarValues::Real;
+        attribute permitted : ScalarValues::Boolean;
+    }
+    item def CollectorTerminal {
+        doc /* One admitted receiver with a single accepted fluid class. */
+        attribute junctionId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+    }
+    item def CollectorMap {
+        doc /* Alternatives and receiving permissions supplied independently of slot limits. */
+        item classes : SewerClasses;
+        item arcs : CollectorArc[0..*];
+        item terminals : CollectorTerminal[0..*];
+    }
+    item def CollectorExtension {
+        doc /* Search context and result for one sanitary branch. Complete paths include a
+               terminal and cost. Exhausted and unreachable searches return no path. */
+        ref item networkMap : CollectorMap;
+        attribute excludedUpstreamIds : ScalarValues::Integer[0..*];
+        attribute settlementLimit : ScalarValues::Integer;
+        attribute startId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute pathIds : ScalarValues::Integer[0..*] ordered;
+        attribute terminalId : ScalarValues::Integer[0..1];
+        attribute totalCost : ScalarValues::Real[0..1];
+        attribute outcome : ScalarValues::String;
+        attribute settled : ScalarValues::Integer;
+    }
+    item def GravityReach {
+        doc /* One directed design reach. An absent bore prevents fitting. An absent
+               outside diameter leaves clearance unresolved. All dimensions use metres. */
+        attribute linkId : ScalarValues::Integer;
+        attribute upstreamId : ScalarValues::Integer;
+        attribute downstreamId : ScalarValues::Integer;
+        item samples : InvertSample[2..*] ordered;
+        attribute boreMetres : ScalarValues::Real[0..1];
+        attribute outsideMetres : ScalarValues::Real[0..1];
+    }
+    item def WallTrace {
+        doc /* Independent neighbouring wall. An empty centreline indicates unknown depth
+               or location. A known trace contains at least two points. */
+        attribute linkId : ScalarValues::Integer;
+        item centreline : UtilityPoint[0..*] ordered nonunique;
+        attribute outsideMetres : ScalarValues::Real[0..1];
+    }
+    item def GravityReview {
+        doc /* Ordered gravity reaches with independent evidence and wall observations.
+               Unknown clearances and known conflicts both prevent acceptance. */
+        item chain : GravityReach[1..*] ordered;
+        item nearby : WallTrace[0..*];
+        attribute minimumBoreMetres : ScalarValues::Real;
+        attribute minimumGapMetres : ScalarValues::Real;
+        item profiles : GravityDesign[0..*] ordered;
+        attribute jointConflicts : ScalarValues::Integer[0..*];
+        attribute undersized : ScalarValues::Integer[0..*];
+        attribute unknownClearance : ScalarValues::Integer[0..*];
+        item crossings : ClearanceConflict[0..*];
+        attribute accepted : ScalarValues::Boolean;
+    }
+    item def TransferStation {
+        doc /* Exclusive directed first reach. Receiving elevation supplies the free
+               outlet head. The rising main carries level thresholds and design flow. */
+        item outletPosition : UtilityPoint;
+        item lift : RisingMain;
+        attribute eligibleSite : ScalarValues::Boolean;
+        attribute admittedReceiver : ScalarValues::Boolean;
+        attribute installedGainMetres : ScalarValues::Real;
+        attribute powerId : ScalarValues::Integer;
+    }
+    item def CollectionOrigin {
+        doc /* The allocation key identifies the origin independently of its starting
+               junction. Gravity offers all opening stock when no lift is present. */
+        attribute originId : ScalarValues::Integer;
+        item store : UtilityNode;
+        attribute pathIds : ScalarValues::Integer[0..*] ordered;
+        item station : TransferStation[0..1];
+        attribute reliefId : ScalarValues::Integer[0..1];
+    }
+    item def CollectionVolume {
+        doc /* Typed incoming volume by origin or shared ceiling by surcharge device. */
+        attribute assetId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute microlitres : ScalarValues::Integer;
+    }
+    item def CollectionPlan {
+        doc /* Initial stores, complete paths and explicit compatible surcharge devices. */
+        item networkMap : CollectorMap;
+        item origins : CollectionOrigin[0..*];
+        item outlets : CollectionVolume[0..*];
+    }
+    item def CollectionBalance {
+        doc /* One origin and class per slot. Blocked and excess stock remain pending.
+               Surcharge and rejected arrivals are separate from terminal receipts. */
+        attribute originId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute terminalId : ScalarValues::Integer;
+        attribute opening : ScalarValues::Integer;
+        attribute admitted : ScalarValues::Integer;
+        attribute blocked : ScalarValues::Integer;
+        attribute excess : ScalarValues::Integer;
+        attribute incoming : ScalarValues::Integer;
+        attribute surcharged : ScalarValues::Integer;
+        attribute rejected : ScalarValues::Integer;
+        attribute closing : ScalarValues::Integer;
+        attribute levelCall : ScalarValues::Boolean[0..1];
+    }
+    item def CollectionAmount {
+        doc /* A terminal, link or surcharge device and its volume in this slot. */
+        attribute assetId : ScalarValues::Integer;
+        attribute microlitres : ScalarValues::Integer;
+    }
+    item def CollectionInput {
+        doc /* Current 60 Hz limits and controls. Every used link and terminal requires
+               a limit even when closed. Absent power signals are off. */
+        item linkLimits : CollectionAmount[0..*];
+        item terminalLimits : CollectionAmount[0..*];
+        item arrivals : CollectionVolume[0..*];
+        attribute poweredIds : ScalarValues::Integer[0..*];
+        attribute offDutyOrigins : ScalarValues::Integer[0..*];
+    }
+    item def CollectionSlot {
+        doc /* Shared limits reset each slot. Volumes are whole microlitres. */
+        item balances : CollectionBalance[0..*];
+        item remainingLinks : CollectionAmount[0..*];
+        item remainingTerminals : CollectionAmount[0..*];
+        item received : CollectionAmount[0..*];
+        item surcharge : CollectionAmount[0..*];
+        attribute completedTick : ScalarValues::Integer;
+    }
     part def Orion {
+        item collectionPlans : CollectionPlan[0..*];
+        item collectionInputs : CollectionInput[0..*] ordered;
+        item collectorExtensions : CollectorExtension[0..*];
+        item gravityReviews : GravityReview[0..*];
+        item collectionSlots : CollectionSlot[0..*] ordered;
         item distributionOutages : DistributionOutage[0..*];
         item distributionTrials : DistributionTrial[0..*];
         item reserveProfile : ReserveDemand[0..*] ordered;
@@ -6989,6 +7130,319 @@ package OrionDesign {
             smtProof = "verification/smt/R182.py";
             component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R183> collectorContinuation {
+        subject system : Orion;
+        doc /* Find a minimum-cost permitted downstream extension from a sanitary start to an
+               eligible same-class terminal. Exclude upstream identities, class changes and cyclic
+               routes. Reject malformed identities and negative or nonfinite costs. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R183";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy collectorContinuation by editor;
+    verification def CollectorContinuation {
+        subject sut : Orion;
+        doc /* Offer a cheap cycle, forbidden upstream shortcut, wrong class and valid detour.
+               Remove the eligible terminal. */
+        objective { verify collectorContinuation; }
+        @VerificationTrace {
+            requirementId = "R183";
+            subsystem = "collectorContinuation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A cyclic extension cannot complete a collector.";
+            smtProof = "verification/smt/R183.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R184> extensionBounds {
+        subject system : Orion;
+        doc /* Settle each junction at most once up to a positive project limit. Resolve ties by
+               stable node and link identities. Distinguish search exhaustion from an unreachable
+               terminal and publish no partial path. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R184";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy extensionBounds by editor;
+    verification def ExtensionBounds {
+        subject sut : Orion;
+        doc /* Reverse equal-cost input order, exhaust the search budget and retry. */
+        objective { verify extensionBounds; }
+        @VerificationTrace {
+            requirementId = "R184";
+            subsystem = "extensionBounds";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A settled count at the search limit cannot admit another junction.";
+            smtProof = "verification/smt/R184.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R185> profileCompatibility {
+        subject system : Orion;
+        doc /* Fit ordered gravity reaches at shared horizontal endpoints and continuous inverts.
+               Check per-span grade, cover and minimum bore. Preserve observed inverts and
+               diameters. Report incompatible joints separately from local failures. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R185";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy profileCompatibility by editor;
+    verification def ProfileCompatibility {
+        subject sut : Orion;
+        doc /* Fit a falling pair with a measured downstream joint and reject a discontinuity,
+               insufficient cover, adverse fall and undersized bore. */
+        objective { verify profileCompatibility; }
+        @VerificationTrace {
+            requirementId = "R185";
+            subsystem = "profileCompatibility";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Unknown clearance prevents a confirmed gravity profile.";
+            smtProof = "verification/smt/R185.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R186> collectionClearance {
+        subject system : Orion;
+        doc /* Compare fitted walls with independent three-dimensional spans using outside
+               diameters and minimum gap. Exempt only incident spans at declared joints. Separate
+               unknown geometry or diameter from known conflicts. Neither may pass automatic
+               acceptance. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R186";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy collectionClearance by editor;
+    verification def CollectionClearance {
+        subject sut : Orion;
+        doc /* Compare a clear crossing, missing depth, absent outside diameter and a known
+               overlap. Keep an adjacent joint clear. */
+        objective { verify collectionClearance; }
+        @VerificationTrace {
+            requirementId = "R186";
+            subsystem = "collectionClearance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A fixed joint with unequal invert elevations cannot be continuous.";
+            smtProof = "verification/smt/R186.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R187> transferStations {
+        subject system : Orion;
+        doc /* Admit pumped origins only at permitted sites with a directed first reach to an
+               eligible receiver and a complete downstream path. Require compatible sanitary
+               classes, valid level thresholds and installed gain covering rise and design loss
+               within the pump rating. Bind the rising reach to one well. Reject a second
+               dispatch path through that reach while allowing shared downstream gravity links. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R187";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferStations by player;
+    verification def TransferStations {
+        subject sut : Orion;
+        doc /* Check exact required gain and one smaller gain. Reject blocked sites and
+               incompatible or missing receivers. Reject a gravity path through a pump and
+               accept the same path joining downstream. */
+        objective { verify transferStations; }
+        @VerificationTrace {
+            requirementId = "R187";
+            subsystem = "transferStations";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A level request cannot energize an unpowered transfer.";
+            smtProof = "verification/smt/R187.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R188> transferDuty {
+        subject system : Orion;
+        doc /* Apply opening start and stop thresholds with hysteresis. Gate actual rising-main
+               dispatch by duty, equipment availability and power. Preserve undelivered opening
+               stock through outages. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R188";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferDuty by player;
+    verification def TransferDuty {
+        subject sut : Orion;
+        doc /* Lose power at start level, suspend duty, restore pumping inside the hysteresis band
+               and stop at the lower threshold. */
+        objective { verify transferDuty; }
+        @VerificationTrace {
+            requirementId = "R188";
+            subsystem = "transferDuty";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Installed gain equal to rise plus rated loss meets the required head.";
+            smtProof = "verification/smt/R188.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R189> terminalReservations {
+        subject system : Orion;
+        doc /* Reserve every traversed link and terminal once per slot across gravity and pumped
+               offers in increasing origin ID order. Limit each admission by remaining capacity
+               along its complete path. Reset budgets between slots. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R189";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy terminalReservations by editor;
+    verification def TerminalReservations {
+        subject sut : Orion;
+        doc /* Compete for a final unit at a shared terminal and at a shared reach. Repeat with a
+               fresh budget. */
+        objective { verify terminalReservations; }
+        @VerificationTrace {
+            requirementId = "R189";
+            subsystem = "terminalReservations";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Reserved and remaining capacity sum to the terminal limit.";
+            smtProof = "verification/smt/R189.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R190> collectionReceipts {
+        subject system : Orion;
+        doc /* Require one complete acyclic same-class path per origin. Partition every opening
+               volume into admitted, equipment-blocked and capacity excess. Report receipts and
+               unused limits by identity without counting intermediate transfers as receipts. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R190";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy collectionReceipts by editor;
+    verification def CollectionReceipts {
+        subject sut : Orion;
+        doc /* Reconcile both origins with remaining capacity. Reject a cycle, missing budget and
+               wrong terminal class. */
+        objective { verify collectionReceipts; }
+        @VerificationTrace {
+            requirementId = "R190";
+            subsystem = "collectionReceipts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Dispatch and path limits partition opening stock without double counting.";
+            smtProof = "verification/smt/R190.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R191> collectionPersistence {
+        subject system : Orion;
+        doc /* Carry each origin’s unprocessed stock into the following slot. Accept typed returns
+               only into remaining finite space after dispatch. Publish stock, level commands and
+               tick together. A rejected slot preserves the complete previous state. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R191";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy collectionPersistence by player;
+    verification def CollectionPersistence {
+        subject sut : Orion;
+        doc /* Stop the works, retain returns, reject a wrong-class input and retry from the same
+               opening state. */
+        objective { verify collectionPersistence; }
+        @VerificationTrace {
+            requirementId = "R191";
+            subsystem = "collectionPersistence";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A failed collection tick retains opening stock.";
+            smtProof = "verification/smt/R191.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
+        }
+    }
+
+    requirement <R192> collectionSurcharge {
+        subject system : Orion;
+        doc /* Route excess arrivals only to explicitly configured same-class surcharge devices up
+               to their shared slot limits. Report rejected volume independently. Conserve opening
+               plus incoming as terminal receipt, retained stock, surcharge and rejection. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R192";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy collectionSurcharge by player;
+    verification def CollectionSurcharge {
+        subject sut : Orion;
+        doc /* Fill a well without a device, share a bounded compatible outlet and reject a class
+               mismatch. Reconcile every origin. */
+        objective { verify collectionSurcharge; }
+        @VerificationTrace {
+            requirementId = "R192";
+            subsystem = "collectionSurcharge";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Surcharge and rejection partition overflow after available space is filled.";
+            smtProof = "verification/smt/R192.py";
+            component = "include/orion/Collection.h, src/core/Collection.cpp, src/core/Sewer.cpp, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/CollectionTests.cpp";
         }
     }
 }

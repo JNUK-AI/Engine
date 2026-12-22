@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <orion/Sewer.h>
+#include <orion/Collection.h>
 #include <stdexcept>
 #include <tuple>
 
@@ -221,6 +221,34 @@ namespace {
     {
         return (a.from && (a.from == b.from || a.from == b.to)) || (a.to && (a.to == b.from || a.to == b.to));
     }
+    /// @brief Sweep wall spans for independent conflicts.
+    /// @details A known conflict involving only neighbouring assets is outside a chain review.
+    /// @param spans Validated spans sorted in place.
+    /// @param clearance Minimum gap in metres.
+    /// @param independent Non-chain trace IDs.
+    /// @return Ordered wall violations.
+    std::vector<ClearanceConflict> wallConflicts(std::vector<Span>& spans, double clearance, const std::set<Id>& independent)
+    {
+        std::ranges::sort(spans, { }, &Span::left);
+        std::vector<ClearanceConflict> result;
+        for (size_t i = 0; i < spans.size(); ++i) {
+            const Span& a = spans[i];
+            for (size_t j = i + 1; j < spans.size() && spans[j].left <= a.right + clearance; ++j) {
+                const Span& b = spans[j];
+                if (a.link == b.link || adjoining(a, b) || (independent.contains(a.link) && independent.contains(b.link)))
+                    continue;
+                long double gap = separation(a, b) - (a.radius + b.radius);
+                if (gap >= clearance)
+                    continue;
+                const Span& first = a.link < b.link ? a : b;
+                const Span& second = a.link < b.link ? b : a;
+                result.push_back({ first.link, second.link, first.index, second.index, static_cast<double>(gap) });
+            }
+        }
+        std::ranges::sort(result, { }, [](const ClearanceConflict& conflict) { return std::tie(conflict.first, conflict.second, conflict.firstSpan, conflict.secondSpan); });
+        return result;
+    }
+
 }
 
 std::vector<ClearanceConflict> sewerConflicts(const UtilityGraph& graph, const SewerClasses& classes, const std::map<Id, double>& diameters, double clearance)
@@ -243,23 +271,115 @@ std::vector<ClearanceConflict> sewerConflicts(const UtilityGraph& graph, const S
             a = b;
         }
     }
-    std::ranges::sort(spans, { }, &Span::left);
-    std::vector<ClearanceConflict> result;
-    for (size_t i = 0; i < spans.size(); ++i) {
-        const Span& a = spans[i];
-        for (size_t j = i + 1; j < spans.size() && spans[j].left <= a.right + clearance; ++j) {
-            const Span& b = spans[j];
-            if (a.link == b.link || adjoining(a, b))
-                continue;
-            long double gap = separation(a, b) - (a.radius + b.radius);
-            if (gap >= clearance)
-                continue;
-            const Span& first = a.link < b.link ? a : b;
-            const Span& second = a.link < b.link ? b : a;
-            result.push_back({ first.link, second.link, first.index, second.index, static_cast<double>(gap) });
+    return wallConflicts(spans, clearance, { });
+}
+
+namespace {
+    /// @brief Add a fitted centreline or independent trace to a common sweep.
+    /// @details Missing data remains unresolved. Only actual terminal spans share joints.
+    /// @param spans Sweep input.
+    /// @param unknown Identities with incomplete geometry.
+    /// @param id Physical reach.
+    /// @param path Three-dimensional centreline in metres.
+    /// @param outside Optional positive outside diameter in metres.
+    /// @param from Optional start junction.
+    /// @param to Optional end junction.
+    void addWall(std::vector<Span>& spans, std::set<Id>& unknown, Id id, const GeometryPath& path, std::optional<double> outside, std::optional<Id> from = { }, std::optional<Id> to = { })
+    {
+        requireSewer(!outside || (std::isfinite(*outside) && *outside > 0), "Invalid outside diameter");
+        requireSewer(path.empty() || path.size() >= 2, "Incomplete centreline");
+        for (const glm::dvec3& point : path)
+            requireSewer(std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z), "Nonfinite wall position");
+        if (!outside || path.empty()) {
+            unknown.insert(id);
+            return;
+        }
+        long double radius = *outside / 2.L;
+        for (size_t i = 1; i < path.size(); ++i) {
+            Point a(path[i - 1]), b(path[i]);
+            spans.push_back({ id, i - 1, a, b, i == 1 ? from : std::nullopt, i + 1 == path.size() ? to : std::nullopt, radius, std::min(a.x, b.x) - radius, std::max(a.x, b.x) + radius });
         }
     }
-    std::ranges::sort(result, { }, [](const ClearanceConflict& conflict) { return std::tie(conflict.first, conflict.second, conflict.firstSpan, conflict.secondSpan); });
+
+    /// @brief Impose a shared joint without inventing a survey measurement.
+    /// @details Keep existing bounds and reject a conflicting measured endpoint.
+    /// @param sample Local copy of the endpoint.
+    /// @param level Proposed common invert in metres.
+    /// @return Whether the joint fits the explicit endpoint constraints.
+    bool constrain(InvertSample& sample, double level)
+    {
+        if ((sample.minimum && level < *sample.minimum) || (sample.maximum && level > *sample.maximum) || (sample.observed && *sample.observed != level))
+            return false;
+        sample.minimum = level;
+        sample.maximum = level;
+        return true;
+    }
+}
+
+GravityReview reviewGravity(const std::vector<GravityReach>& reaches, const GravityLimits& limits, const std::vector<WallTrace>& nearby)
+{
+    requireSewer(!reaches.empty() && limits.grade > 0 && std::isfinite(limits.grade) && limits.minimumBore > 0 && std::isfinite(limits.minimumBore) && limits.minimumCover >= 0 && limits.minimumCover <= limits.maximumCover && std::isfinite(limits.maximumCover) && limits.clearance >= 0 && std::isfinite(limits.clearance), "Invalid chain limits");
+    GravityReview result;
+    std::vector<GravityReach> chain = reaches;
+    std::set<Id> ids, visited { chain.front().from }, independent;
+    auto fit = [&](const GravityReach& reach) { return fitGravity(reach.samples, *reach.bore, limits.minimumCover, limits.maximumCover, limits.grade); };
+    bool failed = false;
+    for (size_t i = 0; i < chain.size(); ++i) {
+        GravityReach& reach = chain[i];
+        requireSewer(ids.insert(reach.id).second && visited.insert(reach.to).second && (!i || chain[i - 1].to == reach.from) && reach.samples.size() >= 2, "Invalid gravity chain");
+        requireSewer(!reach.outside || (std::isfinite(*reach.outside) && *reach.outside > 0 && (!reach.bore || *reach.outside >= *reach.bore)), "Invalid gravity wall");
+        if (!reach.bore) {
+            result.unknown.insert(reach.id);
+            continue;
+        }
+        if (*reach.bore < limits.minimumBore)
+            result.undersized.insert(reach.id);
+        GravityDesign& current = result.profiles[reach.id];
+        current = fit(reach);
+        if (current.inverts.empty()) {
+            failed = true;
+            continue;
+        }
+        if (!i)
+            continue;
+        GravityReach& prior = chain[i - 1];
+        if (!prior.bore)
+            continue;
+        GravityDesign& previous = result.profiles.at(prior.id);
+        if (previous.inverts.empty())
+            continue;
+        const glm::dvec3& a = prior.samples.back().terrain;
+        const glm::dvec3& b = reach.samples.front().terrain;
+        // Both independent fits use the highest possible invert. Lowering the
+        // upstream end preserves its fall. Refit downstream with the joint fixed.
+        double joint = std::min(previous.inverts.back(), current.inverts.front());
+        if (a.x != b.x || a.z != b.z || !constrain(prior.samples.back(), joint) || !constrain(reach.samples.front(), joint)) {
+            result.joints.insert(reach.from);
+            continue;
+        }
+        GravityDesign left = fit(prior), right = fit(reach);
+        if (left.inverts.empty() || right.inverts.empty()) {
+            result.joints.insert(reach.from);
+            continue;
+        }
+        previous = std::move(left);
+        current = std::move(right);
+    }
+    std::vector<Span> spans;
+    for (const GravityReach& reach : chain) {
+        if (!reach.bore)
+            continue;
+        const GravityDesign& profile = result.profiles.at(reach.id);
+        if (!profile.centreline.empty())
+            addWall(spans, result.unknown, reach.id, profile.centreline, reach.outside, reach.from, reach.to);
+    }
+    for (const WallTrace& wall : nearby) {
+        requireSewer(ids.insert(wall.id).second, "Duplicate wall reference");
+        independent.insert(wall.id);
+        addWall(spans, result.unknown, wall.id, wall.centreline, wall.outside);
+    }
+    result.crossings = wallConflicts(spans, limits.clearance, independent);
+    result.accepted = !failed && result.unknown.empty() && result.joints.empty() && result.undersized.empty() && result.crossings.empty();
     return result;
 }
 }

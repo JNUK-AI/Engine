@@ -95,7 +95,25 @@ Orion::StorageDesign sizes = Orion::sizeReserve(cycle);
 
 For an outage study, pass a `DistributionPlan`, a `DistributionOutage` and a positive tick count to `reviewDistribution`. Each call starts from the plan’s opening stock. Compare [final-tick results](ARCHITECTURE.md#interpreting-a-distribution-trial) over equal durations. Keep the trial results separate from survey evidence.
 
-[Planned Phases 15–19](ARCHITECTURE.md#planned-operational-networks) cover collection, drainage, coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
+Phase 15 adds [sewer collection and transfer](ARCHITECTURE.md#sewer-collection-and-transfer). Use [Collection.h](include/orion/Collection.h) to search disconnected branches, check gravity joints and clearances, and replay wet wells against shared downstream limits. A successful route is an inferred proposal. Keep direct survey observations and simulated receipts separate. See the [two-branch example](tests/CollectionTests.cpp) for a lift and a gravity branch sharing a trunk.
+
+For a gravity-only trial, include `<orion/Collection.h>`. All volumes below are in microlitres for one simulation tick.
+
+```cpp
+Orion::CollectionPlan plan;
+plan.network = { { "foul", "combined", "runoff" }, { { 7, 1, 2, "foul", 1 } }, { { 2, "foul" } } };
+plan.origins[42] = { { 1, { 0, 0, 0 }, "foul", 60, 100 }, { 7 } };
+Orion::CollectionSession session(plan);
+Orion::CollectionInput input;
+input.links[7] = 50;
+input.terminals[2] = 40;
+input.incoming[42] = { "foul", 10 };
+const Orion::CollectionSlot& slot = session.step(input);
+```
+
+Terminal 2 receives 40 of the opening 60. Reach 7 has 10 of its budget left. Origin 42 retains 20 and takes 10 new arrivals, so the next tick opens with 30. Copy the slot to keep a snapshot across calls. The reference follows the session’s latest successful step.
+
+[Planned Phases 16–19](ARCHITECTURE.md#planned-operational-networks) cover drainage, coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
