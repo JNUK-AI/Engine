@@ -22,7 +22,7 @@ namespace {
         Microlitres left = ledger.opening, right = ledger.closing;
         for (Microlitres flux : { ledger.imported, ledger.rainfall, ledger.captured })
             addWater(left, flux);
-        for (Microlitres flux : { ledger.consumed, ledger.leaked, ledger.infiltrated, ledger.exported, ledger.released, ledger.rejected })
+        for (Microlitres flux : { ledger.consumed, ledger.disconnected, ledger.leaked, ledger.infiltrated, ledger.exported, ledger.released, ledger.rejected })
             addWater(right, flux);
         if (left != right)
             throw std::logic_error("Unbalanced water operation");
@@ -37,7 +37,7 @@ namespace {
         if (sum.closing != tick.opening)
             throw std::logic_error("Discontinuous operation");
         sum.closing = tick.closing;
-        for (Microlitres OperationLedger::* member : { &OperationLedger::imported, &OperationLedger::rainfall, &OperationLedger::captured, &OperationLedger::consumed, &OperationLedger::leaked, &OperationLedger::infiltrated, &OperationLedger::exported, &OperationLedger::released, &OperationLedger::rejected })
+        for (Microlitres OperationLedger::* member : { &OperationLedger::imported, &OperationLedger::rainfall, &OperationLedger::captured, &OperationLedger::consumed, &OperationLedger::disconnected, &OperationLedger::leaked, &OperationLedger::infiltrated, &OperationLedger::exported, &OperationLedger::released, &OperationLedger::rejected })
             addWater(sum.*member, tick.*member);
         reconcile(sum);
     }
@@ -70,6 +70,8 @@ WaterOperation::WaterOperation(HydraulicNetwork network, OperationPlan plan, std
         m_last.pending[id] = 0;
         m_carry[id] = 0;
     }
+    if (m_plan.works)
+        validateWorks();
     Microlitres initial = stock();
     m_last.tick = m_last.period = m_last.total = { initial, initial };
 }
@@ -123,13 +125,15 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
     // Save the unmasked operator state for the next tick.
     HydraulicCommands commands = input.commands;
     HydraulicCommands manual;
+    if (m_plan.works)
+        prepareWorks(commands);
     for (const auto& [id, slots] : m_plan.sources)
         if (!slots[m_last.ticks % slots.size()]) {
             manual.sources[id] = commands.sources.contains(id) ? commands.sources.at(id) : m_network.m_heads.at(id).source.value();
             commands.sources[id] = false;
         }
     for (const auto& [id, slots] : m_plan.stages)
-        if (!slots[m_last.ticks % slots.size()]) {
+        if (!slots[m_last.ticks % slots.size()] || (m_plan.works && !m_plan.works->recipes.at(id).enabled)) {
             manual.stages[id] = commands.stages.contains(id) ? commands.stages.at(id) : m_network.m_processes.stages.at(id).enabled;
             commands.stages[id] = false;
         }
@@ -152,16 +156,29 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
     for (auto& [id, amount] : m_last.pending)
         amount = 0;
     for (const auto& [id, delivery] : grants.delivery) {
-        Microlitres delivered = delivery.accepted, queued = 0;
-        if (m_plan.routes.contains(id)) {
-            Microlitres fraction = m_plan.routes.at(id).fraction;
+        ServiceSettlement row;
+        row.delivered = delivery.accepted;
+        row.consumed = row.delivered;
+        if (m_carry.contains(id)) {
+            bool connected = m_plan.routes.contains(id);
+            Microlitres fraction = connected ? m_plan.routes.at(id).fraction : m_plan.works->disconnected.at(id);
             Microlitres& carry = m_carry.at(id);
-            Microlitres remainder = (delivered % 10000) * fraction + carry;
-            queued = (delivered / 10000) * fraction + remainder / 10000;
+            // Scale the quotient and remainder separately even for near-limit delivery.
+            Microlitres remainder = (row.delivered % 10000) * fraction + carry;
+            Microlitres share = (row.delivered / 10000) * fraction + remainder / 10000;
             carry = remainder % 10000;
-            m_last.pending.at(id) = queued;
+            row.consumed -= share;
+            if (connected) {
+                row.queued = share;
+                m_last.pending.at(id) = share;
+            } else {
+                row.disconnected = share;
+                addWater(tick.disconnected, share);
+            }
         }
-        addWater(tick.consumed, delivered - queued);
+        addWater(tick.consumed, row.consumed);
+        if (m_plan.works)
+            m_last.works.services[id] = row;
     }
     for (const auto& [id, grant] : grants.input) {
         addWater(tick.imported, grant.accepted);
@@ -176,6 +193,8 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
         addWater(tick.released, release.volume);
         addWater(m_last.received[m_plan.receivers.at(id)][release.fluid], release.volume);
     }
+    if (m_plan.works)
+        finishWorks();
     tick.closing = stock();
     reconcile(tick);
     if (m_last.ticks % m_plan.period == 0)

@@ -10,6 +10,69 @@ struct ReturnRoute {
     int fraction; ///< Return share in basis points from zero through 10000.
 };
 
+/// @brief Authorise one declared conversion independently of mapped facilities.
+/// @details Classes must match the stage and both hydraulic stores.
+struct WorksRecipe {
+    std::string feed; ///< Opening fluid key.
+    std::string product; ///< Output fluid key.
+    bool enabled = false; ///< Explicit simulation permission.
+};
+
+/// @brief Commission treatment and simulated releases under an explicit policy.
+/// @details Every stage also needs a nonempty duty in OperationPlan. Return routes
+/// and disconnected shares are mutually exclusive per delivery node.
+struct WorksPolicy {
+    std::map<Id, WorksRecipe> recipes; ///< Exactly one recipe per stage.
+    std::map<Id, int> disconnected; ///< Unconnected return fractions in basis points.
+    std::set<Id> authorised; ///< Simulated outlet IDs, empty denies all.
+};
+
+/// @brief Read one stage in the latest successful tick.
+/// @details Volumes are whole microlitres. Shared stock snapshots repeat across devices.
+struct StageSettlement {
+    Microlitres openingFeed = 0; ///< Upstream stock before dispatch.
+    Microlitres closingFeed = 0; ///< Upstream stock after all grants.
+    Microlitres openingProduct = 0; ///< Downstream stock before dispatch.
+    Microlitres closingProduct = 0; ///< Downstream stock after all grants.
+    Microlitres processed = 0; ///< Converted once by this stage.
+    bool onDuty = false; ///< Schedule slot allows operation.
+    bool powered = false; ///< Required power present or unnecessary.
+    bool manualEnabled = false; ///< Operator setting before policy masks.
+    bool recipeEnabled = false; ///< Simulation permission.
+};
+
+/// @brief Partition one service's delivery and previous return offer.
+/// @details Whole microlitres except for the residual in ten-thousandths of a microlitre.
+struct ServiceSettlement {
+    Microlitres delivered = 0; ///< Accepted delivery only.
+    Microlitres consumed = 0; ///< Share with no return obligation.
+    Microlitres disconnected = 0; ///< Return share lacking a connected receiver.
+    Microlitres queued = 0; ///< Next tick's offer.
+    Microlitres offered = 0; ///< Previous queue due now.
+    Microlitres accepted = 0; ///< Offer admitted to its receiver.
+    Microlitres rejected = 0; ///< Expired portion of this offer.
+    Microlitres fractionCarry = 0; ///< Remainder from zero to 9999.
+};
+
+/// @brief Record a simulated outlet grant.
+/// @details The operator and power controls can further restrict an authorised route.
+struct ReleaseSettlement {
+    Id receiver; ///< Named receiving budget.
+    std::string fluid; ///< Original fluid class.
+    bool overflow; ///< Excess inflow diversion instead of ordinary release.
+    bool authorised; ///< Explicit simulated permission only.
+    Microlitres volume; ///< Actual released microlitres.
+};
+
+/// @brief Inspect one committed works tick.
+/// @details Empty before dispatch and for operations without a works policy.
+struct WorksReport {
+    std::map<Id, StageSettlement> stages; ///< By treatment stage.
+    std::map<Id, ServiceSettlement> services; ///< By delivery node.
+    std::map<Id, ReleaseSettlement> releases; ///< By outlet.
+    std::map<Id, Microlitres> remainingLimits; ///< Unused boundary allowances in microlitres.
+};
+
 /// @brief Configure repeating operation on the successful hydraulic clock.
 /// @details Empty maps leave devices under manual control. Each listed duty
 /// repeats independently from slot zero. Every outlet requires a receiving budget.
@@ -21,6 +84,7 @@ struct OperationPlan {
     std::map<Id, Id> receivers; ///< Outlet ID to receiving boundary ID.
     std::map<Id, Microlitres> limits; ///< Shared release ceiling per boundary per tick.
     std::uint64_t period = 5184000; ///< Reporting interval in ticks, one day by default.
+    std::optional<WorksPolicy> works = { }; ///< Opt into explicit recipes and release permissions.
 };
 
 /// @brief Supply one operating tick.
@@ -40,12 +104,13 @@ struct OperationLedger {
     Microlitres imported = 0; ///< Admitted external supply including directly diverted inputs.
     Microlitres rainfall = 0; ///< Whole rain released from the depth accumulator.
     Microlitres captured = 0; ///< Legacy R08 inflow from outside the persistent field.
-    Microlitres consumed = 0; ///< Delivered water less newly queued volume.
+    Microlitres consumed = 0; ///< Delivery less queued and disconnected shares.
     Microlitres leaked = 0; ///< Pipe loss.
     Microlitres infiltrated = 0; ///< Water removed by infiltration.
     Microlitres exported = 0; ///< Explicit surface boundary exits.
     Microlitres released = 0; ///< Ordinary discharge and overflow.
     Microlitres rejected = 0; ///< Expired delayed returns.
+    Microlitres disconnected = 0; ///< Unconnected return share leaving the model.
 };
 
 /// @brief Inspect one successful operation and its reporting intervals.
@@ -59,6 +124,7 @@ struct OperationReport {
     std::map<Id, Microlitres> pending; ///< Next-tick queue by delivery node.
     std::map<Id, VolumeGrant> offers; ///< This tick's delayed offers by delivery node.
     std::map<Id, std::map<std::string, Microlitres>> received; ///< Actual release by boundary then fluid.
+    WorksReport works; ///< Optional policy diagnostics.
 };
 
 /// @brief Own a copyable 60 Hz water session.
@@ -104,6 +170,19 @@ public:
     const OperationReport& step(const OperationInput& input, std::shared_ptr<const RainField>& rain);
 
 private:
+    /// @brief Compile policy bindings for a new session.
+    /// @details Reject mismatched stages, permissions or disconnected services with invalid_argument.
+    void validateWorks();
+
+    /// @brief Record opening stores and mask unauthorised simulated releases.
+    /// @details Runs before repeating duties are applied to the unpublished candidate.
+    /// @param commands Candidate operator settings and signals.
+    void prepareWorks(HydraulicCommands& commands);
+
+    /// @brief Complete the device and service ledger on the candidate.
+    /// @details Record closing stocks, expired offers and remaining limits. Reject an overdrawn budget with logic_error.
+    void finishWorks();
+
     /// @brief Total the stores, flood field and pending offers.
     /// @details Checked summation rejects unrepresentable volume.
     /// @return Whole microlitres in the session.

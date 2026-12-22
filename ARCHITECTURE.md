@@ -484,6 +484,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R200 | U57 [StormBackpressure](tests/StormTests.cpp) |
 | R201 | U58 [StormBalance](tests/StormTests.cpp) |
 | R202 | U58 [StormRollover](tests/StormTests.cpp) |
+| R203 | U59 [WorksRecipes](tests/WorksTests.cpp) |
+| R204 | U59 [WorksInterlocks](tests/WorksTests.cpp) |
+| R205 | U60 [WorksHeadroom](tests/WorksTests.cpp) |
+| R206 | U60 [WorksBuffers](tests/WorksTests.cpp) |
+| R207 | U61 [ServiceFractions](tests/WorksTests.cpp) |
+| R208 | U61 [ServiceExpiry](tests/WorksTests.cpp) |
+| R209 | U62 [WorksAuthority](tests/WorksTests.cpp) |
+| R210 | U62 [WorksReceipts](tests/WorksTests.cpp) |
+| R211 | U63 [WorksBalance](tests/WorksTests.cpp) |
+| R212 | U63 [WorksRollback](tests/WorksTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -681,11 +691,11 @@ Each [update](src/core/Operation.cpp) stages a copy of the session and legacy ra
 
 [Hydraulic dispatch](src/core/Hydraulics.cpp) reserves opening stock and space. After external admission, offer the previous delivery queues in ascending delivery node ID order before pipe dispatch. Rejected returns expire separately from overflow. Stages run in ID order using remaining feed, power, rated throughput and remaining product space. New product and newly freed space become available next tick. Assign every outlet to a boundary with a shared per-tick microlitre limit. Ordinary releases precede overflow. Read individual outlet grants from the network and totals by boundary and fluid from `received`.
 
-Multiply actual delivery by the return share in basis points. Carry the fractional remainder by delivery node and queue whole microlitres for the next successful tick. The balance counts the rest as consumption. The project declares compatible return destinations and conversion policies. Delivery without a route counts entirely as consumption.
+Multiply actual delivery by the return share in basis points. Carry the fractional remainder by delivery node and queue whole microlitres for the next successful tick. The balance counts the rest as consumption. The project declares compatible return destinations and conversion policies. Delivery without a route counts entirely as consumption unless the project declares a disconnected return fraction under the [works policy](#treatment-and-return-flows).
 
 For example, a return share of 5,000 basis points on two successive one-microlitre deliveries leaves a half-unit remainder on the first tick and queues one whole microlitre on the second. The third tick offers that microlitre. If the receiver is full, the ledger records one rejected microlitre and the offer expires. A failed third tick instead preserves the pending offer for retry.
 
-Opening stores, persistent surface water and pending returns plus admitted supply, diverted external offers, effective whole rain and R08 capture must equal closing stocks plus consumption, leakage, infiltration, surface exports, outlet releases and expired returns. Internal transfers cancel. Check the tick, reporting period and session totals before publication. Each sum must fit signed 64-bit microlitres. The period defaults to 5,184,000 ticks at 60 Hz. A failed tick preserves the previous clock, balances, diagnostics and rain. The observer runs after commit.
+Opening stores, persistent surface water and pending returns plus admitted supply, diverted external offers, effective whole rain and R08 capture must equal closing stocks plus consumption, disconnected shares, leakage, infiltration, surface exports, outlet releases and expired returns. Internal transfers cancel. Check the tick, reporting period and session totals before publication. Each sum must fit signed 64-bit microlitres. The period defaults to 5,184,000 ticks at 60 Hz. A failed tick preserves the previous clock, balances, diagnostics and rain. The observer runs after commit.
 
 ## Water validation and inspection
 
@@ -799,21 +809,42 @@ The session starts with a dry surface and the plan’s initial port stocks. `own
 
 `balanced()` checks both equalities independently. Capture and returns cancel when combining the accounts. The [storm tests](tests/StormTests.cpp) include partial roof coverage, conflicting barriers, competition, delayed recapture, rollover and rollback.
 
+## Treatment and return flows
+
+Phase 17 promotes U59–U63 to R203–R212 and extends the accounting in R145 and R147. Set `OperationPlan::works` to a [WorksPolicy](include/orion/Operation.h) before constructing `WaterOperation`. This opts the existing hydraulic session into commissioning and detailed reports. An absent policy preserves existing manual operation. An empty works policy denies all releases and cannot commission a stage without its recipe.
+
+### Commissioning and storage
+
+Projects select sites, retain surveyed geometry, identify inferred equipment and own assumed rates and simulated permissions. The engine checks one matching feed and product recipe per stage, distinct typed ports, a positive L/s rating and a nonempty repeating duty. A mapped facility supplies no operating permission. Explicit permission, operator enablement, duty and assigned power must all hold to process water.
+
+On each 60 Hz tick, stages reserve remaining opening feed and product space in ascending ID order. The rating is converted to whole microlitres. Withdrawing from a full buffer frees space for the following tick. A later stage cannot process new product on the same tick. Maintenance leaves unused feed in its store, available to other permitted withdrawals. Stage rows report opening and closing snapshots of both stores. Sum the processed amounts for throughput. Shared store snapshots may appear on several rows.
+
+### Service settlement and outlets
+
+Use a distinct delivery node for each independently settled service. Set a typed route in `OperationPlan::routes` or a fraction in `WorksPolicy::disconnected` for that node. Declaring both is invalid. Unconfigured services consume their entire delivery. For a configured service, multiply accepted delivery by the return fraction in basis points, add its saved remainder and divide by 10,000. Save the new remainder across ticks and reporting periods.
+
+| Account | Partition in whole microlitres |
+| --- | --- |
+| Actual delivery | Consumption + newly queued water + disconnected share |
+| Previous queue | Admitted offer + expired offer |
+
+Connected returns enter inventory until offered once on the next successful tick. Disconnected shares leave the model immediately. A rejected offer expires once. Each service row separates these two generations of water even when the new demand is zero.
+
+Every outlet needs an explicit receiver ID and a nonnegative limit in microlitres per tick. Include the outlet ID in `WorksPolicy::authorised` to permit simulated discharge. Operator controls and power can still prevent discharge. Ordinary requests draw from opening stock first. Overflow devices can then divert eligible excess inflow under the same remaining boundary limit. The outlet row records the original class, ordinary or overflow route, policy permission, receiver and volume. Neither permission nor the fluid name verifies real-world treatment quality or release authority.
+
+### Publication and recovery
+
+`OperationReport::works` describes one completed tick. Its service rows explain the consumption, disconnection and expiry totals. The existing tick, period and session ledgers count stores, persistent surface water and queues once. Conversion, persistent capture and admitted offers stay internal. A capture from an external rain snapshot enters the ledger as an import through `captured`.
+
+Read `OperationReport::works` together with `WaterOperation::network().last()`. Stage snapshots show the four operating gates and actual conversion. Hydraulic grants record the requested and accepted quantities. For each boundary, the sum of the outlet volumes and `remainingLimits` equals its configured tick limit. `received` groups the same volumes by boundary and class. Count those volumes once. Copy a report to keep it across a successful step.
+
+The dispatcher stages controls, weather, stock, carries and receipts on a private copy. Only successful reconciliation publishes the candidate and caller rain snapshot. A rejected tick can be corrected and retried without advancing duty. The [works tests](tests/WorksTests.cpp) cover overflow after a surface debit, recovery, shared limits and legacy operation. This API uses the operation’s own flood field. Independent storm and collection trials still require explicit project bindings and must not debit the same stock twice.
+
 ## Planned operational networks
 
-[U59–U73](proposals/UtilityGeneration.sysml) extend active R88–R202. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
+[U64–U73](proposals/UtilityGeneration.sysml) extend active R88–R212. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
 
 Keep direct survey observations immutable. A surveyed footprint does not establish the presence, position or rating of equipment. Derivations retain their inputs, inferred topology retains its rule and alternatives, and assumptions identify their policy. Unknowns have no evidence class. Simulated readings belong to a completed session step. Generation, acceptance and publication must preserve these distinctions.
-
-### Phase 17 — Treatment and return flows
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U59 | 17 | Stage commissioning | offline, editorPlay, standalone |
-| U60 | 17 | Product storage | offline, editorPlay, standalone |
-| U61 | 17 | Consumption settlement | editorPlay, standalone |
-| U62 | 17 | Release authority | offline, editorPlay, standalone |
-| U63 | 17 | Coupled settlement | editorPlay, standalone |
 
 ### Phase 18 — Operational publication
 

@@ -140,7 +140,47 @@ const Orion::StormLedger next = storm.close();
 
 The second interval has two ticks, zero precipitation and the same litre of mobile water. An empty input is valid while no exposed patch is mounted. After remapping, every mounted owner needs one explicit depth, even on a dry tick. See the [device tests](tests/StormTests.cpp) for competing inlets and delayed returns. An inferred gully retains its inferred status throughout a trial.
 
-[Planned Phases 17–19](ARCHITECTURE.md#planned-operational-networks) cover coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
+Phase 17 adds [treatment and return flows](ARCHITECTURE.md#treatment-and-return-flows) to [WaterOperation](include/orion/Operation.h). This synthetic example commissions one stage and routes four fifths of actual delivery to a separate wastewater store. Volumes are in microlitres and the stage rating is in litres per second.
+
+```cpp
+Orion::UtilityGraph graph { {
+    { 1, { 0, 0, 0 }, "raw", 10, 10 },
+    { 2, { 1, 0, 0 }, "product", 0, 10 },
+    { 3, { 2, 0, 0 }, "waste", 0, 10 }
+}, { } };
+Orion::WaterProcesses devices;
+devices.stages[7] = { 1, 2, "raw", "product", 1 };
+Orion::OperationPlan plan;
+plan.works.emplace();
+plan.works->recipes[7] = { "raw", "product", true };
+plan.stages[7] = { true, false };
+plan.routes[2] = { 3, "waste", 8000 };
+Orion::WaterOperation run(Orion::HydraulicNetwork(graph,
+    { { 1, { 1 } }, { 2, { 1 } }, { 3, { 1 } } }, { }, devices), plan);
+run.step();
+Orion::OperationInput draw;
+draw.commands.demand[2] = 5;
+run.step(draw);
+const Orion::ServiceSettlement service = run.last().works.services.at(2);
+run.step();
+```
+
+The first tick processes 10. The second delivers 5, consumes 1 and queues 4. The third admits the 4 to store 3. The copied `service` retains the second tick’s figures. To compare a disconnected service with the same return fraction, continue the example with a fresh session.
+
+```cpp
+plan.routes.erase(2);
+plan.works->disconnected[2] = 8000;
+Orion::WaterOperation isolated(Orion::HydraulicNetwork(graph,
+    { { 1, { 1 } }, { 2, { 1 } }, { 3, { 1 } } }, { }, devices), plan);
+isolated.step();
+const Orion::OperationReport& report = isolated.step(draw);
+```
+
+Now `report.tick.disconnected` is 4, consumption is still 1 and the queue is empty. Declaring both policies for node 2 would reject the plan. The original session keeps its own copy of the connected route.
+
+An explicit works policy requires permission for every outlet. Leaving `authorised` empty denies all releases. Omitting the works policy entirely preserves existing manual controls.
+
+[Planned Phases 18–19](ARCHITECTURE.md#planned-operational-networks) cover installation and acceptance. Assembly alone leaves treatment and distribution inactive.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 

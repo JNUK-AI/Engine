@@ -2,7 +2,13 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R202. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R212. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+At Phase 17, `verify_all` covered 211 requirements. Independent Z3 replay confirmed all 633 queries. All 307 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The twelve [works tests](../tests/WorksTests.cpp) exercise R203–R212 and the disconnected accounting in R145 and R147. Before enforcement, the denial test released five microlitres without policy permission. The same request now releases zero with a works policy and no authorised outlets.
+
+All 411 cases selected by `ctest --preset headless -LE demo -j2` passed with Mesa software rendering, including the five design and formal checks. No physical GPU was tested. Both [README examples](../README.md) compiled together. For a delivery of five microlitres, the connected case consumed one and admitted four to the receiving store on the next tick. The disconnected case consumed one, recorded four as disconnected and left the queue empty.
+
+Resolution’s `verification/check_water_proposals.py` at `866cd14` confirmed 300 generation dependencies and 51 earlier water dependencies. Its W80–W84 reference Orion R203–R212. The Chepstow implementation of those five requirements remains planned.
 
 At Phase 16, the audit covered 201 active requirements and independent Z3 replay confirmed 603 queries. All 295 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The twelve [storm tests](../tests/StormTests.cpp) exercise R193–R202. Both parts of the [README trial](../README.md) compiled together. One litre remained mobile after unloading the patch, restoring it and supplying a dry tick. A separate synthetic trial applied one millimetre of rain to 49,912 disjoint quarter-square-metre patches and accounted for all 12,478 litres. This check covers units and conservation only. It uses no surveyed geometry.
 
@@ -30,7 +36,7 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of the first 58 utility proposals into 115 active requirements. The [Phase 17–19 proposals](../ARCHITECTURE.md#planned-operational-networks) have separate scoped obligations and remain outside that active count. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of the first 63 utility proposals into 125 active requirements. The [Phase 18–19 proposals](../ARCHITECTURE.md#planned-operational-networks) have separate scoped obligations and remain outside that active count. Project-specific network acceptance remains a separate check.
 
 [AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 

@@ -11,7 +11,8 @@ package OrionDesign {
            Phase 14 U44–U48 maps to R173–R182.
            Phase 15 U49–U53 maps to R183–R192.
            Phase 16 U54–U58 maps to R193–R202.
-           Planned Phases 17–19 (U59–U73) live in proposals/UtilityGeneration.sysml. */
+           Phase 17 U59–U63 maps to R203–R212.
+           Planned Phases 18–19 (U64–U73) live in proposals/UtilityGeneration.sysml. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -742,6 +743,7 @@ package OrionDesign {
         attribute rainfallVolume : ScalarValues::Integer;
         attribute capturedExternalVolume : ScalarValues::Integer;
         attribute consumedVolume : ScalarValues::Integer;
+        attribute disconnectedVolume : ScalarValues::Integer;
         attribute leakedVolume : ScalarValues::Integer;
         attribute infiltratedVolume : ScalarValues::Integer;
         attribute exportedVolume : ScalarValues::Integer;
@@ -754,12 +756,101 @@ package OrionDesign {
         attribute fluidKey : ScalarValues::String;
         attribute releasedVolume : ScalarValues::Integer;
     }
+    item def TreatmentStage {
+        doc /* A directed hydraulic conversion between distinct stores. The feed and
+               product keys match the effective classes at the respective ports.
+               Commissioning checks the recipe and repeating duty by stage ID. */
+        attribute stageId : ScalarValues::Integer;
+        ref item feedStore : UtilityNode;
+        ref item productStore : UtilityNode;
+        attribute feedClass : ScalarValues::String;
+        attribute productClass : ScalarValues::String;
+        attribute ratedLitresPerSecond : ScalarValues::Real;
+        attribute manualEnabled : ScalarValues::Boolean;
+        attribute powerId : ScalarValues::Integer[0..1];
+    }
+    item def DischargeOutlet {
+        doc /* Ordinary outlets draw from opening stock. Overflow outlets divert eligible
+               excess inflow. Each outlet ID belongs to one receiving budget. */
+        attribute outletId : ScalarValues::Integer;
+        ref item sourceNode : UtilityNode;
+        attribute fluidClass : ScalarValues::String;
+        attribute ratedLitresPerSecond : ScalarValues::Real;
+        attribute overflowRoute : ScalarValues::Boolean;
+        attribute manualEnabled : ScalarValues::Boolean;
+        attribute powerId : ScalarValues::Integer[0..1];
+    }
+    item def WorksRecipe {
+        doc /* Explicit operating policy for a stage, independent of mapped features. */
+        attribute stageId : ScalarValues::Integer;
+        attribute feedClass : ScalarValues::String;
+        attribute productClass : ScalarValues::String;
+        attribute enabled : ScalarValues::Boolean;
+    }
+    item def DisconnectedService {
+        doc /* Declared return share without a connected receiving port. */
+        attribute nodeId : ScalarValues::Integer;
+        attribute basisPoints : ScalarValues::Integer;
+    }
+    item def WorksPolicy {
+        doc /* An absent policy preserves manual operation. A present policy requires
+               matching recipes and duties and permits only listed simulated outlets. */
+        item recipes : WorksRecipe[0..*];
+        item disconnected : DisconnectedService[0..*];
+        attribute authorisedOutletIds : ScalarValues::Integer[0..*];
+    }
+    item def StageSettlement {
+        doc /* Snapshots of shared stores in microlitres. Only processed volume is a stage flux. */
+        attribute stageId : ScalarValues::Integer;
+        attribute openingFeed : ScalarValues::Integer;
+        attribute closingFeed : ScalarValues::Integer;
+        attribute openingProduct : ScalarValues::Integer;
+        attribute closingProduct : ScalarValues::Integer;
+        attribute processed : ScalarValues::Integer;
+        attribute onDuty : ScalarValues::Boolean;
+        attribute powered : ScalarValues::Boolean;
+        attribute manualEnabled : ScalarValues::Boolean;
+        attribute recipeEnabled : ScalarValues::Boolean;
+    }
+    item def ServiceSettlement {
+        doc /* Delivery and previous queue settlement in whole microlitres by node.
+               The carry is in ten-thousandths of one microlitre, from zero to 9999. */
+        attribute nodeId : ScalarValues::Integer;
+        attribute delivered : ScalarValues::Integer;
+        attribute consumed : ScalarValues::Integer;
+        attribute disconnected : ScalarValues::Integer;
+        attribute queued : ScalarValues::Integer;
+        attribute offered : ScalarValues::Integer;
+        attribute accepted : ScalarValues::Integer;
+        attribute rejected : ScalarValues::Integer;
+        attribute fractionCarry : ScalarValues::Integer;
+    }
+    item def ReleaseSettlement {
+        doc /* A simulated ordinary release or overflow. Permission conveys no legal authority. */
+        attribute outletId : ScalarValues::Integer;
+        attribute boundaryId : ScalarValues::Integer;
+        attribute fluidClass : ScalarValues::String;
+        attribute overflowRoute : ScalarValues::Boolean;
+        attribute authorised : ScalarValues::Boolean;
+        attribute volume : ScalarValues::Integer;
+    }
+    item def WorksReport {
+        doc /* Latest committed tick. Remaining limits are per boundary in microlitres. */
+        item stages : StageSettlement[0..*];
+        item services : ServiceSettlement[0..*];
+        item releases : ReleaseSettlement[0..*];
+        item remainingLimits : CollectionAmount[0..*];
+    }
     item def WaterOperation {
         doc /* Disposable session, advancing only after reconciliation. */
         attribute successfulTicks : ScalarValues::Integer;
         attribute periodTicks : ScalarValues::Integer;
         item sourceDuties : DutyCycle[0..*];
+        item treatmentStages : TreatmentStage[0..*];
+        item dischargeOutlets : DischargeOutlet[0..*];
         item stageDuties : DutyCycle[0..*];
+        item works : WorksPolicy[0..1];
+        item settlements : WorksReport[0..1];
         item pumpDuties : DutyCycle[0..*];
         item queues : ReturnQueue[0..*];
         item boundaries : ReceivingBudget[0..*];
@@ -6028,7 +6119,8 @@ package OrionDesign {
         doc /* Partition actual delivery by a declared return fraction from zero to 10000 basis
                points, carrying fractional microlitres per delivery node. Queue the whole
                return for a declared receiving node of the specified class. Count the rest as
-               consumption, including the full delivery at nodes without a route. */
+               consumption. At explicitly disconnected services separate the return share
+               from consumption. Without either policy count the full delivery as consumed. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -6092,7 +6184,7 @@ package OrionDesign {
         doc /* Reconcile opening and closing network, surface and pending volumes every tick.
                Include admitted imports, externally diverted input, legacy rain capture and
                whole rainfall. Subtract consumption, leakage, infiltration, surface exports,
-               outlet releases and rejected returns. Cancel all internal transfers. */
+               outlet releases, disconnected and rejected returns. Cancel all internal transfers. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -7836,6 +7928,319 @@ package OrionDesign {
             smtProof = "verification/smt/R202.py";
             component = "include/orion/Storm.h, src/core/Storm.cpp, include/orion/Drainage.h, src/core/Drainage.cpp, src/core/Utility.cpp";
             runtimeTest = "tests/StormTests.cpp";
+        }
+    }
+
+    requirement <R203> worksRecipes {
+        subject system : Orion;
+        doc /* Compile exactly one typed recipe and nonempty repeating duty per stage under a
+               works policy. Require distinct feed and product ports, matching declared classes
+               and a positive rating. A mapped site grants no permission. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R203";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksRecipes by editor;
+    verification def WorksRecipes {
+        subject sut : Orion;
+        doc /* Reject missing, extra and mismatched recipes, aliased stores and absent duties.
+               Accept a typed two-stage chain. */
+        objective { verify worksRecipes; }
+        @VerificationTrace {
+            requirementId = "R203";
+            subsystem = "worksRecipes";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A treatment stage needs an explicit recipe.";
+            smtProof = "verification/smt/R203.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R204> worksInterlocks {
+        subject system : Orion;
+        doc /* Process only when the recipe and manual control are enabled, duty is active and
+               assigned power is present. A manual command cannot override a disabled recipe.
+               Advance schedules only on successful ticks. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R204";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksInterlocks by player;
+    verification def WorksInterlocks {
+        subject sut : Orion;
+        doc /* Run disabled and permitted stages side by side. Remove and restore power across a
+               duty boundary and preserve manual changes. */
+        objective { verify worksInterlocks; }
+        @VerificationTrace {
+            requirementId = "R204";
+            subsystem = "worksInterlocks";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Any missing treatment interlock prevents processing.";
+            smtProof = "verification/smt/R204.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R205> worksHeadroom {
+        subject system : Orion;
+        doc /* Reserve each stage in ascending ID order against remaining opening feed, whole tick
+               rating and unreserved opening product space. A withdrawal does not create same-tick
+               processing space. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R205";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksHeadroom by editor;
+    verification def WorksHeadroom {
+        subject sut : Orion;
+        doc /* Compete for shared feed and product capacity. Withdraw from a full product tank and
+               verify deferred processing. */
+        objective { verify worksHeadroom; }
+        @VerificationTrace {
+            requirementId = "R205";
+            subsystem = "worksHeadroom";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Product reservation cannot exceed opening headroom.";
+            smtProof = "verification/smt/R205.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R206> worksBuffers {
+        subject system : Orion;
+        doc /* Report opening and closing stocks by stage and actual conversion in whole
+               microlitres. Preserve backlog through maintenance. Newly produced water cannot
+               supply another stage, delivery or ordinary release until the next tick. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R206";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksBuffers by player;
+    verification def WorksBuffers {
+        subject sut : Orion;
+        doc /* Run a serial chain across maintenance and compare reported stores to network stock
+               at both endpoints. */
+        objective { verify worksBuffers; }
+        @VerificationTrace {
+            requirementId = "R206";
+            subsystem = "worksBuffers";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "New product cannot fund a downstream opening withdrawal.";
+            smtProof = "verification/smt/R206.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R207> serviceFractions {
+        subject system : Orion;
+        doc /* Split accepted delivery once by delivery node using zero to 10000 basis points and
+               separate integer remainders. Report delivered, consumed, queued and disconnected
+               volumes separately. A disconnected share cannot also have a return route. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R207";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy serviceFractions by player;
+    verification def ServiceFractions {
+        subject sut : Orion;
+        doc /* Request more than available. Compare split and whole deliveries, including a
+               disconnected service, and reject double assignment. Check a 9999 basis point
+               share at the maximum signed volume. */
+        objective { verify serviceFractions; }
+        @VerificationTrace {
+            requirementId = "R207";
+            subsystem = "serviceFractions";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "One fractional share belongs to either a queue or a disconnection.";
+            smtProof = "verification/smt/R207.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R208> serviceExpiry {
+        subject system : Orion;
+        doc /* Offer each connected queue exactly once on the next successful tick to its typed
+               receiver. Report offered, admitted and expired portions even with no new demand.
+               Never queue rejected stock again. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R208";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy serviceExpiry by player;
+    verification def ServiceExpiry {
+        subject sut : Orion;
+        doc /* Share limited receiver space across services, retry a failed tick and verify that a
+               later empty tick cannot repeat the offer. */
+        objective { verify serviceExpiry; }
+        @VerificationTrace {
+            requirementId = "R208";
+            subsystem = "serviceExpiry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "One due offer partitions into admission and expiry with no residual.";
+            smtProof = "verification/smt/R208.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R209> worksAuthority {
+        subject system : Orion;
+        doc /* Bind every outlet to a named boundary ID and nonnegative simulated tick limit.
+               Under a works policy deny release by default even when manually enabled. Reject
+               permission for an unknown outlet. Preserve manual controls on legacy plans
+               without a works policy. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R209";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksAuthority by editor;
+    verification def WorksAuthority {
+        subject sut : Orion;
+        doc /* Reject missing routes and limits. Issue an enable command to an unapproved outlet
+               and confirm zero release. Compare against the same request on a legacy plan. */
+        objective { verify worksAuthority; }
+        @VerificationTrace {
+            requirementId = "R209";
+            subsystem = "worksAuthority";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A mapped route with capacity still requires release permission.";
+            smtProof = "verification/smt/R209.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R210> worksReceipts {
+        subject system : Orion;
+        doc /* Share one boundary budget across ordinary releases and overflow. Reserve ordinary
+               requests first. Report source class, reason, permission, actual volume and
+               remaining boundary capacity. Reset limits each tick. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R210";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksReceipts by player;
+    verification def WorksReceipts {
+        subject sut : Orion;
+        doc /* Compete a treated release and untreated overflow for one budget. Check separate
+               classes, reason and receipts over two ticks. */
+        objective { verify worksReceipts; }
+        @VerificationTrace {
+            requirementId = "R210";
+            subsystem = "worksReceipts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two outlet classes share the remaining boundary capacity.";
+            smtProof = "verification/smt/R210.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R211> worksBalance {
+        subject system : Orion;
+        doc /* Reconcile stores, surface water and pending queues in tick, period and session
+               ledgers. Count disconnected returns separately from consumption and expiry.
+               Internal conversion, capture from persistent cells and accepted returns cancel.
+               Count capture from an external rain snapshot once as an input. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R211";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksBalance by player;
+    verification def WorksBalance {
+        subject sut : Orion;
+        doc /* Combine rainfall, a hydraulic transfer, treatment, delayed delivery and release.
+               Independently sum final stocks at a period boundary. */
+        objective { verify worksBalance; }
+        @VerificationTrace {
+            requirementId = "R211";
+            subsystem = "worksBalance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Conversion and accepted returns cancel when pending water is included.";
+            smtProof = "verification/smt/R211.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
+        }
+    }
+
+    requirement <R212> worksRollback {
+        subject system : Orion;
+        doc /* Publish hydraulic, surface, works and receiver state together only after all ledger
+               checks. On late failure preserve the previous clock, controls, service carries,
+               queues, reports and caller rain snapshot. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R212";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy worksRollback by player;
+    verification def WorksRollback {
+        subject sut : Orion;
+        doc /* Overflow a ledger after trial surface capture and release. Compare a corrected
+               retry against an untouched session including stock, carries and weather. */
+        objective { verify worksRollback; }
+        @VerificationTrace {
+            requirementId = "R212";
+            subsystem = "worksRollback";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A rejected trial preserves both return carry and clock.";
+            smtProof = "verification/smt/R212.py";
+            component = "include/orion/Operation.h, src/core/Operation.cpp, src/core/Works.cpp, include/orion/Hydraulics.h, src/core/Hydraulics.cpp";
+            runtimeTest = "tests/WorksTests.cpp";
         }
     }
 }
