@@ -454,6 +454,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R170 | U42 [ConversionInterfaces](tests/AssemblyTests.cpp) |
 | R171 | U43 [AssemblyInventory](tests/AssemblyTests.cpp) |
 | R172 | U43 [AssemblyQuantities](tests/AssemblyTests.cpp) |
+| R173 | U44 [SupplyFrontiers](tests/DistributionTests.cpp) |
+| R174 | U44 [PotableInterfaces](tests/DistributionTests.cpp) |
+| R175 | U45 [SharedTrunks](tests/DistributionTests.cpp) |
+| R176 | U45 [CoincidentSizing](tests/DistributionTests.cpp) |
+| R177 | U46 [StorageContinuity](tests/DistributionTests.cpp) |
+| R178 | U46 [ReserveSizing](tests/DistributionTests.cpp) |
+| R179 | U47 [JointPressure](tests/DistributionTests.cpp) |
+| R180 | U47 [DistributionBands](tests/DistributionTests.cpp) |
+| R181 | U48 [SupplyContingency](tests/DistributionTests.cpp) |
+| R182 | U48 [DistributionReplay](tests/DistributionTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -693,21 +703,35 @@ Each consumer and service pair has one decision. A commissioned request names a 
 
 A failed publication retains the last snapshot. Compare full candidate bytes or their digest for replay. Nested generation bytes omit assembly IDs and cannot restore the assembly. Standalone generation retains strict collision rejection. Network sizing, operation and project publication remain separate steps.
 
+## Potable distribution
+
+Phase 14 promotes U44–U48 to R173–R182. [Distribution.h](include/orion/Distribution.h) provides independent design and replay functions. Projects map assembly identities to hydraulic profiles, select allowed devices, supply permissions and define demand schedules.
+
+- `sizeMains` groups explicit physical keys within a service and pressure zone. One consumer profile contributes once per edge. The largest simultaneous slot total determines the design rate. A conflicting observation blocks sizing. An inadequate observed bore stays surveyed and flagged. A catalogue selection is derived.
+- `sizeReserve` starts full. For each slot the required capacity covers the opening deficit, demand and protected reserve. Refill can fill only the opening deficit. A second pass checks wraparound when total refill covers demand. Otherwise the repeated capacity is absent. `replayReserve` accepts a chosen opening stock and reports reserve breaches and shortfall even for undersized stores.
+- `reviewDistribution` accepts a baseline graph, bounded offers, terminal consumers, optional directed raw treatment and free junction targets. Repeat the same inputs for a positive number of 60 Hz ticks. Every call starts from authored controls and stock. Disabled sources are isolated. New inflow becomes usable on a later tick. Only the final tick is reported.
+- Each active component uses prescribed heads or the R151 balance solver. Failed components retain reachability and solver status without pressure or delivery results. Compare closing pressure with the inclusive site band independently of the hydraulic minimum for withdrawal. Remaining link rating is local capacity in microlitres per tick. Network delivery depends on head, stock and downstream space.
+- Close valves, disable sources or interrupt boosters with `DistributionOutage`. A consumer may be disconnected, reachable with zero delivery, partially supplied or fully served. Unknown demand carries no delivery or shortfall value. Run the same plan with an empty outage to restore baseline conditions.
+
+### Interpreting a distribution trial
+
+Use the same baseline plan and tick count for each comparison. Report the trial duration separately. A trial repeats fixed requests and offers. The storage replay accepts an ordered profile with a separate reserve for each slot.
+
+| Result | Interpretation |
+| --- | --- |
+| `input` and `treated` | Boundary grants and accepted treatment volume for the final tick, in microlitres. Opening stock may supply demand independently of new admissions. |
+| `stock` and `spare` | Closing stock by solved port and unused active capacity by link for the final tick. A closed link has zero spare capacity. |
+| `readings` | A known request of zero remains zero. An unknown request leaves delivery and shortfall absent. Solved pressure is available in either case. |
+| `unsolved` | Solver status by affected node. Reachability is still available. Missing measurements must stay absent. |
+| `disconnected`, `unserved` and `partial` | Disconnected consumers have no active source path. For reachable consumers with positive demand, unserved means zero delivery and partial means delivery below the request but above zero. |
+
+A trial describes simulated conditions. Keep its measurements separate from direct observations, inferred routes and assumed source settings. See the [branched and standby supply fixtures](tests/DistributionTests.cpp) for examples.
+
 ## Planned operational networks
 
-[U44–U73](proposals/UtilityGeneration.sysml) extend active R88–R172. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
+[U49–U73](proposals/UtilityGeneration.sysml) extend active R88–R182. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
 
 Keep direct survey observations immutable. A surveyed footprint does not establish the presence, position or rating of equipment. Derivations retain their inputs, inferred topology retains its rule and alternatives, and assumptions identify their policy. Unknowns have no evidence class. Simulated readings belong to a completed session step. Generation, acceptance and publication must preserve these distinctions.
-
-### Phase 14 — Potable distribution
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U44 | 14 | Supply frontiers | offline, editorPlay, standalone |
-| U45 | 14 | Shared trunks | offline |
-| U46 | 14 | Storage continuity | offline, editorPlay, standalone |
-| U47 | 14 | Joint pressure | offline |
-| U48 | 14 | Supply contingency | offline, editorPlay, standalone |
 
 ### Phase 15 — Sewer collection and transfer
 

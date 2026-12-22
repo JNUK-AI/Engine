@@ -86,7 +86,16 @@ Orion::AssemblySnapshot candidate = store.current();
 
 Inspect `candidate->evidence` for direct observations, inferred routes and unresolved conflicts. Use `candidate->decisions` for individual service assignments and `candidate->totals` for the known volume and unknown count per service and disposition. A failed replacement preserves the last accepted snapshot. See the [two-study example](tests/AssemblyTests.cpp) for input preparation.
 
-[Planned Phases 14–19](ARCHITECTURE.md#planned-operational-networks) cover network sizing, coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
+Phase 14 adds [potable distribution](ARCHITECTURE.md#potable-distribution). Use [Distribution.h](include/orion/Distribution.h) to size shared mains, replay reserves and compare independent supply outages. For example, a two-slot store with delayed replenishment needs 10 microlitres for one pass and 13 for repeated operation.
+
+```cpp
+std::vector<Orion::ReserveDemand> cycle { { 4, 8, 1 }, { 4, 0, 2 } };
+Orion::StorageDesign sizes = Orion::sizeReserve(cycle);
+```
+
+For an outage study, pass a `DistributionPlan`, a `DistributionOutage` and a positive tick count to `reviewDistribution`. Each call starts from the plan’s opening stock. Compare [final-tick results](ARCHITECTURE.md#interpreting-a-distribution-trial) over equal durations. Keep the trial results separate from survey evidence.
+
+[Planned Phases 15–19](ARCHITECTURE.md#planned-operational-networks) cover collection, drainage, coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 

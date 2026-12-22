@@ -1,3 +1,4 @@
+#include "HydraulicInternal.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -146,7 +147,7 @@ namespace {
                 routes[link.to].push_back(link.from);
         }
         for (const auto& [id, stage] : devices.stages) {
-            if (stage.enabled && stage.rated > 0 && supplied(stage.power, commands))
+            if (activeStage(stage, commands))
                 routes[stage.from].push_back(stage.to);
         }
         std::set<Id> reached(pending.begin(), pending.end());
@@ -230,6 +231,16 @@ namespace {
         }
     }
 
+}
+
+Microlitres activePipeRating(const PipeProfile& pipe, const HydraulicCommands& commands)
+{
+    return pipeBlock(pipe, commands) == UtilityBlock::None ? stepVolume(pipe.opening * pipe.rated) : 0;
+}
+
+bool activeStage(const TreatmentStage& stage, const HydraulicCommands& commands)
+{
+    return stage.enabled && stage.rated > 0 && supplied(stage.power, commands);
 }
 
 /// @brief Stage process grants against the hydraulic step's remaining budgets.

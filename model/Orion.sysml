@@ -8,7 +8,8 @@ package OrionDesign {
            Phase 11 U27–U32 maps to R139–R150.
            Phase 12 U33–U38 maps to R151–R162.
            Phase 13 U39–U43 maps to R163–R172.
-           Planned Phases 14–19 (U44–U73) live in proposals/UtilityGeneration.sysml. */
+           Phase 14 U44–U48 maps to R173–R182.
+           Planned Phases 15–19 (U49–U73) live in proposals/UtilityGeneration.sysml. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -884,7 +885,81 @@ package OrionDesign {
         attribute policyVersion : ScalarValues::String;
         attribute bundleDigest : ScalarValues::String;
     }
+    item def MainSizing {
+        doc /* One physical edge with a compatible pressure zone and service.
+               Loads are whole microlitres per common slot. */
+        attribute edgeKey : ScalarValues::String;
+        attribute serviceKey : ScalarValues::String;
+        attribute zone : ScalarValues::String;
+        attribute consumers : ScalarValues::String[1..*];
+        attribute volumes : ScalarValues::Integer[1..*] ordered nonunique;
+        attribute peakLitresPerSecond : ScalarValues::Real;
+        item bore : BoreDesign;
+    }
+    item def ReserveDemand {
+        doc /* Nonnegative microlitres for one slot. The protected reserve may
+               vary across a cycle. */
+        attribute demand : ScalarValues::Integer;
+        attribute refill : ScalarValues::Integer;
+        attribute reserve : ScalarValues::Integer;
+    }
+    item def ReserveSlot {
+        doc /* Ordered store ledger in microlitres. Refill cannot serve this slot. */
+        attribute opening : ScalarValues::Integer;
+        attribute admitted : ScalarValues::Integer;
+        attribute delivered : ScalarValues::Integer;
+        attribute shortfall : ScalarValues::Integer;
+        attribute closing : ScalarValues::Integer;
+        attribute reserveMet : ScalarValues::Boolean;
+    }
+    item def DistributionOutage {
+        doc /* Temporary overrides for a single replay. Empty sets select baseline controls. */
+        attribute closedLinkIds : ScalarValues::Integer[0..*];
+        attribute disabledSourceIds : ScalarValues::Integer[0..*];
+        attribute unavailablePumpLinkIds : ScalarValues::Integer[0..*];
+    }
+    item def DistributionVolume {
+        doc /* One indexed amount in microlitres. The containing collection determines
+               whether the key identifies a port, treatment stage or link. */
+        attribute assetId : ScalarValues::Integer;
+        attribute microlitres : ScalarValues::Integer;
+    }
+    item def DistributionFailure {
+        doc /* Each node in a failed component retains its solver status. */
+        attribute portId : ScalarValues::Integer;
+        attribute solveStatus : ScalarValues::String;
+    }
+    item def DistributionReading {
+        doc /* One consumer in a distribution trial. Unsolved measurements and
+               unquantified demand remain absent. */
+        attribute portId : ScalarValues::Integer;
+        attribute reachable : ScalarValues::Boolean;
+        attribute pressureMetres : ScalarValues::Real[0..1];
+        attribute requestedMicrolitres : ScalarValues::Integer[0..1];
+        attribute deliveredMicrolitres : ScalarValues::Integer[0..1];
+        attribute shortfallMicrolitres : ScalarValues::Integer[0..1];
+        attribute pressureBand : PressureBand[0..1];
+    }
+    item def DistributionTrial {
+        doc /* Final tick of one independent trial. Retain directed reachability for
+               failed components. Solved nodes report closing balances and consumers
+               report their pressure band independently of source connectivity. */
+        item readings : DistributionReading[0..*];
+        item failures : DistributionFailure[0..*];
+        item admissions : SupplyAdmissionRecord[0..*];
+        item treatedByStage : DistributionVolume[0..*];
+        item spareByLink : DistributionVolume[0..*];
+        item closingStockByPort : DistributionVolume[0..*];
+        attribute disconnected : ScalarValues::Integer[0..*];
+        attribute partial : ScalarValues::Integer[0..*];
+        attribute unserved : ScalarValues::Integer[0..*];
+    }
     part def Orion {
+        item distributionOutages : DistributionOutage[0..*];
+        item distributionTrials : DistributionTrial[0..*];
+        item reserveProfile : ReserveDemand[0..*] ordered;
+        item mainDesigns : MainSizing[0..*];
+        item reserveLedger : ReserveSlot[0..*] ordered;
         item assemblies : OperatingCandidate[0..*];
         item balanceProfiles : BalanceProfile[0..*];
         item balanceReports : BalanceReport[0..*];
@@ -6603,6 +6678,317 @@ package OrionDesign {
             smtProof = "verification/smt/R172.py";
             component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
             runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R173> supplyFrontiers {
+        subject system : Orion;
+        doc /* Require one bounded offer per declared source. Match imports to the potable class
+               and abstractions to a distinct raw class. Gate source activity by eligibility,
+               permission, availability, positive offer and limit. Cap admission by offer, limit
+               and opening space. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R173";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy supplyFrontiers by player;
+    verification def SupplyFrontiers {
+        subject sut : Orion;
+        doc /* Disable an eligible source and restore it. Check limits, full storage and a class
+               mismatch. */
+        objective { verify supplyFrontiers; }
+        @VerificationTrace {
+            requirementId = "R173";
+            subsystem = "supplyFrontiers";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An unavailable supply boundary cannot grant an offer.";
+            smtProof = "verification/smt/R173.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R174> potableInterfaces {
+        subject system : Orion;
+        doc /* Require potable consumers to be terminal sinks, never sources. Accept raw to potable
+               transitions only through explicit directed treatment stages with matching endpoint
+               classes and equipment permissions. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R174";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy potableInterfaces by player;
+    verification def PotableInterfaces {
+        subject sut : Orion;
+        doc /* Reject a raw bypass and a consumer feed. Enable treatment and compare processed
+               volume with the disabled case. */
+        objective { verify potableInterfaces; }
+        @VerificationTrace {
+            requirementId = "R174";
+            subsystem = "potableInterfaces";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A raw feed cannot reach potable storage by an ordinary transfer.";
+            smtProof = "verification/smt/R174.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R175> sharedTrunks {
+        subject system : Orion;
+        doc /* Group district submissions by explicit physical edge key. Require one compatible
+               service and pressure zone per edge. Count each consumer once per edge and reject
+               inconsistent or missing slot profiles. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R175";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy sharedTrunks by editor;
+    verification def SharedTrunks {
+        subject sut : Orion;
+        doc /* Permute two district submissions with one repeated consumer. Change zone and load
+               separately and retry. */
+        objective { verify sharedTrunks; }
+        @VerificationTrace {
+            requirementId = "R175";
+            subsystem = "sharedTrunks";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A duplicated consumer contributes once to the combined slot.";
+            smtProof = "verification/smt/R175.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R176> coincidentSizing {
+        subject system : Orion;
+        doc /* Sum nonnegative unique loads per slot with checked arithmetic. Size using the peak
+               simultaneous litres per second. Retain agreed surveyed bore constraints even if
+               inadequate. Reject conflicting observations. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R176";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy coincidentSizing by editor;
+    verification def CoincidentSizing {
+        subject sut : Orion;
+        doc /* Compare offset peaks and simultaneous peaks. Preserve an undersized observation,
+               reject conflicting measurements and overflow. */
+        objective { verify coincidentSizing; }
+        @VerificationTrace {
+            requirementId = "R176";
+            subsystem = "coincidentSizing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A simultaneous peak cannot exceed the sum of separate peaks.";
+            smtProof = "verification/smt/R176.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R177> storageContinuity {
+        subject system : Orion;
+        doc /* Replay ordered slots from declared opening stock. Protect the slot reserve during
+               withdrawal and admit refill only into opening space. Report delivered, unmet,
+               admitted, closing and reserve compliance in microlitres. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R177";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy storageContinuity by player;
+    verification def StorageContinuity {
+        subject sut : Orion;
+        doc /* Replay two passes with delayed refill and exact reserve equality. Check opening
+               space and a shortfall. */
+        objective { verify storageContinuity; }
+        @VerificationTrace {
+            requirementId = "R177";
+            subsystem = "storageContinuity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An accepted refill fits the opening space.";
+            smtProof = "verification/smt/R177.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R178> reserveSizing {
+        subject system : Orion;
+        doc /* Size a full opening store for one pass and for indefinite repetition under the same
+               ordering. Cover changing reserve floors. Mark net deficits infeasible for repetition
+               and reject unrepresentable capacities. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R178";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy reserveSizing by player;
+    verification def ReserveSizing {
+        subject sut : Orion;
+        doc /* Compare the minimum wrapping capacity with one unit less. Check a chronic deficit, a
+               changing reserve and overflow. */
+        objective { verify reserveSizing; }
+        @VerificationTrace {
+            requirementId = "R178";
+            subsystem = "reserveSizing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A repeated net deficit cannot restore the opening stock.";
+            smtProof = "verification/smt/R178.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R179> jointPressure {
+        subject system : Orion;
+        doc /* Rebuild connected hydraulic components on each trial with current valve, boost and
+               equipment settings. Balance declared free junctions against fixed heads and report
+               failed components without publishing trial readings. Retain solved components. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R179";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy jointPressure by editor;
+    verification def JointPressure {
+        subject sut : Orion;
+        doc /* Join two branches, change directed gain and compare pressures. Include an unanchored
+               independent component. */
+        objective { verify jointPressure; }
+        @VerificationTrace {
+            requirementId = "R179";
+            subsystem = "jointPressure";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Delivery at excessive pressure cannot pass the joint check.";
+            smtProof = "verification/smt/R179.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R180> distributionBands {
+        subject system : Orion;
+        doc /* Classify solved consumer heads against both inclusive project limits. Report
+               committed delivery and remaining rated link capacity separately. Keep missing
+               requests and unsolved readings absent. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R180";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy distributionBands by editor;
+    verification def DistributionBands {
+        subject sut : Orion;
+        doc /* Exercise lower and upper violations, exact limits, unknown demand and an unsolved
+               junction. */
+        objective { verify distributionBands; }
+        @VerificationTrace {
+            requirementId = "R180";
+            subsystem = "distributionBands";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A pressure exactly on the lower bound is in band.";
+            smtProof = "verification/smt/R180.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R181> supplyContingency {
+        subject system : Orion;
+        doc /* Recompute directed reachability and actual bounded delivery after independent valve
+               closures, source losses and pump outages. Report known shortfall and
+               distinguish disconnected, reachable unserved and partial consumers. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R181";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy supplyContingency by player;
+    verification def SupplyContingency {
+        subject sut : Orion;
+        doc /* Close a primary main, exercise a limited alternate, interrupt its pump and remove a
+               source. Check the delivery partitions. */
+        objective { verify supplyContingency; }
+        @VerificationTrace {
+            requirementId = "R181";
+            subsystem = "supplyContingency";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An alternate feed cannot deliver beyond spare capacity.";
+            smtProof = "verification/smt/R181.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
+        }
+    }
+
+    requirement <R182> distributionReplay {
+        subject system : Orion;
+        doc /* Start each trial from the original graph, stock and controls. Carry committed state
+               between requested ticks within a trial. Reject unknown or mistyped outages and
+               preserve the baseline after all trials. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R182";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy distributionReplay by player;
+    verification def DistributionReplay {
+        subject sut : Orion;
+        doc /* Repeat the baseline after a failure and an outage. Compare opening-dependent grants
+               and closing stock. */
+        objective { verify distributionReplay; }
+        @VerificationTrace {
+            requirementId = "R182";
+            subsystem = "distributionReplay";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The baseline retains its opening stock after an isolated trial.";
+            smtProof = "verification/smt/R182.py";
+            component = "include/orion/Distribution.h, src/core/Distribution.cpp, src/core/HydraulicInternal.h, src/core/Supply.cpp, src/core/Hydraulics.cpp, src/core/Validation.cpp";
+            runtimeTest = "tests/DistributionTests.cpp";
         }
     }
 }

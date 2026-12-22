@@ -2,7 +2,13 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R172. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R182. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+At Phase 14, all 181 active requirements passed the scoped audit. Independent Z3 replay confirmed all 543 exported queries. All 376 tests selected by `ctest --preset headless -LE demo -j2` passed with Mesa software rendering and geographic dependencies on `PYTHONPATH`, including all five design and formal checks. This run excluded demonstrations and used no physical GPU.
+
+The Phase 14 README example compiled and reproduced the one-pass and repeated capacities of 10 and 13 microlitres. The dependency check against Resolution `f8adfa1` confirmed 285 generation links and 51 earlier water links.
+
+[DistributionTests.cpp](../tests/DistributionTests.cpp) covers R173–R182 with eleven tests. All 272 Core cases passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. Reserve sizing was compared with replay for all 729 two-slot profiles using integer amounts from zero through two.
 
 At Phase 13 all 171 scoped properties passed, including R163–R172. A second Z3 run parsed and confirmed all 513 exported queries. All five design and formal CTest checks passed. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
 
@@ -14,7 +20,7 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of the first 43 utility proposals into 85 active requirements. The [Phase 14–19 proposals](../ARCHITECTURE.md#planned-operational-networks) have separate scoped obligations and remain outside that active count. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of the first 48 utility proposals into 95 active requirements. The [Phase 15–19 proposals](../ARCHITECTURE.md#planned-operational-networks) have separate scoped obligations and remain outside that active count. Project-specific network acceptance remains a separate check.
 
 [AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 
