@@ -444,6 +444,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R160 | U37 [InspectionIsolation](tests/ValidationTests.cpp) |
 | R161 | U38 [DiagnosticTrace](tests/ValidationTests.cpp) |
 | R162 | U38 [ReadingLifetime](tests/ValidationTests.cpp) |
+| R163 | U39 [StudyClosure](tests/AssemblyTests.cpp) |
+| R164 | U39 [StudyCompatibility](tests/AssemblyTests.cpp) |
+| R165 | U40 [SemanticBindings](tests/AssemblyTests.cpp) |
+| R166 | U40 [AssemblyReplay](tests/AssemblyTests.cpp) |
+| R167 | U41 [FieldComposition](tests/AssemblyTests.cpp) |
+| R168 | U41 [AssemblyLineage](tests/AssemblyTests.cpp) |
+| R169 | U42 [InterfaceJoins](tests/AssemblyTests.cpp) |
+| R170 | U42 [ConversionInterfaces](tests/AssemblyTests.cpp) |
+| R171 | U43 [AssemblyInventory](tests/AssemblyTests.cpp) |
+| R172 | U43 [AssemblyQuantities](tests/AssemblyTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -670,3 +680,81 @@ Use `measureWorkload` with a versioned workload and machine description. It runs
 Pass stable pick bindings, a generation snapshot and a field key to `selectEvidence`. Restrict service and evidence independently. Empty filter sets permit all values. A null evidence category selects absent or unresolved fields. Each pick retains its own feature identity, field, transitive parents, source observations and review state. The immutable run provides the manifest, output digest and ancestor values. Restrict visibility using the returned IDs without changing terrain, other picks or simulation state.
 
 For optional readings, bind the originating generation snapshot, a unique Play session key and the latest completed hydraulic snapshot. Reuse the same snapshot object for the current frame. Link readings are signed delivered litres per step and port readings are closing pressure head in metres. A zero is a measurement. Missing readings stay absent. Call `current` against the active frame before labelling a value live. Restart, a new snapshot or replacement generation invalidates that label.
+
+## Unified generation
+
+Phase 13 promotes U39–U43 to R163–R172. [AssemblyStore](include/orion/Assembly.h) builds one immutable candidate from trusted project adapters. Supply exact payloads, direct parent hashes, schema, units including the request interval, coordinate frame and policy revision. Pin the expected manifest and roles independently. Every private input requires local permission and marks the entire result private.
+
+Only approved survey adapters may introduce direct observations. Field conflicts remain unknown with all original records available for review. Missing mandatory geometry blocks assembly. A measured endpoint confers no survey status on an inferred route or an assumed depth. Inspect each field through the candidate’s evidence and ancestor queries.
+
+Use globally unique semantic asset names. In lexical order, hash the kind, service and key and probe nonzero IDs past reservations. Ordinary joins require explicit direction, compatible ports and validated routes. Directed recipes bind fluid changes separately and leave equipment inactive. A conversion needs a named, permitted recipe matching the input and output fluid classes. It has its own binding and never enters the ordinary pipe graph.
+
+Each consumer and service pair has one decision. A commissioned request names a matching port. Unresolved and excluded requests each need a reason and leave the port empty. Commissioning records an assignment only. For every service and disposition, the register counts requests and unknown quantities separately and sums known microlitres over the project’s common interval. Known zero contributes to the request count. A negative amount or a signed overflow across any service’s dispositions rejects the candidate.
+
+A failed publication retains the last snapshot. Compare full candidate bytes or their digest for replay. Nested generation bytes omit assembly IDs and cannot restore the assembly. Standalone generation retains strict collision rejection. Network sizing, operation and project publication remain separate steps.
+
+## Planned operational networks
+
+[U44–U73](proposals/UtilityGeneration.sysml) extend active R88–R172. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
+
+Keep direct survey observations immutable. A surveyed footprint does not establish the presence, position or rating of equipment. Derivations retain their inputs, inferred topology retains its rule and alternatives, and assumptions identify their policy. Unknowns have no evidence class. Simulated readings belong to a completed session step. Generation, acceptance and publication must preserve these distinctions.
+
+### Phase 14 — Potable distribution
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U44 | 14 | Supply frontiers | offline, editorPlay, standalone |
+| U45 | 14 | Shared trunks | offline |
+| U46 | 14 | Storage continuity | offline, editorPlay, standalone |
+| U47 | 14 | Joint pressure | offline |
+| U48 | 14 | Supply contingency | offline, editorPlay, standalone |
+
+### Phase 15 — Sewer collection and transfer
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U49 | 15 | Collector continuation | offline |
+| U50 | 15 | Profile compatibility | offline |
+| U51 | 15 | Transfer stations | offline, editorPlay, standalone |
+| U52 | 15 | Terminal reservations | offline |
+| U53 | 15 | Collection persistence | editorPlay, standalone |
+
+### Phase 16 — Surface drainage
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U54 | 16 | Surface ownership | offline |
+| U55 | 16 | Rain source selection | offline, editorPlay, standalone |
+| U56 | 16 | Inlet commissioning | offline, editorPlay, standalone |
+| U57 | 16 | Surcharge routing | editorPlay, standalone |
+| U58 | 16 | Storm reconciliation | offline, editorPlay, standalone |
+
+### Phase 17 — Treatment and return flows
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U59 | 17 | Stage commissioning | offline, editorPlay, standalone |
+| U60 | 17 | Product storage | offline, editorPlay, standalone |
+| U61 | 17 | Consumption settlement | editorPlay, standalone |
+| U62 | 17 | Release authority | offline, editorPlay, standalone |
+| U63 | 17 | Coupled settlement | editorPlay, standalone |
+
+### Phase 18 — Operational publication
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U64 | 18 | Bundle closure | offline, editorPlay, standalone |
+| U65 | 18 | Atomic installation | editorPlay, standalone |
+| U66 | 18 | Play instances | editorPlay, standalone |
+| U67 | 18 | Run bound inspection | editorPlay, standalone |
+| U68 | 18 | Distribution closure | offline, editorPlay, standalone |
+
+### Phase 19 — Regional acceptance
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U69 | 19 | Scenario execution | offline |
+| U70 | 19 | Service acceptance | offline |
+| U71 | 19 | Long run conservation | offline |
+| U72 | 19 | Workload isolation | offline, editorPlay, standalone |
+| U73 | 19 | Acceptance record | offline |

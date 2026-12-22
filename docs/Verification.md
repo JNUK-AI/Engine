@@ -2,9 +2,11 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R162. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R172. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
 
-All 161 scoped properties passed, including the twelve Phase 12 requirements R151–R162. Independent Z3 replay confirmed all 483 exported queries. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+At Phase 13 all 171 scoped properties passed, including R163–R172. A second Z3 run parsed and confirmed all 513 exported queries. All five design and formal CTest checks passed. R02 also passed TLC and ESBMC checks for bounded history. The [verification boundary](../verification/TCB.md) describes the limits of these results.
+
+The Phase 13 headless run passed 459 of 461 tests with Mesa software rendering, including all 261 Core cases. No physical GPU was tested. During Courageous setup, `DeckWalk.PortholeWallsStillStopTheWalker` and `DeckWalk.CompanionwayFootfalls` each reported a Swordfish vertex with green 1.0625 outside the allowed range. Each passed three consecutive serial reruns. The intermittent paint failure remains unresolved.
 
 The Phase 12 headless run passed 448 of 451 tests with Mesa software rendering and the geographic dependencies on `PYTHONPATH`. All 251 core tests passed. No physical GPU was tested. The formal audit failed during that run because a documentation edit omitted an SDL diagnostic entry. After restoring it, all five design and formal checks passed.
 
@@ -12,7 +14,9 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of all 38 utility proposals into 75 active requirements. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of the first 43 utility proposals into 85 active requirements. The [Phase 14–19 proposals](../ARCHITECTURE.md#planned-operational-networks) have separate scoped obligations and remain outside that active count. Project-specific network acceptance remains a separate check.
+
+[AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 
 [ValidationTests.cpp](../tests/ValidationTests.cpp) covers R151–R162. All 13 cases passed in development and under the sanitizer preset. They include a branched network at a pressure cutoff, rollback on failed balancing, incomplete scenario evidence, workload limits and stale inspection readings. The [README](../README.md) balancing example compiled and ran against a two-port fixture.
 

@@ -6,7 +6,9 @@ package OrionDesign {
            Phase 8 U11–U16 maps to R107–R118. Phase 9 U17–U21 maps to R119–R128.
            Phase 10 U22–U26 maps to R129–R138.
            Phase 11 U27–U32 maps to R139–R150.
-           Phase 12 U33–U38 maps to R151–R162. */
+           Phase 12 U33–U38 maps to R151–R162.
+           Phase 13 U39–U43 maps to R163–R172.
+           Planned Phases 14–19 (U44–U73) live in proposals/UtilityGeneration.sysml. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -810,7 +812,80 @@ package OrionDesign {
         attribute completedTick : ScalarValues::Integer[0..1];
         attribute signedLitres : ScalarValues::Real[0..1];
     }
+    item def StudyInput {
+        doc /* One pinned input and the identities of its direct dependencies. */
+        attribute studyKey : ScalarValues::String;
+        attribute schemaVersion : ScalarValues::String;
+        attribute contentDigest : ScalarValues::String;
+        attribute parentDigests : ScalarValues::String[0..*];
+        attribute coordinateFrame : ScalarValues::String;
+        attribute units : ScalarValues::String;
+        attribute surveySource : ScalarValues::Boolean;
+        attribute privateInput : ScalarValues::Boolean;
+    }
+    item def AssetBinding {
+        doc /* Multiple assets can reference one survey observation.
+               Field lineage remains in the generation run. */
+        attribute serviceKey : ScalarValues::String;
+        attribute semanticKey : ScalarValues::String;
+        attribute targetKind : ScalarValues::String;
+        attribute targetId : ScalarValues::Integer;
+        attribute ownerStudy : ScalarValues::String;
+    }
+    item def AssemblyPort {
+        doc /* Named interface on a generation node. An empty fluid declaration
+               inherits the service. At least one direction must be enabled. */
+        attribute portKey : ScalarValues::String;
+        attribute serviceKey : ScalarValues::String;
+        attribute fluidClass : ScalarValues::String[0..1];
+        attribute inlet : ScalarValues::Boolean;
+        attribute outlet : ScalarValues::Boolean;
+    }
+    item def AssemblyTotals {
+        doc /* One subtotal per service and disposition. The request count includes
+               known zero and unknown volumes. Only known amounts contribute to the sum. */
+        attribute serviceKey : ScalarValues::String;
+        attribute disposition : ScalarValues::String;
+        attribute requestCount : ScalarValues::Integer;
+        attribute unknownCount : ScalarValues::Integer;
+        attribute knownMicrolitres : ScalarValues::Integer;
+    }
+    item def AssemblyDecision {
+        doc /* One service outcome with optional known volume per common interval.
+               Commissioned requests have a port. Unresolved and excluded requests
+               have a reason. No outcome establishes measured delivery. */
+        attribute consumerKey : ScalarValues::String;
+        attribute serviceKey : ScalarValues::String;
+        attribute requestedMicrolitres : ScalarValues::Integer[0..1];
+        attribute disposition : ScalarValues::String;
+        attribute reason : ScalarValues::String[0..1];
+        attribute portKey : ScalarValues::String[0..1];
+    }
+    item def AssemblyJoin {
+        doc /* Explicit transport or conversion between two distinct ports. */
+        attribute joinKey : ScalarValues::String;
+        attribute feedPort : ScalarValues::String;
+        attribute productPort : ScalarValues::String;
+        attribute reversible : ScalarValues::Boolean;
+        attribute conversionRecipe : ScalarValues::String[0..1];
+    }
+    item def OperatingCandidate {
+        doc /* Staged topology only. No device starts operating by assembly alone.
+               Study units specify the common request interval independently of the
+               simulation clock. Any restricted ancestor marks this candidate private. */
+        attribute privateInput : ScalarValues::Boolean;
+        item ports : AssemblyPort[0..*];
+        item totals : AssemblyTotals[0..*];
+        item decisions : AssemblyDecision[0..*];
+        item interfaces : AssemblyJoin[0..*];
+        item inputs : StudyInput[1..*];
+        item bindings : AssetBinding[0..*];
+        ref item evidence : GenerationRun;
+        attribute policyVersion : ScalarValues::String;
+        attribute bundleDigest : ScalarValues::String;
+    }
     part def Orion {
+        item assemblies : OperatingCandidate[0..*];
         item balanceProfiles : BalanceProfile[0..*];
         item balanceReports : BalanceReport[0..*];
         item scenarios : ScenarioReport[0..*];
@@ -6214,6 +6289,320 @@ package OrionDesign {
             smtProof = "verification/smt/R162.py";
             component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Generation.cpp";
             runtimeTest = "tests/ValidationTests.cpp";
+        }
+    }
+
+    requirement <R163> studyClosure {
+        subject system : Orion;
+        doc /* Require exactly the pinned studies and direct parent key sets. Verify every payload
+               and parent digest against the independent manifest. Reject duplicate studies,
+               missing ancestors and cycles before composing assets. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R163";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy studyClosure by editor;
+    verification def StudyClosure {
+        subject sut : Orion;
+        doc /* Reverse study order, omit a parent, corrupt a payload and introduce a two-study
+               cycle. Restore the original bytes. */
+        objective { verify studyClosure; }
+        @VerificationTrace {
+            requirementId = "R163";
+            subsystem = "studyClosure";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An incompatible parent prevents composition.";
+            smtProof = "verification/smt/R163.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R164> studyCompatibility {
+        subject system : Orion;
+        doc /* Match per-study schema and source role plus common units, frame and policy version.
+               Require independent private classification and explicit local permission for every
+               private input. Retain private ancestry in the candidate. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R164";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy studyCompatibility by editor;
+    verification def StudyCompatibility {
+        subject sut : Orion;
+        doc /* Mismatch each declaration independently. Reject a concealed private ancestor and
+               permit the explicitly local replay. */
+        objective { verify studyCompatibility; }
+        @VerificationTrace {
+            requirementId = "R164";
+            subsystem = "studyCompatibility";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A private study requires permission for local composition.";
+            smtProof = "verification/smt/R164.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R165> semanticBindings {
+        subject system : Orion;
+        doc /* Assign each globally unique asset key one service, kind, study and nonzero ID.
+               Allocate port, pipe and converter IDs in sorted key order. Reserve installed IDs and
+               probe deterministically within a bounded namespace. Reject exhaustion without
+               changing R92 generation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R165";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy semanticBindings by editor;
+    verification def SemanticBindings {
+        subject sut : Orion;
+        doc /* Collide reserved and generated identities in a small range. Preserve two coincident
+               ports and reject exhaustion. */
+        objective { verify semanticBindings; }
+        @VerificationTrace {
+            requirementId = "R165";
+            subsystem = "semanticBindings";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A reserved identity cannot be assigned to a new asset.";
+            smtProof = "verification/smt/R165.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R166> assemblyReplay {
+        subject system : Orion;
+        doc /* Publish a new immutable candidate only after complete validation. Canonical bytes
+               shall bind study metadata, evidence, typed IDs, joins and service decisions.
+               Equivalent input permutations reproduce identical bytes. A failed replacement leaves
+               retained snapshots unchanged. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R166";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy assemblyReplay by editor;
+    verification def AssemblyReplay {
+        subject sut : Orion;
+        doc /* Reverse fragments, compare bytes and digests, vary an assignment and reject a
+               malformed replacement. */
+        objective { verify assemblyReplay; }
+        @VerificationTrace {
+            requirementId = "R166";
+            subsystem = "assemblyReplay";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A failed assembly cannot replace a retained snapshot.";
+            smtProof = "verification/smt/R166.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R167> fieldComposition {
+        subject system : Orion;
+        doc /* Accept direct observations only from pinned survey studies under their own dataset
+               key. Never accept commissioned or simulated values as direct observations. Require
+               R88–R91 field validation and preserve unresolved disagreements and source
+               references. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R167";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy fieldComposition by player;
+    verification def FieldComposition {
+        subject sut : Orion;
+        doc /* Merge two conflicting surveys and keep both observations for review. Reject an
+               estimate presented as an observation. */
+        objective { verify fieldComposition; }
+        @VerificationTrace {
+            requirementId = "R167";
+            subsystem = "fieldComposition";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A matching value on a different field cannot support surveyed status.";
+            smtProof = "verification/smt/R167.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R168> assemblyLineage {
+        subject system : Orion;
+        doc /* Resolve field parents across fragments. Preserve unknown values, versioned inference
+               and derivation, explicit assumptions and transitive parents. Reject duplicate field
+               definitions, unknown parents and unsupported survey selections. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R168";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy assemblyLineage by player;
+    verification def AssemblyLineage {
+        subject sut : Orion;
+        doc /* Compose a measured location and assumed offset into an inferred pipe. Drop a parent,
+               duplicate a definition and retry. */
+        objective { verify assemblyLineage; }
+        @VerificationTrace {
+            requirementId = "R168";
+            subsystem = "assemblyLineage";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A computed child cannot discard an unresolved parent.";
+            smtProof = "verification/smt/R168.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R169> interfaceJoins {
+        subject system : Orion;
+        doc /* Bind ordinary joins only to explicit distinct ports of matching service and fluid.
+               Respect inlet and outlet direction, permit reversal only with bidirectional
+               endpoints and validate route geometry. Never connect by coincidence or a crossing. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R169";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy interfaceJoins by editor;
+    verification def InterfaceJoins {
+        subject sut : Orion;
+        doc /* Cross two independent routes, reverse a directed join and reject incompatible fluid
+               or geometry. */
+        objective { verify interfaceJoins; }
+        @VerificationTrace {
+            requirementId = "R169";
+            subsystem = "interfaceJoins";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Compatible overlapping assets need an explicit connection.";
+            smtProof = "verification/smt/R169.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R170> conversionInterfaces {
+        subject system : Orion;
+        doc /* Require an explicitly named, allowed, directed recipe for every fluid change. Match
+               both endpoint classes, forbid reverse conversion and retain a typed converter
+               separate from ordinary links. Do not enable treatment by assembly. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R170";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy conversionInterfaces by editor;
+    verification def ConversionInterfaces {
+        subject sut : Orion;
+        doc /* Reject an implicit change, wrong recipe and reversed transfer. Keep one correct
+               converter outside the pipe graph. */
+        objective { verify conversionInterfaces; }
+        @VerificationTrace {
+            requirementId = "R170";
+            subsystem = "conversionInterfaces";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An ordinary link cannot carry a change of fluid class.";
+            smtProof = "verification/smt/R170.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R171> assemblyInventory {
+        subject system : Orion;
+        doc /* Partition the registered consumer and service pairs into commissioned, unresolved or
+               excluded decisions exactly once. Require a matching port only for commissioned
+               decisions and a nonempty reason for each other outcome. Reject missing, repeated or
+               foreign decisions. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R171";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy assemblyInventory by editor;
+    verification def AssemblyInventory {
+        subject sut : Orion;
+        doc /* Resolve two services for one consumer, preserve explicit exclusions and reject
+               duplicate and missing decisions. */
+        objective { verify assemblyInventory; }
+        @VerificationTrace {
+            requirementId = "R171";
+            subsystem = "assemblyInventory";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Classified and outstanding keys partition a bounded request count.";
+            smtProof = "verification/smt/R171.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
+        }
+    }
+
+    requirement <R172> assemblyQuantities {
+        subject system : Orion;
+        doc /* For each service and disposition accumulate nonnegative known microlitres per common
+               interval and count unknown requests independently. Include zero requests and reject
+               signed overflow before publication. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R172";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy assemblyQuantities by editor;
+    verification def AssemblyQuantities {
+        subject sut : Orion;
+        doc /* Compare unknown and zero requests across dispositions. Reject overflow by one
+               microlitre and retry at the exact limit. */
+        objective { verify assemblyQuantities; }
+        @VerificationTrace {
+            requirementId = "R172";
+            subsystem = "assemblyQuantities";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The last representable unit fits but one more must be rejected.";
+            smtProof = "verification/smt/R172.py";
+            component = "include/orion/Assembly.h, src/core/Assembly.cpp, src/core/Generation.cpp, src/core/GenerationInternal.h, src/core/GenerationFile.cpp";
+            runtimeTest = "tests/AssemblyTests.cpp";
         }
     }
 }

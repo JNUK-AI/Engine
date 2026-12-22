@@ -26,40 +26,39 @@ namespace {
         out << '\n';
     }
 
-    /// @brief Encode a complete canonical plan.
-    /// @details The payload includes ordered evidence, selected fields and semantic graph keys.
-    /// @param run Candidate to receive the digest and file bytes.
-    void encode(GenerationRun& run)
-    {
-        const GenerationPlan& plan = run.plan;
-        const GenerationManifest& manifest = plan.manifest;
-        std::ostringstream out;
-        out.imbue(std::locale::classic());
-        out.exceptions(std::ios::badbit | std::ios::failbit);
-        out << std::setprecision(std::numeric_limits<double>::max_digits10);
-        out << manifest.schema << ' ' << std::quoted(manifest.generator) << ' ' << manifest.seed << ' ' << manifest.profileDigest << '\n';
-        for (const auto& [name, digest] : manifest.inputDigests)
-            out << "input " << std::quoted(name) << ' ' << digest << '\n';
-        for (const SourceObservation& observation : plan.observations) {
-            out << "source " << std::quoted(observation.key.asset) << ' ' << std::quoted(observation.key.field) << ' ' << std::quoted(observation.dataset) << ' ' << std::quoted(observation.feature) << ' ' << std::quoted(observation.units);
-            writeValue(out, observation.value);
-        }
-        for (const auto& [key, field] : plan.fields) {
-            out << "field " << std::quoted(key.asset) << ' ' << std::quoted(key.field) << ' ' << (field.basis ? static_cast<int>(*field.basis) : -1) << ' ' << std::quoted(field.units) << ' ' << std::quoted(field.method) << ' ' << field.parents.size();
-            for (const FieldKey& parent : field.parents)
-                out << ' ' << std::quoted(parent.asset) << ' ' << std::quoted(parent.field);
-            writeValue(out, field.value);
-        }
-        for (const auto& [name, port] : plan.ports)
-            out << "port " << std::quoted(name) << ' ' << std::quoted(port.service) << ' ' << port.initial << ' ' << port.capacity << ' ' << std::quoted(port.fluid) << '\n';
-        for (const auto& [name, pipe] : plan.pipes)
-            out << "pipe " << std::quoted(name) << ' ' << std::quoted(pipe.from) << ' ' << std::quoted(pipe.to) << ' ' << pipe.reversible << '\n';
-        out << "end\n";
-        run.outputDigest = generationDigest(out.view());
-        run.bytes = "ORION-GENERATION " + run.outputDigest + "\n";
-        run.bytes += out.view();
+}
+void encodeGeneration(GenerationRun& run)
+{
+    const GenerationPlan& plan = run.plan;
+    const GenerationManifest& manifest = plan.manifest;
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out << std::setprecision(std::numeric_limits<double>::max_digits10);
+    out << manifest.schema << ' ' << std::quoted(manifest.generator) << ' ' << manifest.seed << ' ' << manifest.profileDigest << '\n';
+    for (const auto& [name, digest] : manifest.inputDigests)
+        out << "input " << std::quoted(name) << ' ' << digest << '\n';
+    for (const SourceObservation& observation : plan.observations) {
+        out << "source " << std::quoted(observation.key.asset) << ' ' << std::quoted(observation.key.field) << ' ' << std::quoted(observation.dataset) << ' ' << std::quoted(observation.feature) << ' ' << std::quoted(observation.units);
+        writeValue(out, observation.value);
     }
+    for (const auto& [key, field] : plan.fields) {
+        out << "field " << std::quoted(key.asset) << ' ' << std::quoted(key.field) << ' ' << (field.basis ? static_cast<int>(*field.basis) : -1) << ' ' << std::quoted(field.units) << ' ' << std::quoted(field.method) << ' ' << field.parents.size();
+        for (const FieldKey& parent : field.parents)
+            out << ' ' << std::quoted(parent.asset) << ' ' << std::quoted(parent.field);
+        writeValue(out, field.value);
+    }
+    for (const auto& [name, port] : plan.ports)
+        out << "port " << std::quoted(name) << ' ' << std::quoted(port.service) << ' ' << port.initial << ' ' << port.capacity << ' ' << std::quoted(port.fluid) << '\n';
+    for (const auto& [name, pipe] : plan.pipes)
+        out << "pipe " << std::quoted(name) << ' ' << std::quoted(pipe.from) << ' ' << std::quoted(pipe.to) << ' ' << pipe.reversible << '\n';
+    out << "end\n";
+    run.outputDigest = generationDigest(out.view());
+    run.bytes = "ORION-GENERATION " + run.outputDigest + "\n";
+    run.bytes += out.view();
+}
 
+namespace {
     /// @brief Read a single tagged attribute value.
     /// @details Grow collections only after successful extraction. The caller enables stream exceptions.
     /// @param input Remaining canonical payload.
@@ -150,7 +149,7 @@ namespace {
 void GenerationStore::publish(GenerationPlan plan, const GenerationPolicy& policy, const std::filesystem::path& path)
 {
     auto run = std::make_shared<GenerationRun>(prepareGeneration(std::move(plan), policy));
-    encode(*run);
+    encodeGeneration(*run);
     if (!path.empty())
         publishFile(path, run->bytes);
     m_current = std::move(run);

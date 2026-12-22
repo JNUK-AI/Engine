@@ -76,6 +76,18 @@ Orion::BalanceReport report = Orion::balanceStep(water, profile);
 
 A converged result has already advanced the tick. On failure the opening state remains available for retry.
 
+Phase 13 adds [unified generation](ARCHITECTURE.md#unified-generation). Pass the decoded studies and service register in an `AssemblyPlan` and pin the expected inputs independently in an `AssemblyPolicy`. With [Assembly.h](include/orion/Assembly.h) included, publish and retain a candidate as follows.
+
+```cpp
+Orion::AssemblyStore store;
+store.publish(plan, policy);
+Orion::AssemblySnapshot candidate = store.current();
+```
+
+Inspect `candidate->evidence` for direct observations, inferred routes and unresolved conflicts. Use `candidate->decisions` for individual service assignments and `candidate->totals` for the known volume and unknown count per service and disposition. A failed replacement preserves the last accepted snapshot. See the [two-study example](tests/AssemblyTests.cpp) for input preparation.
+
+[Planned Phases 14–19](ARCHITECTURE.md#planned-operational-networks) cover network sizing, coordinated operation, installation and acceptance. Assembly alone leaves treatment and distribution inactive.
+
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
 Register a [utility system](include/orion/Utility.h) from a project extension in either host. This example starts with a litre and moves up to one millilitre per fixed step. The endpoints share the same service key. Intermediate points describe the pipe in world metres.

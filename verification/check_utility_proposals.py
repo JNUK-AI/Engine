@@ -1,4 +1,4 @@
-"""Check promoted engine contracts and the remaining project proposals."""
+"""Check promoted engine contracts and planned operational network requirements."""
 
 import json
 import os
@@ -23,7 +23,9 @@ def planned(root, package, prefix, expected):
     text = (root / path).read_text()
     architecture = (root / "ARCHITECTURE.md").read_text()
     rows = re.findall(rf"^\| ({prefix}\d+) \| (\d+) \| ([^|]+) \| ([^|]+) \|(?: ([^|]+) \|)?$", architecture, re.M)
-    require(len(rows) == len(expected) and {r[0] for r in rows} == expected, path)
+    phases = set(expected.values())
+    rows = [row for row in rows if int(row[1]) in phases]
+    require(len(rows) == len(expected) and {r[0] for r in rows} == set(expected), path)
     table = {r[0]: r[1:] for r in rows}
     records = {}
     for block in text.split("    requirement <")[1:]:
@@ -31,6 +33,9 @@ def planned(root, package, prefix, expected):
         name = name.split()[0]
         require(code in table and code not in records, code)
         phase, label, hosts, dependencies = table[code]
+        require(int(phase) == expected[code], code)
+        require(set(hosts.split(", ")) <= {"offline", "editorPlay", "standalone"}, code)
+        require(not re.search(r"assert satisfy|runtimeTest =", block), code)
         require(label == re.sub("([A-Z])", r" \1", name).lower().capitalize(), code)
         require(re.findall(rf"allocate {name} to (\w+);", block) == hosts.split(", "), code)
         require(re.findall(r"objective\s*\{\s*verify (\w+);", block) == [name], code)
@@ -44,8 +49,7 @@ def planned(root, package, prefix, expected):
         result = subprocess.check_output([TOOLS / "z3-venv/bin/python", VANGUARD / "verification/check_obligation.py", root / proof])
         require(json.loads(result)["scope"] == attrs["proofScope"], code)
         records[code] = (name, phase, dependencies, block)
-    phases = set(map(str, range(6, 13))) if expected else set()
-    require(set(records) == expected and {r[1] for r in records.values()} == phases, path)
+    require(set(records) == set(expected), path)
     return records
 
 
@@ -54,14 +58,15 @@ def engine_plan():
     architecture = (ROOT / "ARCHITECTURE.md").read_text()
     model = (ROOT / "model/Orion.sysml").read_text()
     rows = re.findall(r"^\| (R\d+) \| (U\d+) [^|]*?\[(\w+)\]\((tests/\w+\.cpp)\) \|$", architecture, re.M)
-    require(len(rows) == 75 and {r[0] for r in rows} == {f"R{i}" for i in range(88, 163)}, "Active generation IDs")
-    require({r[1] for r in rows} == {f"U{i:02}" for i in range(1, 39)}, "Promoted proposals")
+    require(len(rows) == 85 and {r[0] for r in rows} == {f"R{i}" for i in range(88, 173)}, "Active generation IDs")
+    require({r[1] for r in rows} == {f"U{i:02}" for i in range(1, 44)}, "Promoted proposals")
     for code, proposal, suite, file in rows:
         block = model.split(f"    requirement <{code}> ")[-1].split("    requirement <")[0]
         require(f'verification def {suite} ' in block and f'runtimeTest = "{file}"' in block, code)
         if int(code[1:]) >= 97:
             require(proposal == f"U{6 + (int(code[1:]) - 97) // 2:02}", code)
-    return planned(ROOT, "UtilityGeneration", "U", set())
+    expected = {f"U{i}": 13 + (i - 39) // 5 for i in range(44, 74)}
+    return planned(ROOT, "UtilityGeneration", "U", expected)
 
 
 if __name__ == "__main__":
@@ -70,4 +75,4 @@ if __name__ == "__main__":
     subprocess.run([cli, "check", *roots], check=True)
     subprocess.run([cli, "validate", "--profile", "sysml-2.0-requirements-structure-v1", *roots], check=True)
     engine_plan()
-    print("Checked 75 active Orion generation contracts and 38 promoted proposals")
+    print("Checked 85 active Orion generation contracts for 43 promoted proposals and 30 separate planned requirements")

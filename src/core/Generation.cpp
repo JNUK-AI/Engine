@@ -168,13 +168,18 @@ namespace {
     /// @details Canonicalise reversible orientation independently of observed path order.
     /// @param run Unpublished run with validated fields.
     /// @param reserved Existing project identities unavailable for generation.
-    void topology(GenerationRun& run, std::set<Id> reserved)
+    /// @param bindings Optional typed IDs supplied by assembly.
+    void topology(GenerationRun& run, std::set<Id> reserved, const std::map<std::string, Id>& bindings)
     {
         GenerationPlan& plan = run.plan;
         auto identify = [&](const std::string& name) {
-            std::string hash = generationDigest(name);
             Id id = 0;
-            std::from_chars(hash.data(), hash.data() + 8, id, 16);
+            if (!bindings.empty())
+                id = bindings.at(name);
+            else {
+                std::string hash = generationDigest(name);
+                std::from_chars(hash.data(), hash.data() + 8, id, 16);
+            }
             check(id && reserved.insert(id).second, "Generation identity collision for " + name);
             run.ids.emplace(name, id);
             return id;
@@ -227,7 +232,7 @@ std::string generationDigest(std::string_view bytes)
     return result;
 }
 
-GenerationRun prepareGeneration(GenerationPlan plan, const GenerationPolicy& policy)
+GenerationRun prepareGeneration(GenerationPlan plan, const GenerationPolicy& policy, const std::map<std::string, Id>& bindings)
 {
     const GenerationManifest& manifest = plan.manifest;
     check(manifest.schema == 1 && !manifest.generator.empty() && !manifest.inputDigests.empty() && digestFormat(manifest.profileDigest) && manifest == policy.expected, "Unexpected generation manifest");
@@ -239,7 +244,7 @@ GenerationRun prepareGeneration(GenerationPlan plan, const GenerationPolicy& pol
     run.plan = std::move(plan);
     observations(run, policy);
     lineage(run.plan, policy);
-    topology(run, policy.reserved);
+    topology(run, policy.reserved, bindings);
     return run;
 }
 
