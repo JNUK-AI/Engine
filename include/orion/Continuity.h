@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <future>
 #include <orion/Foul.h>
 #include <orion/OperatingBundle.h>
 #include <orion/Surface.h>
@@ -109,10 +110,19 @@ public:
     /// @return Borrowed current flood field.
     const FloodField& field() const;
     /// @brief Advance all four sessions atomically.
-    /// @details Invalid inputs throw without committing. Paused calls return the previous frame.
+    /// @details Reject pending work or invalid input without committing. An idle paused session returns its previous frame.
     /// @param input Complete next tick.
     /// @return Immutable result or null when paused before first success.
     ContinuousSnapshot step(const ContinuousInput& input);
+    /// @brief Stage one interval on an independent worker.
+    /// @details Reject paused or busy sessions. Only the owner may submit, poll or restart.
+    /// @param input Detached controls for the next interval.
+    void submit(ContinuousInput input);
+    /// @brief Publish an outstanding worker interval.
+    /// @details A paused owner retains pending work. Worker errors propagate once without commit.
+    /// @param wait Wait for completion only when explicitly single stepping.
+    /// @return True only when this call committed a new frame.
+    bool poll(bool wait = false);
     /// @brief Inspect the last commit.
     /// @details No frame exists before a successful tick.
     /// @return Independently retained frame or null.
@@ -144,6 +154,11 @@ private:
     std::shared_ptr<const ContinuousState> m_state; ///< Last successful state.
     ContinuousSnapshot m_frame; ///< Last commit.
     bool m_paused = false; ///< Independent pause switch.
+    /// @brief Pair the committed state with its immutable reading.
+    /// @details Move both owners together when publishing or retiring work.
+    using Interval = std::pair<std::shared_ptr<const ContinuousState>, ContinuousSnapshot>;
+    Interval m_retired; ///< One prior interval released by the next worker.
+    std::future<Interval> m_pending; ///< Joined on restart or destruction.
 };
 /// @brief Publish verified continuous simulations on one owner thread.
 /// @details Failed replacement leaves the previous installation and readers intact.

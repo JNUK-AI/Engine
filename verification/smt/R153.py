@@ -1,10 +1,11 @@
-"""A residual above tolerance cannot authorise a solve commit."""
+"""An excessive residual bars commit and unchanged effective heads repeat the same deterministic residual."""
 
-from z3 import And, Not, Reals
+from z3 import And, Function, RealSort, Reals
 
-residual, tolerance = Reals("residual tolerance")
-
-domain = And(tolerance >= 0, residual > tolerance)
-claim = Not(residual <= tolerance)
+# Hold opening inventories and controls fixed. A scalar head represents the full trial key.
+head, proposed, tolerance = Reals("head proposed tolerance")
+residual = Function("residual", RealSort(), RealSort())
+domain = And(tolerance >= 0, residual(head) > tolerance, proposed == head)
+claim = And(residual(proposed) > tolerance, residual(proposed) == residual(head))
 witness = tolerance > 0
-mutant = residual <= tolerance
+mutant = residual(proposed) <= tolerance

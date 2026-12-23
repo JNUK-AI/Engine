@@ -2388,3 +2388,25 @@ TEST(TransmissionScenery, LatticeAndBundles)
     EXPECT_THROW(build("T 3 5 10 -2 1", false), std::invalid_argument);
     EXPECT_TRUE(build("", false)->empty());
 }
+
+/// @brief Identify explicit paused steps for deterministic systems.
+/// @details Ordinary host updates before and after pause remain interactive.
+TEST(SimulationChecks, ManualTick)
+{
+    Registry registry;
+    std::vector<bool> flags, entityFlags;
+    registry.addBehaviour("probe", { }, [&](Entity&, const Parameters&, const Step& tick) { entityFlags.push_back(tick.manual); });
+    World draft;
+    Id id = draft.create("probe");
+    draft.at(id).scripts.push_back(registry.script("probe"));
+    registry.addSystem("clock", [&](World&, const Step& tick) { flags.push_back(tick.manual); });
+    Simulation session;
+    session.play(draft, registry);
+    session.advance(Step::seconds, { });
+    session.pause(true);
+    session.step({ });
+    session.pause(false);
+    session.advance(Step::seconds, { });
+    EXPECT_EQ(flags, (std::vector<bool> { false, true, false }));
+    EXPECT_EQ(entityFlags, flags);
+}

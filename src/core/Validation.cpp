@@ -133,6 +133,11 @@ struct BalanceSolver {
                     session = std::move(trial);
                 if (report.status != SolveStatus::Exhausted)
                     break;
+                // The same opening, controls and effective heads reproduce this exact trial.
+                if (std::ranges::all_of(profile.changes, [&](const std::pair<const Id, Microlitres>& entry) {
+                        return heads.at(entry.first) == network(trial).m_heads.at(entry.first).base;
+                    }))
+                    break;
             } catch (const std::overflow_error&) {
                 report.status = SolveStatus::Numerical;
                 for (const auto& [id, target] : profile.changes)

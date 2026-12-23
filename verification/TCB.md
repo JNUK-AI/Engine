@@ -9,7 +9,7 @@ the equations from the implementation or verify every clause of the natural-lang
 Unless explicit, integers have no overflow and real arithmetic has no floating-point error.
 Check the source and the runtime suite when modifying a rule or its assumptions.
 
-R01 assumes decreasing ranks on existing parent paths. R04 treats time as exact real seconds.
+R01 assumes decreasing ranks on existing parent paths. R04 treats time as exact real seconds. Callback tests check the manual flag separately.
 R08 covers distinct depths and abstract visibility. R19 models documentation sets with 32 bits.
 R40 checks continuity at eight symbolic sample stations. R65 assumes a valid interior span sample.
 Other geometry proofs use local intervals, sections or samples. They do not certify a complete survey.
@@ -68,7 +68,7 @@ R139–R140 assume empty or full buffers. R141–R142 bound a shared release and
 
 ## Water validation and inspection
 
-R151–R152 assume ideal parallel paths and one signed storage change. R153–R154 check a breached tolerance and rollback of one failed trial. R155–R156 check one positive shortfall and an absent limit. R157–R158 check a memory breach and the nearest-rank percentile bound. R159–R160 check independent visibility and distinct picks. R161–R162 assume a known parent identity and distinct session keys. These local obligations do not prove convergence, graph connectivity, source truth, benchmark repeatability or display correctness. [Validation tests](../tests/ValidationTests.cpp) exercise the implementation.
+R151–R152 assume ideal parallel paths and one signed storage change. R153–R154 check a breached tolerance, repeated residuals and rollback of one failed trial. R153 represents the complete effective head vector by one symbolic key and assumes fixed controls, opening stock and deterministic dispatch. It makes no claim about convergence. R155–R156 check one positive shortfall and an absent limit. R157–R158 check a memory breach and the nearest-rank percentile bound. R159–R160 check independent visibility and distinct picks. R161–R162 assume a known parent identity and distinct session keys. These local obligations do not prove convergence, graph connectivity, source truth, benchmark repeatability or display correctness. [Validation tests](../tests/ValidationTests.cpp) exercise the implementation.
 
 R163–R170 assume the parent, permission, reservation, publication, field identity, lineage, connection and fluid predicates supplied to their respective gates. R171 checks a count partition and R172 the signed upper boundary. [Assembly tests](../tests/AssemblyTests.cpp) exercise concrete payloads, graph construction and rollback. Project adapters are trusted to interpret pinned bytes faithfully, declare the interval and supply independent policies. These proofs establish neither adapter correctness nor hydraulic feasibility.
 
@@ -110,7 +110,7 @@ R273–R282 cover scalar examples for minimum area, equal-cost ordering, duty ro
 
 ## Continuous publication
 
-R283–R292 cover scalar examples of revision disagreement, exclusive ownership, ancestor clearance, stale parent pins, rollback, single intake posting, session and field separation, replacement failure and restart isolation. The [integration tests](../tests/ContinuityTests.cpp) exercise actual sessions and byte validation. The model assumes independent trusted pins, a deterministic project decoder for the declared revisions, complete dependency declarations, correct permissions and serialized access per writer. The digest identifies the inputs and declared processing versions. These checks do not prove decoder correctness, legal rights, thread safety, hydraulic fidelity or regional performance.
+R283–R292 cover scalar examples of revision disagreement, exclusive ownership, ancestor clearance, stale parent pins, rollback, single intake posting, session and field separation, replacement failure and restart isolation. R292 models a serialized poll or restart with one pending slot and distinct session keys. Worker readiness and success are inputs. The [integration tests](../tests/ContinuityTests.cpp) exercise actual sessions, byte validation, deferred publication and restart during pending work. The model assumes independent trusted pins, a deterministic project decoder for the declared revisions, complete dependency declarations, correct permissions and serialized access per writer. The digest identifies the inputs and declared processing versions. These checks do not prove decoder correctness, legal rights, thread safety, hydraulic fidelity or regional performance.
 
 ## Regional commissioning
 

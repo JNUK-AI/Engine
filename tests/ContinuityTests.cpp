@@ -1,6 +1,7 @@
 #include "ContinuityFixture.h"
 #include <gtest/gtest.h>
 #include <orion/Continuity.h>
+#include <thread>
 
 using namespace Orion;
 namespace {
@@ -203,5 +204,54 @@ TEST(IndependentPlay, Restart)
     a.pause(false);
     EXPECT_EQ(a.step(pulse(2))->tick, 2u);
     EXPECT_EQ(b.current()->tick, 1u);
+}
+
+/// @brief Keep one deferred interval per owner.
+/// @details Failures propagate through polling and permit a clean retry.
+TEST(IndependentPlay, Deferred)
+{
+    ContinuousStore store;
+    install(store);
+    ContinuousPlay a = store.start();
+    a.pause(true);
+    EXPECT_THROW(a.submit(pulse(1)), std::logic_error);
+    a.pause(false);
+    a.submit(pulse(1));
+    EXPECT_FALSE(a.current());
+    EXPECT_THROW(a.submit(pulse(1)), std::logic_error);
+    EXPECT_THROW(a.step(pulse(1)), std::logic_error);
+    a.pause(true);
+    EXPECT_FALSE(a.poll());
+    EXPECT_FALSE(a.poll(true));
+    a.pause(false);
+    auto finish = [&] {
+        for (int i = 0; i < 5000; ++i) {
+            if (a.poll())
+                return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    ASSERT_TRUE(finish());
+    ContinuousSnapshot first = a.current();
+    ASSERT_EQ(first->tick, 1u);
+    a.submit(pulse(4));
+    EXPECT_THROW(finish(), std::invalid_argument);
+    EXPECT_EQ(a.current(), first);
+    EXPECT_FALSE(a.poll(true));
+    a.submit(pulse(2));
+    ASSERT_TRUE(a.poll(true));
+    EXPECT_FALSE(a.poll(true));
+    EXPECT_EQ(a.current()->tick, 2u);
+    std::weak_ptr<const ContinuousFrame> retired = first;
+    const std::map<Id, Microlitres> initialStock = first->treatment.stock;
+    first.reset();
+    EXPECT_FALSE(retired.expired());
+    a.submit(pulse(3));
+    a.restart();
+    EXPECT_TRUE(retired.expired());
+    EXPECT_FALSE(a.poll());
+    EXPECT_FALSE(a.current());
+    EXPECT_EQ(a.step(pulse(1))->treatment.stock, initialStock);
 }
 }

@@ -19,7 +19,7 @@ enum class SolveStatus {
     Invalid, ///< Invalid profile, commands or identity.
     Singular, ///< Free component without an operating path to a boundary.
     Numerical, ///< Unrepresentable arithmetic.
-    Exhausted, ///< No convergence within the trial limit.
+    Exhausted, ///< Residuals still exceed tolerance at the trial limit or with unchanged heads.
 };
 
 /// @brief Return detached diagnostics for the last attempted solution.

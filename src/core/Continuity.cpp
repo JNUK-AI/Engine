@@ -236,12 +236,39 @@ const ContinuousPlan& ContinuousPlay::plan() const { return m_opening->plan; }
 const FloodField& ContinuousPlay::field() const { return m_state->surface.field(); }
 void ContinuousPlay::restart()
 {
+    m_pending = { };
+    m_retired = { };
     m_state = m_opening->initial;
     m_frame.reset();
     m_paused = false;
 }
+void ContinuousPlay::submit(ContinuousInput input)
+{
+    if (m_pending.valid() || m_paused)
+        throw std::logic_error("Continuous session busy or paused");
+    m_pending = std::async(std::launch::async, [opening = m_opening, state = m_state, input = std::move(input), retired = std::move(m_retired)]() mutable {
+        // Reclaim large maps here, before allocating the next trial, outside the host poll.
+        retired = { };
+        ContinuousPlay trial(opening);
+        trial.m_state = state;
+        ContinuousSnapshot frame = trial.step(input);
+        return std::pair { std::move(trial.m_state), std::move(frame) };
+    });
+}
+bool ContinuousPlay::poll(bool wait)
+{
+    if (m_paused || !m_pending.valid() || (!wait && m_pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+        return false;
+    auto [state, frame] = m_pending.get();
+    m_retired = { std::move(m_state), std::move(m_frame) };
+    m_state = std::move(state);
+    m_frame = std::move(frame);
+    return true;
+}
 ContinuousSnapshot ContinuousPlay::step(const ContinuousInput& input)
 {
+    if (m_pending.valid())
+        throw std::logic_error("Continuous session busy");
     if (m_paused)
         return m_frame;
     require(input.weather.tick == input.treatment.tick && input.treatment.receipts.empty(), "Conflicting treatment clock or receipt writers");

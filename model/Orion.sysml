@@ -2046,7 +2046,9 @@ package OrionDesign {
         doc /* Distinct session and installation identities even at equal ticks or equal digests. */
         ref item opening : ContinuousOpening;
         attribute paused : ScalarValues::Boolean;
+        item pending : ContinuousInput[0..1];
         item latest : ContinuousFrame[0..1];
+        item retired : ContinuousFrame[0..1];
     }
     item def IncidentLeak {
         doc /* One interval only. Restore the installed leak rate when omitted. */
@@ -2418,6 +2420,7 @@ package OrionDesign {
         subject system : Orion;
         doc /* Play shall isolate authoring data, evaluate inputs at 60 Hz with at most
                eight ticks per frame, support pause and single step and discard on stop.
+               Mark manual paused ticks for systems and entity callbacks.
                Share accumulated look displacement across the next frame with ticks.
                Pausing shall clear pending displacement. */
         @NormativeRef {
@@ -4141,7 +4144,8 @@ package OrionDesign {
     }
     verification def SimulationChecks {
         subject sut : Orion;
-        doc /* Compare tick counts across display rates and after a stall.
+        doc /* Compare tick counts across display rates and after a stall. Verify the manual
+               flag for both systems and entity callbacks before, during and after pause.
                Check independent attachment state, disabled subtrees, paused
                stepping and resumption without resetting the runtime world
                or elapsed time. Check isolation across sessions. Accumulate look
@@ -4154,7 +4158,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "At 60 Hz the accumulator emits at most eight ticks and retains a sub-tick remainder with rounding tolerance.";
             smtProof = "verification/smt/R04.py";
-            component = "src/core/Simulation.cpp";
+            component = "include/orion/Simulation.h, src/core/Simulation.cpp";
             runtimeTest = "tests/CoreTests.cpp";
         }
     }
@@ -7389,7 +7393,8 @@ package OrionDesign {
         subject system : Orion;
         doc /* Require finite nonnegative head and volume tolerances, a positive iteration cap
                and a prescribed anchor reachable from each free component over operating links.
-               Identify invalid or singular inputs without advancing the session. */
+               Identify invalid or singular inputs without advancing the session. Stop exhausted
+               trials when the next effective junction heads are unchanged. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -7401,15 +7406,15 @@ package OrionDesign {
     assert satisfy solverLimits by player;
     verification def SolverLimits {
         subject sut : Orion;
-        doc /* Remove the last anchor and close the only feed. Reject nonfinite tolerances then
-               retry. */
+        doc /* Check stalled heads and a converging retry. Remove the last anchor and close
+               the only feed. Reject nonfinite tolerances then retry. */
         objective { verify solverLimits; }
         @VerificationTrace {
             requirementId = "R153";
             subsystem = "solverLimits";
             status = "verified";
             targetPhase = "Model invariant";
-            proofScope = "A residual above tolerance cannot authorise a solve commit.";
+            proofScope = "An excessive residual bars commit and unchanged effective heads repeat the same deterministic residual.";
             smtProof = "verification/smt/R153.py";
             component = "include/orion/Validation.h, src/core/Validation.cpp, src/core/Hydraulics.cpp, src/core/Operation.cpp";
             runtimeTest = "tests/ValidationTests.cpp";
@@ -11722,7 +11727,14 @@ package OrionDesign {
         subject system : Orion;
         doc /* Start independent disposable sessions from one immutable opening. Pausing preserves
                the exact frame. Restart clears all live state and restores initial stocks and
-               quotas without disturbing another session. */
+               quotas without disturbing another session. Permit one outstanding background
+               interval per session. Reject submissions while paused. While busy reject additional
+               submissions and synchronous steps. A normal poll never waits for computation.
+               An explicit waiting poll may finish a pending interval. Both polls preserve
+               pending work while paused. Publish only on a successful unpaused owner poll.
+               Report worker failure once and allow retry. Join and discard pending work on
+               restart or destruction.
+               Hand off at most one superseded state and frame to the next worker for release. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -11735,14 +11747,16 @@ package OrionDesign {
     verification def IndependentPlay {
         subject sut : Orion;
         doc /* Pause one session, restart another, compare the repeated first tick and ensure
-               prior readers survive replacement. */
+               prior readers survive replacement. Check deferred publication, overlap rejection,
+               paused polling, explicit waiting, failed work, retry and restart with an
+               outstanding interval. */
         objective { verify independentPlay; }
         @VerificationTrace {
             requirementId = "R292";
             subsystem = "independentPlay";
             status = "verified";
             targetPhase = "Model invariant";
-            proofScope = "Restarting one advanced session cannot reset an independent running clock.";
+            proofScope = "Only a successful unpaused poll publishes pending work and restart clears one session in isolation.";
             smtProof = "verification/smt/R292.py";
             component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
             runtimeTest = "tests/ContinuityTests.cpp";

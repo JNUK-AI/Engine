@@ -271,3 +271,18 @@ TEST(ReadingLifetime, Restart)
     frame.run = evidence();
     EXPECT_FALSE(selectEvidence(run, { { 1, { "pipe", "w" } } }, "route", { }, frame).at(1).reading);
 }
+
+/// @brief Stop when unchanged heads cannot correct a stock-limited pipe.
+/// @details A separate free branch remains balanced. Restoring stock access permits retry.
+TEST(SolverLimits, FixedPoint)
+{
+    HydraulicNetwork run = triangle();
+    BalanceProfile p { { { 2, 0 } } };
+    HydraulicCommands in;
+    in.demand[1] = run.stock(1);
+    BalanceReport report = balanceStep(run, p, in);
+    EXPECT_EQ(report.status, SolveStatus::Exhausted);
+    EXPECT_EQ(report.trials, 1u);
+    EXPECT_EQ(run.stock(1), 500000);
+    EXPECT_EQ(balanceStep(run, p).status, SolveStatus::Converged);
+}

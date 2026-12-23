@@ -29,6 +29,7 @@ struct Step {
     /// Input for this tick, including its share of the frame's rotation.
     Controls controls { };
     glm::vec3 apertures { 0 }; ///< Opening fractions after system dispatch for entity callbacks.
+    bool manual = false; ///< Explicit single step requested while paused.
 };
 
 /// @brief Update one runtime entity.

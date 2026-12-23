@@ -120,6 +120,7 @@ void Simulation::step(glm::vec3 input, Controls controls)
 void Simulation::update(glm::vec3 input, Controls controls)
 {
     Step tick { input, m_ticks * Step::seconds, glm::mat3(1), controls };
+    tick.manual = paused();
     for (System& system : m_systems)
         system(*m_world, tick);
     tick.apertures = m_world->apertures;

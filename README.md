@@ -74,7 +74,7 @@ Orion::BalanceProfile profile { { { 2, 0 } } };
 Orion::BalanceReport report = Orion::balanceStep(water, profile);
 ```
 
-A converged result has already advanced the tick. On failure the opening state remains available for retry.
+A converged result has already advanced the tick. On failure the opening state remains available for retry. If a correction leaves every effective junction head unchanged while residuals exceed tolerance, the solver returns `SolveStatus::Exhausted` early. Inspect the affected nodes and links before retrying.
 
 Phase 13 adds [unified generation](ARCHITECTURE.md#unified-generation). Pass the decoded studies and service register in an `AssemblyPlan` and pin the expected inputs independently in an `AssemblyPolicy`. With [Assembly.h](include/orion/Assembly.h) included, publish and retain a candidate as follows.
 
@@ -314,7 +314,11 @@ Read local admissions from `foul.collection.received` on the continuous frame. R
 
 Phase 25 adds [Continuity.h](include/orion/Continuity.h). A project supplies a complete local manifest, exact payloads, an independently approved manifest digest and a deterministic reader for its formats. Use `ContinuousStore::install` only after the user selects this candidate. Keep the private manifest local. Use `shareRebuild` to obtain eligible bytes and separately cleared retrieval text, then include the required licences and credits when packaging. Orion does no downloading.
 
-Start each Play context with `store.start()`. Submit one `ContinuousInput` per 60 Hz tick from one. Set matching weather and treatment ticks and leave treatment receipts empty. Give collection explicit link and intake limits even when closed. Pin a `transfer` payload for regional operation. Omit `confirmations` to use the local collection receipts alone. If you supply a separate check, include every terminal ID and its admitted volume in microlitres, including zeros. The [joint transaction](ARCHITECTURE.md#continuous-publication) returns a retained frame. Correct rejected input and retry the same tick. Use `pause(true)` to hold state and `restart()` to resume from the original opening.
+Start each Play context with `store.start()`. Prepare one `ContinuousInput` per logical 1/60 s interval starting with tick one. Set matching weather and treatment ticks and leave treatment receipts empty. Give collection explicit link and intake limits even when closed. Pin a `transfer` payload for regional operation. Omit `confirmations` to use the local collection receipts alone. If you supply a separate check, include every terminal ID and its admitted volume in microlitres, including zeros. The [joint transaction](ARCHITECTURE.md#continuous-publication) returns a retained frame. Correct rejected input and retry the same tick. Use `pause(true)` to hold state and `restart()` to resume from the original opening.
+
+Use `play.step(input)` for synchronous studies. Interactive systems can call `play.submit(input)` once, then call `play.poll()` on later host ticks. Keep the last committed frame visible until the poll returns true. Advance project demand cursors only after publication. If the worker throws, the poll reports the error once and the same interval can be retried. One session accepts one outstanding interval. Water time can fall behind wall time.
+
+For a [manual host step](include/orion/Simulation.h) with `Step::manual` set, use `play.poll(true)` to finish a pending interval or `play.step(input)` if idle. Keep the water session unpaused for that call. A paused water session rejects submissions and retains pending work on either poll. Restart and destruction wait for outstanding work and discard the result.
 
 Call `store.inspect(key, play, play.current())` to see evidence and a separately scoped stock reading. Refresh this view after each tick, replacement or session change. A retained view describes the frame at selection time. Pass an empty frame for evidence alone. Its source pins include private acquisition metadata. Keep inspection results local. See the [synthetic project](tests/ContinuityTests.cpp) for the input register, controls and rollback tests.
 
