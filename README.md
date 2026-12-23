@@ -306,9 +306,17 @@ A study rating applies to one study slot. Convert it to microlitres per operatin
 
 For dispatch, construct a `TreatmentSession` from typed stores, stages and optional receiver windows. Submit consecutive ticks from one with a receipt for each feed, even when zero. Use `terminalReceipts` for a [collection slot](include/orion/Collection.h) with one or more contributing paths per reported terminal. Keep the input for retry if a step fails. See the [accounting rules](ARCHITECTURE.md#treatment-and-outlet-sizing) and [examples](tests/TreatmentTests.cpp). Projects still own scheduling across sessions.
 
+### Continuous publication
+
+Phase 25 adds [Continuity.h](include/orion/Continuity.h). A project supplies a complete local manifest, exact payloads, an independently approved manifest digest and a deterministic reader for its formats. Use `ContinuousStore::install` only after the user selects this candidate. Keep the private manifest local. Use `shareRebuild` to obtain eligible bytes and separately cleared retrieval text, then include the required licences and credits when packaging. Orion does no downloading.
+
+Start each Play context with `store.start()`. Submit one `ContinuousInput` per 60 Hz tick from one. Set matching weather and treatment ticks and leave treatment receipts empty. Give collection explicit link and intake limits even when closed. Omit `confirmations` to use the treatment receipts alone. If you supply a separate check, include every terminal ID and its admitted volume in microlitres, including zeros. The [joint transaction](ARCHITECTURE.md#continuous-publication) returns a retained frame. Correct rejected input and retry the same tick. Use `pause(true)` to hold state and `restart()` to resume from the original opening.
+
+Call `store.inspect(key, play, play.current())` to see evidence and a separately scoped stock reading. Refresh this view after each tick, replacement or session change. A retained view describes the frame at selection time. Pass an empty frame for evidence alone. Its source pins include private acquisition metadata. Keep inspection results local. See the [synthetic project](tests/ContinuityTests.cpp) for the input register, controls and rollback tests.
+
 ### Planned utility integration
 
-[Phases 25–26](ARCHITECTURE.md#planned-operational-networks) specify publication and commissioning. [U99–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 24 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
+[Phase 26](ARCHITECTURE.md#planned-operational-networks) specifies regional commissioning. [U104–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 25 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
 
 ## Optional offline geography tools
 

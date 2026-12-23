@@ -58,14 +58,14 @@ def engine_plan():
     architecture = (ROOT / "ARCHITECTURE.md").read_text()
     model = (ROOT / "model/Orion.sysml").read_text()
     rows = re.findall(r"^\| (R\d+) \| (U\d+) [^|]*?\[(\w+)\]\((tests/\w+\.cpp)\) \|$", architecture, re.M)
-    require(len(rows) == 195 and {r[0] for r in rows} == {f"R{i}" for i in range(88, 283)}, "Active generation IDs")
-    require({r[1] for r in rows} == {f"U{i:02}" for i in range(1, 99)}, "Promoted proposals")
+    require(len(rows) == 205 and {r[0] for r in rows} == {f"R{i}" for i in range(88, 293)}, "Active generation IDs")
+    require({r[1] for r in rows} == {f"U{i:02}" for i in range(1, 104)}, "Promoted proposals")
     for code, proposal, suite, file in rows:
         block = model.split(f"    requirement <{code}> ")[-1].split("    requirement <")[0]
         require(f'verification def {suite} ' in block and f'runtimeTest = "{file}"' in block, code)
         if int(code[1:]) >= 97:
             require(proposal == f"U{6 + (int(code[1:]) - 97) // 2:02}", code)
-    expected = {f"U{i}": 20 + (i - 74) // 5 for i in range(99, 109)}
+    expected = {f"U{i}": 20 + (i - 74) // 5 for i in range(104, 109)}
     return planned(ROOT, "UtilityGeneration", "U", expected)
 
 
@@ -75,4 +75,4 @@ if __name__ == "__main__":
     subprocess.run([cli, "check", *roots], check=True)
     subprocess.run([cli, "validate", "--profile", "sysml-2.0-requirements-structure-v1", *roots], check=True)
     engine_plan()
-    print("Checked 195 active Orion generation contracts for 98 promoted proposals and 10 planned contracts")
+    print("Checked 205 active Orion generation contracts for 103 promoted proposals and 5 planned contracts")

@@ -19,8 +19,9 @@ package OrionDesign {
            Phase 22 U84–U88 maps to R253–R262.
            Phase 23 U89–U93 maps to R263–R272.
            Phase 24 U94–U98 maps to R273–R282.
-           Phases 25–26 remain proposals U99–U108 in UtilityGeneration.
-           They carry no active satisfaction or behavioural evidence. */
+           Phase 25 U99–U103 maps to R283–R292.
+           Phase 26 remains proposed under U104–U108 in UtilityGeneration.
+           These five proposals carry no active satisfaction or behavioural evidence. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -1894,7 +1895,121 @@ package OrionDesign {
         item losses : ProcessTotal[0..*];
         item produced : ProcessTotal[0..*];
     }
+    item def RebuildPin {
+        doc /* Exact local bytes and immediate parent digests. Permissions default to withheld. */
+        attribute keyName : ScalarValues::String;
+        attribute digest : ScalarValues::String;
+        attribute provider : ScalarValues::String;
+        attribute retrieval : ScalarValues::String;
+        attribute acquired : ScalarValues::String;
+        attribute licence : ScalarValues::String;
+        attribute attribution : ScalarValues::String;
+        attribute frameKey : ScalarValues::String;
+        attribute transformation : ScalarValues::String;
+        attribute policy : ScalarValues::String;
+        attribute parentKeys : ScalarValues::String[0..*] ordered;
+        attribute parentDigests : ScalarValues::String[0..*] ordered;
+        attribute instructions : ScalarValues::String;
+        attribute redistribute : ScalarValues::Boolean;
+        attribute instructionsCleared : ScalarValues::Boolean;
+    }
+    item def ContinuousFieldBinding {
+        doc /* One asset and field key. Only inferred fields have named alternatives.
+               The optional stock ID selects a separate live reading in microlitres. */
+        attribute assetKey : ScalarValues::String;
+        attribute fieldKey : ScalarValues::String;
+        attribute alternatives : ScalarValues::String[0..*] ordered;
+        attribute stockId : ScalarValues::Integer[0..1];
+    }
+    item def ContinuousPlan {
+        doc /* Project decoder binds four revisions and evidence to a common clock and coordinates. */
+        attribute supplyDigest : ScalarValues::String;
+        attribute foulDigest : ScalarValues::String;
+        attribute surfaceDigest : ScalarValues::String;
+        attribute treatmentDigest : ScalarValues::String;
+        attribute frameKey : ScalarValues::String;
+        attribute frequency : ScalarValues::Integer;
+        item supplyGraph : UtilityGraph;
+        item feeds : PotableFeed[0..*];
+        item reserves : DistributionVolume[0..*];
+        attribute serviceIds : ScalarValues::Integer[0..*];
+        item foul : FoulPlan;
+        item surface : SurfacePlan;
+        item treatment : TreatmentPlan;
+        item policy : GenerationPolicy;
+        item fields : ContinuousFieldBinding[0..*];
+    }
+    item def ContinuousOpening {
+        doc /* Successful verification binds a plan and its resolved evidence to the
+               complete local source register. Reinstallation creates a new opening
+               even if the approved manifest digest is unchanged. */
+        attribute openingDigest : ScalarValues::String;
+        item pins : RebuildPin[1..*];
+        item plan : ContinuousPlan;
+        item evidence : GenerationRun;
+    }
+    item def ContinuousStore {
+        doc /* No installation until explicit selection and successful verification.
+               An unsuccessful replacement preserves the current opening. */
+        ref item installed : ContinuousOpening[0..1];
+    }
+    item def SupplyInterval {
+        doc /* Absent requests retain the schedule. An explicit unknown has no delivery. */
+        item outage : DistributionOutage;
+        item requests : DistributionVolume[0..*];
+        attribute unknownSites : ScalarValues::Integer[0..*];
+        item offers : DistributionVolume[0..*];
+    }
+    item def IntakeConfirmations {
+        doc /* If supplied, match the entire collection terminal register including
+               zero admissions. An empty register differs from an omitted check. */
+        item totals : CollectionAmount[0..*];
+    }
+    item def ContinuousInput {
+        doc /* One weather pulse and controls. Only collection may write treatment receipts. */
+        item weather : WeatherPulse;
+        item supply : SupplyInterval;
+        item collection : CollectionInput;
+        item treatment : TreatmentInput;
+        item confirmations : IntakeConfirmations[0..1];
+    }
+    item def ContinuousFrame {
+        doc /* One immutable commit per successful step. */
+        attribute openingDigest : ScalarValues::String;
+        attribute tickNumber : ScalarValues::Integer;
+        item weather : WeatherFrame;
+        item supply : PotableFrame;
+        item foul : FoulFrame;
+        item treatment : TreatmentFrame;
+        item stormStocks : CollectionAmount[0..*];
+    }
+    item def ContinuousView {
+        doc /* Evidence remains visible without a current reading. Live volumes use whole microlitres. */
+        attribute assetKey : ScalarValues::String;
+        attribute fieldKey : ScalarValues::String;
+        attribute alternatives : ScalarValues::String[0..*] ordered;
+        attribute profileDigest : ScalarValues::String;
+        item evidence : AttributeEvidence;
+        item ancestors : AttributeEvidence[0..*] ordered;
+        item observations : SourceObservation[0..*] ordered;
+        item localSources : RebuildPin[0..*];
+        item readingFrame : ContinuousFrame[0..1];
+        attribute reading : ScalarValues::Integer[0..1];
+    }
+    item def ContinuousPlay {
+        doc /* Distinct session and installation identities even at equal ticks or equal digests. */
+        ref item opening : ContinuousOpening;
+        attribute paused : ScalarValues::Boolean;
+        item latest : ContinuousFrame[0..1];
+    }
     part def Orion {
+        item rebuildPins : RebuildPin[0..*];
+        item continuousStores : ContinuousStore[0..*];
+        item continuousOpenings : ContinuousOpening[0..*];
+        item continuousInputs : ContinuousInput[0..*];
+        item continuousFrames : ContinuousFrame[0..*];
+        item continuousViews : ContinuousView[0..*];
+        item continuousPlays : ContinuousPlay[0..*];
         item dutyStudies : DutyStudy[0..*];
         item treatmentPlans : TreatmentPlan[0..*];
         item treatmentInputs : TreatmentInput[0..*] ordered;
@@ -11087,6 +11202,316 @@ package OrionDesign {
             smtProof = "verification/smt/R282.py";
             component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
             runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R283> revisionJoin {
+        subject system : Orion;
+        doc /* Join exactly one supply, foul, surface and treatment revision on a common project
+               frame and 60 Hz clock. Match each decoded revision to its pinned payload and reject
+               stale register or profile digests. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R283";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy revisionJoin by editor;
+    verification def RevisionJoin {
+        subject sut : Orion;
+        doc /* Shuffle pinned inputs, change a subsystem revision, clock and frame separately and
+               recover the same opening identity. */
+        objective { verify revisionJoin; }
+        @VerificationTrace {
+            requirementId = "R283";
+            subsystem = "revisionJoin";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A revision mismatch prevents a consistent join.";
+            smtProof = "verification/smt/R283.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R284> stockOwnership {
+        subject system : Orion;
+        doc /* Assign a unique owner to every supply store, collection origin, relief store, storm
+               port and treatment store. Require exact service and return keys, sewer classes and
+               typed terminal to feed bindings before opening. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R284";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stockOwnership by player;
+    verification def StockOwnership {
+        subject sut : Orion;
+        doc /* Alias stores across subsystems, disconnect a service or change terminal class.
+               Reject an orphan feed and restore the typed join. */
+        objective { verify stockOwnership; }
+        @VerificationTrace {
+            requirementId = "R284";
+            subsystem = "stockOwnership";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two distinct owners cannot both be the sole owner of one store.";
+            smtProof = "verification/smt/R284.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R285> rebuildClosure {
+        subject system : Orion;
+        doc /* Default payloads to local use and require clearance on every ancestor before
+               sharing a descendant. Export only independently cleared retrieval instructions even
+               for withheld inputs. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R285";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy rebuildClosure by editor;
+    verification def RebuildClosure {
+        subject sut : Orion;
+        doc /* Withhold an input under two generations of products. Check the independent
+               instruction and restore permission. */
+        objective { verify rebuildClosure; }
+        @VerificationTrace {
+            requirementId = "R285";
+            subsystem = "rebuildClosure";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "One uncleared ancestor prevents complete redistribution clearance.";
+            smtProof = "verification/smt/R285.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R286> rebuildIdentity {
+        subject system : Orion;
+        doc /* Pin the complete local byte set, provider, retrieval method, date, licence,
+               attribution, frame, transformation, policy, permissions and direct parent digests.
+               Verify offline against an independent canonical digest before decoding. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R286";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy rebuildIdentity by player;
+    verification def RebuildIdentity {
+        subject sut : Orion;
+        doc /* Remove a licence, alter an ancestor and change a policy. Reject stale pins, cycles
+               and unexpected bytes. Compare reversed insertion order. */
+        objective { verify rebuildIdentity; }
+        @VerificationTrace {
+            requirementId = "R286";
+            subsystem = "rebuildIdentity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An altered direct parent cannot satisfy its original pin.";
+            smtProof = "verification/smt/R286.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R287> jointRollback {
+        subject system : Orion;
+        doc /* Advance only by committing one complete next frame with all four session states.
+               Reject incorrect terminal acknowledgements, conflicting receipt writers and invalid
+               final intake without changing clocks, budgets, stocks, queues or carries. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R287";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy jointRollback by editor;
+    verification def JointRollback {
+        subject sut : Orion;
+        doc /* Fail at final intake after provisional weather and delivery. Retry from the same
+               opening and compare with a clean session. */
+        objective { verify jointRollback; }
+        @VerificationTrace {
+            requirementId = "R287";
+            subsystem = "jointRollback";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A rejected step leaves the committed clock unchanged.";
+            smtProof = "verification/smt/R287.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R288> jointDispatch {
+        subject system : Orion;
+        doc /* Run one consecutive 60 Hz weather pulse and current supply controls, settle
+               previous return queues against actual deliveries and forward only confirmed
+               terminal admissions to treatment. Publish all four ledgers with one tick. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R288";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy jointDispatch by player;
+    verification def JointDispatch {
+        subject sut : Orion;
+        doc /* Vary demand and weather. Check delayed returns and once-only intake, no same-tick
+               reprocessing and rejection of skipped pulses. */
+        objective { verify jointDispatch; }
+        @VerificationTrace {
+            requirementId = "R288";
+            subsystem = "jointDispatch";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A confirmed intake posts once after the opening feed debit.";
+            smtProof = "verification/smt/R288.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R289> readingScope {
+        subject system : Orion;
+        doc /* Attach simulated readings only to the current immutable frame of the selected
+               session and installation. Suppress stale readings after advancement, restart or
+               replacement without removing static evidence. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R289";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy readingScope by player;
+    verification def ReadingScope {
+        subject sut : Orion;
+        doc /* Compare equal ticks from separate sessions. Replace an installation with the same
+               digest and reject stale frames. */
+        objective { verify readingScope; }
+        @VerificationTrace {
+            requirementId = "R289";
+            subsystem = "readingScope";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal tick numbers cannot bridge different sessions.";
+            smtProof = "verification/smt/R289.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R290> evidenceView {
+        subject system : Orion;
+        doc /* Inspect by asset and field independently of location. Preserve unknown values,
+               direct observations, local source pins, parent closure, method and profile revision and distinct
+               inference alternatives separately from live volumes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R290";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy evidenceView by player;
+    verification def EvidenceView {
+        subject sut : Orion;
+        doc /* Select collocated surveyed and inferred geometry, trace its parents and
+               alternatives, verify the source licence, inspect an unknown field and reject an invalid binding. */
+        objective { verify evidenceView; }
+        @VerificationTrace {
+            requirementId = "R290";
+            subsystem = "evidenceView";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two collocated fields with distinct asset keys remain distinct.";
+            smtProof = "verification/smt/R290.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R291> verifiedOpening {
+        subject system : Orion;
+        doc /* Require explicit opt-in and complete validation before replacing an installation.
+               Preserve the prior reader and active sessions on failed replacement. Do not edit
+               authored data. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R291";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy verifiedOpening by editor;
+    verification def VerifiedOpening {
+        subject sut : Orion;
+        doc /* Try disabled publication, bad bytes and invalid decoded plans while readers retain
+               the original verified opening. */
+        objective { verify verifiedOpening; }
+        @VerificationTrace {
+            requirementId = "R291";
+            subsystem = "verifiedOpening";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A rejected replacement preserves the installed revision.";
+            smtProof = "verification/smt/R291.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R292> independentPlay {
+        subject system : Orion;
+        doc /* Start independent disposable sessions from one immutable opening. Pausing preserves
+               the exact frame. Restart clears all live state and restores initial stocks and
+               quotas without disturbing another session. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R292";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy independentPlay by player;
+    verification def IndependentPlay {
+        subject sut : Orion;
+        doc /* Pause one session, restart another, compare the repeated first tick and ensure
+               prior readers survive replacement. */
+        objective { verify independentPlay; }
+        @VerificationTrace {
+            requirementId = "R292";
+            subsystem = "independentPlay";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Restarting one advanced session cannot reset an independent running clock.";
+            smtProof = "verification/smt/R292.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
         }
     }
 }

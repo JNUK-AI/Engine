@@ -564,6 +564,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R280 | U97 [ReleaseQuota](tests/TreatmentTests.cpp) |
 | R281 | U98 [ProcessSettlement](tests/TreatmentTests.cpp) |
 | R282 | U98 [TreatmentReceipts](tests/TreatmentTests.cpp) |
+| R283 | U99 [RevisionJoin](tests/ContinuityTests.cpp) |
+| R284 | U99 [StockOwnership](tests/ContinuityTests.cpp) |
+| R285 | U100 [RebuildClosure](tests/ContinuityTests.cpp) |
+| R286 | U100 [RebuildIdentity](tests/ContinuityTests.cpp) |
+| R287 | U101 [JointRollback](tests/ContinuityTests.cpp) |
+| R288 | U101 [JointDispatch](tests/ContinuityTests.cpp) |
+| R289 | U102 [ReadingScope](tests/ContinuityTests.cpp) |
+| R290 | U102 [EvidenceView](tests/ContinuityTests.cpp) |
+| R291 | U103 [VerifiedOpening](tests/ContinuityTests.cpp) |
+| R292 | U103 [IndependentPlay](tests/ContinuityTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -1004,19 +1014,23 @@ Phase 24 promotes U94–U98 to R273–R282. The [Core API](include/orion/Treatme
 
 **R281–R282** process enabled stages in ID order after releases. Bound the feed debit by rating, duty, outages, remaining opening feed and free space for both outputs. Split declared loss first and secondary output second, carrying each fractional remainder independently. Reconcile collection admissions by terminal and fluid. Post one current receipt per feed last, making it available next tick. Failure preserves the previous frame including fractions and quotas. Atomicity covers one treatment step only. The caller must coordinate collection and other sessions.
 
+## Continuous publication
+
+Phase 25 promotes U99–U103 to R283–R292. [Continuity.h](include/orion/Continuity.h) coordinates four Core sessions. Projects own their data formats, acceptance decisions, UI and the deterministic decoder. The optional installation is in memory. It does not modify a world or start either host.
+
+**R283–R284** require four payload keys named `supply`, `foul`, `surface` and `treatment` on a common declared coordinate frame. The decoder supplies their exact digests, the 60 Hz clock, the four plans and field evidence. The `policy` payload pins the generation profile. All evidence inputs must agree with the reconstruction. Use a single namespace for stock IDs. Each supply site needs a return decision, including explicit disconnections. Match sewer classes and bind every collector terminal to a wastewater feed of the same ID and fluid with a contributing path. Potable treatment stays inside the supply network. Surface ports and foul relief stores have separate owners. Spatial coincidence creates no transfer.
+
+**R285–R286** identify a reconstruction by the SHA-256 of an ordered, length-prefixed manifest. Pin exact bytes, parent digests, provider, retrieval method, date, licence, credit, coordinates, transformations and policy revisions. Verify the complete payload set and acyclic ancestry before decoding. The approved digest must come from an independent review. Pin the decoder version with the transformation. The existing [operating data filter](include/orion/OperatingBundle.h) withholds a payload if any ancestor lacks permission. Only separately cleared keys and instructions may describe withheld payloads in the public subset.
+
+**R287–R288** stage the clock, [weather](include/orion/Surface.h), [supply](include/orion/Potable.h), [delayed returns](include/orion/Foul.h) and [treatment](include/orion/Treatment.h) on private copies. Collection previews its admissions, treatment validates those exact receipts and collection confirms the totals. Optional external confirmations must match the entire terminal register, including zero admissions. Passing an empty map checks that there are no terminals. A failed solve, excessive intake or final mismatch discards the entire trial. A successful call publishes all four ledgers in one immutable frame. Weather totals accumulate from opening. Other readings retain their subsystem units and reporting periods. Plan intake room before dispatch. The coordinator does not silently discard excess or retry with a smaller budget.
+
+**R289–R290** select fields by asset and attribute. Preserve original observations, ancestry, rule alternatives and profile identity separately from simulated closing volumes in microlitres. Compare retained frame identity and installation identity. Equal digests or tick numbers alone are insufficient. Old frames remain historical records. Inspection results retain private source pins. Export only the filtered payloads and instructions from `shareRebuild` with the required attribution.
+
+**R291–R292** replace the installed opening only after successful local verification, decoding and construction. One owner serializes publication and access to a store. Each session has one writer and independent pause and restart controls. Existing sessions retain their opening across replacement. Each tick copies simulation state for rollback. Regional performance and endurance checks remain in Phase 26.
+
 ## Planned operational networks
 
-The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R282. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
-
-### Phase 25 — Continuous publication
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U99 | 25 | Integrated candidate | offline |
-| U100 | 25 | Rebuild manifest | offline |
-| U101 | 25 | Atomic dispatch | offline, editorPlay, standalone |
-| U102 | 25 | Field inspection | standalone |
-| U103 | 25 | Session publication | offline, editorPlay, standalone |
+The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R292. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
 
 ### Phase 26 — Regional commissioning
 
