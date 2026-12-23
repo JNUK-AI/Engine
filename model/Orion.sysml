@@ -18,7 +18,8 @@ package OrionDesign {
            Phase 21 U79–U83 maps to R243–R252.
            Phase 22 U84–U88 maps to R253–R262.
            Phase 23 U89–U93 maps to R263–R272.
-           Phases 24–26 remain proposals U94–U108 in UtilityGeneration.
+           Phase 24 U94–U98 maps to R273–R282.
+           Phases 25–26 remain proposals U99–U108 in UtilityGeneration.
            They carry no active satisfaction or behavioural evidence. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -1695,7 +1696,213 @@ package OrionDesign {
         attribute elapsedTicks : ScalarValues::Integer;
         item latestFrame : WeatherFrame[0..1];
     }
+    enum def ProcessKind {
+        doc /* A site or rating applies only to the declared service. */
+        enum potable;
+        enum wastewater;
+    }
+    item def ProcessType {
+        doc /* Independent feed and product fluid keys for one service. */
+        attribute kind : ProcessKind;
+        attribute feedClass : ScalarValues::String;
+        attribute productClass : ScalarValues::String;
+    }
+    item def FacilitySite {
+        doc /* Basis describes the footprint only. Cost and eligibility are project inputs. */
+        attribute siteKey : ScalarValues::String;
+        attribute referenceKey : ScalarValues::String;
+        attribute basis : EvidenceClass;
+        attribute usableSquareMetres : ScalarValues::Real;
+        attribute accessAvailable : ScalarValues::Boolean;
+        attribute excluded : ScalarValues::Boolean;
+        attribute cost : ScalarValues::Integer;
+        item interfaces : ProcessType[0..*];
+    }
+    enum def FacilityHold {
+        doc /* Each failed screening condition contributes a separate reason. */
+        enum access;
+        enum pad;
+        enum excluded;
+        enum incompatibleInterface;
+    }
+    item def SiteHolds {
+        doc /* One entry for each surveyed or inferred site. Eligible sites have no holds. */
+        attribute siteKey : ScalarValues::String;
+        attribute reasons : FacilityHold[0..*];
+    }
+    item def FacilityReview {
+        doc /* Retain all declarations and rejection reasons before ranking eligible sites. */
+        item sites : FacilitySite[0..*];
+        item holds : SiteHolds[0..*];
+        attribute rankedKeys : ScalarValues::String[0..*] ordered;
+    }
+    item def TerminalProfile {
+        doc /* Confirmed feed volumes per aligned slot, in microlitres. */
+        attribute terminalId : ScalarValues::Integer;
+        attribute loads : ScalarValues::Integer[1..*] ordered nonunique;
+    }
+    item def ProcessOption {
+        doc /* Project catalogue rating in microlitres per available slot. */
+        attribute optionKey : ScalarValues::String;
+        item serviceType : ProcessType;
+        attribute rating : ScalarValues::Integer;
+        attribute permitted : ScalarValues::Boolean;
+    }
+    item def DutyStudy {
+        doc /* Apply a single reserve to the sum across terminals and slots. */
+        item serviceType : ProcessType;
+        item branches : TerminalProfile[0..*];
+        attribute duty : ScalarValues::Boolean[1..*] ordered nonunique;
+        attribute outages : ScalarValues::Boolean[1..*] ordered nonunique;
+        attribute reserveVolume : ScalarValues::Integer;
+        item catalogue : ProcessOption[0..*];
+    }
+    enum def RatingStatus {
+        doc /* Distinguish zero demand, lack of duty, catalogue failure and success. */
+        enum idle;
+        enum noDuty;
+        enum exhausted;
+        enum sized;
+    }
+    item def ProcessRating {
+        doc /* Common time grid. Coincident accepted loads exclude the additional reserve.
+               No active slots with positive load leaves the required rating unresolved. */
+        item serviceType : ProcessType;
+        attribute loads : ScalarValues::Integer[1..*] ordered nonunique;
+        attribute dutySlots : ScalarValues::Integer;
+        attribute requiredVolume : ScalarValues::Integer[0..1];
+        item catalogue : ProcessOption[0..*];
+        attribute selectedKey : ScalarValues::String[0..1];
+        attribute outcome : RatingStatus;
+    }
+    item def TreatmentRecipe {
+        doc /* Remove loss first, then apply the secondary share to the remaining
+               volume. Both percentages use basis points and independent carries. */
+        item serviceType : ProcessType;
+        attribute lossPoints : ScalarValues::Integer;
+        attribute secondaryPoints : ScalarValues::Integer;
+        attribute secondaryClass : ScalarValues::String[0..1];
+    }
+    item def BufferSlot {
+        doc /* Microlitres per interval. Only opening product can be withdrawn. */
+        attribute acceptedVolume : ScalarValues::Integer;
+        attribute processingCapacity : ScalarValues::Integer;
+        attribute withdrawalLimit : ScalarValues::Integer;
+    }
+    item def BufferLimit {
+        doc /* Opening stock and proposed storage in whole microlitres. */
+        attribute initial : ScalarValues::Integer;
+        attribute capacity : ScalarValues::Integer;
+    }
+    item def BufferSchedule {
+        doc /* Repeat the ordered slots for the specified positive number of cycles.
+               Secondary output leaves the offline study immediately. */
+        item recipe : TreatmentRecipe;
+        item slots : BufferSlot[1..*] ordered nonunique;
+        attribute cycles : ScalarValues::Integer;
+        item feed : BufferLimit;
+        item product : BufferLimit;
+    }
+    item def BufferProfile {
+        doc /* Whole microlitres. Overflow counts opening as slot zero. Signed changes
+               compare consecutive cycle boundaries with no clipping at the limit. */
+        attribute peak : ScalarValues::Integer;
+        attribute firstOverflow : ScalarValues::Integer[0..1];
+        attribute closing : ScalarValues::Integer;
+        attribute drift : ScalarValues::Integer[1..*] ordered nonunique;
+    }
+    item def BufferStudy {
+        doc /* Independent feed and product inventory requirements for a finite replay. */
+        item feed : BufferProfile;
+        item product : BufferProfile;
+    }
+    item def ReleaseWindow {
+        doc /* Inclusive absolute operating ticks and a shared microlitre allowance.
+               This grants no legal authority. */
+        attribute firstTick : ScalarValues::Integer;
+        attribute lastTick : ScalarValues::Integer;
+        attribute budget : ScalarValues::Integer;
+    }
+    item def ReleaseReceiver {
+        doc /* Only explicitly bound, compatible stores may request simulated release. */
+        attribute receiverId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute revision : ScalarValues::String;
+        item windows : ReleaseWindow[1..*] ordered;
+    }
+    item def TreatmentReceipt {
+        doc /* One confirmed intake by feed terminal ID on the current tick. */
+        attribute terminalId : ScalarValues::Integer;
+        attribute tickNumber : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute volume : ScalarValues::Integer;
+    }
+    item def ConversionGrant {
+        doc /* Whole microlitre postings and residuals in ten-thousandths of a microlitre. */
+        attribute stageId : ScalarValues::Integer;
+        attribute processed : ScalarValues::Integer;
+        attribute product : ScalarValues::Integer;
+        attribute loss : ScalarValues::Integer;
+        attribute secondary : ScalarValues::Integer;
+        attribute lossCarry : ScalarValues::Integer;
+        attribute secondaryCarry : ScalarValues::Integer;
+    }
+    item def PlantStage {
+        doc /* Fixed ports, capacity per tick and repeating duty starting at tick one. */
+        attribute stageId : ScalarValues::Integer;
+        item recipe : TreatmentRecipe;
+        attribute feedId : ScalarValues::Integer;
+        attribute productId : ScalarValues::Integer;
+        attribute secondaryId : ScalarValues::Integer[0..1];
+        attribute rating : ScalarValues::Integer;
+        attribute duty : ScalarValues::Boolean[1..*] ordered nonunique;
+        attribute enabled : ScalarValues::Boolean;
+    }
+    item def ReleaseBinding {
+        doc /* Each output store can request release to at most one receiver. */
+        attribute storeId : ScalarValues::Integer;
+        attribute receiverId : ScalarValues::Integer;
+    }
+    item def TreatmentPlan {
+        doc /* Session configuration independent of the authored world. */
+        item stores : UtilityNode[0..*];
+        item stages : PlantStage[0..*];
+        item receivers : ReleaseReceiver[0..*];
+        item outlets : ReleaseBinding[0..*];
+    }
+    item def TreatmentInput {
+        doc /* Release requests refer to opening output inventory. Post receipts last. */
+        attribute tickNumber : ScalarValues::Integer;
+        item receipts : TreatmentReceipt[0..*];
+        item requests : CollectionAmount[0..*];
+        attribute offlineStages : ScalarValues::Integer[0..*];
+        attribute suspendedReceivers : ScalarValues::Integer[0..*];
+    }
+    item def ProcessTotal {
+        doc /* Whole volume posted for a fluid across all stages in this tick. */
+        attribute fluid : ScalarValues::String;
+        attribute microlitres : ScalarValues::Integer;
+    }
+    item def TreatmentFrame {
+        doc /* Published only after all receipts and store movements reconcile. */
+        attribute tickNumber : ScalarValues::Integer;
+        item receipts : TreatmentReceipt[0..*];
+        item stages : ConversionGrant[0..*];
+        item closingStock : CollectionAmount[0..*];
+        item released : CollectionAmount[0..*];
+        item remaining : CollectionAmount[0..*];
+        item losses : ProcessTotal[0..*];
+        item produced : ProcessTotal[0..*];
+    }
     part def Orion {
+        item dutyStudies : DutyStudy[0..*];
+        item treatmentPlans : TreatmentPlan[0..*];
+        item treatmentInputs : TreatmentInput[0..*] ordered;
+        item facilityReviews : FacilityReview[0..*];
+        item processRatings : ProcessRating[0..*];
+        item bufferSchedules : BufferSchedule[0..*];
+        item bufferStudies : BufferStudy[0..*];
+        item treatmentFrames : TreatmentFrame[0..*] ordered;
         item surfaceSessions : SurfaceSession[0..*];
         item surfacePlans : SurfacePlan[0..*];
         item surfaceReports : SurfaceReport[0..*];
@@ -10565,6 +10772,321 @@ package OrionDesign {
             smtProof = "verification/smt/R272.py";
             component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
             runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R273> facilityScreen {
+        subject system : Orion;
+        doc /* Screen each candidate independently for access, usable square metres, explicit
+               exclusion and exact process interface. Retain every failing reason. Never infer
+               capacity or permission from a surveyed outline. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R273";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy facilityScreen by editor;
+    verification def FacilityScreen {
+        subject sut : Orion;
+        doc /* Reject a surveyed outline without access beside an eligible inferred alternative.
+               Check equality on pad area and all simultaneous holds. */
+        objective { verify facilityScreen; }
+        @VerificationTrace {
+            requirementId = "R273";
+            subsystem = "facilityScreen";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A pad smaller than the required area cannot qualify by footprint alone.";
+            smtProof = "verification/smt/R273.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R274> facilityRanking {
+        subject system : Orion;
+        doc /* Keep the original site identity, evidence class and reference for each alternative.
+               Require distinct keys and versioned inferred references. Rank eligible sites by
+               increasing project cost then stable key. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R274";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy facilityRanking by player;
+    verification def FacilityRanking {
+        subject sut : Orion;
+        doc /* Restore access, reverse equal cost sites and compare retained references. Reject
+               duplicate identities and recover. */
+        objective { verify facilityRanking; }
+        @VerificationTrace {
+            requirementId = "R274";
+            subsystem = "facilityRanking";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal cost candidates are ordered by their distinct stable ranks.";
+            smtProof = "verification/smt/R274.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R275> dutySizing {
+        subject system : Orion;
+        doc /* Aggregate whole accepted microlitres by unique terminal and equal slot index. Add
+               the cycle reserve once and round total required throughput up over available duty
+               slots excluding outages. Reject negative, unaligned or overflowing loads. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R275";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy dutySizing by editor;
+    verification def DutySizing {
+        subject sut : Orion;
+        doc /* Combine two coincident branch profiles, an outage and reserve. Restore a duty slot,
+               reject duplicate submissions and exercise checked addition. */
+        objective { verify dutySizing; }
+        @VerificationTrace {
+            requirementId = "R275";
+            subsystem = "dutySizing";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Rounding up a non-divisible load covers the required duty.";
+            smtProof = "verification/smt/R275.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R276> processCatalogue {
+        subject system : Orion;
+        doc /* Keep potable and wastewater process types and feed and product classes distinct.
+               Select the smallest permitted compatible catalogue rating meeting required
+               throughput. Distinguish zero duty, catalogue exhaustion and idle demand. Retain
+               excluded alternatives. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R276";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy processCatalogue by player;
+    verification def ProcessCatalogue {
+        subject sut : Orion;
+        doc /* Remove every duty slot, restore partial operation and compare exact and one-unit-
+               short options. Exclude a cheaper incompatible recipe. */
+        objective { verify processCatalogue; }
+        @VerificationTrace {
+            requirementId = "R276";
+            subsystem = "processCatalogue";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A smaller rating below the duty ceiling cannot meet the cycle load.";
+            smtProof = "verification/smt/R276.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R277> bufferEnvelope {
+        subject system : Orion;
+        doc /* Replay accepted arrivals, available processing and downstream withdrawals in slot
+               order. Compute peak feed and product storage from opening stock and closing
+               balances without clipping at proposed limits. Report each first overflow
+               separately. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R277";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy bufferEnvelope by editor;
+    verification def BufferEnvelope {
+        subject sut : Orion;
+        doc /* Shift maintenance with equal totals. Check carry-in, downstream closure, exact
+               capacity and a one-unit deficit. */
+        objective { verify bufferEnvelope; }
+        @VerificationTrace {
+            requirementId = "R277";
+            subsystem = "bufferEnvelope";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A positive cycle surplus raises the next opening stock.";
+            smtProof = "verification/smt/R277.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R278> bufferDrift {
+        subject system : Orion;
+        doc /* Carry stocks and conversion fractions across repeated cycles. Report signed feed
+               and product change for each cycle independently of peak capacity. Keep persistent
+               backlog visible even if the finite horizon fits. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R278";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy bufferDrift by player;
+    verification def BufferDrift {
+        subject sut : Orion;
+        doc /* Repeat a cycle with a closed outlet, distinguish feed backlog from product drift
+               and recover under sufficient processing and withdrawal. */
+        objective { verify bufferDrift; }
+        @VerificationTrace {
+            requirementId = "R278";
+            subsystem = "bufferDrift";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two closed cycles accumulate both product credits despite finite capacity.";
+            smtProof = "verification/smt/R278.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R279> releasePolicy {
+        subject system : Orion;
+        doc /* Deny release by default. Require a matching product or secondary store, typed
+               simulated receiver, nonempty revision and explicit non-overlapping inclusive tick
+               window. Keep real permissions outside the simulation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R279";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy releasePolicy by editor;
+    verification def ReleasePolicy {
+        subject sut : Orion;
+        doc /* Leave a product unbound, reject a class mismatch and overlapping windows. Verify
+               both window endpoints and denial outside them. */
+        objective { verify releasePolicy; }
+        @VerificationTrace {
+            requirementId = "R279";
+            subsystem = "releasePolicy";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A zero outlet budget blocks positive product discharge.";
+            smtProof = "verification/smt/R279.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R280> releaseQuota {
+        subject system : Orion;
+        doc /* Allocate each receiver window budget once in stable store order. Debit only actual
+               releases from opening product or secondary stock. Keep ungranted volume stored.
+               Renew only on entering a separately declared window. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R280";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy releaseQuota by player;
+    verification def ReleaseQuota {
+        subject sut : Orion;
+        doc /* Compete for one shared quota, reverse requests, exhaust the window, suspend
+               permission and reopen under a new budget. */
+        objective { verify releaseQuota; }
+        @VerificationTrace {
+            requirementId = "R280";
+            subsystem = "releaseQuota";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two grants drawn from one remaining quota cannot exceed it.";
+            smtProof = "verification/smt/R280.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R281> processSettlement {
+        subject system : Orion;
+        doc /* Reserve opening feed and actual product and secondary headroom across stages in ID
+               order. Respect repeating duty, outage and installed rating. Split converted feed
+               into product, declared loss and secondary volume with exact basis-point carries.
+               Account by fluid. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R281";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy processSettlement by editor;
+    verification def ProcessSettlement {
+        subject sut : Orion;
+        doc /* Limit conversion by product and secondary space, share a feed across stages and
+               verify whole-volume conservation and fractional carry during an outage. */
+        objective { verify processSettlement; }
+        @VerificationTrace {
+            requirementId = "R281";
+            subsystem = "processSettlement";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Product, secondary output and declared loss account for the full converted volume.";
+            smtProof = "verification/smt/R281.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
+        }
+    }
+
+    requirement <R282> treatmentReceipts {
+        subject system : Orion;
+        doc /* Accept exactly one same-tick typed receipt per declared feed terminal including
+               zero. Post arrivals after processing opening feed. Reject missing, duplicate,
+               stale, incompatible and excessive receipts without advancing stores, stage carries,
+               time or release budgets. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R282";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy treatmentReceipts by player;
+    verification def TreatmentReceipts {
+        subject sut : Orion;
+        doc /* Inject a duplicate and a late over-capacity receipt after provisional release and
+               conversion. Correct the receipt and compare every account against an uninterrupted
+               replay. */
+        objective { verify treatmentReceipts; }
+        @VerificationTrace {
+            requirementId = "R282";
+            subsystem = "treatmentReceipts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A rejected duplicate leaves opening inventory unchanged.";
+            smtProof = "verification/smt/R282.py";
+            component = "include/orion/Treatment.h, src/core/Treatment.cpp, src/core/Operation.cpp, src/core/Utility.cpp";
+            runtimeTest = "tests/TreatmentTests.cpp";
         }
     }
 }

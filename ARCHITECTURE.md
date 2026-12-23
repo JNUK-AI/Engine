@@ -554,6 +554,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R270 | U92 [StormRecession](tests/SurfaceTests.cpp) |
 | R271 | U93 [WeatherSeries](tests/SurfaceTests.cpp) |
 | R272 | U93 [WeatherContinuity](tests/SurfaceTests.cpp) |
+| R273 | U94 [FacilityScreen](tests/TreatmentTests.cpp) |
+| R274 | U94 [FacilityRanking](tests/TreatmentTests.cpp) |
+| R275 | U95 [DutySizing](tests/TreatmentTests.cpp) |
+| R276 | U95 [ProcessCatalogue](tests/TreatmentTests.cpp) |
+| R277 | U96 [BufferEnvelope](tests/TreatmentTests.cpp) |
+| R278 | U96 [BufferDrift](tests/TreatmentTests.cpp) |
+| R279 | U97 [ReleasePolicy](tests/TreatmentTests.cpp) |
+| R280 | U97 [ReleaseQuota](tests/TreatmentTests.cpp) |
+| R281 | U98 [ProcessSettlement](tests/TreatmentTests.cpp) |
+| R282 | U98 [TreatmentReceipts](tests/TreatmentTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -980,19 +990,23 @@ Phase 23 promotes U89–U93 to R263–R272. [Surface.h](include/orion/Surface.h)
 
 **R271–R272** require source, revision, surveyed or assumed basis and one depth increment in nanometres per active sampled tile at each consecutive 60 Hz tick. Dry weather uses explicit zero. The first tick of the day has slot zero. Closing a ledger preserves the absolute tick, rain and loss remainders, ponding, held water and port stocks. Only registered open exits contribute boundary exports. The session retains the latest successful frame. For replay, projects record the initial plan and clock offset, pulses, tile and exit changes, and ledger closures. The clock offset alone does not restore physical inventories.
 
+## Treatment and outlet sizing
+
+Phase 24 promotes U94–U98 to R273–R282. The [Core API](include/orion/Treatment.h) supports offline comparisons and a separate, disposable treatment session. Projects own the evidence, commissioning decisions, outlet policy and clock. A treatment session does not also run Phase 17 on the same stock.
+
+**R273–R274** preserve all candidate footprints and reasons for rejection. Supply the survey reference or an inferred rule/revision, usable area in m², access and exclusions. Match service and both fluid classes. Rank eligible sites by cost then key. A surveyed site may host an inferred process. Its equipment, capacity and connections need independent evidence.
+
+**R275–R276** sum simultaneous terminal profiles on one uniform grid and add reserve once per cycle. Divide by the number of scheduled slots outside outages, rounding up. Report idle load, no available duty or no eligible rating separately. Among permitted compatible entries choose the smallest sufficient rating, breaking ties by key.
+
+**R277–R278** replay opening feed processing and opening product withdrawals before new arrivals and product credits. Proposed limits flag overflow without truncating the replay. Compare peaks, first exceedance and signed drift per cycle. The offline envelope assumes secondary output can be taken away. A live stage must have actual space for it. Positive drift can exhaust a larger tank later.
+
+**R279–R280** allow simulated releases only through a typed binding with a revision and explicit inclusive tick windows. In ascending output store ID order grant at most the request, opening inventory and unused receiver budget. Suspension preserves unused quota within a window. Gaps deny release and the next window starts its own allowance. A watercourse or mapped outfall confers no permission.
+
+**R281–R282** process enabled stages in ID order after releases. Bound the feed debit by rating, duty, outages, remaining opening feed and free space for both outputs. Split declared loss first and secondary output second, carrying each fractional remainder independently. Reconcile collection admissions by terminal and fluid. Post one current receipt per feed last, making it available next tick. Failure preserves the previous frame including fractions and quotas. Atomicity covers one treatment step only. The caller must coordinate collection and other sessions.
+
 ## Planned operational networks
 
-The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R272. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
-
-### Phase 24 — Treatment and outlet sizing
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U94 | 24 | Facility eligibility | offline |
-| U95 | 24 | Duty sizing | offline |
-| U96 | 24 | Buffer envelope | offline |
-| U97 | 24 | Outlet authority | offline, editorPlay, standalone |
-| U98 | 24 | Process settlement | offline, editorPlay, standalone |
+The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R282. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
 
 ### Phase 25 — Continuous publication
 

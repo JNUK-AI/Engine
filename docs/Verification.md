@@ -2,7 +2,9 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R272. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R282. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+At [Phase 24](../ARCHITECTURE.md#treatment-and-outlet-sizing), all 387 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [treatment tests](../tests/TreatmentTests.cpp) cover evidence, outages, capacity limits, shared quotas, collection receipts and rollback. All five design and formal checks passed. Independent Z3 replay confirmed 843 queries across 281 active requirements.
 
 At [Phase 23](../ARCHITECTURE.md#surface-integration), all 374 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [surface tests](../tests/SurfaceTests.cpp) cover clipped overlaps, missing neighbours, shared intake, backpressure and split rainfall across midnight. All five design and formal checks passed. Independent Z3 replay confirmed 813 queries across 271 active requirements.
 
@@ -54,7 +56,7 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 93 utility proposals into 185 active requirements through [Phase 23](../ARCHITECTURE.md#surface-integration) and checked 15 planned requirements. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 98 utility proposals into 195 active requirements through [Phase 24](../ARCHITECTURE.md#treatment-and-outlet-sizing) and checked 10 planned requirements. Project-specific network acceptance remains a separate check.
 
 [AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 

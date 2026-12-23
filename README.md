@@ -296,9 +296,19 @@ For example, 1 mm of rain is 1,000,000 nm. On a 1 m² square this adds 1,000,000
 
 The [surface tests](tests/SurfaceTests.cpp) show how to withhold a tile, restore a blocked outlet and compare split rainfall across midnight. Surveyed drain locations remain evidence of the feature alone. Projects declare the simulated connections and combined interfaces separately.
 
+### Treatment and outlet sizing
+
+Phase 24 adds [Treatment.h](include/orion/Treatment.h). Use `screenFacilities` with a survey reference or a versioned inference rule per site. A surveyed boundary provides no evidence about installed equipment. Use `sizeTreatment` with simultaneous accepted loads and a compatible catalogue. For example, 4,464 L over 20 available hours needs at least 223.2 L per available hour before reserve. Use `sizeBuffers` to check the order of arrivals, outages and withdrawals across multiple cycles. Express volumes in whole microlitres on a common time grid within each study.
+
+Check `ProcessRating::status` before using the selected key. Only `Sized` selects equipment. `Idle` means no volume is due, `NoDuty` means there is no operating time and `Exhausted` means the catalogue lacks a suitable option. Inspect each buffer’s peak, first overflow and signed change per cycle. A positive change can signal a growing backlog even when the first cycle fits.
+
+A study rating applies to one study slot. Convert it to microlitres per operating tick before configuring a live stage. For example, 223.344 L per hour corresponds to 1,034 µL per tick at 60 Hz. Provide storage for secondary output in the live plan when the recipe diverts any volume.
+
+For dispatch, construct a `TreatmentSession` from typed stores, stages and optional receiver windows. Submit consecutive ticks from one with a receipt for each feed, even when zero. Use `terminalReceipts` for a [collection slot](include/orion/Collection.h) with one or more contributing paths per reported terminal. Keep the input for retry if a step fails. See the [accounting rules](ARCHITECTURE.md#treatment-and-outlet-sizing) and [examples](tests/TreatmentTests.cpp). Projects still own scheduling across sessions.
+
 ### Planned utility integration
 
-[Phases 24–26](ARCHITECTURE.md#planned-operational-networks) specify treatment, publication and commissioning. [U94–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 23 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
+[Phases 25–26](ARCHITECTURE.md#planned-operational-networks) specify publication and commissioning. [U99–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 24 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
 
 ## Optional offline geography tools
 
