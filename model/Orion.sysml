@@ -20,8 +20,8 @@ package OrionDesign {
            Phase 23 U89–U93 maps to R263–R272.
            Phase 24 U94–U98 maps to R273–R282.
            Phase 25 U99–U103 maps to R283–R292.
-           Phase 26 remains proposed under U104–U108 in UtilityGeneration.
-           These five proposals carry no active satisfaction or behavioural evidence. */
+           Phase 26 U104–U108 maps to R293–R302. Commissioning checks
+           do not certify any project or survey. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -1299,6 +1299,7 @@ package OrionDesign {
     item def StormLedger {
         doc /* Whole microlitres over one catchment interval. Retention is part of storage. */
         attribute ticks : ScalarValues::Integer;
+        attribute combinedCapture : ScalarValues::Integer;
         attribute openingSurface : ScalarValues::Integer;
         attribute openingPorts : ScalarValues::Integer;
         attribute precipitation : ScalarValues::Integer;
@@ -1956,6 +1957,7 @@ package OrionDesign {
     item def SupplyInterval {
         doc /* Absent requests retain the schedule. An explicit unknown has no delivery. */
         item outage : DistributionOutage;
+        item leaks : IncidentLeak[0..*];
         item requests : DistributionVolume[0..*];
         attribute unknownSites : ScalarValues::Integer[0..*];
         item offers : DistributionVolume[0..*];
@@ -2002,7 +2004,190 @@ package OrionDesign {
         attribute paused : ScalarValues::Boolean;
         item latest : ContinuousFrame[0..1];
     }
+    item def IncidentLeak {
+        doc /* One interval only. Restore the installed leak rate when omitted. */
+        attribute linkId : ScalarValues::Integer;
+        attribute litresPerSecond : ScalarValues::Real;
+    }
+    enum def IncidentKind {
+        doc /* Target identity and magnitude depend on the selected intervention. */
+        enum normal;
+        enum peak;
+        enum drought;
+        enum storm;
+        enum valve;
+        enum leak;
+        enum pump;
+        enum lift;
+    }
+    item def IncidentStudy {
+        doc /* Consecutive baseline inputs with one explicit timed intervention. */
+        attribute openingDigest : ScalarValues::String;
+        attribute kind : IncidentKind;
+        attribute target : ScalarValues::Integer;
+        attribute firstTick : ScalarValues::Integer;
+        attribute lastTick : ScalarValues::Integer;
+        attribute recoverBy : ScalarValues::Integer;
+        attribute affected : ScalarValues::Integer[0..*] ordered nonunique;
+        attribute controls : ScalarValues::Integer[0..*] ordered nonunique;
+        item inputs : ContinuousInput[0..*] ordered nonunique;
+        attribute magnitude : ScalarValues::Real;
+    }
+    item def IncidentInterval {
+        doc /* One committed tick. Readings are keyed by site and challenged
+               collection receipts by intake terminal. */
+        attribute tickNumber : ScalarValues::Integer;
+        item reference : DistributionReading[0..*];
+        item challenged : DistributionReading[0..*];
+        item intake : CollectionAmount[0..*];
+    }
+    item def IncidentTrace {
+        doc /* Keep every recorded interval, including the prefix of an incomplete study. */
+        attribute status : ScalarValues::String;
+        item intervals : IncidentInterval[0..*] ordered;
+        attribute recoveredAt : ScalarValues::Integer[0..1];
+    }
+    item def CalibrationSample {
+        doc /* A stable source interval, independent of display name. */
+        attribute sampleKey : ScalarValues::String;
+        attribute provider : ScalarValues::String;
+        attribute site : ScalarValues::String;
+        attribute startTick : ScalarValues::Integer;
+        attribute endTick : ScalarValues::Integer;
+        attribute measured : ScalarValues::Real[0..1];
+        attribute holdout : ScalarValues::Boolean;
+    }
+    item def CalibrationValue {
+        doc /* A prediction or signed residual in the declared observation units. */
+        attribute sampleKey : ScalarValues::String;
+        attribute value : ScalarValues::Real;
+    }
+    item def CalibrationTrial {
+        doc /* One parameter setting with a prediction for each requested sample key. */
+        attribute candidate : ScalarValues::String;
+        attribute setting : ScalarValues::Real;
+        item predictions : CalibrationValue[0..*];
+    }
+    item def CalibrationStudy {
+        doc /* Pin one parameter and compare predictions in measurement units. */
+        attribute revision : ScalarValues::String;
+        attribute parameter : ScalarValues::String;
+        attribute units : ScalarValues::String;
+        attribute variable : ScalarValues::String;
+        attribute observationUnits : ScalarValues::String;
+        attribute tolerance : ScalarValues::Real;
+        item candidates : CalibrationTrial[1..*];
+        attribute baseline : ScalarValues::String;
+        attribute lower : ScalarValues::Real;
+        attribute upper : ScalarValues::Real;
+        item samples : CalibrationSample[0..*] ordered nonunique;
+    }
+    item def CalibrationScore {
+        doc /* Signed residuals and separate mean absolute errors. */
+        attribute candidate : ScalarValues::String;
+        item residuals : CalibrationValue[0..*];
+        attribute fitting : ScalarValues::Real[0..1];
+        attribute validation : ScalarValues::Real[0..1];
+    }
+    item def CalibrationReport {
+        doc /* Baseline and validation remain visible independently of selection. */
+        item study : CalibrationStudy;
+        item scores : CalibrationScore[1..*];
+        attribute missing : ScalarValues::String[0..*];
+        attribute selectedKey : ScalarValues::String[0..1];
+        attribute status : ScalarValues::String;
+    }
+    item def DispatchPoint {
+        doc /* One full commit with ordered stock, return, process and weather state. */
+        attribute openingDigest : ScalarValues::String;
+        attribute tickNumber : ScalarValues::Integer;
+        item ledger : BalanceTick;
+        item stocks : CollectionAmount[0..*] ordered nonunique;
+        item queued : CollectionAmount[0..*] ordered nonunique;
+        item held : CollectionAmount[0..*] ordered nonunique;
+        attribute fractions : ScalarValues::Integer[0..*] ordered nonunique;
+        attribute surfaceVolumes : ScalarValues::Integer[0..*] ordered nonunique;
+        item storm : StormLedger;
+        item budgets : CollectionAmount[0..*];
+        item quotas : CollectionAmount[0..*];
+    }
+    item def DispatchAudit {
+        doc /* At least two complete daily cycles of paired dispatch are required. */
+        attribute openingDigest : ScalarValues::String;
+        attribute status : ScalarValues::String;
+        attribute ticks : ScalarValues::Integer;
+        attribute firstIssue : ScalarValues::Integer {
+            doc /* Zero on success, otherwise the first divergent or missing tick.
+                   A short matching prefix reports the next expected tick. */
+        }
+        item last : DispatchPoint[0..1];
+    }
+    item def WorkloadPolicy {
+        doc /* Independent candidate and stress identities with inclusive per-trial budgets. */
+        attribute candidate : ScalarValues::String;
+        attribute stress : ScalarValues::String;
+        attribute candidateNodes : ScalarValues::Integer;
+        attribute candidateLinks : ScalarValues::Integer;
+        attribute stressNodes : ScalarValues::Integer;
+        attribute stressLinks : ScalarValues::Integer;
+        attribute build : ScalarValues::String;
+        attribute machine : ScalarValues::String;
+        attribute renderer : ScalarValues::String;
+        attribute processes : ScalarValues::Integer;
+        attribute warmup : ScalarValues::Integer;
+        attribute samples : ScalarValues::Integer;
+        attribute generationNs : ScalarValues::Integer;
+        attribute loadingNs : ScalarValues::Integer;
+        attribute peakBytes : ScalarValues::Integer;
+        attribute p95Ns : ScalarValues::Integer;
+    }
+    item def WorkloadPair {
+        doc /* Preserve both raw series and individual trial assessments.
+               The joint verdict additionally checks loading time and independence. */
+        attribute status : ScalarValues::String;
+        attribute candidateStatus : ScalarValues::String;
+        attribute stressStatus : ScalarValues::String;
+        item candidateTrials : RegionalTrial[0..*] ordered nonunique;
+        item stressTrials : RegionalTrial[0..*] ordered nonunique;
+    }
+    item def CommissionService {
+        doc /* A stable supply site and its district in the project register. */
+        attribute siteId : ScalarValues::Integer;
+        attribute district : ScalarValues::String;
+    }
+    item def CommissionPolicy {
+        doc /* Independently approved identities, original services and expected report pins.
+               Require incidents, districts and endurance scenarios and the workload benchmark. */
+        attribute policyDigest : ScalarValues::String;
+        attribute candidateDigest : ScalarValues::String;
+        attribute sourceDigest : ScalarValues::String;
+        item services : CommissionService[1..*];
+        item mandatory : ReportPin[4..*];
+    }
+    item def CommissionReview {
+        doc /* The acceptance record retains identities, pins, failed and missing outcomes.
+               A review cannot install or authorize a project. */
+        attribute status : ScalarValues::String;
+        attribute residualRisks : ScalarValues::String[0..*];
+        attribute optionalKeys : ScalarValues::String[0..*];
+        item requiredServices : CommissionService[1..*];
+        item reportedServices : CommissionService[0..*];
+        attribute complete : ScalarValues::Boolean;
+        item evidence : AcceptanceRecord;
+    }
     part def Orion {
+        item incidentLeaks : IncidentLeak[0..*];
+        item incidentStudies : IncidentStudy[0..*];
+        item incidentTraces : IncidentTrace[0..*];
+        item calibrationSamples : CalibrationSample[0..*];
+        item calibrationStudies : CalibrationStudy[0..*];
+        item calibrationReports : CalibrationReport[0..*];
+        item dispatchPoints : DispatchPoint[0..*];
+        item dispatchAudits : DispatchAudit[0..*];
+        item workloadPolicies : WorkloadPolicy[0..*];
+        item workloadPairs : WorkloadPair[0..*];
+        item commissionPolicies : CommissionPolicy[0..*];
+        item commissionReviews : CommissionReview[0..*];
         item rebuildPins : RebuildPin[0..*];
         item continuousStores : ContinuousStore[0..*];
         item continuousOpenings : ContinuousOpening[0..*];
@@ -11512,6 +11697,323 @@ package OrionDesign {
             smtProof = "verification/smt/R292.py";
             component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/OperatingBundle.cpp, src/core/Generation.cpp, src/core/Surface.cpp, src/core/Potable.cpp, src/core/Foul.cpp, src/core/Treatment.cpp";
             runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R293> directIncident {
+        subject system : Orion;
+        doc /* Bind a declared intervention to an installed supply site, source, open link,
+               powered booster, powered lift or sampled weather tile. Apply the actual control
+               only within the declared interval. Treat absent targets, substitutes and incomplete forcing as
+               unevaluated. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R293";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy directIncident by editor;
+    verification def DirectIncident {
+        subject sut : Orion;
+        doc /* Substitute a valve for a powered pump, remove the power binding and restore it.
+               Apply actual rain, demand, drought and leakage. Verify normal operation resumes. */
+        objective { verify directIncident; }
+        @VerificationTrace {
+            requirementId = "R293";
+            subsystem = "directIncident";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A proxy cannot complete the direct incident count.";
+            smtProof = "verification/smt/R293.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Continuity.cpp, src/core/Potable.cpp, src/core/Surface.cpp, src/core/Foul.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R294> recoveryTrace {
+        subject system : Orion;
+        doc /* Compare two independent challenged sessions and a reference from one opening.
+               Retain every site request, delivery, reachability and pressure through recovery.
+               Require disjoint affected and unaffected controls, stable unaffected readings and
+               recovery by the inclusive deadline. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R294";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy recoveryTrace by player;
+    verification def RecoveryTrace {
+        subject sut : Orion;
+        doc /* Replay a closure and recovery. Compare equal traces, a missed deadline and a
+               changed control. Reject an incomplete service register. */
+        objective { verify recoveryTrace; }
+        @VerificationTrace {
+            requirementId = "R294";
+            subsystem = "recoveryTrace";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Recovery after the inclusive deadline misses the target.";
+            smtProof = "verification/smt/R294.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Continuity.cpp, src/core/Potable.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R295> observationSplit {
+        subject system : Orion;
+        doc /* Pin observation identity by provider, variable, site and half-open interval
+               independently of sample aliases. Reject overlap between fitting and validation. Use
+               only independent measured hydraulic values in declared units. Missing observations
+               leave calibration unevaluated. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R295";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy observationSplit by editor;
+    verification def ObservationSplit {
+        subject sut : Orion;
+        doc /* Alias an overlapping interval into the holdout. Restore adjacent independent
+               intervals and remove all validation measurements. */
+        objective { verify observationSplit; }
+        @VerificationTrace {
+            requirementId = "R295";
+            subsystem = "observationSplit";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A shared observation reduces independent sample count.";
+            smtProof = "verification/smt/R295.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R296> boundedCalibration {
+        subject system : Orion;
+        doc /* Preserve the baseline, immutable observations, profile revision, parameter bounds,
+               units, mean absolute error objective and candidate residuals. Choose the smallest
+               fitting error with stable key ties without using validation to select. Never
+               upgrade inferred evidence. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R296";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy boundedCalibration by player;
+    verification def BoundedCalibration {
+        subject sut : Orion;
+        doc /* Compare bounded candidates with conflicting training and holdout ranks, reject out-
+               of-range parameters and retain sensitivity results without validation. */
+        objective { verify boundedCalibration; }
+        @VerificationTrace {
+            requirementId = "R296";
+            subsystem = "boundedCalibration";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A worse fitting error cannot win by improving validation alone.";
+            smtProof = "verification/smt/R296.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R297> dispatchHorizon {
+        subject system : Orion;
+        doc /* Stream two independent full dispatch sessions from the same approved opening.
+               Require at least 10368000 consecutive 60 Hz commits each. Preserve the first
+               failure or missing tick. Keep truncated and reduced studies unevaluated. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R297";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy dispatchHorizon by editor;
+    verification def DispatchHorizon {
+        subject sut : Orion;
+        doc /* Stop early, omit input from the second session and check the exact two-day
+               threshold independently of the short replay. */
+        objective { verify dispatchHorizon; }
+        @VerificationTrace {
+            requirementId = "R297";
+            subsystem = "dispatchHorizon";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A shortened run cannot meet two complete daily periods.";
+            smtProof = "verification/smt/R297.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Continuity.cpp, src/core/Acceptance.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R298> dispatchBalance {
+        subject system : Orion;
+        doc /* Check each fluid and regional inventory against its prior closing every tick. Count
+               mobile and retained surface stock, port inventories, unplaced returns, queued
+               volumes and conversions. Compare stores and fractional carries between runs without
+               cancelling opposite class errors. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R298";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy dispatchBalance by player;
+    verification def DispatchBalance {
+        subject sut : Orion;
+        doc /* Inject opposing class errors, queue and fractional differences in a snapshot
+               labelled at midnight. Check combined capture and diverging maintenance inputs. */
+        objective { verify dispatchBalance; }
+        @VerificationTrace {
+            requirementId = "R298";
+            subsystem = "dispatchBalance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Opposite class errors cancel regionally while violating both classes.";
+            smtProof = "verification/smt/R298.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Continuity.cpp, src/core/Acceptance.cpp, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R299> workloadIdentity {
+        subject system : Orion;
+        doc /* Measure an installed candidate and distinct stress opening using fresh processes.
+               Bind exact manifest digests, build, machine, renderer, graph counts and sample
+               schedule. Preserve generation, loading, peak resident bytes and raw step times. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R299";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy workloadIdentity by editor;
+    verification def WorkloadIdentity {
+        subject sut : Orion;
+        doc /* Measure synthetic openings. Substitute a graph, reuse a process or mix renderers
+               and verify that the pair cannot qualify. */
+        objective { verify workloadIdentity; }
+        @VerificationTrace {
+            requirementId = "R299";
+            subsystem = "workloadIdentity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A single missing measurement prevents a complete series.";
+            smtProof = "verification/smt/R299.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Continuity.cpp, src/core/Acceptance.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R300> workloadLimits {
+        subject system : Orion;
+        doc /* Require at least two complete trials per workload and disjoint process IDs. Apply
+               separately pinned inclusive generation, loading, memory and nearest-rank p95 limits
+               to each trial. Reject proxies and incomplete series as unevaluated. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R300";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy workloadLimits by player;
+    verification def WorkloadLimits {
+        subject sut : Orion;
+        doc /* Test equality and a one-unit excess in every limit, truncate samples and restore a
+               complete series. */
+        objective { verify workloadLimits; }
+        @VerificationTrace {
+            requirementId = "R300";
+            subsystem = "workloadLimits";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A single unit over a performance limit fails the inclusive check.";
+            smtProof = "verification/smt/R300.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Acceptance.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R301> commissionPins {
+        subject system : Orion;
+        doc /* Bind independently supplied report pins to candidate, source and policy SHA-256
+               identities. Require complete service identities and mandatory incident, district,
+               endurance and workload reports. Reject stale, substituted or missing evidence as
+               unevaluated. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R301";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy commissionPins by editor;
+    verification def CommissionPins {
+        subject sut : Orion;
+        doc /* Verify a complete pinned review. Omit a registered service and change report
+               bytes independently. Neither incomplete review may pass. */
+        objective { verify commissionPins; }
+        @VerificationTrace {
+            requirementId = "R301";
+            subsystem = "commissionPins";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Any mandatory failure prevents unanimous acceptance.";
+            smtProof = "verification/smt/R301.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Continuity.cpp, src/core/Acceptance.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R302> commissionOutcome {
+        subject system : Orion;
+        doc /* Keep mandatory failures, missing outcomes, optional evidence and residual risks
+               independently visible. Failure takes precedence over unknown. Pass only a complete
+               verified review. Produce a deterministic record without installation or evidence
+               changes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R302";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy commissionOutcome by player;
+    verification def CommissionOutcome {
+        subject sut : Orion;
+        doc /* Combine a mandatory failure with a missing report and an optional failure.
+               Check separate outcomes, retained risks and the unchanged opening. */
+        objective { verify commissionOutcome; }
+        @VerificationTrace {
+            requirementId = "R302";
+            subsystem = "commissionOutcome";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A measured failure remains decisive alongside missing reports.";
+            smtProof = "verification/smt/R302.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Acceptance.cpp";
+            runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
 }

@@ -155,6 +155,11 @@ Microlitres FloodField::volume() const
     return total;
 }
 
+std::array<uint64_t, 3> FloodField::fractions(Id id) const
+{
+    const Balance& b = m_balances.at(id);
+    return { b.depthCarry, b.infiltrationCarry, b.retentionCarry };
+}
 Microlitres FloodField::retained(Id id) const
 {
     return m_balances.at(id).held;

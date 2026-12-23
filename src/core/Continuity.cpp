@@ -13,6 +13,7 @@ struct ContinuousState {
 /// @brief Retain the validated installation.
 /// @details Every start shares the same immutable opening until its first tick.
 struct ContinuousOpening {
+    ContinuousPlan plan; ///< Original declarations for commissioning.
     std::string digest; ///< Approved reconstruction identity.
     RebuildManifest pins; ///< Local metadata for evidence inspection.
     GenerationSnapshot evidence; ///< Retained observations and field ancestry.
@@ -183,15 +184,16 @@ void ContinuousStore::install(bool selected, const RebuildManifest& pins, const 
     ContinuousPlan plan = decode(verified);
     revisions(plan, pins);
     GenerationStore generation;
-    generation.publish(std::move(plan.evidence), plan.policy);
+    generation.publish(plan.evidence, plan.policy);
     auto opening = std::make_shared<ContinuousOpening>();
     opening->digest = std::move(expected);
     opening->pins = pins;
     opening->evidence = generation.current();
-    opening->alternatives = std::move(plan.alternatives);
-    opening->readings = std::move(plan.readings);
+    opening->alternatives = plan.alternatives;
+    opening->readings = plan.readings;
     join(plan, *opening);
-    opening->initial = std::make_shared<const ContinuousState>(SurfaceSession(std::move(plan.surface)), PotableSession(std::move(plan.supply)), FoulSession(std::move(plan.foul)), TreatmentSession(std::move(plan.treatment)));
+    opening->initial = std::make_shared<const ContinuousState>(SurfaceSession(plan.surface), PotableSession(plan.supply), FoulSession(plan.foul), TreatmentSession(plan.treatment));
+    opening->plan = std::move(plan);
     m_current = std::move(opening);
 }
 ContinuousPlay ContinuousStore::start() const
@@ -209,6 +211,8 @@ ContinuousPlay::ContinuousPlay(std::shared_ptr<const ContinuousOpening> opening)
     , m_state(m_opening->initial)
 {
 }
+const ContinuousPlan& ContinuousPlay::plan() const { return m_opening->plan; }
+const FloodField& ContinuousPlay::field() const { return m_state->surface.field(); }
 void ContinuousPlay::restart()
 {
     m_state = m_opening->initial;

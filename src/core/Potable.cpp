@@ -164,6 +164,8 @@ PotableFrame PotableSession::step(const SupplyInterval& input)
         require(d.sites.contains(id) && (!value || *value >= 0), "Invalid demand");
     HydraulicCommands commands;
     commands.power = d.power;
+    for (const auto& [id, rate] : input.leaks)
+        require(d.pipes.contains(id) && std::isfinite(rate) && rate >= 0, "Invalid leak override");
     std::set<Id> isolated;
     for (const auto& [id, base] : d.offers) {
         SupplyOffer& offer = commands.boundaries[id] = base;
@@ -179,6 +181,10 @@ PotableFrame PotableSession::step(const SupplyInterval& input)
         commands.sources[id] = m_network.stock(id) > 0;
     for (const UtilityLink& link : d.graph.links) {
         const PipeProfile& pipe = d.pipes.at(link.id);
+        PipeCondition condition = pipe.condition;
+        if (input.leaks.contains(link.id))
+            condition.leakRate = input.leaks.at(link.id);
+        commands.conditions[link.id] = condition;
         commands.openings[link.id] = isolated.contains(link.from) || isolated.contains(link.to) || outage.valves.contains(link.id) ? 0 : pipe.opening;
         if (pipe.gain) {
             commands.pumps[link.id] = pipe.pump;

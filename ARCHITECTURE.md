@@ -574,6 +574,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R290 | U102 [EvidenceView](tests/ContinuityTests.cpp) |
 | R291 | U103 [VerifiedOpening](tests/ContinuityTests.cpp) |
 | R292 | U103 [IndependentPlay](tests/ContinuityTests.cpp) |
+| R293 | U104 [DirectIncident](tests/CommissioningTests.cpp) |
+| R294 | U104 [RecoveryTrace](tests/CommissioningTests.cpp) |
+| R295 | U105 [ObservationSplit](tests/CommissioningTests.cpp) |
+| R296 | U105 [BoundedCalibration](tests/CommissioningTests.cpp) |
+| R297 | U106 [DispatchHorizon](tests/CommissioningTests.cpp) |
+| R298 | U106 [DispatchBalance](tests/CommissioningTests.cpp) |
+| R299 | U107 [WorkloadIdentity](tests/CommissioningTests.cpp) |
+| R300 | U107 [WorkloadLimits](tests/CommissioningTests.cpp) |
+| R301 | U108 [CommissionPins](tests/CommissioningTests.cpp) |
+| R302 | U108 [CommissionOutcome](tests/CommissioningTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -1028,16 +1038,18 @@ Phase 25 promotes U99–U103 to R283–R292. [Continuity.h](include/orion/Contin
 
 **R291–R292** replace the installed opening only after successful local verification, decoding and construction. One owner serializes publication and access to a store. Each session has one writer and independent pause and restart controls. Existing sessions retain their opening across replacement. Each tick copies simulation state for rollback. Regional performance and endurance checks remain in Phase 26.
 
-## Planned operational networks
+## Regional commissioning
 
-The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R292. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
+Phase 26 promotes U104–U108 to R293–R302.
 
-### Phase 26 — Regional commissioning
+[Commissioning.h](include/orion/Commissioning.h) exposes project-run studies in Core. Projects choose scenarios, independent observations, performance budgets and report pins. A repeated result cannot establish the accuracy of an inferred asset.
 
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U104 | 26 | Incident coverage | offline, editorPlay, standalone |
-| U105 | 26 | Calibration partition | offline |
-| U106 | 26 | Continuous audit | offline, editorPlay, standalone |
-| U107 | 26 | Workload qualification | offline |
-| U108 | 26 | Commissioning decision | offline |
+**R293–R294** replay a reference and two challenged sessions from one approved opening. Peak demand uses microlitres per tick, storm depth uses nanometres per sampled tile and leak rate uses litres per second on an open pipe. Drought disables a feed. Valve, booster and lift outages require installed controls. A temporary leak override expires after one interval. Keep affected and control sites disjoint. Compare control readings with the reference at every tick. Recovery starts at the first tick after the challenge from which affected sites stay reachable, match reference requests and receive at least the reference delivery through the end of the study.
+
+**R295–R296** group head, pressure and flow observations by provider, variable, site and half-open interval. Sample aliases cannot hide overlaps. Keep predictions and signed residuals keyed by sample. Choose the lowest fitting mean absolute error, breaking ties by candidate key. Only the selected trial’s holdout error determines whether it meets the tolerance. Without independent validation, retain sensitivity results only.
+
+**R297–R298** compare two dispatch sessions against the prior closing at every tick. Include delayed and unplaced returns, process transfers, storage, outlets and surface fractions. Separate combined capture from other runoff. Retain the last matching state. A divergent tick fails the audit. Missing input or a short matching run leaves it unevaluated. The first issue is the divergent or missing tick, or zero on success. Qualification requires at least 10,368,000 consecutive ticks per session at 60 Hz.
+
+**R299–R300** time generation, loading and full dispatch in fresh child processes from a single-threaded parent. Count supply nodes, collection origins, relief stores, storm ports, sampled patches and treatment stores as nodes. Count pipes, collection arcs, storm edges and treatment stages as links. Require distinct candidate and stress manifests, matching environments and disjoint process IDs. Apply inclusive generation, load, peak memory and nearest-rank p95 limits to each series.
+
+**R301–R302** require independent pins for the candidate, sources, policy and report bytes. Compare reported site and district pairs with the original register and match the site set to the installed supply network. Required scenario keys are `incidents`, `districts` and `endurance`, plus benchmark `workload`. Missing coverage prevents a pass. Mandatory failure takes precedence. Keep optional results and risks visible. Review never installs a world, changes source rights or promotes inferred infrastructure to surveyed evidence.

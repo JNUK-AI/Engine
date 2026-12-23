@@ -99,6 +99,14 @@ struct ContinuousState;
 /// @details One owner advances a session. Readers retain immutable frames.
 class ContinuousPlay {
 public:
+    /// @brief Inspect the original decoded controls and inventory.
+    /// @details The plan stays immutable across restarts and store replacement.
+    /// @return Reference valid for the lifetime of this session.
+    const ContinuousPlan& plan() const;
+    /// @brief Inspect surface stock and residuals.
+    /// @details Reacquire after a successful step or restart.
+    /// @return Borrowed current flood field.
+    const FloodField& field() const;
     /// @brief Advance all four sessions atomically.
     /// @details Invalid inputs throw without committing. Paused calls return the previous frame.
     /// @param input Complete next tick.

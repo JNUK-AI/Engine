@@ -314,9 +314,11 @@ Start each Play context with `store.start()`. Submit one `ContinuousInput` per 6
 
 Call `store.inspect(key, play, play.current())` to see evidence and a separately scoped stock reading. Refresh this view after each tick, replacement or session change. A retained view describes the frame at selection time. Pass an empty frame for evidence alone. Its source pins include private acquisition metadata. Keep inspection results local. See the [synthetic project](tests/ContinuityTests.cpp) for the input register, controls and rollback tests.
 
-### Planned utility integration
+### Regional commissioning
 
-[Phase 26](ARCHITECTURE.md#planned-operational-networks) specifies regional commissioning. [U104–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 25 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
+[Phase 26](ARCHITECTURE.md#regional-commissioning) adds [Commissioning.h](include/orion/Commissioning.h). Use `replayIncident` with an approved opening and explicit control sites. Use `calibrate` with disjoint fitting and validation observations. Keep assumptions, model predictions and survey observations separate.
+
+Run `auditContinuous` for two full simulated days at 60 Hz. Short checks can expose failures but cannot qualify the horizon. From a single-threaded process, use `measureContinuous` at least twice each for the candidate and independent stress workload, then `qualifyWorkloads`. Supply pinned incident, district, endurance and workload reports to `commission`. A passing review leaves installation to the project. The bundled synthetic tests do not commission a town.
 
 ## Optional offline geography tools
 

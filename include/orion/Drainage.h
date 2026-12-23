@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <optional>
 #include <orion/Utility.h>
 #include <set>
@@ -81,6 +82,11 @@ public:
     /// @param id Stable cell.
     /// @return Accumulated retained microlitres.
     Microlitres retained(Id id) const;
+    /// @brief Read exact fractional rainfall and loss residuals.
+    /// @details Unknown cells throw out_of_range.
+    /// @param id Stable cell key.
+    /// @return Millionths for depth, then ten-thousandths for infiltration and retention.
+    std::array<uint64_t, 3> fractions(Id id) const;
 
 private:
     friend class HydraulicNetwork;

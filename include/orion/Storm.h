@@ -72,6 +72,12 @@ struct StormLedger {
     std::map<Id, Microlitres> returned; ///< Accepted volumes by return route.
     std::map<Id, Microlitres> exports; ///< Named exit flows.
 
+    Microlitres combinedCapture = 0; ///< Cumulative separate runoff converted to combined fluid.
+    /// @brief Compare cumulative weather postings.
+    /// @details Includes all named captures, returns and exits.
+    /// @param other Independent session.
+    /// @return Whether every ledger entry agrees.
+    bool operator==(const StormLedger& other) const = default;
     /// @brief Check surface and network conservation separately.
     /// @details Reject negative entries. Unrepresentable sums throw overflow_error.
     /// @return Whether both accounts close.

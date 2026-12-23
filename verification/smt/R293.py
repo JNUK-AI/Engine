@@ -3,8 +3,7 @@
 from z3 import And, Ints
 
 required, direct, substitutes = Ints("required direct substitutes")
-
-domain = And(required > direct, direct >= 0, substitutes == required - direct)
+domain = And(direct >= 0, substitutes > 0, required == direct + substitutes)
 claim = direct < required
-witness = required >= 0
-mutant = direct == required
+witness = And(direct == 7, substitutes == 1)
+mutant = direct + substitutes < required

@@ -35,7 +35,7 @@ Keep the environment variable set in subsequent shells or use the local cache li
 
 ### Planned utility requirements
 
-Run `python3 -B verification/check_utility_proposals.py` with the [SysML CLI](docs/Verification.md) and sibling Vanguard checkout. It validates the [promotion map](ARCHITECTURE.md#verification-map) for U01–U103 against the active model and checks the remaining [U104–U108 proposals](proposals/UtilityGeneration.sysml), allocations and symbolic obligations. Use `verify_all` for the independent active proofs and compiled suite links.
+Run `python3 -B verification/check_utility_proposals.py` with the [SysML CLI](docs/Verification.md) and sibling Vanguard checkout. It checks the [promotion map](ARCHITECTURE.md#verification-map) for U01–U108 against 215 active utility requirements through Phase 26. All current proposals have been promoted.
 
 When implementing a proposal, map its U ID to the active R IDs in the [verification map](ARCHITECTURE.md#verification-map). Move its obligations into the active workflow, update the expected proposal IDs and check downstream project references. Only active requirements have host satisfaction claims and compiled test suites.
 

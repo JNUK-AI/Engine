@@ -88,6 +88,7 @@ struct SupplyInterval {
     DistributionOutage outage = { }; ///< Current closures and unavailable equipment.
     std::map<Id, std::optional<Microlitres>> requests = { }; ///< Withdrawals, null means unknown.
     std::map<Id, Microlitres> offers = { }; ///< Replacement offers subject to the same ceilings.
+    std::map<Id, double> leaks = { }; ///< Per-tick leak rate overrides in litres per second.
 };
 /// @brief Report committed service or a failed numerical trial.
 /// @details Volumes are microlitres. A failed solve returns only diagnostics with tick zero.

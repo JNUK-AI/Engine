@@ -97,7 +97,7 @@ StormSession::StormSession(const StormPlan& plan)
 
 bool StormLedger::balanced() const
 {
-    if (std::min({ openingSurface, openingPorts, precipitation, infiltrated, retained, mobile, closingPorts }) < 0)
+    if (std::min({ openingSurface, openingPorts, precipitation, infiltrated, retained, mobile, closingPorts, combinedCapture }) < 0)
         return false;
     Microlitres sources = sumWater(openingSurface, precipitation);
     Microlitres sinks = sumWater(sumWater(retained, mobile), infiltrated);
@@ -120,7 +120,7 @@ bool StormLedger::balanced() const
             return false;
         sinks = sumWater(sinks, amount);
     }
-    return sources == sinks && receipts == releases;
+    return sources == sinks && receipts == releases && combinedCapture <= receipts - openingPorts;
 }
 
 StormLedger StormSession::close()
@@ -215,6 +215,7 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
         Microlitres amount = std::min(limit, runoff);
         runoff -= amount;
         if (port.fluidClass() == m_classes.combined) {
+            next.combinedCapture = sumWater(next.combinedCapture, amount);
             Microlitres& mixed = cell.mobile[m_classes.combined];
             Microlitres extra = std::min(limit - amount, mixed);
             mixed -= extra;
