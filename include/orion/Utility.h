@@ -120,6 +120,7 @@ public:
     void apply(const UtilityBatch& batch);
 
 private:
+    friend class WaterWorkers;
     /// @brief Index one node's runtime data.
     /// @details The authored definition remains unchanged across transfers.
     struct Port {

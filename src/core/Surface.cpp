@@ -207,16 +207,28 @@ const WeatherFrame& SurfaceSession::step(const WeatherPulse& pulse)
     require(pulse.tick && pulse.tick - 1 == m_elapsed && !pulse.source.empty() && !pulse.revision.empty(), "Invalid weather sequence or source");
     require(pulse.basis == EvidenceClass::Surveyed || pulse.basis == EvidenceClass::Assumed, "Invalid weather basis");
     require(pulse.depths.size() == m_sources.size(), "Incomplete tile weather");
+    bool quiet = m_storm.m_quiet && pulse.closed == m_last.weather.closed && pulse.returns.empty();
+    for (const auto& [tile, depth] : pulse.depths) {
+        require(m_sources.contains(tile) && depth >= 0 && depth <= UINT32_MAX, "Invalid tile rain");
+        quiet = quiet && !depth;
+    }
+    WeatherFrame frame { pulse, (pulse.tick - 1) % 5184000, { } };
+    if (quiet && m_storm.m_ledger.ticks) {
+        frame.ledger = m_storm.m_ledger;
+        ++frame.ledger.ticks;
+        ++m_storm.m_ledger.ticks;
+        ++m_elapsed;
+        m_last = std::move(frame);
+        return m_last;
+    }
     StormInput input;
     input.closed = pulse.closed;
     input.returns = pulse.returns;
     std::map<Id, int64_t>& rain = pulse.basis == EvidenceClass::Surveyed ? input.live : input.scenario;
     for (const auto& [tile, depth] : pulse.depths) {
-        require(m_sources.contains(tile) && depth >= 0 && depth <= UINT32_MAX, "Invalid tile rain");
         for (Id id : m_sources.at(tile))
             rain.emplace(id, depth);
     }
-    WeatherFrame frame { pulse, (pulse.tick - 1) % 5184000, { } };
     frame.ledger = m_storm.dispatch(input, true);
     m_elapsed = pulse.tick;
     m_last = std::move(frame);

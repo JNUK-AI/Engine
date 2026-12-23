@@ -120,6 +120,7 @@ public:
     PotableFrame step(const SupplyInterval& input = { });
 
 private:
+    friend class WaterWorkers;
     /// @brief Validate bindings and register internal sources.
     /// @details Initializes the remaining budgets once during construction.
     /// @return New hydraulic state.

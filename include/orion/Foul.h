@@ -90,6 +90,13 @@ public:
     FoulFrame step(const PotableFrame& water, const CollectionInput& input, const std::map<Id, Microlitres>& receipts);
 
 private:
+    friend class WaterWorkers;
+    /// @brief Advance prevalidated deliveries on a disposable second trial.
+    /// @details In-place updates require the caller to discard the whole trial on failure.
+    /// @param deliveries Delivered microlitres in ascending service ID order.
+    /// @param input Bounded collection controls with no caller-owned outlet room.
+    /// @return Local receipts and closing inventories until the next update.
+    const CollectionSlot& integrate(const std::vector<Microlitres>& deliveries, CollectionInput input);
     /// @brief Dispatch against a candidate collection state.
     /// @details The committed session stays unchanged until confirmation.
     /// @param trial Disposable copy of the current collection network.

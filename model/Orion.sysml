@@ -19,7 +19,8 @@ package OrionDesign {
            Phase 22 U84–U88 maps to R253–R262.
            Phase 23 U89–U93 maps to R263–R272.
            Phase 24 U94–U98 and U109–U114 map to R273–R282 and R303–R314.
-           Phase 25 U99–U103 maps to R283–R292 and uses R311–R312 for regional transfers.
+           Phase 25 U99–U103 and U115–U116 map to R283–R292 and R315–R318.
+           Phase 25 uses R311–R312 for regional transfers.
            Phase 26 U104–U108 maps to R293–R302 and uses R313–R314 for regional transfers. Commissioning checks
            do not certify any project or survey. */
 
@@ -2020,7 +2021,9 @@ package OrionDesign {
         item confirmations : IntakeConfirmations[0..1];
     }
     item def ContinuousFrame {
-        doc /* One immutable commit per successful step. */
+        doc /* One immutable commit covering one or sixty internal ticks.
+               The absolute closing tick identifies the grants. Weather totals are cumulative. */
+        attribute span : ScalarValues::Integer;
         attribute openingDigest : ScalarValues::String;
         attribute tickNumber : ScalarValues::Integer;
         item weather : WeatherFrame;
@@ -2043,10 +2046,13 @@ package OrionDesign {
         attribute reading : ScalarValues::Integer[0..1];
     }
     item def ContinuousPlay {
-        doc /* Distinct session and installation identities even at equal ticks or equal digests. */
+        doc /* Distinct session and installation identities even at equal ticks or equal digests.
+               One pending submission may be preparing inputs. Dispatch requires either one
+               input or sixty ordered inputs. A second uses one to eight computation workers. */
         ref item opening : ContinuousOpening;
         attribute paused : ScalarValues::Boolean;
-        item pending : ContinuousInput[0..1];
+        attribute workerCount : ScalarValues::Integer[0..1];
+        item pending : ContinuousInput[0..60] ordered;
         item latest : ContinuousFrame[0..1];
         item retired : ContinuousFrame[0..1];
     }
@@ -11601,9 +11607,10 @@ package OrionDesign {
 
     requirement <R288> jointDispatch {
         subject system : Orion;
-        doc /* Run one consecutive 60 Hz weather pulse and current supply controls, settle
+        doc /* For each internal tick run one consecutive 60 Hz weather pulse and current supply controls, settle
                previous return queues against actual deliveries and forward only confirmed
-               terminal admissions to transfer settlement. Publish all ledgers with one tick. */
+               terminal admissions to transfer settlement. Publish all ledgers at the same closing tick
+               after every internal step in the submission succeeds. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -12417,6 +12424,128 @@ package OrionDesign {
             smtProof = "verification/smt/R314.py";
             component = "include/orion/Commissioning.h, src/core/Commissioning.cpp";
             runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R315> waterSecond {
+        subject system : Orion;
+        doc /* Accept exactly sixty consecutive 1/60 s inputs starting at the next tick.
+               Advance weather, supply, foul, transfer and treatment in order within each service.
+               Publish only the last frame, marked with its span. Preserve short events, opening
+               limits, carries and delays. Keep synchronous and single tick calls available. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R315";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy waterSecond by player;
+    verification def WaterSecond {
+        subject sut : Orion;
+        doc /* Compare two seconds against individual steps and resume single stepping. */
+        objective { verify waterSecond; }
+        @VerificationTrace {
+            requirementId = "R315";
+            subsystem = "waterSecond";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Sixty consecutive slots advance the previous closing by exactly one second.";
+            smtProof = "verification/smt/R315.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/WaterInterval.h, src/core/WaterInterval.cpp, src/core/Surface.cpp, src/core/Foul.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R316> waterWorkers {
+        subject system : Orion;
+        doc /* Reuse a bounded worker pool across second submissions. Accept one to eight
+               workers. Schedule independent surface work and disjoint prescribed head components.
+               Preserve link priority within each component and merge by stable service identity.
+               Use ordinary solves for unsupported controls or changing heads. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R316";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy waterWorkers by player;
+    verification def WaterWorkers {
+        subject sut : Orion;
+        doc /* Compare single and multiple workers, changing controls and invalid worker counts. */
+        objective { verify waterWorkers; }
+        @VerificationTrace {
+            requirementId = "R316";
+            subsystem = "waterWorkers";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A split across workers preserves the total for independent disjoint balances.";
+            smtProof = "verification/smt/R316.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/WaterInterval.h, src/core/WaterInterval.cpp, src/core/Surface.cpp, src/core/Foul.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R317> waterRollback {
+        subject system : Orion;
+        doc /* Reject incomplete spans and overlapping work. On any worker or receipt error
+               discard the full interval, drain workers, retain prior readings and allow retry.
+               Pause holds publication. Restart discards pending work without changing other sessions. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R317";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy waterRollback by player;
+    verification def WaterRollback {
+        subject sut : Orion;
+        doc /* Fail late, retry, pause a completed interval and restart with work pending. */
+        objective { verify waterRollback; }
+        @VerificationTrace {
+            requirementId = "R317";
+            subsystem = "waterRollback";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A rejected second cannot advance a committed tick even after partial progress.";
+            smtProof = "verification/smt/R317.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/WaterInterval.h, src/core/WaterInterval.cpp, src/core/Surface.cpp, src/core/Foul.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
+        }
+    }
+
+    requirement <R318> dryRecession {
+        subject system : Orion;
+        doc /* Skip repeated dry surface dispatch only after an unchanged dry recession with
+               identical closures and no returns. Validate each weather record and advance its
+               absolute clock, day slot and ledger. Invalidate on remount, rain or changed controls. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R318";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy dryRecession by player;
+    verification def DryRecession {
+        subject sut : Orion;
+        doc /* Advance dry ticks, reject an invalid closure without advancing and resume with rain. */
+        objective { verify dryRecession; }
+        @VerificationTrace {
+            requirementId = "R318";
+            subsystem = "dryRecession";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A dry interval with no mobility or capture change preserves total stored water.";
+            smtProof = "verification/smt/R318.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp, src/core/WaterInterval.h, src/core/WaterInterval.cpp, src/core/Surface.cpp, src/core/Foul.cpp";
+            runtimeTest = "tests/ContinuityTests.cpp";
         }
     }
 }

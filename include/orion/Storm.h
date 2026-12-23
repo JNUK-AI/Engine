@@ -132,6 +132,7 @@ public:
 
 private:
     friend class SurfaceSession;
+    bool m_quiet = false; ///< Last dry recession moved no water.
     /// @brief Replace routing for an unchanged catalogue.
     /// @details Preserve dormant stocks and all fractional residuals.
     /// @param field Validated replacement with the same IDs and new mounted set.

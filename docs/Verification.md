@@ -2,7 +2,9 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R314. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R318. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+For [one-second water publication](../ARCHITECTURE.md#one-second-water-publication), all 429 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. All five design and formal checks passed for 317 active requirements. The synthetic comparisons cover two consecutive seconds and a return to individual ticks. Use a project workload to measure timing.
 
 For [background water intervals](../ARCHITECTURE.md#continuous-publication), all 425 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. R04 checks the manual step flag in both system and entity callbacks. R153 checks early exhaustion at unchanged heads, preserved stock and a converging retry. R292 checks deferred publication, paused and overlapping calls, explicit waits, retry after a worker error, frame retirement and restart with work pending. The project dependency check resolved all 508 generation links in Resolution. These tests do not establish a real-time simulation rate or freedom from data races.
 
@@ -64,7 +66,7 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 114 utility proposals into 227 active requirements through [Phase 26](../ARCHITECTURE.md#regional-commissioning) with no outstanding engine proposals. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 116 utility proposals into 231 active requirements through [Phase 26](../ARCHITECTURE.md#regional-commissioning) with no outstanding engine proposals. Project-specific network acceptance remains a separate check.
 
 [AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 

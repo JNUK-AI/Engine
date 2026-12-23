@@ -137,6 +137,7 @@ StormLedger StormSession::close()
 
 void StormSession::reconnect(FloodField field)
 {
+    m_quiet = false;
     field.m_balances.swap(m_field.m_balances);
     m_field = std::move(field);
 }
@@ -179,6 +180,7 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
     for (const auto& [id, amount] : rain.exports)
         next.exports[id] = sumWater(next.exports[id], amount);
 
+    bool quiet = recession && depths.empty() && input.returns.empty();
     if (recession) {
         for (Id id : m_field.m_active) {
             std::optional<Id> sink = m_field.destination(id);
@@ -190,6 +192,7 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
             Microlitres amount = m_field.stock(id, m_classes.surface);
             if (!amount)
                 continue;
+            quiet = false;
             FloodField::Balance& source = m_field.stage(pending, id);
             source.mobile.at(m_classes.surface) -= amount;
             source.total -= amount;
@@ -221,6 +224,7 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
             mixed -= extra;
             amount += extra;
         }
+        quiet = quiet && !amount;
         cell.total -= amount;
         exchange.input += amount;
         exchange.inputClass = port.fluidClass();
@@ -261,6 +265,7 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
 
     m_network.apply(batch);
     m_field.commit(pending);
+    m_quiet = quiet;
     m_ledger = std::move(next);
     return m_ledger;
 }

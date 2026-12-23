@@ -1,15 +1,8 @@
+#include "WaterInterval.h"
 #include <orion/Continuity.h>
 #include <stdexcept>
 
 namespace Orion {
-/// @brief Hold the four disposable sessions.
-/// @details A copy stages all mutations until the last receipt succeeds.
-struct ContinuousState {
-    SurfaceSession surface; ///< Weather and surface inventories.
-    PotableSession supply; ///< Hydraulic state and source budgets.
-    FoulSession foul; ///< Return queues and collection stock.
-    TransferSession transfer; ///< Process stocks and outlet allowances.
-};
 /// @brief Retain the validated installation.
 /// @details Every start shares the same immutable opening until its first tick.
 struct ContinuousOpening {
@@ -253,6 +246,26 @@ void ContinuousPlay::submit(ContinuousInput input)
         trial.m_state = state;
         ContinuousSnapshot frame = trial.step(input);
         return std::pair { std::move(trial.m_state), std::move(frame) };
+    });
+}
+void ContinuousPlay::submitSecond(std::function<std::vector<ContinuousInput>()> prepare, unsigned workers)
+{
+    if (m_pending.valid() || m_paused)
+        throw std::logic_error("Continuous session busy or paused");
+    require(prepare && workers && workers <= 8, "Invalid water interval configuration");
+    if (!m_workers || m_workers->size() != workers)
+        m_workers = std::make_shared<WaterWorkers>(workers);
+    m_pending = std::async(std::launch::async, [pool = m_workers, opening = m_opening, state = m_state, build = std::move(prepare), retired = std::move(m_retired)]() mutable -> Interval {
+        retired = { };
+        std::vector<ContinuousInput> inputs = build();
+        require(inputs.size() == 60, "Expected one second of water controls");
+        auto trial = std::make_shared<ContinuousState>(*state);
+        auto frame = std::make_shared<ContinuousFrame>();
+        pool->run(*trial, inputs, *frame);
+        frame->openingDigest = opening->digest;
+        for (Id id : opening->stormPorts)
+            frame->stormStocks[id] = trial->surface.stock(id);
+        return { std::move(trial), std::move(frame) };
     });
 }
 bool ContinuousPlay::poll(bool wait)

@@ -254,4 +254,131 @@ TEST(IndependentPlay, Deferred)
     EXPECT_FALSE(a.current());
     EXPECT_EQ(a.step(pulse(1))->treatment.stock, initialStock);
 }
+/// @brief Prepare one second of consecutive control samples.
+/// @details Rain resumes near the end of each interval.
+/// @param first First absolute tick.
+/// @return Detached controls for one publication.
+std::vector<ContinuousInput> secondInputs(uint64_t first)
+{
+    std::vector<ContinuousInput> inputs;
+    for (unsigned i = 0; i < 60; ++i) {
+        ContinuousInput input = pulse(first + i);
+        if (i == 55)
+            input.weather.depths.at(7) = 31;
+        inputs.push_back(std::move(input));
+    }
+    return inputs;
+}
+/// @brief Leave ample downstream room for multi-second reference runs.
+/// @details The existing small receiver remains the rollback control in single tick tests.
+/// @param store Destination for the synthetic installation.
+void installLong(ContinuousStore& store)
+{
+    ContinuousPlan plan = decode(inputs());
+    for (UtilityNode& node : plan.treatment.stores)
+        node.capacity = 10000;
+    install(store, std::move(plan));
+}
+/// @brief Compare publication boundaries against ordinary single ticks.
+/// @details Preserve queues, stocks, rain and subsequent synchronous operation.
+TEST(WaterSecond, Playback)
+{
+    ContinuousStore store;
+    installLong(store);
+    ContinuousPlay reference = store.start(), play = store.start();
+    for (uint64_t first : { 1, 61 }) {
+        play.submitSecond([first] { return secondInputs(first); }, 3);
+        for (const ContinuousInput& input : secondInputs(first))
+            reference.step(input);
+        ASSERT_TRUE(play.poll(true));
+        const ContinuousFrame& f = *play.current();
+        EXPECT_EQ(f.tick, first + 59);
+        EXPECT_EQ(f.span, 60u);
+        EXPECT_EQ(f.supply.stock, reference.current()->supply.stock);
+        EXPECT_EQ(f.supply.remaining, reference.current()->supply.remaining);
+        EXPECT_EQ(f.treatment.stock, reference.current()->treatment.stock);
+        EXPECT_EQ(f.weather.ledger.precipitation, reference.current()->weather.ledger.precipitation);
+        EXPECT_EQ(f.foul.services.at(2).fractionCarry, reference.current()->foul.services.at(2).fractionCarry);
+    }
+    EXPECT_EQ(play.step(pulse(121))->supply.stock, reference.step(pulse(121))->supply.stock);
+}
+/// @brief Exercise bounds and the controlled supply fallback.
+/// @details A valve closure must agree across worker counts.
+TEST(WaterWorkers, Controls)
+{
+    ContinuousStore store;
+    installLong(store);
+    ContinuousPlay a = store.start(), b = store.start();
+    auto inputs = [] {
+        std::vector<ContinuousInput> data = secondInputs(1);
+        data[1].supply.outage.valves.insert(11);
+        return data;
+    };
+    EXPECT_THROW(a.submitSecond(inputs, 0), std::invalid_argument);
+    EXPECT_THROW(a.submitSecond(inputs, 9), std::invalid_argument);
+    a.submitSecond(inputs, 1);
+    b.submitSecond(inputs, 4);
+    ASSERT_TRUE(a.poll(true));
+    ASSERT_TRUE(b.poll(true));
+    EXPECT_EQ(a.current()->supply.stock, b.current()->supply.stock);
+    EXPECT_EQ(a.current()->treatment.stock, b.current()->treatment.stock);
+}
+/// @brief Discard an invalid batch without exposing earlier intervals.
+/// @details Restart and retry use independent opening stock.
+TEST(WaterRollback, LateError)
+{
+    ContinuousStore store;
+    installLong(store);
+    ContinuousPlay a = store.start();
+    auto inputs = [] { return secondInputs(1); };
+    a.submitSecond([] { return std::vector<ContinuousInput> { pulse(1) }; }, 2);
+    EXPECT_THROW(a.poll(true), std::invalid_argument);
+    a.submitSecond([] {
+        std::vector<ContinuousInput> data = secondInputs(1);
+        data.back().confirmations = std::map<Id, Microlitres> { { 20, -1 } };
+        return data;
+    },
+        2);
+    EXPECT_THROW(a.poll(true), std::invalid_argument);
+    EXPECT_FALSE(a.current());
+    a.submitSecond(inputs, 2);
+    EXPECT_THROW(a.submit(pulse(1)), std::logic_error);
+    a.pause(true);
+    EXPECT_FALSE(a.poll(true));
+    a.pause(false);
+    ASSERT_TRUE(a.poll(true));
+    EXPECT_EQ(a.current()->tick, 60u);
+    ContinuousSnapshot committed = a.current();
+    a.submitSecond([] {
+        std::vector<ContinuousInput> data = secondInputs(61);
+        data.back().weather.depths.clear();
+        return data;
+    },
+        2);
+    EXPECT_THROW(a.poll(true), std::invalid_argument);
+    EXPECT_EQ(a.current(), committed);
+    a.submitSecond([] { return secondInputs(61); }, 2);
+    ASSERT_TRUE(a.poll(true));
+    EXPECT_EQ(a.current()->tick, 120u);
+    a.submitSecond([] { return secondInputs(121); }, 2);
+    a.restart();
+    EXPECT_FALSE(a.poll(true));
+    EXPECT_FALSE(a.current());
+}
+/// @brief Preserve dry weather time, validation and later wet input.
+/// @details Invalid controls cannot advance a quiescent field.
+TEST(DryRecession, Resume)
+{
+    SurfaceSession session(decode(inputs()).surface);
+    for (uint64_t i = 1; i <= 5; ++i)
+        session.step(pulse(i).weather);
+    WeatherPulse invalid = pulse(6).weather;
+    invalid.closed.insert(99);
+    EXPECT_THROW(session.step(invalid), std::out_of_range);
+    WeatherPulse wet = pulse(6).weather;
+    wet.depths.at(7) = 1000000;
+    Microlitres before = session.last().ledger.precipitation;
+    EXPECT_GT(session.step(wet).ledger.precipitation, before);
+    EXPECT_EQ(session.last().ledger.ticks, 6u);
+}
 }

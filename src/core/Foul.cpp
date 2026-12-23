@@ -213,6 +213,32 @@ FoulFrame FoulSession::reserve(CollectionSession& trial, const PotableFrame& wat
         frame.surfaceStock[id] = m_last.surfaceStock.at(id) + amount;
     return frame;
 }
+const CollectionSlot& FoulSession::integrate(const std::vector<Microlitres>& deliveries, CollectionInput input)
+{
+    require(input.outletRoom.empty() && deliveries.size() == m_routes.size(), "Invalid staged delivery counts");
+    m_last.infiltration = input.incoming;
+    for (const auto& [id, amount] : m_last.held)
+        if (amount)
+            credit(input.incoming, id, m_last.collection.balances.at(id).fluid, amount);
+    size_t index = 0;
+    auto service = m_last.services.begin();
+    for (const auto& [id, route] : m_routes) {
+        ServiceSettlement& row = service++->second;
+        Microlitres offered = row.queued;
+        row = settleDelivery(deliveries[index++], route.fraction, row.fractionCarry, route.receiver != 0);
+        row.offered = row.accepted = offered;
+        if (offered)
+            credit(input.incoming, route.receiver, route.fluid, offered);
+    }
+    for (const auto& [id, node] : m_surfaces)
+        input.outletRoom[id] = node.capacity - m_last.surfaceStock.at(id);
+    m_last.collection = m_collection.step(input);
+    for (const auto& [id, balance] : m_last.collection.balances)
+        m_last.held[id] = balance.rejected;
+    for (const auto& [id, amount] : m_last.collection.surcharge)
+        m_last.surfaceStock.at(id) += amount;
+    return m_last.collection;
+}
 FoulFrame FoulSession::preview(const PotableFrame& water, const CollectionInput& input) const
 {
     CollectionSession trial = m_collection;

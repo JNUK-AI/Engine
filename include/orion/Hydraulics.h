@@ -361,6 +361,7 @@ public:
 private:
     friend class WaterOperation;
     friend struct BalanceSolver;
+    friend class WaterWorkers;
     /// @brief Run dispatch with optional scheduled operation budgets.
     /// @details Plan and report must both be present or both absent. Only an
     /// unpublished operating candidate receives pending return grants.

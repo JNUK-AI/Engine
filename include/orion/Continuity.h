@@ -74,6 +74,7 @@ struct ContinuousInput {
 struct ContinuousFrame : TransferFrame {
     std::string openingDigest; ///< Trusted manifest identity.
     uint64_t tick = 0; ///< Consecutive from one.
+    unsigned span = 1; ///< Number of internal ticks committed together. Grants describe the last tick.
     WeatherFrame weather; ///< Cumulative storm accounts.
     PotableFrame supply; ///< Actual deliveries.
     FoulFrame foul; ///< Return queues and collection balances.
@@ -97,6 +98,7 @@ struct ContinuousView {
 };
 struct ContinuousOpening;
 struct ContinuousState;
+class WaterWorkers;
 /// @brief Run an isolated disposable operation.
 /// @details One owner advances a session. Readers retain immutable frames.
 class ContinuousPlay {
@@ -118,6 +120,12 @@ public:
     /// @details Reject paused or busy sessions. Only the owner may submit, poll or restart.
     /// @param input Detached controls for the next interval.
     void submit(ContinuousInput input);
+    /// @brief Stage one second on a bounded pool with a single publication.
+    /// @details The factory runs off the owner thread. Its captures must outlive the job.
+    /// Failed preparation or dispatch surfaces once at poll and preserves all clocks.
+    /// @param prepare Producer of sixty consecutive controls, beginning at the next tick.
+    /// @param workers Number of persistent computation threads, one through eight.
+    void submitSecond(std::function<std::vector<ContinuousInput>()> prepare, unsigned workers);
     /// @brief Publish an outstanding worker interval.
     /// @details A paused owner retains pending work. Worker errors propagate once without commit.
     /// @param wait Wait for completion only when explicitly single stepping.
@@ -158,6 +166,7 @@ private:
     /// @details Move both owners together when publishing or retiring work.
     using Interval = std::pair<std::shared_ptr<const ContinuousState>, ContinuousSnapshot>;
     Interval m_retired; ///< One prior interval released by the next worker.
+    std::shared_ptr<WaterWorkers> m_workers; ///< Session pool retained between second submissions.
     std::future<Interval> m_pending; ///< Joined on restart or destruction.
 };
 /// @brief Publish verified continuous simulations on one owner thread.

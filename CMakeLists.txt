@@ -19,7 +19,7 @@ add_library(orion_options INTERFACE)
 target_compile_options(orion_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor)
 add_library(orion_core STATIC
     src/core/World.cpp src/core/Simulation.cpp src/core/Utility.cpp src/core/UtilityView.cpp src/core/Hydraulics.cpp src/core/Mesh.cpp
-    src/core/Project.cpp src/core/Frame.cpp src/core/Generation.cpp src/core/GenerationFile.cpp src/core/Routing.cpp src/core/Supply.cpp src/core/Sewer.cpp src/core/Drainage.cpp src/core/Operation.cpp src/core/Works.cpp src/core/OperatingBundle.cpp src/core/Acceptance.cpp src/core/Demand.cpp src/core/Potable.cpp src/core/Foul.cpp src/core/Surface.cpp src/core/Treatment.cpp src/core/Transfer.cpp src/core/Continuity.cpp src/core/Commissioning.cpp src/core/Validation.cpp src/core/Assembly.cpp src/core/Distribution.cpp src/core/Collection.cpp src/core/Storm.cpp
+    src/core/Project.cpp src/core/Frame.cpp src/core/Generation.cpp src/core/GenerationFile.cpp src/core/Routing.cpp src/core/Supply.cpp src/core/Sewer.cpp src/core/Drainage.cpp src/core/Operation.cpp src/core/Works.cpp src/core/OperatingBundle.cpp src/core/Acceptance.cpp src/core/Demand.cpp src/core/Potable.cpp src/core/Foul.cpp src/core/Surface.cpp src/core/Treatment.cpp src/core/Transfer.cpp src/core/Continuity.cpp src/core/WaterInterval.cpp src/core/Commissioning.cpp src/core/Validation.cpp src/core/Assembly.cpp src/core/Distribution.cpp src/core/Collection.cpp src/core/Storm.cpp
     src/core/Lettering.cpp src/core/Materials.cpp
     src/core/Environment.cpp src/core/Transmission.cpp src/core/Terrain.cpp src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp src/core/Vehicle.cpp)
 target_compile_features(orion_core PUBLIC cxx_std_23)
