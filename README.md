@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/Orion.webp" width="360" alt="Illustration of a battleship underway in a blue and silver frame">
+</p>
+
 # Orion
 
 Orion is a C++23 3D engine for Linux. Build a scene in the editor, add custom behaviour in C++ and run the same `.world` file in the standalone player.
