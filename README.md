@@ -249,6 +249,25 @@ frame.inspection = inspecting ? layer : nullptr;
 
 For a directly stepped network, call `pipes.snapshot()` after `pipes.step()`. For registered systems, pass a callback accepting `Orion::HydraulicSnapshot` as the fourth argument to `hydraulicSystem` to receive the Play copy’s completed steps. Use `snapshot->nodes.at(id)`, `snapshot->links.at(id)` or `snapshot->outlets.at(id)`. See [utility inspection](ARCHITECTURE.md#utility-inspection) for units and limits.
 
+### Demand completion
+
+Phase 20 adds [daily service demand](include/orion/Demand.h). Build a `DemandStudy` from independently pinned observations, service keys and optional versioned assumptions. Use `demandCensus` to inspect measurements, estimates, disputed observations and unresolved services. Use `allocateDemand` to share one load without rounding loss. [The field and timing rules](ARCHITECTURE.md#demand-completion) describe source contexts, units and eligibility.
+
+```cpp
+// study and policy come from the project adapter.
+Orion::DemandRegister census = Orion::demandCensus(study, policy);
+std::map<Orion::ServiceKey, Orion::LoadCycle> loads =
+    Orion::dailyPulses(census, Orion::DemandCase::Central, { 1, 2, 3, 2 });
+```
+
+The four weights represent six hours each. Advance a cursor once per committed 60 Hz tick. For a registered service, a missing cursor means unknown demand. A measured zero has its own cursor. Check `census.evidence->review` for conflicting meter fields before interpreting missing amounts. A service with no known quantities has no entry in `census.totals`.
+
+[DemandTests.cpp](tests/DemandTests.cpp) shows how to declare a surveyed outline, derive its area and infer a use category. The profile supplies the estimated volume. The original geometry remains available for inspection.
+
+### Planned utility integration
+
+[Phases 21–26](ARCHITECTURE.md#planned-operational-networks) specify network balancing, collection, drainage, treatment, publication and commissioning. [U79–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 20 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
+
 ## Optional offline geography tools
 
 [Building façades](tools/orion_buildings.py) match labelled points and outlines to fitted footprints. Supply class names, bay widths in metres, directed walls and ground access lines. The planner returns bay counts, candidate door positions and unresolved matches for review. Projects choose their own materials and details. Use `facade_names` to select a source name for a classified footprint. [MeshBuilder](include/orion/MeshBuilder.h) offers `lettering` to centre and fit vector text on an upright panel.

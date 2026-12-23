@@ -13,7 +13,10 @@ package OrionDesign {
            Phase 16 U54–U58 maps to R193–R202.
            Phase 17 U59–U63 maps to R203–R212.
            Phase 18 U64–U68 maps to R213–R222.
-           Phase 19 U69–U73 maps to R223–R232. */
+           Phase 19 U69–U73 maps to R223–R232.
+           Phase 20 U74–U78 maps to R233–R242.
+           Phases 21–26 remain proposals U79–U108 in UtilityGeneration.
+           They carry no active satisfaction or behavioural evidence. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -383,8 +386,61 @@ package OrionDesign {
         attribute totalVolume : ScalarValues::Integer;
         attribute disconnectedVolume : ScalarValues::Integer;
     }
+    item def DemandBand {
+        doc /* Inclusive daily quantities in whole microlitres. */
+        attribute low : ScalarValues::Integer;
+        attribute central : ScalarValues::Integer;
+        attribute high : ScalarValues::Integer;
+    }
+    item def DemandSource {
+        doc /* Datum and scope apply to one pinned dataset. Original field and feature
+               identities remain on each observation in the retained generation run. */
+        attribute datasetKey : ScalarValues::String;
+        attribute datum : ScalarValues::String;
+        attribute scope : ScalarValues::String;
+    }
+    item def DemandAlternatives {
+        doc /* One entry per inferred field, including an explicitly empty choice set. */
+        ref item inferredField : AttributeEvidence;
+        attribute choices : ScalarValues::String[0..*];
+    }
+    item def DemandProfile {
+        doc /* A proposed daily estimate is retained even when ineligible. */
+        attribute revision : ScalarValues::String;
+        attribute category : ScalarValues::String;
+        attribute units : ScalarValues::String;
+        item volume : DemandBand;
+    }
+    item def ServiceDemand {
+        doc /* A direct measurement takes precedence over an eligible assumed profile.
+               Conflicting measurements prevent fallback. Missing and zero differ. */
+        attribute consumerKey : ScalarValues::String;
+        attribute serviceKey : ScalarValues::String;
+        ref item classification : AttributeEvidence[0..1];
+        attribute measured : ScalarValues::Integer[0..1];
+        item proposedProfile : DemandProfile[0..1];
+        item selected : DemandBand[0..1];
+    }
+    item def DemandTotal {
+        doc /* One total per service with at least one known daily quantity. */
+        attribute serviceKey : ScalarValues::String;
+        item volume : DemandBand;
+    }
+    item def DemandRegister {
+        doc /* Retain all consumer and service keys. Counts partition the central scenario. */
+        ref item evidence : GenerationRun;
+        item requests : ServiceDemand[0..*];
+        item contexts : DemandSource[0..*];
+        item alternatives : DemandAlternatives[0..*];
+        item totals : DemandTotal[0..*];
+        attribute positiveCount : ScalarValues::Integer;
+        attribute zeroCount : ScalarValues::Integer;
+        attribute unknownCount : ScalarValues::Integer;
+    }
     item def LoadWeights {
-        doc /* Immutable validated relative shares common to multiple site budgets. */
+        doc /* Each weight spans the same positive number of consecutive 60 Hz ticks.
+               One tick per weight preserves the original playback convention. */
+        attribute ticksPerWeight : ScalarValues::Integer = 1;
         attribute weights : ScalarValues::Integer[1..*] ordered nonunique;
     }
     item def LoadCycle {
@@ -1358,6 +1414,7 @@ package OrionDesign {
     }
 
     part def Orion {
+        item demandRegisters : DemandRegister[0..*];
         item regionalReplays : RegionalReplay[0..*];
         item balanceTicks : BalanceTick[0..*] ordered;
         item enduranceReports : EnduranceReport[0..*];
@@ -8966,6 +9023,319 @@ package OrionDesign {
             smtProof = "verification/smt/R232.py";
             component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
             runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R233> serviceCensus {
+        subject system : Orion;
+        doc /* Require one nonempty canonical consumer and service pair per request. Retain every
+               key once in lexical order. Partition the selected central volumes into positive,
+               explicit zero and unknown. Count no unknown volume in any band. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R233";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy serviceCensus by editor;
+    verification def ServiceCensus {
+        subject sut : Orion;
+        doc /* Shuffle two services at one consumer with a zero and an unknown. Reject a duplicate
+               and restore the census. */
+        objective { verify serviceCensus; }
+        @VerificationTrace {
+            requirementId = "R233";
+            subsystem = "serviceCensus";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An unknown request cannot disappear from a complete census.";
+            smtProof = "verification/smt/R233.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R234> censusTotals {
+        subject system : Orion;
+        doc /* Add selected daily low, central and high volumes separately by service in checked
+               whole microlitres. Omit totals for entirely unknown services. Refuse signed
+               64-bit overflow before returning any census. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R234";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy censusTotals by player;
+    verification def CensusTotals {
+        subject sut : Orion;
+        doc /* Combine the largest valid estimate with zero and one. Separate two services, then
+               retry without the overflow. */
+        objective { verify censusTotals; }
+        @VerificationTrace {
+            requirementId = "R234";
+            subsystem = "censusTotals";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A positive addition to a maximum service total exceeds signed storage.";
+            smtProof = "verification/smt/R234.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R235> demandObservations {
+        subject system : Orion;
+        doc /* Retain original source values, dataset, feature, datum and scope for each direct
+               field. Accept only direct whole uL/day quantities from zero through 9007199254740991
+               on the matching consumer and service. Reject preselected measurements.
+               Preserve conflicting measurements for review without automatic imputation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R235";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy demandObservations by editor;
+    verification def DemandObservations {
+        subject sut : Orion;
+        doc /* Retain two conflicting meters and an adjacent observed outline. Omit a source
+               context, restore it and confirm the conflicting readings remain unresolved.
+               Reject preselection, fractions and the first out-of-range integer. */
+        objective { verify demandObservations; }
+        @VerificationTrace {
+            requirementId = "R235";
+            subsystem = "demandObservations";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A geometrically coincident inferred asset lacks direct observation authority.";
+            smtProof = "verification/smt/R235.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R236> demandLineage {
+        subject system : Orion;
+        doc /* Validate field parents, units and method versions through the generation contract.
+               Require an explicit list of considered alternatives for each inferred field,
+               possibly empty. Keep unknown fields unclassified. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R236";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy demandLineage by player;
+    verification def DemandLineage {
+        subject sut : Orion;
+        doc /* Infer a category from a derived field with a surveyed ancestor. Remove its source
+               or alternatives, then restore both and inspect the ancestry. */
+        objective { verify demandLineage; }
+        @VerificationTrace {
+            requirementId = "R236";
+            subsystem = "demandLineage";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A parent without evidence blocks a supported derivation.";
+            smtProof = "verification/smt/R236.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R237> envelopeBounds {
+        subject system : Orion;
+        doc /* Validate each supplied profile revision, eligibility category and uL/day units.
+               Require nonnegative whole low, central and high values in ascending inclusive
+               order. Keep estimates separate from direct quantities. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R237";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy envelopeBounds by editor;
+    verification def EnvelopeBounds {
+        subject sut : Orion;
+        doc /* Reverse bounds and change units, then allow three equal values. Confirm a measured
+               zero overrides an eligible estimate. */
+        objective { verify envelopeBounds; }
+        @VerificationTrace {
+            requirementId = "R237";
+            subsystem = "envelopeBounds";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A central estimate is bounded by the ordered endpoints.";
+            smtProof = "verification/smt/R237.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R238> profileEligibility {
+        subject system : Orion;
+        doc /* Use a profile only when the consumer classification matches its declared category.
+               Preserve eligible assumptions with their revision. Keep unprofiled, unmatched and
+               unresolved requests unknown in the absence of a measurement. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R238";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy profileEligibility by player;
+    verification def ProfileEligibility {
+        subject sut : Orion;
+        doc /* Withhold a profile and change its classification. Restore the match and compare
+               selected volumes without changing observed fields. */
+        objective { verify profileEligibility; }
+        @VerificationTrace {
+            requirementId = "R238";
+            subsystem = "profileEligibility";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An unmatched profile cannot supply a missing measurement.";
+            smtProof = "verification/smt/R238.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R239> weightedShares {
+        subject system : Orion;
+        doc /* Split a nonnegative daily volume between unique eligible keys of one service by
+               integer weight. Award spare microlitres by descending exact fractional remainder
+               and lexical key. Retain zero-weight rows. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R239";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy weightedShares by editor;
+    verification def WeightedShares {
+        subject sut : Orion;
+        doc /* Permute tied keys, compare unequal fractions and verify an exact sum at maximum
+               budget. */
+        objective { verify weightedShares; }
+        @VerificationTrace {
+            requirementId = "R239";
+            subsystem = "weightedShares";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An odd equal split requires a remainder award.";
+            smtProof = "verification/smt/R239.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R240> shareValidation {
+        subject system : Orion;
+        doc /* Reject negative volumes or weights, duplicate or mixed service keys,
+               weight sums above 4294967295 and positive budgets without positive weight.
+               Permit a zero total for a zero budget. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R240";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy shareValidation by player;
+    verification def ShareValidation {
+        subject sut : Orion;
+        doc /* Submit empty, mixed, duplicate and all-zero sets. Repair the weights and compare
+               the allocation with a clean run. */
+        objective { verify shareValidation; }
+        @VerificationTrace {
+            requirementId = "R240";
+            subsystem = "shareValidation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A positive allocation requires positive total weight.";
+            smtProof = "verification/smt/R240.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R241> dailyPulses {
+        subject system : Orion;
+        doc /* Construct independent playback for each known service from a selected envelope
+               band. Require equal intervals dividing 5184000 ticks at 60 Hz and an expanded
+               weight sum from 1 to 4294967295. Carry division remainders into the next tick.
+               Reject invalid bands or incompatible schedules. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R241";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy dailyPulses by editor;
+    verification def DailyPulses {
+        subject sut : Orion;
+        doc /* Reconcile a non-divisible daily budget at midnight across equal intervals
+               with unequal weights. Check explicit zero, unknown exclusion and all three bands. */
+        objective { verify dailyPulses; }
+        @VerificationTrace {
+            requirementId = "R241";
+            subsystem = "dailyPulses";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Quotient and carry reconstruct the supplied daily volume.";
+            smtProof = "verification/smt/R241.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R242> pulseContinuity {
+        subject system : Orion;
+        doc /* Preserve the next tick and exact remainder across pause, interval boundaries and
+               independent session copies. Reset phase and carry on explicit restart. Retain one-
+               tick weights for existing load cycles. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R242";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy pulseContinuity by player;
+    verification def PulseContinuity {
+        subject sut : Orion;
+        doc /* Pause mid-interval, copy the cursor, cross an interval and restart one copy.
+               Compare repeated slots with explicit expansion and check midnight continuity. */
+        objective { verify pulseContinuity; }
+        @VerificationTrace {
+            requirementId = "R242";
+            subsystem = "pulseContinuity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A paused cursor preserves its fractional remainder.";
+            smtProof = "verification/smt/R242.py";
+            component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
+            runtimeTest = "tests/DemandTests.cpp";
         }
     }
 }

@@ -34,8 +34,9 @@ public:
     /// @brief Initialise a new cycle at slot zero.
     /// @details Throws invalid_argument for negative inputs or a sum outside 1 to UINT32_MAX.
     /// @param budget Whole microlitres per complete cycle.
-    /// @param weights One relative weight per 60 Hz tick.
-    LoadCycle(Microlitres budget, std::vector<std::int64_t> weights);
+    /// @param weights One relative weight per equal interval of 60 Hz ticks.
+    /// @param ticksPerWeight Positive repetition count for each weight. The expanded sum must fit UINT32_MAX.
+    LoadCycle(Microlitres budget, std::vector<std::int64_t> weights, size_t ticksPerWeight = 1);
     /// @brief Start another consumer on this curve.
     /// @details Shares immutable weights in constant space. Negative budgets throw invalid_argument.
     /// @param budget Whole microlitres per complete cycle.
@@ -63,6 +64,7 @@ private:
     std::uint64_t m_budget; ///< Nonnegative cycle microlitres.
     std::uint64_t m_sum = 0; ///< Bounded denominator.
     std::uint64_t m_carry = 0; ///< Remainder below the denominator.
+    size_t m_repeat; ///< Committed ticks per stored weight.
     size_t m_slot = 0; ///< Next weight index.
 };
 

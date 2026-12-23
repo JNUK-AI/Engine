@@ -514,6 +514,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R230 | U72 [WorkloadSeries](tests/AcceptanceTests.cpp) |
 | R231 | U73 [AcceptanceIdentity](tests/AcceptanceTests.cpp) |
 | R232 | U73 [AcceptanceDecision](tests/AcceptanceTests.cpp) |
+| R233 | U74 [ServiceCensus](tests/DemandTests.cpp) |
+| R234 | U74 [CensusTotals](tests/DemandTests.cpp) |
+| R235 | U75 [DemandObservations](tests/DemandTests.cpp) |
+| R236 | U75 [DemandLineage](tests/DemandTests.cpp) |
+| R237 | U76 [EnvelopeBounds](tests/DemandTests.cpp) |
+| R238 | U76 [ProfileEligibility](tests/DemandTests.cpp) |
+| R239 | U77 [WeightedShares](tests/DemandTests.cpp) |
+| R240 | U77 [ShareValidation](tests/DemandTests.cpp) |
+| R241 | U78 [DailyPulses](tests/DemandTests.cpp) |
+| R242 | U78 [PulseContinuity](tests/DemandTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -885,3 +895,81 @@ Use [Acceptance.h](include/orion/Acceptance.h) from a project harness. The [acce
 5. **Decision.** A trusted project adapter supplies the policy revision, SHA-256 of the exact operating bundle, source manifest digest and mandatory report pins. Include schedules, seeds, measured outcomes and raw trial data in deterministic project reports. `reportDigest` frames the report kind, name, context, verdict and binary report under schema 1. Obtain pins from independently validated results. Never derive expectations from an untrusted submission. `decideAcceptance` requires both scenario and benchmark evidence. Stale or missing reports stay unevaluated. A matching mandatory failure takes precedence. Optional evidence remains available for review.
 
 A report pin covers the ASCII header `ORION-ACCEPTANCE 1` followed by LF, then seven fields in order. These are the numeric report kind, report name, policy revision, candidate digest, source manifest digest, numeric verdict and report bytes. Each field starts with its decimal byte length and LF. Schema 1 uses 0 for a scenario and 1 for a benchmark. Verdicts are 0 for pass, 1 for fail and 2 for unevaluated. The complete record is hashed with SHA-256. The project supplies the report contents and validates their meaning.
+
+## Demand completion
+
+Phase 20 promotes U74–U78 to R233–R242. [Demand.h](include/orion/Demand.h) adds service-level demand completion on top of the existing generation and routing contracts. Projects supply the canonical roster, classification rules, source declarations, profiles and eligible sharing groups. Both hosts can use the resulting independent playback cursors.
+
+**R233–R234** require one request per canonical consumer and service. Resolve aliases before calling `demandCensus`. The result retains every pair, counts positive, zero and unknown central volumes and totals the low, central and high scenarios separately by service. An entirely unknown service has no total. Duplicate pairs, empty identifiers and signed volume overflow abort the calculation.
+
+**R235–R236** validate a copy of the input plan against independent generation pins. Each observed field retains its original dataset and feature. Supply a datum and scope per dataset. Use separate dataset keys for different contexts. Each inferred field requires an alternatives entry, which may be explicitly empty. Derived and inferred fields retain their versioned methods and parents. An unsupported field has no evidence class. A surveyed footprint never establishes consumption.
+
+**R237–R238** reserve `demand/SERVICE` for direct numeric observations on the matching consumer, with SERVICE replaced by the exact service name. Use whole `uL/day` from zero through 2⁵³ − 1 for an unambiguous binary64 integer. Do not preselect a meter value. Conflicts remain in the review set and prevent fallback. A measured zero is authoritative. Without a meter, an eligible estimate requires the consumer’s `classification` text in `category` units to match the supplied profile. Profiles use a name/revision key and ordered nonnegative signed 64-bit daily quantities. Inspect the retained profile separately from the meter and selected band.
+
+**R239–R240** apportion one shared integer volume at a time with `allocateDemand`. Supply a unique eligible set for one service. The nonnegative integer weights must sum to at most UINT32_MAX. Zero total weight is valid only for a zero budget. Divide before multiplying and rank exact remaining fractions in descending order, breaking ties by ascending service key. No extra unit goes to a zero-weight key. Check band ordering again if apportioning multiple scenarios independently.
+
+**R241–R242** start `dailyPulses` at midnight. Equal-duration weights must divide 5,184,000 ticks exactly, and their expanded sum must be in 1…UINT32_MAX. One immutable curve supports all known service cursors. Unknowns have no cursor. A 24-entry curve uses 216,000 consecutive ticks per weight. Each [LoadCycle](include/orion/Routing.h) retains its own next tick and remainder. Step a disposable copy and keep it only after successful dispatch. Pause emits zero without advancing. Reset explicitly for a new session. Ordinary one-tick curves retain their previous interpretation.
+
+## Planned operational networks
+
+The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R242. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
+
+### Phase 21 — Potable network balancing
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U79 | 21 | Boundary portfolio | offline |
+| U80 | 21 | Network completion | offline |
+| U81 | 21 | Coincident capacity | offline |
+| U82 | 21 | Bounded balancing | offline |
+| U83 | 21 | Supply resilience | offline, editorPlay, standalone |
+
+### Phase 22 — Foul network completion
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U84 | 22 | Return entitlement | offline |
+| U85 | 22 | Gravity continuation | offline |
+| U86 | 22 | Lift alternatives | offline |
+| U87 | 22 | Terminal arbitration | offline |
+| U88 | 22 | Foul continuity | offline, editorPlay, standalone |
+
+### Phase 23 — Surface integration
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U89 | 23 | Surface coverage | offline |
+| U90 | 23 | Seam routing | offline |
+| U91 | 23 | Capture ownership | offline |
+| U92 | 23 | Storm exchange | offline, editorPlay, standalone |
+| U93 | 23 | Weather continuity | offline, editorPlay, standalone |
+
+### Phase 24 — Treatment and outlet sizing
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U94 | 24 | Facility eligibility | offline |
+| U95 | 24 | Duty sizing | offline |
+| U96 | 24 | Buffer envelope | offline |
+| U97 | 24 | Outlet authority | offline, editorPlay, standalone |
+| U98 | 24 | Process settlement | offline, editorPlay, standalone |
+
+### Phase 25 — Continuous publication
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U99 | 25 | Integrated candidate | offline |
+| U100 | 25 | Rebuild manifest | offline |
+| U101 | 25 | Atomic dispatch | offline, editorPlay, standalone |
+| U102 | 25 | Field inspection | standalone |
+| U103 | 25 | Session publication | offline, editorPlay, standalone |
+
+### Phase 26 — Regional commissioning
+
+| ID | Phase | Requirement | Allocation |
+| --- | --- | --- | --- |
+| U104 | 26 | Incident coverage | offline, editorPlay, standalone |
+| U105 | 26 | Calibration partition | offline |
+| U106 | 26 | Continuous audit | offline, editorPlay, standalone |
+| U107 | 26 | Workload qualification | offline |
+| U108 | 26 | Commissioning decision | offline |

@@ -80,16 +80,19 @@ DemandInventory demandInventory(const std::vector<ConsumerLoad>& loads)
     return result;
 }
 
-LoadCycle::LoadCycle(Microlitres budget, std::vector<std::int64_t> weights)
+LoadCycle::LoadCycle(Microlitres budget, std::vector<std::int64_t> weights, size_t ticksPerWeight)
     : m_weights(std::make_shared<const std::vector<std::int64_t>>(std::move(weights)))
     , m_budget(budget)
+    , m_repeat(ticksPerWeight)
 {
+    requireInput(m_repeat && m_weights->size() <= std::numeric_limits<size_t>::max() / m_repeat, "Invalid cycle length");
     requireInput(budget >= 0, "Negative cycle budget");
     for (std::int64_t weight : *m_weights) {
         requireInput(weight >= 0 && static_cast<std::uint64_t>(weight) <= std::numeric_limits<std::uint32_t>::max() - m_sum, "Invalid cycle weight");
         m_sum += weight;
     }
-    requireInput(m_sum > 0, "Empty cycle budget weights");
+    requireInput(m_sum > 0 && m_repeat <= std::numeric_limits<std::uint32_t>::max() / m_sum, "Invalid expanded weight sum");
+    m_sum *= m_repeat;
 }
 
 LoadCycle LoadCycle::forBudget(Microlitres budget) const
@@ -107,10 +110,10 @@ Microlitres LoadCycle::step(bool paused)
         return 0;
     // Split the budget before multiplying. The bounded denominator keeps
     // (remainder * weight + carry) representable even at maximum volume.
-    std::uint64_t weight = (*m_weights)[m_slot];
+    std::uint64_t weight = (*m_weights)[m_slot / m_repeat];
     std::uint64_t fraction = (m_budget % m_sum) * weight + m_carry;
     m_carry = fraction % m_sum;
-    m_slot = (m_slot + 1) % m_weights->size();
+    m_slot = (m_slot + 1) % (m_weights->size() * m_repeat);
     return static_cast<Microlitres>((m_budget / m_sum) * weight + fraction / m_sum);
 }
 

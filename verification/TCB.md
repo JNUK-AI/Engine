@@ -87,3 +87,11 @@ R213–R214 assume independent hash and binding predicates. R215–R216 model fa
 R223–R224 model conflict exclusion and committed horizon equality. R225–R226 cover failure precedence and inclusive pressure boundaries. R227 rejects cancellation of opposite class errors. R228 requires continuous inventory across complete periods. R229–R230 check distinct process identities and the integer nearest-rank rule. R231–R232 check candidate identity and mandatory completeness. The [promotion map](../ARCHITECTURE.md#verification-map) covers U01–U73.
 
 These scoped obligations assume a complete service register, independent stock measurements, accurate trial metadata and trusted report pins. They cannot establish the accuracy of a source, reproducibility of project callbacks, process isolation or field performance. The [runtime tests](../tests/AcceptanceTests.cpp) exercise actual replay, child processes, stale evidence and exact integer reconciliation on synthetic inputs. Regional commissioning requires project measurements.
+
+## Demand completion
+
+R233–R242 assume canonical identities, nonnegative integer volumes, correct source declarations and stated weight bounds. The Z3 checks cover omitted unknowns, excess totals, lack of direct observation, missing ancestry, ordered bounds, profile mismatch, odd remainders, zero weights, reconstruction by quotient and remainder, and paused carry. [Demand tests](../tests/DemandTests.cpp) exercise actual selection, conflicts, checked arithmetic, tie ordering and daily playback. Neither the symbolic examples nor synthetic tests establish survey accuracy, realistic demand estimates or project coverage.
+
+## Proposed utility integration
+
+[U79–U108](../proposals/UtilityGeneration.sysml) each have a separate [Z3 obligation](proposals/) checked by `python3 -B verification/check_utility_proposals.py` outside the active matrix. Each proof assumes the stated integer domain, exact units, valid identities and supplied policy inputs. The counterexample, witness and mutant queries cover only the named scalar property. They do not establish path feasibility, numerical convergence, hydraulic accuracy, rights, measured timing or runtime support. Promotion requires an active requirement, allocation, implementation and compiled behavioural tests.
