@@ -264,9 +264,19 @@ The four weights represent six hours each. Advance a cursor once per committed 6
 
 [DemandTests.cpp](tests/DemandTests.cpp) shows how to declare a surveyed outline, derive its area and infer a use category. The profile supplies the estimated volume. The original geometry remains available for inspection.
 
+### Potable supply
+
+Phase 21 adds [potable network balancing](ARCHITECTURE.md#potable-network-balancing). Start with `completeMains` for one pressure zone and inspect each path and its capacity holds. A surveyed bore describes only the measured pipe field. Routes selected by the algorithm remain inferred.
+
+Inspect `MainPath::hold` before using a route. `NoFeed` means no eligible import was available in the zone. `NoPath` means no permitted directed path reached the site. `Capacity` retains the candidate route and lists inadequate reaches. For each used reach, `MainDesign::peakSlot` gives the earliest zero-based slot with the highest combined demand and refill.
+
+For [a working example](tests/PotableTests.cpp), see `district()` and `PotableSearch.Limit`. Supply a validated distribution graph with `network.offers` empty. Declare the feeds and internal reserves on `PotablePlan`. Call `balancePotable` with named settings, a schedule and a trial limit. Only a feasible result includes an accepted choice and replay frames. To dispatch a configured plan directly, keep one `PotableSession` across calls to `step`. A missing request override uses the configured demand. An explicit `std::nullopt` records unknown demand.
+
+For a rejected alternative, inspect `PotableAttempt::interval` and the associated site IDs and balance report. The first failing interval is numbered from one. Zero indicates success. In direct dispatch, `PotableFrame::tick` uses zero for a failed solve. Retry from that same opening without advancing the project demand schedule.
+
 ### Planned utility integration
 
-[Phases 21–26](ARCHITECTURE.md#planned-operational-networks) specify network balancing, collection, drainage, treatment, publication and commissioning. [U79–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 20 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
+[Phases 22–26](ARCHITECTURE.md#planned-operational-networks) specify collection, drainage, treatment, publication and commissioning. [U84–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 21 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
 
 ## Optional offline geography tools
 

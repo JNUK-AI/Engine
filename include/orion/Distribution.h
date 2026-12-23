@@ -137,4 +137,9 @@ struct DistributionTrial {
 /// @param ticks Positive number of fixed steps.
 /// @return Final grants and component failures.
 DistributionTrial reviewDistribution(DistributionPlan plan, const DistributionOutage& outage = { }, size_t ticks = 1);
+
+/// @brief Check a distribution opening without dispatch.
+/// @details Apply the same topology and boundary checks as reviewDistribution.
+/// @param plan Independent configuration copy. Invalid declarations throw invalid_argument.
+void validateDistribution(DistributionPlan plan);
 }

@@ -15,7 +15,8 @@ package OrionDesign {
            Phase 18 U64–U68 maps to R213–R222.
            Phase 19 U69–U73 maps to R223–R232.
            Phase 20 U74–U78 maps to R233–R242.
-           Phases 21–26 remain proposals U79–U108 in UtilityGeneration.
+           Phase 21 U79–U83 maps to R243–R252.
+           Phases 22–26 remain proposals U84–U108 in UtilityGeneration.
            They carry no active satisfaction or behavioural evidence. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -1413,7 +1414,107 @@ package OrionDesign {
         attribute outcome : ScalarValues::String;
     }
 
+    item def PotableFeed {
+        attribute portId : ScalarValues::Integer;
+        doc /* Explicit port binding and source attribution. Permission and budget
+               apply to the simulation independently of the origin of the port. */
+        item offer : SupplyOffer;
+        attribute budget : ScalarValues::Integer;
+        attribute basis : EvidenceClass;
+        attribute referenceKey : ScalarValues::String;
+    }
+    item def MainCorridor {
+        doc /* A directed candidate reach. An observed diameter does not survey a route. */
+        attribute reachKey : ScalarValues::String;
+        attribute upstreamId : ScalarValues::Integer;
+        attribute downstreamId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute allowed : ScalarValues::Boolean;
+        attribute cost : ScalarValues::Integer;
+        item observedBore : PipeOption[0..1];
+    }
+    item def MainLoad {
+        doc /* Whole microlitres on a common time grid. Empty refill means zero
+               in every slot. Each load key appears once per zone. */
+        attribute requestKey : ScalarValues::String;
+        attribute siteId : ScalarValues::Integer;
+        attribute grants : ScalarValues::Integer[1..*] ordered nonunique;
+        attribute refill : ScalarValues::Integer[0..*] ordered nonunique;
+    }
+    enum def MainHold {
+        doc /* Distinguish an eligible path from missing supply, disconnection or inadequate sizing. */
+        enum none;
+        enum noFeed;
+        enum noPath;
+        enum capacity;
+    }
+    item def MainPath {
+        doc /* Unresolved requests retain their key and reason. */
+        attribute requestKey : ScalarValues::String;
+        attribute sourceId : ScalarValues::Integer[0..1];
+        attribute reaches : ScalarValues::String[0..*] ordered;
+        attribute holdReason : MainHold;
+        attribute inadequate : ScalarValues::String[0..*];
+    }
+    item def SizedReach {
+        doc /* Each used reach has one sizing result. Equal peaks select the
+               earliest zero-based slot, including slot zero for an idle reach. */
+        item sizing : MainSizing;
+        attribute peakSlot : ScalarValues::Integer;
+    }
+    item def MainDesign {
+        doc /* One pressure zone. Capacity holds retain the selected path and
+               identify every inadequate reach. Only paths without holds pass. */
+        item paths : MainPath[0..*];
+        item mains : SizedReach[0..*];
+    }
+    item def PotableFrame {
+        doc /* A committed 60 Hz tick has a positive number and whole microlitre
+               volumes. A failed solve returns zero and only the balance report. */
+        attribute tickNumber : ScalarValues::Integer;
+        item balance : BalanceReport;
+        item admittedByPort : DistributionVolume[0..*];
+        item treatedByStage : DistributionVolume[0..*];
+        item readings : DistributionReading[0..*];
+        item remaining : DistributionVolume[0..*];
+        item reserveDeficits : DistributionVolume[0..*];
+        item closingStock : DistributionVolume[0..*];
+    }
+    enum def PotableStatus {
+        doc /* Outcome of a bounded search over the supplied alternatives and demand schedule. */
+        enum feasible;
+        enum infeasible;
+        enum incomplete;
+        enum nonconverged;
+        enum exhausted;
+        enum cycle;
+    }
+    item def PotableAttempt {
+        doc /* Record the first blocking interval, starting at one. Zero means
+               the alternative passed the full schedule. */
+        attribute choiceKey : ScalarValues::String;
+        attribute intervalNumber : ScalarValues::Integer;
+        item balance : BalanceReport;
+        attribute pressureSiteIds : ScalarValues::Integer[0..*];
+        attribute shortfallSiteIds : ScalarValues::Integer[0..*];
+        attribute depletedReserveIds : ScalarValues::Integer[0..*];
+        attribute unknownDemandSiteIds : ScalarValues::Integer[0..*];
+    }
+    item def PotableSearchResult {
+        doc /* Only the first feasible alternative publishes a choice and frames.
+               Earlier attempts contribute diagnostics in evaluation order. */
+        item attempts : PotableAttempt[0..*] ordered;
+        attribute status : PotableStatus;
+        attribute acceptedChoice : ScalarValues::String[0..1];
+        item completedFrames : PotableFrame[0..*] ordered;
+    }
     part def Orion {
+        item potableFeeds : PotableFeed[0..*];
+        item mainCorridors : MainCorridor[0..*];
+        item mainLoads : MainLoad[0..*];
+        item potableZoneDesigns : MainDesign[0..*];
+        item potableFrames : PotableFrame[0..*] ordered;
+        item potableReviews : PotableSearchResult[0..*];
         item demandRegisters : DemandRegister[0..*];
         item regionalReplays : RegionalReplay[0..*];
         item balanceTicks : BalanceTick[0..*] ordered;
@@ -9336,6 +9437,318 @@ package OrionDesign {
             smtProof = "verification/smt/R242.py";
             component = "include/orion/Demand.h, src/core/Demand.cpp, include/orion/Routing.h, src/core/Routing.cpp";
             runtimeTest = "tests/DemandTests.cpp";
+        }
+    }
+
+    requirement <R243> feedPortfolio {
+        subject system : Orion;
+        doc /* Require unique explicit boundary IDs with typed offers, availability, permission,
+               nonnegative per-tick limit and finite whole microlitre budget. Retain direct source
+               references separately from versioned inferred feeds and assumed imports. No
+               proximity binding. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R243";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy feedPortfolio by editor;
+    verification def FeedPortfolio {
+        subject sut : Orion;
+        doc /* Reject an unbound marker and duplicate feed. Repair the portfolio and inspect the
+               original evidence labels. */
+        objective { verify feedPortfolio; }
+        @VerificationTrace {
+            requirementId = "R243";
+            subsystem = "feedPortfolio";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An explicit surveyed port without permission cannot admit an offer.";
+            smtProof = "verification/smt/R243.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R244> feedBudget {
+        subject system : Orion;
+        doc /* Cap each offer by remaining budget, tick limit and receiving room. Debit actual
+               admitted volume once. Keep unavailable imports and rejected volume external across
+               consecutive ticks. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R244";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy feedBudget by player;
+    verification def FeedBudget {
+        subject sut : Orion;
+        doc /* Fill a boundary partly, interrupt admission, resume and exhaust its budget. Check
+               rejection leaves the next opening unchanged. */
+        objective { verify feedBudget; }
+        @VerificationTrace {
+            requirementId = "R244";
+            subsystem = "feedBudget";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Unadmitted offers leave the finite budget available.";
+            smtProof = "verification/smt/R244.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R245> mainFrontiers {
+        subject system : Orion;
+        doc /* Extend explicitly eligible potable sources through permitted directed corridors of
+               matching fluid only. Reject invalid edges. Preserve excluded and incompatible
+               corridors without treating geometry as connectivity. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R245";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy mainFrontiers by editor;
+    verification def MainFrontiers {
+        subject sut : Orion;
+        doc /* Pass over a cheaper forbidden shortcut, a raw crossing and a reverse-only link.
+               Open a valid extension and replay. */
+        objective { verify mainFrontiers; }
+        @VerificationTrace {
+            requirementId = "R245";
+            subsystem = "mainFrontiers";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A cheaper forbidden route cannot lower an eligible route cost.";
+            smtProof = "verification/smt/R245.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R246> mainPaths {
+        subject system : Orion;
+        doc /* Retain each requested key with a directed source path or explicit hold. Minimize
+               positive integer cost with stable source and corridor identity ties. Preserve route
+               decisions under input permutation. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R246";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy mainPaths by player;
+    verification def MainPaths {
+        subject sut : Orion;
+        doc /* Shuffle equal paths through a loop and restore an isolated request. Compare edge
+               order, source and unresolved reasons. */
+        objective { verify mainPaths; }
+        @VerificationTrace {
+            requirementId = "R246";
+            subsystem = "mainPaths";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A positive loop cannot improve a shortest path.";
+            smtProof = "verification/smt/R246.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R247> jointMainLoads {
+        subject system : Orion;
+        doc /* Accumulate concurrent whole service grants and refill at each routed reach exactly
+               once per demand key. Require common time grids, reject overflow and recompute all
+               peaks after rerouting. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R247";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy jointMainLoads by editor;
+    verification def JointMainLoads {
+        subject sut : Orion;
+        doc /* Offset two peaks, add reserve refill and reroute a branch. Verify the controlling
+               slot and test overflow. */
+        objective { verify jointMainLoads; }
+        @VerificationTrace {
+            requirementId = "R247";
+            subsystem = "jointMainLoads";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two positive simultaneous grants exceed either grant alone.";
+            smtProof = "verification/smt/R247.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R248> mainHolds {
+        subject system : Orion;
+        doc /* Size each used reach once against the supplied catalogue and velocity, loss and
+               rating limits. Retain observed bores with their basis. Withhold all dependent
+               branches on inadequate or missing options. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R248";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy mainHolds by player;
+    verification def MainHolds {
+        subject sut : Orion;
+        doc /* Exercise equality, an undersized observed bore and a depleted catalogue. Restore a
+               feasible bore and verify unrelated routes. */
+        objective { verify mainHolds; }
+        @VerificationTrace {
+            requirementId = "R248";
+            subsystem = "mainHolds";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An inadequate observed bore cannot pass the peak rating check.";
+            smtProof = "verification/smt/R248.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R249> potableSearch {
+        subject system : Orion;
+        doc /* Evaluate ordered named head, storage, valve and boost alternatives from independent
+               openings. Bound candidate and hydraulic iterations with finite inclusive residual
+               tolerances. Stop repeated choice identities as a cycle. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R249";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy potableSearch by editor;
+    verification def PotableSearch {
+        subject sut : Orion;
+        doc /* Try a closed valve then an open boosted supply. Repeat a failing choice and exhaust
+               a one-attempt budget. Confirm no partial candidate is published. */
+        objective { verify potableSearch; }
+        @VerificationTrace {
+            requirementId = "R249";
+            subsystem = "potableSearch";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A small residual cannot excuse an iteration overrun.";
+            smtProof = "verification/smt/R249.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R250> potableDecision {
+        subject system : Orion;
+        doc /* Publish only the first choice meeting pressure, actual delivery and reserve targets
+               at every interval. Retain failed constraints and solver diagnostics. Distinguish
+               complete infeasibility from incomplete demand, numerical nonconvergence and budget
+               exhaustion. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R250";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy potableDecision by player;
+    verification def PotableDecision {
+        subject sut : Orion;
+        doc /* Test both pressure limits, an unknown request, a singular solve and a fully
+               rejected search. Reuse the original opening after correction. */
+        objective { verify potableDecision; }
+        @VerificationTrace {
+            requirementId = "R250";
+            subsystem = "potableDecision";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A single pressure breach excludes an otherwise feasible choice.";
+            smtProof = "verification/smt/R250.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R251> potableDispatch {
+        subject system : Orion;
+        doc /* Commit each 60 Hz interval with admission, actual delivery, pressure, reachability,
+               stock and reserve deficits in whole microlitres and metres. Use stored volume only
+               once. Preserve state and budget on invalid controls or failed solve. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R251";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy potableDispatch by editor;
+    verification def PotableDispatch {
+        subject sut : Orion;
+        doc /* Exhaust a reserve during a feed outage. Check partial, zero and unknown requests.
+               Retry after rejection and compare a clean replay. */
+        objective { verify potableDispatch; }
+        @VerificationTrace {
+            requirementId = "R251";
+            subsystem = "potableDispatch";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A depleted reserve leaves positive demand unmet.";
+            smtProof = "verification/smt/R251.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R252> potableRecovery {
+        subject system : Orion;
+        doc /* Apply source, valve and pump outages to the current tick. Block both directions
+               across closed sections and restore configured controls on recovery without
+               resetting stocks. Keep unrelated districts independent. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R252";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy potableRecovery by player;
+    verification def PotableRecovery {
+        subject sut : Orion;
+        doc /* Trip each control, exercise reverse pressure across a closed main and reopen.
+               Compare unaffected service against baseline and preserve prior readings. */
+        objective { verify potableRecovery; }
+        @VerificationTrace {
+            requirementId = "R252";
+            subsystem = "potableRecovery";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A closed section has zero transfer even under reverse head.";
+            smtProof = "verification/smt/R252.py";
+            component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
+            runtimeTest = "tests/PotableTests.cpp";
         }
     }
 }

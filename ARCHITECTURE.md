@@ -524,6 +524,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R240 | U77 [ShareValidation](tests/DemandTests.cpp) |
 | R241 | U78 [DailyPulses](tests/DemandTests.cpp) |
 | R242 | U78 [PulseContinuity](tests/DemandTests.cpp) |
+| R243 | U79 [FeedPortfolio](tests/PotableTests.cpp) |
+| R244 | U79 [FeedBudget](tests/PotableTests.cpp) |
+| R245 | U80 [MainFrontiers](tests/PotableTests.cpp) |
+| R246 | U80 [MainPaths](tests/PotableTests.cpp) |
+| R247 | U81 [JointMainLoads](tests/PotableTests.cpp) |
+| R248 | U81 [MainHolds](tests/PotableTests.cpp) |
+| R249 | U82 [PotableSearch](tests/PotableTests.cpp) |
+| R250 | U82 [PotableDecision](tests/PotableTests.cpp) |
+| R251 | U83 [PotableDispatch](tests/PotableTests.cpp) |
+| R252 | U83 [PotableRecovery](tests/PotableTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -910,19 +920,21 @@ Phase 20 promotes U74–U78 to R233–R242. [Demand.h](include/orion/Demand.h) a
 
 **R241–R242** start `dailyPulses` at midnight. Equal-duration weights must divide 5,184,000 ticks exactly, and their expanded sum must be in 1…UINT32_MAX. One immutable curve supports all known service cursors. Unknowns have no cursor. A 24-entry curve uses 216,000 consecutive ticks per weight. Each [LoadCycle](include/orion/Routing.h) retains its own next tick and remainder. Step a disposable copy and keep it only after successful dispatch. Pause emits zero without advancing. Reset explicitly for a new session. Ordinary one-tick curves retain their previous interpretation.
 
+## Potable network balancing
+
+Phase 21 promotes U79–U83 to R243–R252. [Potable.h](include/orion/Potable.h) exposes three independent operations. The project supplies corridor eligibility, source declarations, a hydraulic graph and candidate settings. No route is automatically commissioned.
+
+**R243–R244** bind each feed to an explicit source port. Surveyed ports require a source reference. Inferred feeds and assumed imports require a name and revision separated by a slash. Source evidence grants no simulation permission. Raw abstraction requires a matching raw port and explicit treatment to reach potable consumers. Admission spends the lesser of the available offer, tick ceiling, remaining allowance and receiving room. Stored water remains finite after the allowance runs out.
+
+**R245–R248** use one pressure zone per `completeMains` study. A multi-source shortest path traversal starts at eligible imports. Positive integer costs ensure progress. Equal costs prefer the smaller source ID, then the incoming edge key. Each directed reach receives the coincident sum of granted demand and refill. The earliest maximum identifies the peak slot. [Main sizing](include/orion/Distribution.h) preserves a supplied observed option and checks its rating, velocity and loss. Every affected path lists inadequate reaches. Only paths with `MainHold::None` pass this design stage. Rerun after changing corridors or grants.
+
+**R249–R250** replay each named alternative from the original stocks with a bounded number of candidates and solver trials. The first blocking interval records unknown requests, shortfalls, pressure breaches for positive requests, closing reserve deficits or solver diagnostics. Repeated keys stop the search. A failed choice contributes no live state or published history. Infeasibility covers only the supplied alternatives. A repeated key returns `Cycle` and a trial limit reached with candidates left returns `Exhausted`. If no choice passes after all attempts, a solver failure yields `Nonconverged`. Otherwise a choice held solely for missing requests yields `Incomplete`. Only a measured failure for every choice yields `Infeasible`.
+
+**R251–R252** advance one 60 Hz tick per successful call. Reserve stores can supply consumers while they hold stock. Floors measure deficits and do not prevent emergency drawdown. Source outages isolate incident pipes and treatment, valve closure blocks both directions and pump outages restore the configured setting on the next unaffected tick. State commits atomically across the network. Invalid commands throw and a failed balance returns tick zero. Neither advances the session.
+
 ## Planned operational networks
 
-The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R242. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
-
-### Phase 21 — Potable network balancing
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U79 | 21 | Boundary portfolio | offline |
-| U80 | 21 | Network completion | offline |
-| U81 | 21 | Coincident capacity | offline |
-| U82 | 21 | Bounded balancing | offline |
-| U83 | 21 | Supply resilience | offline, editorPlay, standalone |
+The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R252. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
 
 ### Phase 22 — Foul network completion
 

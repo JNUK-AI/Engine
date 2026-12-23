@@ -353,4 +353,8 @@ DistributionTrial reviewDistribution(DistributionPlan plan, const DistributionOu
         runComponent(plan, part, ticks, result);
     return result;
 }
+void validateDistribution(DistributionPlan plan)
+{
+    configure(plan, { });
+}
 }
