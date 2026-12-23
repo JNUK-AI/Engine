@@ -138,6 +138,7 @@ struct CollectionInput {
     std::map<Id, CollectionVolume> incoming; ///< Arrivals by origin after dispatch.
     std::map<Id, bool> power; ///< Active power signals. Absent signals are off.
     std::set<Id> offDuty; ///< Suspended pump origins.
+    std::map<Id, Microlitres> outletRoom = { }; ///< Optional receiving room per relief outlet in microlitres.
 };
 
 /// @brief Reconcile one origin in microlitres.

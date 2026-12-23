@@ -2,6 +2,23 @@
 #include <stdexcept>
 
 namespace Orion {
+ServiceSettlement settleDelivery(Microlitres delivered, int fraction, Microlitres carry, bool connected)
+{
+    if (delivered < 0 || fraction < 0 || fraction > 10000 || carry < 0 || carry >= 10000)
+        throw std::invalid_argument("Invalid service share");
+    Microlitres remainder = (delivered % 10000) * fraction + carry;
+    Microlitres share = (delivered / 10000) * fraction + remainder / 10000;
+    ServiceSettlement row;
+    row.delivered = delivered;
+    row.consumed = delivered - share;
+    row.fractionCarry = remainder % 10000;
+    if (connected)
+        row.queued = share;
+    else
+        row.disconnected = share;
+    return row;
+}
+
 namespace {
     /// @brief Increase a ledger quantity.
     /// @details Throws before overflow.
@@ -161,20 +178,13 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
         row.consumed = row.delivered;
         if (m_carry.contains(id)) {
             bool connected = m_plan.routes.contains(id);
-            Microlitres fraction = connected ? m_plan.routes.at(id).fraction : m_plan.works->disconnected.at(id);
-            Microlitres& carry = m_carry.at(id);
-            // Scale the quotient and remainder separately even for near-limit delivery.
-            Microlitres remainder = (row.delivered % 10000) * fraction + carry;
-            Microlitres share = (row.delivered / 10000) * fraction + remainder / 10000;
-            carry = remainder % 10000;
-            row.consumed -= share;
-            if (connected) {
-                row.queued = share;
-                m_last.pending.at(id) = share;
-            } else {
-                row.disconnected = share;
-                addWater(tick.disconnected, share);
-            }
+            int fraction = connected ? m_plan.routes.at(id).fraction : m_plan.works->disconnected.at(id);
+            row = settleDelivery(row.delivered, fraction, m_carry.at(id), connected);
+            m_carry.at(id) = row.fractionCarry;
+            if (connected)
+                m_last.pending.at(id) = row.queued;
+            else
+                addWater(tick.disconnected, row.disconnected);
         }
         addWater(tick.consumed, row.consumed);
         if (m_plan.works)

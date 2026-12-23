@@ -534,6 +534,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R250 | U82 [PotableDecision](tests/PotableTests.cpp) |
 | R251 | U83 [PotableDispatch](tests/PotableTests.cpp) |
 | R252 | U83 [PotableRecovery](tests/PotableTests.cpp) |
+| R253 | U84 [FoulGrants](tests/FoulTests.cpp) |
+| R254 | U84 [FoulCarry](tests/FoulTests.cpp) |
+| R255 | U85 [FoulPaths](tests/FoulTests.cpp) |
+| R256 | U85 [FoulGeometry](tests/FoulTests.cpp) |
+| R257 | U86 [FoulLiftOrder](tests/FoulTests.cpp) |
+| R258 | U86 [FoulLiftDuty](tests/FoulTests.cpp) |
+| R259 | U87 [FoulReservations](tests/FoulTests.cpp) |
+| R260 | U87 [FoulReceipts](tests/FoulTests.cpp) |
+| R261 | U88 [FoulRecovery](tests/FoulTests.cpp) |
+| R262 | U88 [FoulSurface](tests/FoulTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -932,19 +942,23 @@ Phase 21 promotes U79–U83 to R243–R252. [Potable.h](include/orion/Potable.h)
 
 **R251–R252** advance one 60 Hz tick per successful call. Reserve stores can supply consumers while they hold stock. Floors measure deficits and do not prevent emergency drawdown. Source outages isolate incident pipes and treatment, valve closure blocks both directions and pump outages restore the configured setting on the next unaffected tick. State commits atomically across the network. Invalid commands throw and a failed balance returns tick zero. Neither advances the session.
 
+## Foul network completion
+
+Phase 22 promotes U84–U88 to R253–R262. [Foul.h](include/orion/Foul.h) joins committed potable deliveries to [collection](include/orion/Collection.h). Projects supply candidate routes, limits, equipment permissions and current receiving allowances. The engine does not derive operating rights from mapped features.
+
+**R253–R254** require one return rule per site. Each delivery generates consumed volume and either a disconnected share or a connected share due next tick. The [shared calculation](src/core/Operation.cpp) carries the remainder in ten-thousandths of a microlitre. An unknown request contributes no new volume. The previous queue still matures. An origin key identifies the allocation independently of the physical junction.
+
+**R255–R256** check project alternatives from a frontier to a matching foul or combined terminal. Every directed reach must be permitted. The gravity review fits the entire chain, retains observed invert values and records missing dimensions, conflicts and failed joints. A selected route remains inferred. The preferred feasible route has the least summed corridor cost, with stable candidate key as the tie breaker. The review retains the first identifiable failing reach. An unresolved independent obstacle can block clearance without identifying a local reach.
+
+**R257–R258** defer every lift while any submitted gravity route passes. A lift requires explicit permission, eligible site and receiver, a power binding, a directed first arc and a valid wet well. The installed head must cover rise and design loss within the allowed ceiling. Gravity checks still apply downstream. A feasible design supplies a proposed collection origin. The project separately commissions the operating plan.
+
+**R259–R260** reserve opening stock in origin key order against pump duty, shared links and terminal intake. The project supplies intake limits after accounting for downstream storage and processing. Preview runs on a copy. Commit repeats the reservation and requires an exact receipt map including zeroes. A mismatch leaves the entire session available for retry. Receipt confirmation concerns intake only. Treatment and discharge require separate evidence.
+
+**R261–R262** carry well stock and level commands across trips. After dispatch, each origin receives its held backlog, due returns and separately recorded infiltration. The service ledger records acceptance into the origin queue. The collection ledger separates stored volume, surcharge and unplaced arrivals. Remaining surface room and rated relief capacity jointly limit deposits. Unplaced arrivals remain held for the next tick. A surface store accumulates inventory until the end of this session. This phase does not route that inventory over terrain.
+
 ## Planned operational networks
 
-The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R252. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
-
-### Phase 22 — Foul network completion
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U84 | 22 | Return entitlement | offline |
-| U85 | 22 | Gravity continuation | offline |
-| U86 | 22 | Lift alternatives | offline |
-| U87 | 22 | Terminal arbitration | offline |
-| U88 | 22 | Foul continuity | offline, editorPlay, standalone |
+The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R262. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
 
 ### Phase 23 — Surface integration
 

@@ -54,6 +54,15 @@ struct ServiceSettlement {
     Microlitres fractionCarry = 0; ///< Remainder from zero to 9999.
 };
 
+/// @brief Convert a committed grant into consumption and returns.
+/// @details Split before scaling to avoid overflow. Invalid amounts throw invalid_argument.
+/// @param delivered Actual whole microlitres.
+/// @param fraction Return share in basis points.
+/// @param carry Prior residual in ten-thousandths of a microlitre.
+/// @param connected Whether the share has an explicit route.
+/// @return Partition and new carry before prior queue settlement.
+ServiceSettlement settleDelivery(Microlitres delivered, int fraction, Microlitres carry, bool connected);
+
 /// @brief Record a simulated outlet grant.
 /// @details The operator and power controls can further restrict an authorised route.
 struct ReleaseSettlement {

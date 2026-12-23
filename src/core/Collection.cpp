@@ -186,6 +186,8 @@ const CollectionSlot& CollectionSession::step(const CollectionInput& input)
     }
     for (const auto& [id, volume] : input.incoming)
         require(m_plan.origins.contains(id) && volume.amount >= 0 && volume.fluid == m_plan.origins.at(id).store.fluidClass(), "Invalid incoming sewage");
+    for (const auto& [id, room] : input.outletRoom)
+        require(m_plan.outlets.contains(id) && room >= 0, "Invalid relief room");
     for (Id id : input.offDuty)
         require(m_receivers.contains(id), "Unknown transfer duty");
     for (const auto& [id, outlet] : m_plan.outlets)
@@ -228,7 +230,10 @@ const CollectionSlot& CollectionSession::step(const CollectionInput& input)
         b.rejected = b.incoming - stored;
         if (origin.relief) {
             Microlitres& routed = next.surcharge.at(*origin.relief);
-            b.surcharged = std::min(b.rejected, m_plan.outlets.at(*origin.relief).amount - routed);
+            Microlitres limit = m_plan.outlets.at(*origin.relief).amount;
+            if (input.outletRoom.contains(*origin.relief))
+                limit = std::min(limit, input.outletRoom.at(*origin.relief));
+            b.surcharged = std::min(b.rejected, limit - routed);
             routed += b.surcharged;
             b.rejected -= b.surcharged;
         }

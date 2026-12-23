@@ -274,9 +274,21 @@ For [a working example](tests/PotableTests.cpp), see `district()` and `PotableSe
 
 For a rejected alternative, inspect `PotableAttempt::interval` and the associated site IDs and balance report. The first failing interval is numbered from one. Zero indicates success. In direct dispatch, `PotableFrame::tick` uses zero for a failed solve. Retry from that same opening without advancing the project demand schedule.
 
+### Foul network completion
+
+Phase 22 adds [foul route review and dispatch](include/orion/Foul.h). Call `completeFoul` with a finite set of candidate chains. Inspect each review before commissioning the selected origin. A mapped pump or measured invert only supports the recorded field. The project supplies evidence and permissions separately.
+
+`FoulDecision::reviews` keeps one result per candidate key. Check `selected` and `origin` together. A `Feasible` review can lose on cost or key. A `Deferred` lift was skipped because a gravity route passed. If no route passes, inspect `failedReach` and the gravity review where available.
+
+For a commissioned `FoulPlan`, bind every consumer to a foul or combined origin. Receiver zero records a disconnected share. Start one `FoulSession` alongside the supply session. At each tick use `preview(water, input)` to reserve intake against the committed potable frame. Obtain confirmation from the receiving system, then call `step(water, input, receipts)` with the same inputs. Retry a rejected receipt against that same frame. Keep `input.incoming` for independent inflows and leave `input.outletRoom` empty. The session derives the available space from each relief store.
+
+For example, a site receiving 4 µL against a 10 µL request at an 80% return fraction queues 3 µL with 0.2 µL carried into the next calculation. The 3 µL enters the collection queue on the next tick even if that tick’s demand is unknown. Check `collection.received` for confirmed terminal intake after a successful step.
+
+The [examples](tests/FoulTests.cpp) exercise detours, a power trip, shared terminal contention and a synthetic district driven by `PotableSession`. See the [accounting rules](ARCHITECTURE.md#foul-network-completion) for the distinction between queued returns and confirmed intake.
+
 ### Planned utility integration
 
-[Phases 22–26](ARCHITECTURE.md#planned-operational-networks) specify collection, drainage, treatment, publication and commissioning. [U84–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 21 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
+[Phases 23–26](ARCHITECTURE.md#planned-operational-networks) specify drainage, treatment, publication and commissioning. [U89–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 22 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
 
 ## Optional offline geography tools
 

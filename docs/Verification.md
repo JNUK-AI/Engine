@@ -2,7 +2,9 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R252. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R262. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+At [Phase 22](../ARCHITECTURE.md#foul-network-completion), all 362 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [foul tests](../tests/FoulTests.cpp) use synthetic routes, shared intake and bounded inventory. All five design and formal checks passed and independent Z3 replay confirmed 783 queries across 261 active requirements.
 
 At [Phase 21](../ARCHITECTURE.md#potable-network-balancing), `verify_all` covered 251 active requirements. All five design and formal checks passed and independent Z3 replay confirmed 753 queries. All 350 Core tests passed in development and with AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [potable tests](../tests/PotableTests.cpp) use synthetic districts, including a failed solve followed by recovery.
 
@@ -50,7 +52,7 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 83 utility proposals into 165 active requirements through [Phase 21](../ARCHITECTURE.md#potable-network-balancing) and checked 25 planned requirements. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 88 utility proposals into 175 active requirements through [Phase 22](../ARCHITECTURE.md#foul-network-completion) and checked 20 planned requirements. Project-specific network acceptance remains a separate check.
 
 [AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 

@@ -16,7 +16,8 @@ package OrionDesign {
            Phase 19 U69–U73 maps to R223–R232.
            Phase 20 U74–U78 maps to R233–R242.
            Phase 21 U79–U83 maps to R243–R252.
-           Phases 22–26 remain proposals U84–U108 in UtilityGeneration.
+           Phase 22 U84–U88 maps to R253–R262.
+           Phases 23–26 remain proposals U89–U108 in UtilityGeneration.
            They carry no active satisfaction or behavioural evidence. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -1230,6 +1231,7 @@ package OrionDesign {
         item arrivals : CollectionVolume[0..*];
         attribute poweredIds : ScalarValues::Integer[0..*];
         attribute offDutyOrigins : ScalarValues::Integer[0..*];
+        item outletRoom : CollectionAmount[0..*];
     }
     item def CollectionSlot {
         doc /* Shared limits reset each slot. Volumes are whole microlitres. */
@@ -1508,7 +1510,82 @@ package OrionDesign {
         attribute acceptedChoice : ScalarValues::String[0..1];
         item completedFrames : PotableFrame[0..*] ordered;
     }
+    item def FoulAlternative {
+        doc /* Project-declared candidate from the frontier. An optional first
+               rising reach requires independent simulation permission. */
+        attribute routeKey : ScalarValues::String;
+        attribute risingId : ScalarValues::Integer[0..1];
+        item station : TransferStation[0..1];
+        attribute authorised : ScalarValues::Boolean;
+        item reaches : GravityReach[0..*] ordered;
+    }
+    item def FoulStudy {
+        doc /* One frontier and a finite set of candidate extensions. Cover, bore
+               and clearance use metres. Grade is fall per horizontal metre. */
+        item networkMap : CollectorMap;
+        item frontier : UtilityNode;
+        item walls : WallTrace[0..*];
+        item alternatives : FoulAlternative[0..*];
+        attribute minimumCoverMetres : ScalarValues::Real;
+        attribute maximumCoverMetres : ScalarValues::Real;
+        attribute minimumGrade : ScalarValues::Real;
+        attribute minimumBoreMetres : ScalarValues::Real;
+        attribute minimumGapMetres : ScalarValues::Real;
+    }
+    enum def FoulStatus {
+        doc /* A deferred lift was skipped because gravity passed. A feasible
+               alternative may still lose on cost or stable route key. */
+        enum deferred;
+        enum path;
+        enum geometry;
+        enum equipment;
+        enum feasible;
+    }
+    item def FoulReview {
+        doc /* A gravity success defers all lifts. Retain failures by candidate. */
+        attribute routeKey : ScalarValues::String;
+        attribute disposition : FoulStatus;
+        attribute failedReach : ScalarValues::Integer[0..1];
+        item geometry : GravityReview[0..1];
+    }
+    item def FoulDecision {
+        doc /* Keep one review per route key, including deferred lifts.
+               Only a successful selection supplies a proposed origin.
+               Commissioning requires a separate project declaration. */
+        item reviews : FoulReview[0..*];
+        attribute selectedKey : ScalarValues::String[0..1];
+        item proposedOrigin : CollectionOrigin[0..1];
+    }
+    item def FoulBinding {
+        doc /* The allocation key is independent of a well junction ID.
+               Zero denotes disconnected service. The fraction is in basis points. */
+        attribute potableSiteId : ScalarValues::Integer;
+        attribute originId : ScalarValues::Integer;
+        attribute fluid : ScalarValues::String;
+        attribute fraction : ScalarValues::Integer;
+    }
+    item def FoulPlan {
+        doc /* Explicit commissioning declarations, independent of route survey evidence.
+               Every relief device requires a matching finite store keyed by its ID. */
+        item collection : CollectionPlan;
+        item routes : FoulBinding[0..*];
+        item surfaces : UtilityNode[0..*];
+        attribute authorisedLiftIds : ScalarValues::Integer[0..*];
+    }
+    item def FoulFrame {
+        doc /* One 60 Hz tick. Whole microlitre accounts except for carry in
+               ten-thousandths of a microlitre. Pending shares mature next tick. */
+        item collection : CollectionSlot;
+        item settlements : ServiceSettlement[0..*];
+        item infiltration : CollectionVolume[0..*];
+        item heldByOrigin : DistributionVolume[0..*];
+        item surfaceStock : DistributionVolume[0..*];
+    }
     part def Orion {
+        item foulStudies : FoulStudy[0..*];
+        item foulDecisions : FoulDecision[0..*];
+        item foulPlans : FoulPlan[0..*];
+        item foulFrames : FoulFrame[0..*] ordered;
         item potableFeeds : PotableFeed[0..*];
         item mainCorridors : MainCorridor[0..*];
         item mainLoads : MainLoad[0..*];
@@ -9749,6 +9826,316 @@ package OrionDesign {
             smtProof = "verification/smt/R252.py";
             component = "include/orion/Potable.h, src/core/Potable.cpp, include/orion/Distribution.h, src/core/Distribution.cpp";
             runtimeTest = "tests/PotableTests.cpp";
+        }
+    }
+
+    requirement <R253> foulGrants {
+        subject system : Orion;
+        doc /* Bind each potable site once to a sanitary class and a fraction from zero through
+               10000 basis points. Use actual committed delivery alone. Unknown demand creates no
+               volume. Reject inconsistent grants and uncommitted frames. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R253";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulGrants by editor;
+    verification def FoulGrants {
+        subject sut : Orion;
+        doc /* Over-request a limited stock. Compare granted, consumed and queued amounts. Reject
+               altered delivery and retry. */
+        objective { verify foulGrants; }
+        @VerificationTrace {
+            requirementId = "R253";
+            subsystem = "foulGrants";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A partial delivery cannot authorize returns on the full request.";
+            smtProof = "verification/smt/R253.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R254> foulCarry {
+        subject system : Orion;
+        doc /* Retain fractional carry by site. Route the prior tick share once to its declared
+               same-class origin or report disconnected returns separately at generation. Reject
+               repeated or skipped ticks without changing state. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R254";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulCarry by player;
+    verification def FoulCarry {
+        subject sut : Orion;
+        doc /* Split a fractional return across two ticks. Replay the same frame, disconnect one
+               site and verify no double credit. */
+        objective { verify foulCarry; }
+        @VerificationTrace {
+            requirementId = "R254";
+            subsystem = "foulCarry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Fractional carry preserves the exact scaled return across division.";
+            smtProof = "verification/smt/R254.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R255> foulPaths {
+        subject system : Orion;
+        doc /* Evaluate supplied alternatives from the declared frontier through permitted
+               directed sanitary reaches to a matching terminal. Keep route identities and first
+               failed reach. Rank feasible paths by total cost then stable key within each mode. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R255";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulPaths by editor;
+    verification def FoulPaths {
+        subject sut : Orion;
+        doc /* Reverse a reach, exclude a shortcut and permute equal alternatives. Restore a valid
+               terminal and verify stable selection. */
+        objective { verify foulPaths; }
+        @VerificationTrace {
+            requirementId = "R255";
+            subsystem = "foulPaths";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A fixed invert above the cover limit is infeasible.";
+            smtProof = "verification/smt/R255.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R256> foulGeometry {
+        subject system : Orion;
+        doc /* Require continuous invert, inclusive cover, bore, fall and wall clearance checks
+               over the full gravity chain. Retain fixed observations, failed profiles and
+               conflicting reaches. Never alter the obstacle or measured invert to force passage. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R256";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulGeometry by player;
+    verification def FoulGeometry {
+        subject sut : Orion;
+        doc /* Vary cover at a fixed invert and obstruct the preferred route. Inspect the failed
+               reach and select an unobstructed alternative. */
+        objective { verify foulGeometry; }
+        @VerificationTrace {
+            requirementId = "R256";
+            subsystem = "foulGeometry";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A wall gap below the required clearance cannot pass.";
+            smtProof = "verification/smt/R256.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R257> foulLiftOrder {
+        subject system : Orion;
+        doc /* Evaluate lifts only when all submitted gravity alternatives fail. Require explicit
+               permission, a supported site and receiver, and a declared power binding. An
+               observation alone cannot commission a pump. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R257";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulLiftOrder by editor;
+    verification def FoulLiftOrder {
+        subject sut : Orion;
+        doc /* Offer an unbound lift beside feasible gravity. Withdraw gravity and restore power
+               and permission independently. */
+        objective { verify foulLiftOrder; }
+        @VerificationTrace {
+            requirementId = "R257";
+            subsystem = "foulLiftOrder";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Head below required lift cannot authorize a powered transfer.";
+            smtProof = "verification/smt/R257.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R258> foulLiftDuty {
+        subject system : Orion;
+        doc /* Require a directed rising first reach, valid wet well thresholds and sufficient
+               gain for static rise and design loss within the installed ceiling. Validate any
+               downstream gravity chain before accepting a lift. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R258";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulLiftDuty by player;
+    verification def FoulLiftDuty {
+        subject sut : Orion;
+        doc /* Check exact head and a small deficit. Reject a reversed main, insufficient well and
+               an obstructed downstream reach. */
+        objective { verify foulLiftDuty; }
+        @VerificationTrace {
+            requirementId = "R258";
+            subsystem = "foulLiftDuty";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A wet well cannot reach a start threshold above its capacity.";
+            smtProof = "verification/smt/R258.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R259> foulReservations {
+        subject system : Orion;
+        doc /* Reserve one end-to-end grant per origin in stable identity order against opening
+               stock, duty, shared links and terminal room. Report unused capacity, blocked stock
+               and excess. Keep preview independent of committed state. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R259";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulReservations by editor;
+    verification def FoulReservations {
+        subject sut : Orion;
+        doc /* Reverse competing submissions, saturate intake and change one upstream capacity.
+               Compare both reservations and retained stock. */
+        objective { verify foulReservations; }
+        @VerificationTrace {
+            requirementId = "R259";
+            subsystem = "foulReservations";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Shared intake cannot grant two claims each equal to the full capacity.";
+            smtProof = "verification/smt/R259.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R260> foulReceipts {
+        subject system : Orion;
+        doc /* Commit only an exact complete terminal receipt map for the current tick including
+               declared zero receipts. Reject missing, extra or altered amounts atomically. Retry
+               from the identical opening. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R260";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulReceipts by player;
+    verification def FoulReceipts {
+        subject sut : Orion;
+        doc /* Remove and alter a saturated receipt and verify unchanged stock, pending returns
+               and tick before a successful retry. */
+        objective { verify foulReceipts; }
+        @VerificationTrace {
+            requirementId = "R260";
+            subsystem = "foulReceipts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An understated receipt cannot reconcile committed branch debits.";
+            smtProof = "verification/smt/R260.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R261> foulRecovery {
+        subject system : Orion;
+        doc /* Persist wet well stock, level calls, pending returns and unplaced inflow across
+               power loss and terminal closure. Retry unplaced volumes without recounting
+               delivery. Keep independent infiltration separate from customer volumes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R261";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulRecovery by editor;
+    verification def FoulRecovery {
+        subject sut : Orion;
+        doc /* Block power and receiving duty independently. Restore each in turn and compare
+               uninterrupted execution with a copied session. */
+        objective { verify foulRecovery; }
+        @VerificationTrace {
+            requirementId = "R261";
+            subsystem = "foulRecovery";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An unpumped inflow increases stored sewage when no exit is available.";
+            smtProof = "verification/smt/R261.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R262> foulSurface {
+        subject system : Orion;
+        doc /* Route surcharge only through an explicitly declared sanitary outlet into its own
+               matching finite receiving store. Bound transfers by outlet rating and remaining
+               room. Retain unplaced quantities for later ticks. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R262";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy foulSurface by player;
+    verification def FoulSurface {
+        subject sut : Orion;
+        doc /* Fill a surface store, reject absent and mismatched receivers, then verify finite
+               deposits, retained excess and recovery. */
+        objective { verify foulSurface; }
+        @VerificationTrace {
+            requirementId = "R262";
+            subsystem = "foulSurface";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A finite receiving store retains excess beyond its remaining room.";
+            smtProof = "verification/smt/R262.py";
+            component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
+            runtimeTest = "tests/FoulTests.cpp";
         }
     }
 }
