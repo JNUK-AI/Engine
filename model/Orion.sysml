@@ -13,7 +13,7 @@ package OrionDesign {
            Phase 16 U54–U58 maps to R193–R202.
            Phase 17 U59–U63 maps to R203–R212.
            Phase 18 U64–U68 maps to R213–R222.
-           Planned Phase 19 requirements (U69–U73) live in proposals/UtilityGeneration.sysml. */
+           Phase 19 U69–U73 maps to R223–R232. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
         doc /* Dimensionless scalar expressed in units of one. Each use defines
@@ -1282,7 +1282,87 @@ package OrionDesign {
         attribute publicInstructions : ScalarValues::String[0..1];
     }
 
+    item def RegionalReplay {
+        doc /* Named deterministic forcing applied to an independent opening copy. */
+        attribute scenario : ScalarValues::String;
+        attribute seed : ScalarValues::Integer;
+        attribute requiredTicks : ScalarValues::Integer;
+        attribute completedTicks : ScalarValues::Integer;
+        attribute powerSignals : ScalarValues::Integer[0..*];
+        item districtIntervals : ScenarioReport[0..*] ordered;
+    }
+    item def ClassAccount {
+        doc /* External totals exclude conversions. Only the regional sum omits the fluid key. Units are microlitres. */
+        attribute fluid : ScalarValues::String[0..1];
+        attribute opening : ScalarValues::Integer;
+        attribute credits : ScalarValues::Integer;
+        attribute debits : ScalarValues::Integer;
+        attribute closing : ScalarValues::Integer;
+    }
+    item def ClassTransfer {
+        doc /* A single conversion posts the same volume to both fluid accounts. */
+        attribute transferId : ScalarValues::Integer;
+        attribute fromFluid : ScalarValues::String;
+        attribute toFluid : ScalarValues::String;
+        attribute volumeMicrolitres : ScalarValues::Integer;
+    }
+    item def BalanceTick {
+        doc /* Each stream supplies its own class accounts and independent regional totals. */
+        item classes : ClassAccount[1..*];
+        item transfers : ClassTransfer[0..*] ordered;
+        item total : ClassAccount;
+    }
+    item def EnduranceReport {
+        doc /* Tick zero denotes success. Other values identify the first issue. */
+        attribute firstIssue : ScalarValues::Integer;
+        attribute outcome : ScalarValues::String;
+    }
+    item def RegionalTrial {
+        doc /* Isolated workload with independent loading time and raw coupled tick samples. */
+        attribute build : ScalarValues::String;
+        attribute renderer : ScalarValues::String;
+        attribute process : ScalarValues::Integer;
+        attribute nodes : ScalarValues::Integer;
+        attribute links : ScalarValues::Integer;
+        attribute warmup : ScalarValues::Integer;
+        attribute requiredSamples : ScalarValues::Integer;
+        attribute loadingNs : ScalarValues::Integer[0..1];
+        item measurements : WorkloadReport;
+    }
+    item def ReportPin {
+        doc /* Independent expected digest keyed by report kind and name. */
+        attribute kind : ScalarValues::String;
+        attribute reportName : ScalarValues::String;
+        attribute digest : ScalarValues::String;
+    }
+    item def AcceptanceEvidence {
+        doc /* Retain submitted results even if optional, stale or incomplete. */
+        attribute kind : ScalarValues::String;
+        attribute reportName : ScalarValues::String;
+        attribute policy : ScalarValues::String;
+        attribute candidateDigest : ScalarValues::String;
+        attribute sourceDigest : ScalarValues::String;
+        attribute reportBytes : ScalarValues::String;
+        attribute outcome : ScalarValues::String;
+    }
+    item def AcceptanceRecord {
+        doc /* Release decision and exact report identities for one policy and candidate. */
+        attribute policy : ScalarValues::String;
+        attribute candidateDigest : ScalarValues::String;
+        attribute sourceDigest : ScalarValues::String;
+        item mandatory : ReportPin[2..*];
+        item evidence : AcceptanceEvidence[0..*];
+        attribute failed : ScalarValues::String[0..*];
+        attribute unevaluated : ScalarValues::String[0..*];
+        attribute outcome : ScalarValues::String;
+    }
+
     part def Orion {
+        item regionalReplays : RegionalReplay[0..*];
+        item balanceTicks : BalanceTick[0..*] ordered;
+        item enduranceReports : EnduranceReport[0..*];
+        item workloadTrials : RegionalTrial[0..*];
+        item regionalDecisions : AcceptanceRecord[0..*];
         item stormSessions : StormSession[0..*];
         item stormPlans : StormPlan[0..*];
         item stormInputs : StormInput[0..*] ordered;
@@ -8575,6 +8655,317 @@ package OrionDesign {
             smtProof = "verification/smt/R222.py";
             component = "include/orion/OperatingBundle.h, src/core/OperatingBundle.cpp";
             runtimeTest = "tests/OperatingBundleTests.cpp";
+        }
+    }
+
+    requirement <R223> replayEvents {
+        subject system : Orion;
+        doc /* Merge demand, weather and control writes by one-based tick, channel and ID. Reject
+               duplicate writes, unknown targets and events outside the declared horizon. Apply
+               each merged tick once in hydraulic dispatch order. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R223";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy replayEvents by editor;
+    verification def ReplayEvents {
+        subject sut : Orion;
+        doc /* Permute independent writes, duplicate a valve command and reference an absent node.
+               Correct and retry. */
+        objective { verify replayEvents; }
+        @VerificationTrace {
+            requirementId = "R223";
+            subsystem = "replayEvents";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Conflicting control writes cannot pass scenario execution.";
+            smtProof = "verification/smt/R223.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R224> replayCompletion {
+        subject system : Orion;
+        doc /* Start every named seeded replay from a fresh copy of the common opening operation.
+               Expose only completed steps to the observer. Return a result only after exactly the
+               declared positive tick count. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R224";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy replayCompletion by player;
+    verification def ReplayCompletion {
+        subject sut : Orion;
+        doc /* Repeat a closure and recovery across a reporting boundary. Interrupt observation
+               and retry without changing the opening. */
+        objective { verify replayCompletion; }
+        @VerificationTrace {
+            requirementId = "R224";
+            subsystem = "replayCompletion";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A partial replay cannot certify its horizon.";
+            smtProof = "verification/smt/R224.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R225> districtRegister {
+        subject system : Orion;
+        doc /* Audit every expected service in every measured interval against the full district
+               register. Missing samples stay unknown. Retain measured breaches beside missing
+               evidence and reject unregistered samples. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R225";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy districtRegister by editor;
+    verification def DistrictRegister {
+        subject sut : Orion;
+        doc /* Omit a service and overload a neighbour. Confirm both findings and no full coverage
+               claim. */
+        objective { verify districtRegister; }
+        @VerificationTrace {
+            requirementId = "R225";
+            subsystem = "districtRegister";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A known failure dominates missing metrics.";
+            smtProof = "verification/smt/R225.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R226> districtVerdicts {
+        subject system : Orion;
+        doc /* Report assignment coverage, isolation, capacity excess, delivery shortfall,
+               pressure and residuals by district and interval. Compare inclusive limits. A known
+               breach dominates incomplete data across districts. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R226";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy districtVerdicts by player;
+    verification def DistrictVerdicts {
+        subject sut : Orion;
+        doc /* Check equality at both pressure bounds, an isolated service, missing intervals and
+               recovery to a complete pass. */
+        objective { verify districtVerdicts; }
+        @VerificationTrace {
+            requirementId = "R226";
+            subsystem = "districtVerdicts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An exact pressure boundary is within inclusive limits.";
+            smtProof = "verification/smt/R226.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R227> classConservation {
+        subject system : Orion;
+        doc /* Reconcile opening stock, external credits, external debits, typed conversions and
+               closing stock in whole microlitres for each class and the independent combined
+               ledger on every tick. Reject negative quantities, overflow and duplicate transfer
+               identities. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R227";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy classConservation by editor;
+    verification def ClassConservation {
+        subject sut : Orion;
+        doc /* Mask a one-unit class loss with another class gain. Duplicate a conversion and
+               overflow a combined stock. */
+        objective { verify classConservation; }
+        @VerificationTrace {
+            requirementId = "R227";
+            subsystem = "classConservation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Equal opposite class errors cannot satisfy per-class balance.";
+            smtProof = "verification/smt/R227.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R228> enduranceContinuity {
+        subject system : Orion;
+        doc /* Require at least two complete periods with continuous class stocks across
+               boundaries. Compare every tick with a restarted series from the same opening and
+               retain the first missing, divergent or unbalanced tick. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R228";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy enduranceContinuity by player;
+    verification def EnduranceContinuity {
+        subject sut : Orion;
+        doc /* Replay two periods, break continuity at the boundary and truncate or change only
+               the restart. */
+        objective { verify enduranceContinuity; }
+        @VerificationTrace {
+            requirementId = "R228";
+            subsystem = "enduranceContinuity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Complete periods alone cannot excuse a stock discontinuity.";
+            smtProof = "verification/smt/R228.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R229> workloadProcesses {
+        subject system : Orion;
+        doc /* Run generation, loading, warm-up and coupled ticks in a fresh process per trial.
+               Retain workload version, graph counts, build, machine, renderer, process identity,
+               peak resident bytes and raw nanosecond samples. Reject child failure. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R229";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy workloadProcesses by editor;
+    verification def WorkloadProcesses {
+        subject sut : Orion;
+        doc /* Observe distinct child processes, check warm-up exclusion and reject an interrupted
+               load. */
+        objective { verify workloadProcesses; }
+        @VerificationTrace {
+            requirementId = "R229";
+            subsystem = "workloadProcesses";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Two accepted trials require distinct child processes and complete timings.";
+            smtProof = "verification/smt/R229.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R230> workloadSeries {
+        subject system : Orion;
+        doc /* Require matching workload metadata and exact trial and sample counts. Withhold
+               timing approval on incomplete or mixed evidence. Apply inclusive generation, memory
+               and nearest-rank p95 ceilings per trial and report loading separately. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R230";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy workloadSeries by player;
+    verification def WorkloadSeries {
+        subject sut : Orion;
+        doc /* Mix renderers and truncate one series. Test equality and one nanosecond over the
+               latency budget. */
+        objective { verify workloadSeries; }
+        @VerificationTrace {
+            requirementId = "R230";
+            subsystem = "workloadSeries";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Nearest rank p95 leaves at most five percent above its rank.";
+            smtProof = "verification/smt/R230.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R231> acceptanceIdentity {
+        subject system : Orion;
+        doc /* Bind each named scenario and benchmark result to a versioned policy, candidate and
+               source digests and independently pinned exact report bytes including verdict. Treat
+               stale or substituted evidence as unevaluated. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R231";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy acceptanceIdentity by editor;
+    verification def AcceptanceIdentity {
+        subject sut : Orion;
+        doc /* Change a candidate, policy, report body or verdict. Substitute a proxy workload and
+               restore matching evidence. */
+        objective { verify acceptanceIdentity; }
+        @VerificationTrace {
+            requirementId = "R231";
+            subsystem = "acceptanceIdentity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Passing evidence from a different candidate cannot authorize release.";
+            smtProof = "verification/smt/R231.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
+        }
+    }
+
+    requirement <R232> acceptanceDecision {
+        subject system : Orion;
+        doc /* Require a nonempty mandatory register including scenario and benchmark evidence.
+               Preserve supplied reports, missing checks and measured failures. Authorize only
+               complete passing mandatory evidence. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R232";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy acceptanceDecision by player;
+    verification def AcceptanceDecision {
+        subject sut : Orion;
+        doc /* Combine failed and missing results, restore a matching pass and retain optional
+               evidence for review. */
+        objective { verify acceptanceDecision; }
+        @VerificationTrace {
+            requirementId = "R232";
+            subsystem = "acceptanceDecision";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Mandatory failures and missing results both withhold acceptance.";
+            smtProof = "verification/smt/R232.py";
+            component = "include/orion/Acceptance.h, src/core/Acceptance.cpp";
+            runtimeTest = "tests/AcceptanceTests.cpp";
         }
     }
 }

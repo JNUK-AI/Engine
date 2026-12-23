@@ -504,6 +504,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R220 | U67 [PublicationReadings](tests/OperatingBundleTests.cpp) |
 | R221 | U68 [ExportAncestry](tests/OperatingBundleTests.cpp) |
 | R222 | U68 [SourceRecovery](tests/OperatingBundleTests.cpp) |
+| R223 | U69 [ReplayEvents](tests/AcceptanceTests.cpp) |
+| R224 | U69 [ReplayCompletion](tests/AcceptanceTests.cpp) |
+| R225 | U70 [DistrictRegister](tests/AcceptanceTests.cpp) |
+| R226 | U70 [DistrictVerdicts](tests/AcceptanceTests.cpp) |
+| R227 | U71 [ClassConservation](tests/AcceptanceTests.cpp) |
+| R228 | U71 [EnduranceContinuity](tests/AcceptanceTests.cpp) |
+| R229 | U72 [WorkloadProcesses](tests/AcceptanceTests.cpp) |
+| R230 | U72 [WorkloadSeries](tests/AcceptanceTests.cpp) |
+| R231 | U73 [AcceptanceIdentity](tests/AcceptanceTests.cpp) |
+| R232 | U73 [AcceptanceDecision](tests/AcceptanceTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -860,18 +870,18 @@ Phase 18 promotes U64–U68 to R213–R222. [OperatingBundle.h](include/orion/Op
 4. Create one `OperatingPlay` per session from the accepted reader. Pause ignores commands, stop discards the copy, and restart creates a new session. Original picks return measurements by dataset, feature, asset key and field. Generated picks resolve semantic key, kind and field with transitive evidence. Display simulated pressure or delivered litres only through `reading` against the active session. A retained trace keeps its evidence, but its reading expires on the next successful step, stop, restart, detach or replacement. Reinstalling identical bytes creates a new installation.
 5. Declare every source and derived product with its complete direct parents and exact digest. Grants default to denied. Use public identifiers. A nonempty `publicInstructions` value is exported with its key even if the payload is denied. Leave it empty unless both are cleared for sharing. `shareOperatingData` filters the complete local graph. Rebuild locally with project tools and use `recoverOperatingData` against independent pins for the intended subset. These functions perform no downloads and cannot infer missing legal or provenance information.
 
-## Planned operational networks
+## Regional acceptance
 
-[U69–U73](proposals/UtilityGeneration.sysml) extend active R88–R222. Each row names an intended execution context and a separate verification objective. These proposals have no runtime satisfaction claims. Projects own local measurements, regional limits, scenario choices and permission decisions. Core owns reusable composition, conservation and isolation rules.
+Phase 19 promotes U69–U73 to R223–R232. Core supplies reusable acceptance checks. Projects own regional registers, scenarios, measurement adapters, source permissions and budgets.
 
 Keep direct survey observations immutable. A surveyed footprint does not establish the presence, position or rating of equipment. Derivations retain their inputs, inferred topology retains its rule and alternatives, and assumptions identify their policy. Unknowns have no evidence class. Simulated readings belong to a completed session step. Generation, acceptance and publication must preserve these distinctions.
 
-### Phase 19 — Regional acceptance
+Use [Acceptance.h](include/orion/Acceptance.h) from a project harness. The [acceptance tests](tests/AcceptanceTests.cpp) include a two-period closure, rainfall and recovery run.
 
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U69 | 19 | Scenario execution | offline |
-| U70 | 19 | Service acceptance | offline |
-| U71 | 19 | Long run conservation | offline |
-| U72 | 19 | Workload isolation | offline, editorPlay, standalone |
-| U73 | 19 | Acceptance record | offline |
+1. **Replay.** Pass the same tick-zero operation to each `replayScenario` call. The optional forcing function receives the seed and one-based tick. Use deterministic inputs and declare external power IDs. Disjoint writes commute. Duplicate writes to a channel and ID or two remaps on one tick invalidate the run. Orion applies the merged input through the existing operation schedule, including surface weather before hydraulic dispatch. Buffer observer output until the call returns successfully.
+2. **Districts.** Give `auditDistricts` one ID per requested service, including unresolved assignments. Supply interval measurements independently of the register. A missing observation leaves that check unevaluated. If coverage cannot meet the minimum even when all unknowns are assumed assigned, retain the known failure. Apply the existing inclusive scenario limits to each district and interval.
+3. **Conservation.** Provide independent continuous and restart streams to `auditEndurance`. Each callback returns one tick of stocks, external additions and losses, class transfers and an independent combined account. Include persistent surface storage and pending queues. Represent each class change once with a unique transfer ID in stable order. Opening plus credits plus incoming transfers must equal closing plus debits plus outgoing transfers for every fluid. The audit stops at the first issue. A missing tick leaves the result unevaluated. A measured imbalance, discontinuity, arithmetic overflow or replay mismatch fails the audit. The report records the one-based tick, or zero on success. Only the previous tick is retained.
+4. **Measurements.** Launch `measureTrial` from a single-threaded Linux harness before initializing graphics or worker threads. Each invocation forks a child. Allocate the measured graph and initialize the selected renderer inside that child. Peak RSS includes inherited resident pages. Record the build, machine, renderer, graph counts and workload revision accurately. Use separate series for different configurations. Loading is timed separately. Generation, peak bytes and nearest-rank p95 must each meet their inclusive limits in every trial. Missing times, repeated PIDs or a truncated series leave the assessment unevaluated.
+5. **Decision.** A trusted project adapter supplies the policy revision, SHA-256 of the exact operating bundle, source manifest digest and mandatory report pins. Include schedules, seeds, measured outcomes and raw trial data in deterministic project reports. `reportDigest` frames the report kind, name, context, verdict and binary report under schema 1. Obtain pins from independently validated results. Never derive expectations from an untrusted submission. `decideAcceptance` requires both scenario and benchmark evidence. Stale or missing reports stay unevaluated. A matching mandatory failure takes precedence. Optional evidence remains available for review.
+
+A report pin covers the ASCII header `ORION-ACCEPTANCE 1` followed by LF, then seven fields in order. These are the numeric report kind, report name, policy revision, candidate digest, source manifest digest, numeric verdict and report bytes. Each field starts with its decimal byte length and LF. Schema 1 uses 0 for a scenario and 1 for a benchmark. Verdicts are 0 for pass, 1 for fail and 2 for unevaluated. The complete record is hashed with SHA-256. The project supplies the report contents and validates their meaning.

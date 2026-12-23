@@ -184,7 +184,7 @@ Phase 18 adds [operating publication](ARCHITECTURE.md#operational-publication). 
 
 Use `original` for survey records and `generated` for a bound asset’s field and ancestry. Call `store.reading(trace, play)` before displaying simulated values. Shared exports require explicit grants across every ancestor. Retrieval instructions have separate permission and can accompany a withheld source. See the [publication tests](tests/OperatingBundleTests.cpp) for a complete synthetic example.
 
-[Phase 19](ARCHITECTURE.md#planned-operational-networks) covers planned regional acceptance. Assembly alone leaves treatment and distribution inactive.
+[Phase 19](ARCHITECTURE.md#regional-acceptance) adds [regional acceptance checks](include/orion/Acceptance.h). Replay scenarios from a common opening, assess the full service register and compare at least two complete periods with a restart. A single-threaded offline harness can measure generation, loading and coupled ticks in fresh child processes. Check the exact policy, candidate and report digests before accepting a result. Projects supply the scenarios, budgets and measured evidence. A passing simulation does not turn inferred infrastructure into survey evidence.
 
 [Orion R68–R87](model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
