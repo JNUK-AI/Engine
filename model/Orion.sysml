@@ -17,7 +17,8 @@ package OrionDesign {
            Phase 20 U74–U78 maps to R233–R242.
            Phase 21 U79–U83 maps to R243–R252.
            Phase 22 U84–U88 maps to R253–R262.
-           Phases 23–26 remain proposals U89–U108 in UtilityGeneration.
+           Phase 23 U89–U93 maps to R263–R272.
+           Phases 24–26 remain proposals U94–U108 in UtilityGeneration.
            They carry no active satisfaction or behavioural evidence. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -1581,7 +1582,124 @@ package OrionDesign {
         item heldByOrigin : DistributionVolume[0..*];
         item surfaceStock : DistributionVolume[0..*];
     }
+    item def SurfaceGrid {
+        doc /* Common registration. Local grid coordinates grow along the stated axes.
+               Pitch is 1 through 65535 millimetres. Each sampled patch has area
+               equal to the square of the pitch in square millimetres. */
+        attribute originXmm : ScalarValues::Integer;
+        attribute originZmm : ScalarValues::Integer;
+        attribute pitchMm : ScalarValues::Integer;
+        attribute east : ScalarValues::Boolean;
+        attribute south : ScalarValues::Boolean;
+    }
+    item def SurfaceTile {
+        doc /* A registered tile uses the same reference corner, scale and axes as the mask. */
+        attribute tileId : ScalarValues::Integer;
+        item registration : SurfaceGrid;
+    }
+    item def SurfaceSquare {
+        doc /* Mask membership is independent of the availability of terrain. */
+        attribute cellId : ScalarValues::Integer;
+        attribute tileId : ScalarValues::Integer;
+        attribute columnIndex : ScalarValues::Integer;
+        attribute rowIndex : ScalarValues::Integer;
+    }
+    enum def CoverKind {
+        doc /* Earlier classes win overlapping area. */
+        enum roof;
+        enum hard;
+        enum permeable;
+    }
+    item def CoverClaim {
+        doc /* Half-open bounds in local millimetres from the common grid corner. */
+        attribute claimKey : ScalarValues::String;
+        attribute kind : CoverKind;
+        attribute x0 : ScalarValues::Integer;
+        attribute z0 : ScalarValues::Integer;
+        attribute x1 : ScalarValues::Integer;
+        attribute z1 : ScalarValues::Integer;
+    }
+    item def CoverShare {
+        doc /* Exclusive area after clipping and priority resolution, including zero. */
+        attribute claimKey : ScalarValues::String;
+        attribute squareMillimetres : ScalarValues::Integer;
+    }
+    item def SurfaceRoute {
+        doc /* A contributing cell can terminate at a nominated exit or a single
+               inlet location. Only a commissioned device supplies capture authority. */
+        attribute cellId : ScalarValues::Integer;
+        attribute terminalId : ScalarValues::Integer;
+        attribute deviceId : ScalarValues::Integer[0..1];
+    }
+    item def SurfaceReport {
+        doc /* Disjoint projected areas in square millimetres for one mounting. */
+        attribute total : ScalarValues::Integer;
+        attribute roof : ScalarValues::Integer;
+        attribute hard : ScalarValues::Integer;
+        attribute permeable : ScalarValues::Integer;
+        attribute unresolved : ScalarValues::Integer;
+        attribute unsampled : ScalarValues::Integer;
+        item owned : CoverShare[0..*];
+        item destinations : SurfaceRoute[0..*];
+        attribute pondIds : ScalarValues::Integer[0..*];
+        item blocked : StormEdge[0..*];
+        item missing : StormEdge[0..*];
+    }
+    item def SurfacePlan {
+        doc /* The project supplies sampled runoff policies and explicit neighbour links. */
+        item registration : SurfaceGrid;
+        item tiles : SurfaceTile[1..*];
+        item squares : SurfaceSquare[1..*];
+        item claims : CoverClaim[0..*];
+        item network : StormPlan;
+        attribute combinedPorts : ScalarValues::Integer[0..*];
+    }
+    item def TileDepth {
+        doc /* Depth for the current 60 Hz interval in nanometres, from zero for a
+               dry tile through 4294967295. Omit tiles without active samples. */
+        attribute tileId : ScalarValues::Integer;
+        attribute nanometres : ScalarValues::Integer;
+    }
+    item def WeatherPulse {
+        doc /* One consecutive 60 Hz tick. Depths apply uniformly within each active
+               sampled tile. Supply source and revision for both surveyed measurements
+               and assumed scenarios. Closed inlet IDs apply to this tick only. */
+        attribute tickNumber : ScalarValues::Integer;
+        attribute sourceKey : ScalarValues::String;
+        attribute revision : ScalarValues::String;
+        attribute basis : EvidenceClass;
+        item depths : TileDepth[0..*];
+        attribute closedInlets : ScalarValues::Integer[0..*];
+        item requests : CollectionAmount[0..*];
+    }
+    item def WeatherFrame {
+        doc /* Slot zero starts a day of 5,184,000 ticks. The ledger spans the current interval. */
+        item weather : WeatherPulse;
+        attribute daySlot : ScalarValues::Integer;
+        item ledger : StormLedger;
+    }
+    item def SurfaceWindow {
+        doc /* All registered tiles start mounted and exits start open. Each mount
+               replaces both sets. Inactive samples keep their water and remainders. */
+        attribute mountedTileIds : ScalarValues::Integer[0..*];
+        attribute closedExitIds : ScalarValues::Integer[0..*];
+    }
+    item def SurfaceSession {
+        doc /* One disposable tiled simulation. The absolute tick includes the
+               initial elapsed offset. Closing an accounting interval leaves the
+               latest successful frame intact and carries stock into the next one. */
+        ref item configuration : SurfacePlan;
+        item mounting : SurfaceWindow;
+        item coverage : SurfaceReport;
+        item storm : StormSession;
+        attribute elapsedTicks : ScalarValues::Integer;
+        item latestFrame : WeatherFrame[0..1];
+    }
     part def Orion {
+        item surfaceSessions : SurfaceSession[0..*];
+        item surfacePlans : SurfacePlan[0..*];
+        item surfaceReports : SurfaceReport[0..*];
+        item weatherFrames : WeatherFrame[0..*] ordered;
         item foulStudies : FoulStudy[0..*];
         item foulDecisions : FoulDecision[0..*];
         item foulPlans : FoulPlan[0..*];
@@ -10136,6 +10254,317 @@ package OrionDesign {
             smtProof = "verification/smt/R262.py";
             component = "include/orion/Foul.h, src/core/Foul.cpp, include/orion/Collection.h, src/core/Collection.cpp, include/orion/Operation.h, src/core/Operation.cpp";
             runtimeTest = "tests/FoulTests.cpp";
+        }
+    }
+
+    requirement <R263> surfaceMask {
+        subject system : Orion;
+        doc /* Require unique square addresses inside an explicit mask. Count every square in
+               integer square millimetres, with missing terrain and unmounted tiles reported as
+               unsampled. Separate sampled but unclassified area from unsampled area. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R263";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surfaceMask by editor;
+    verification def SurfaceMask {
+        subject sut : Orion;
+        doc /* Withhold and restore one tile, omit another terrain sample and compare exact mask
+               totals. Reject duplicate square positions. */
+        objective { verify surfaceMask; }
+        @VerificationTrace {
+            requirementId = "R263";
+            subsystem = "surfaceMask";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An unresolved patch prevents full sampled coverage.";
+            smtProof = "verification/smt/R263.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R264> surfaceOwnership {
+        subject system : Orion;
+        doc /* Clip supplied half-open rectangular footprints to sampled squares. Assign each
+               fragment once in roof, hard, permeable priority then stable key order. Preserve the
+               measured inputs and report owned area per claim and unresolved remainder. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R264";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy surfaceOwnership by player;
+    verification def SurfaceOwnership {
+        subject sut : Orion;
+        doc /* Permute partially overlapping claims across a tile edge. Check same-class ties,
+               exact union, clipping and recovery after malformed bounds. */
+        objective { verify surfaceOwnership; }
+        @VerificationTrace {
+            requirementId = "R264";
+            subsystem = "surfaceOwnership";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Removing overlap counts a shared footprint only once.";
+            smtProof = "verification/smt/R264.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R265> tileRegistration {
+        subject system : Orion;
+        doc /* Require matching origin, positive pitch and axis directions on every registered
+               tile. Validate cell area, unique footprint, cardinal adjacency and identical exit
+               declarations. Reject inconsistent seams without relocating observations. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R265";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy tileRegistration by editor;
+    verification def TileRegistration {
+        subject sut : Orion;
+        doc /* Reverse a tile axis, shift its origin, vary pitch, declare a diagonal and remove a
+               named outlet. Restore compatible registration. */
+        objective { verify tileRegistration; }
+        @VerificationTrace {
+            requirementId = "R265";
+            subsystem = "tileRegistration";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A retained edge volume cannot also be counted as an exit.";
+            smtProof = "verification/smt/R265.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R266> seamRouting {
+        subject system : Orion;
+        doc /* Use only declared unblocked neighbours on a common level. Route non-increasing
+               terrain by fewest hops then terminal identity. Report blocked edges, incomplete
+               joins, ponds and active destinations. No implicit export through missing tiles. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R266";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy seamRouting by player;
+    verification def SeamRouting {
+        subject sut : Orion;
+        doc /* Route a flat to competing terminals, reverse seam order, obstruct an edge and
+               restore a missing neighbour. Keep a depression local. */
+        objective { verify seamRouting; }
+        @VerificationTrace {
+            requirementId = "R266";
+            subsystem = "seamRouting";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A blocked seam cannot transfer a positive runoff volume.";
+            smtProof = "verification/smt/R266.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R267> captureOwnership {
+        subject system : Orion;
+        doc /* Require a single commissioned device per inlet target. Bind each contributing cell
+               once to the device at its active destination. Keep uncommissioned observations
+               independent of inferred connections and ratings. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R267";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy captureOwnership by editor;
+    verification def CaptureOwnership {
+        subject sut : Orion;
+        doc /* Duplicate a claim, remove it, reorder devices and inspect owner identities. Closing
+               the inferred device must preserve observed evidence and pond its water. */
+        objective { verify captureOwnership; }
+        @VerificationTrace {
+            requirementId = "R267";
+            subsystem = "captureOwnership";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Capture and retained runoff partition the original offer.";
+            smtProof = "verification/smt/R267.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R268> captureClasses {
+        subject system : Orion;
+        doc /* Permit surface ports and expressly authorised combined interfaces only. Reject foul
+               stores, unmatched combined declarations and nonpositive commissioned ratings.
+               Preserve class-specific returned stocks. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R268";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy captureClasses by player;
+    verification def CaptureClasses {
+        subject sut : Orion;
+        doc /* Remove and restore combined permission. Reject a foul receiver and isolate a
+               combined return from a separate runoff device. */
+        objective { verify captureClasses; }
+        @VerificationTrace {
+            requirementId = "R268";
+            subsystem = "captureClasses";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A combined port without explicit permission cannot receive runoff.";
+            smtProof = "verification/smt/R268.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R269> stormReservations {
+        subject system : Orion;
+        doc /* Reserve shared inlet ratings and opening queue room before capture. Limit each
+               return by remaining opening stock and receiving room. Leave rejected quantities
+               with their sender. Reconcile both inventories on every successful step. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R269";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormReservations by editor;
+    verification def StormReservations {
+        subject sut : Orion;
+        doc /* Contend for the last queue and surface spaces. Reject an invalid return without
+               debit. Compare actual accepted amounts to closing stocks. */
+        objective { verify stormReservations; }
+        @VerificationTrace {
+            requirementId = "R269";
+            subsystem = "stormReservations";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A full receiving store admits no positive surcharge.";
+            smtProof = "verification/smt/R269.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R270> stormRecession {
+        subject system : Orion;
+        doc /* Move opening mobile runoff toward active destinations before capture. Credit
+               accepted returns only after all capture reservations. Prevent same-tick reuse in
+               either direction and never drain retained or mixed stock as ordinary runoff. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R270";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy stormRecession by player;
+    verification def StormRecession {
+        subject sut : Orion;
+        doc /* Empty a full port into the inlet, observe no immediate recapture, then admit on the
+               next dry tick. Reopen a blocked exit and check a single recession loss. */
+        objective { verify stormRecession; }
+        @VerificationTrace {
+            requirementId = "R270";
+            subsystem = "stormRecession";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A return credited after capture stays outside that capture budget.";
+            smtProof = "verification/smt/R270.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R271> weatherSeries {
+        subject system : Orion;
+        doc /* Require successive positive 60 Hz ticks and source identity, revision and surveyed
+               or assumed basis. Require exactly one nonnegative nanometre increment per active
+               sampled tile, including explicit dry weather. Preserve the last committed frame on
+               rejection. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R271";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy weatherSeries by editor;
+    verification def WeatherSeries {
+        subject sut : Orion;
+        doc /* Reject a missing revision, repeated tick and missing depth. Retry with distinct
+               measured and assumed inputs and verify provenance and midnight slot. */
+        objective { verify weatherSeries; }
+        @VerificationTrace {
+            requirementId = "R271";
+            subsystem = "weatherSeries";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A recession without new rain retains the unexported balance.";
+            smtProof = "verification/smt/R271.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
+        }
+    }
+
+    requirement <R272> weatherContinuity {
+        subject system : Orion;
+        doc /* Preserve fractional rain, infiltration, retention, mobile and port inventories over
+               remounts and accounting boundaries. Carry time independently of ledger closure.
+               Account only named exports and maintain exact storm balance. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R272";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy weatherContinuity by player;
+    verification def WeatherContinuity {
+        subject sut : Orion;
+        doc /* Compare one pulse with split rain across midnight and a tile change. Check carry,
+               dry recession and cumulative losses against uninterrupted operation. */
+        objective { verify weatherContinuity; }
+        @VerificationTrace {
+            requirementId = "R272";
+            subsystem = "weatherContinuity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Splitting scaled precipitation preserves whole volume with carry.";
+            smtProof = "verification/smt/R272.py";
+            component = "include/orion/Surface.h, src/core/Surface.cpp, include/orion/Storm.h, src/core/Storm.cpp, src/core/Drainage.cpp";
+            runtimeTest = "tests/SurfaceTests.cpp";
         }
     }
 }

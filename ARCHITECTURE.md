@@ -544,6 +544,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R260 | U87 [FoulReceipts](tests/FoulTests.cpp) |
 | R261 | U88 [FoulRecovery](tests/FoulTests.cpp) |
 | R262 | U88 [FoulSurface](tests/FoulTests.cpp) |
+| R263 | U89 [SurfaceMask](tests/SurfaceTests.cpp) |
+| R264 | U89 [SurfaceOwnership](tests/SurfaceTests.cpp) |
+| R265 | U90 [TileRegistration](tests/SurfaceTests.cpp) |
+| R266 | U90 [SeamRouting](tests/SurfaceTests.cpp) |
+| R267 | U91 [CaptureOwnership](tests/SurfaceTests.cpp) |
+| R268 | U91 [CaptureClasses](tests/SurfaceTests.cpp) |
+| R269 | U92 [StormReservations](tests/SurfaceTests.cpp) |
+| R270 | U92 [StormRecession](tests/SurfaceTests.cpp) |
+| R271 | U93 [WeatherSeries](tests/SurfaceTests.cpp) |
+| R272 | U93 [WeatherContinuity](tests/SurfaceTests.cpp) |
 | R19 | [Top-level build checks](cmake/SourceChecks.cmake), [Doxygen and type deduction rules](cmake/CheckSource.py) and [disposable build fixtures](tests/SourceChecks.cmake) |
 
 Vanguard’s [GoogleTest profile](vanguard.toml) checks the links between Orion requirements, allocations, verification objectives and active Orion test suites. It also checks the units and limits assumed by the tests. The [verification record](docs/Verification.md) documents tested configurations, results and limits of the evidence.
@@ -956,19 +966,23 @@ Phase 22 promotes U84–U88 to R253–R262. [Foul.h](include/orion/Foul.h) joins
 
 **R261–R262** carry well stock and level commands across trips. After dispatch, each origin receives its held backlog, due returns and separately recorded infiltration. The service ledger records acceptance into the origin queue. The collection ledger separates stored volume, surcharge and unplaced arrivals. Remaining surface room and rated relief capacity jointly limit deposits. Unplaced arrivals remain held for the next tick. A surface store accumulates inventory until the end of this session. This phase does not route that inventory over terrain.
 
+## Surface integration
+
+Phase 23 promotes U89–U93 to R263–R272. [Surface.h](include/orion/Surface.h) adds registered tile coverage, dynamic routing and versioned weather to the [storm session](include/orion/Storm.h). Projects supply a finite catalogue of sampled squares, a mask, projected rectangles and explicit drainage links. The API models volume transfers to terminals. It does not calculate flood velocities or survey underground connections.
+
+**R263–R264** use one signed column and row per mask square. Every square has a tile ID. A missing storm patch or unmounted tile counts as unsampled. For active squares the coverage calculation clips half-open rectangles at exact integer millimetre boundaries. Priority is roof, hard surface, permeable ground, then lexical key within each class. Unclaimed sampled area is unresolved. These four sampled totals and unsampled area sum to the mask area. The classification describes projected cover. The project separately supplies each sampled square’s infiltration and retention policy.
+
+**R265–R266** require the common origin, pitch and axis directions on every tile, one independent footprint per sampled square and exact agreement between exit targets and the exit register. Only declared cardinal neighbours can exchange runoff. A missing endpoint, barrier or level change prevents a join. Reverse breadth-first routing across equal or descending heights favours the fewest links and then the smallest terminal ID. Unreachable water ponds. Closing an exit temporarily treats it as ground. Remounting replaces routes and preserves balances, including dormant cells.
+
+**R267–R268** allow one commissioned device per inlet target. The feature’s surveyed or inferred basis describes that feature alone. The capture map associates each contributing square with its downstream device, independent of temporary suspension. Ports accept runoff or an explicitly declared combined class. Separate foul ports cannot participate. A combined return keeps its class on the surface and can be captured only by a combined inlet.
+
+**R269–R270** route opening mobile runoff when an active destination becomes available, including during a dry tick. Retained water and combined stock stay out of that movement. Capture reserves the device rating and remaining opening port room in stable ID order. Surcharge then uses remaining opening port stock and free surface room. Pending capture cannot fund a return. A return cannot be recaptured in the same tick. Earlier direct `StormSession` callers retain their original routing behaviour.
+
+**R271–R272** require source, revision, surveyed or assumed basis and one depth increment in nanometres per active sampled tile at each consecutive 60 Hz tick. Dry weather uses explicit zero. The first tick of the day has slot zero. Closing a ledger preserves the absolute tick, rain and loss remainders, ponding, held water and port stocks. Only registered open exits contribute boundary exports. The session retains the latest successful frame. For replay, projects record the initial plan and clock offset, pulses, tile and exit changes, and ledger closures. The clock offset alone does not restore physical inventories.
+
 ## Planned operational networks
 
-The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R262. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
-
-### Phase 23 — Surface integration
-
-| ID | Phase | Requirement | Allocation |
-| --- | --- | --- | --- |
-| U89 | 23 | Surface coverage | offline |
-| U90 | 23 | Seam routing | offline |
-| U91 | 23 | Capture ownership | offline |
-| U92 | 23 | Storm exchange | offline, editorPlay, standalone |
-| U93 | 23 | Weather continuity | offline, editorPlay, standalone |
+The [utility proposals](proposals/UtilityGeneration.sysml) extend R88–R272. Projects choose survey sources, inference rules, numerical limits and operating permissions. Core would validate and compose the supplied data. The following allocations describe intended use. They confer no runtime support or operating permission. Surveyed fields retain their exact source and limitations. Derived values retain their inputs, inferred assets their rule and alternatives, and assumptions their profile revision. Missing values remain unknown. Simulation results carry a session and tick.
 
 ### Phase 24 — Treatment and outlet sizing
 

@@ -286,9 +286,19 @@ For example, a site receiving 4 µL against a 10 µL request at an 80% return fr
 
 The [examples](tests/FoulTests.cpp) exercise detours, a power trip, shared terminal contention and a synthetic district driven by `PotableSession`. See the [accounting rules](ARCHITECTURE.md#foul-network-completion) for the distinction between queued returns and confirmed intake.
 
+### Surface integration
+
+Phase 23 adds [tiled runoff and weather](include/orion/Surface.h). Give each tile the same grid registration. A square at column 2 and row 3 on a 1,000 mm grid starts at local (2,000, 3,000) mm. Use a pitch of 1 to 65,535 mm and set each sampled patch’s area to the pitch squared in mm². Supply rectangular cover claims in those local coordinates. Split complex outlines before submission. Keep cells without terrain in the mask and omit their storm patches. The [coverage report](ARCHITECTURE.md#surface-integration) separates unsampled area from sampled ground with unresolved cover.
+
+Construct `SurfaceSession` with the registered plan. All tiles start mounted. Call `mount` with the full set of desired tile IDs and temporarily closed exit IDs. Each call replaces both sets. Provide one `WeatherPulse` per tick, beginning at one unless an elapsed clock offset was supplied. Provide a source, revision and either `EvidenceClass::Surveyed` or `EvidenceClass::Assumed`. Include one depth in nanometres per mounted tile with terrain samples, including zero for a dry tile. Use `step` to inspect the source and cumulative ledger, and `close` to start a new accounting interval without resetting the simulation.
+
+For example, 1 mm of rain is 1,000,000 nm. On a 1 m² square this adds 1,000,000 µL before losses. Inspect `report().capture` for the device assigned to a contributing cell and `last().ledger.captures` for actual cumulative intake by device. Temporarily closing a device preserves its assignment.
+
+The [surface tests](tests/SurfaceTests.cpp) show how to withhold a tile, restore a blocked outlet and compare split rainfall across midnight. Surveyed drain locations remain evidence of the feature alone. Projects declare the simulated connections and combined interfaces separately.
+
 ### Planned utility integration
 
-[Phases 23–26](ARCHITECTURE.md#planned-operational-networks) specify drainage, treatment, publication and commissioning. [U89–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 22 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
+[Phases 24–26](ARCHITECTURE.md#planned-operational-networks) specify treatment, publication and commissioning. [U94–U108](proposals/UtilityGeneration.sysml) are proposed contracts. Phase 23 remains the latest implemented engine phase. Use `python3 -B verification/check_utility_proposals.py` with the [verification environment](CONTRIBUTING.md#formal-verification) to check the model, allocations, objectives and symbolic examples.
 
 ## Optional offline geography tools
 

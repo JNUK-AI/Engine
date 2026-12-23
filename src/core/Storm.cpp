@@ -135,7 +135,18 @@ StormLedger StormSession::close()
     return next;
 }
 
+void StormSession::reconnect(FloodField field)
+{
+    field.m_balances.swap(m_field.m_balances);
+    m_field = std::move(field);
+}
+
 const StormLedger& StormSession::step(const StormInput& input)
+{
+    return dispatch(input, false);
+}
+
+const StormLedger& StormSession::dispatch(const StormInput& input, bool recession)
 {
     if (m_ledger.ticks == std::numeric_limits<std::uint64_t>::max())
         throw std::overflow_error("Storm tick overflow");
@@ -167,6 +178,30 @@ const StormLedger& StormSession::step(const StormInput& input)
     next.retained = sumWater(next.retained, rain.retained);
     for (const auto& [id, amount] : rain.exports)
         next.exports[id] = sumWater(next.exports[id], amount);
+
+    if (recession) {
+        for (Id id : m_field.m_active) {
+            std::optional<Id> sink = m_field.destination(id);
+            if (!sink)
+                continue;
+            bool exporting = m_field.m_cells.at(*sink).target == DrainTarget::Exit;
+            if (!exporting && id == *sink)
+                continue;
+            Microlitres amount = m_field.stock(id, m_classes.surface);
+            if (!amount)
+                continue;
+            FloodField::Balance& source = m_field.stage(pending, id);
+            source.mobile.at(m_classes.surface) -= amount;
+            source.total -= amount;
+            if (exporting)
+                next.exports[*sink] = sumWater(next.exports[*sink], amount);
+            else {
+                FloodField::Balance& target = m_field.stage(pending, *sink);
+                target.total = sumWater(target.total, amount);
+                target.mobile[m_classes.surface] += amount;
+            }
+        }
+    }
 
     UtilityBatch batch;
     for (const auto& [id, inlet] : m_inlets) {

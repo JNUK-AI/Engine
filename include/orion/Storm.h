@@ -125,6 +125,17 @@ public:
     StormLedger close();
 
 private:
+    friend class SurfaceSession;
+    /// @brief Replace routing for an unchanged catalogue.
+    /// @details Preserve dormant stocks and all fractional residuals.
+    /// @param field Validated replacement with the same IDs and new mounted set.
+    void reconnect(FloodField field);
+    /// @brief Stage a storm interval with optional recession.
+    /// @details Only the tiled session drains previously ponded surface runoff.
+    /// @param input Complete device and rain inputs.
+    /// @param recession Route opening mobile rain before capture.
+    /// @return Borrowed ledger until the next successful dispatch or close.
+    const StormLedger& dispatch(const StormInput& input, bool recession);
     std::set<Id> m_owners; ///< Stable rain owners.
     FloodField m_field; ///< Persistent balances.
     UtilityNetwork m_network; ///< Typed store inventory.
