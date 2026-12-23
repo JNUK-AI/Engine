@@ -66,15 +66,18 @@ namespace {
             return true;
         case IncidentKind::Drought:
             return std::ranges::any_of(plan.supply.feeds, [&](const PotableFeed& feed) { return feed.port == id && feed.budget && feed.offer.limit && feed.offer.offered && feed.offer.authorised && feed.offer.available; }) && in.outage.sources.insert(id).second;
+        case IncidentKind::Station:
         case IncidentKind::Lift: {
-            const CollectionPlan& collection = plan.foul.collection;
-            if (!plan.foul.authorisedLifts.contains(id) || !collection.origins.contains(id))
+            bool regional = s.kind == IncidentKind::Station;
+            CollectionInput& controls = regional ? i.transfer : i.collection;
+            const CollectionPlan& collection = regional ? plan.transfer.stations : plan.foul.collection;
+            if ((!regional && !plan.foul.authorisedLifts.contains(id)) || !collection.origins.contains(id))
                 return false;
             const std::optional<TransferStation>& lift = collection.origins.at(id).lift;
             if (!lift || !lift->pipe.power || !lift->pipe.pump.enabled || !lift->pipe.pump.available)
                 return false;
             const Id signal = *lift->pipe.power;
-            return i.collection.power.contains(signal) && i.collection.power.at(signal) && i.collection.offDuty.insert(id).second;
+            return controls.power.contains(signal) && controls.power.at(signal) && controls.offDuty.insert(id).second;
         }
         case IncidentKind::Valve:
         case IncidentKind::Leak:
@@ -119,10 +122,19 @@ IncidentTrace replayIncident(const ContinuousStore& store, const IncidentStudy& 
             ContinuousSnapshot base = normal.step(study.inputs[index]), a = first.step(input), b = second.step(input);
             result.reference[tick] = base->supply.readings;
             result.samples[tick] = a->supply.readings;
-            result.intake[tick] = a->foul.collection.received;
+            for (const TreatmentReceipt& receipt : a->treatment.receipts)
+                result.intake[tick][receipt.terminal] = receipt.volume;
+            if (a->transit != b->transit || a->stations.received != b->stations.received)
+                failure = true;
             if (a->weather.ledger != b->weather.ledger || a->foul.collection.received != b->foul.collection.received || a->treatment.stock != b->treatment.stock)
                 failure = true;
             bool recovered = true;
+            if (study.kind == IncidentKind::Station) {
+                recovered = a->transit == base->transit && a->treatment.stock == base->treatment.stock;
+                for (const auto& [key, row] : a->stations.balances)
+                    if (row.closing != base->stations.balances.at(key).closing)
+                        recovered = false;
+            }
             for (const auto& [id, row] : a->supply.readings) {
                 const DistributionReading& ref = base->supply.readings.at(id);
                 if (!row.requested || !row.delivered || !ref.requested || !ref.delivered)
@@ -299,6 +311,19 @@ DispatchPoint dispatchPoint(const ContinuousPlay& run, const DispatchPoint* prio
         store(node, frame->stormStocks.at(node.id));
     for (const UtilityNode& node : plan.treatment.stores)
         store(node, frame->treatment.stock.at(node.id));
+    point.transit = frame->transit;
+    point.imports = frame->imports;
+    for (const auto& [id, row] : frame->stations.balances) {
+        store(plan.transfer.stations.origins.at(id).store, row.closing);
+        point.grants[id] = row.admitted;
+        point.calls[id] = row.levelCall;
+        if (point.imports.contains(id))
+            add(ledger.classes[row.fluid].credits, point.imports.at(id));
+    }
+    for (const auto& [id, volume] : frame->stock) {
+        point.stocks[id] = volume;
+        add(ledger.classes[plan.transfer.stations.network.terminals.at(id)].closing, volume);
+    }
     const HydraulicResult& water = frame->supply.hydraulics;
     for (const auto& [id, grant] : water.input)
         add(ledger.classes[fluids.at(id)].credits, grant.accepted);
@@ -347,7 +372,7 @@ DispatchPoint dispatchPoint(const ContinuousPlay& run, const DispatchPoint* prio
 }
 bool matchesDispatch(const DispatchPoint& a, const DispatchPoint& b)
 {
-    return a.tick == b.tick && a.openingDigest == b.openingDigest && a.ledger == b.ledger && balancedTick(a.ledger) && a.stocks == b.stocks && a.queued == b.queued && a.held == b.held && a.surface == b.surface && a.fractions == b.fractions && a.budgets == b.budgets && a.quotas == b.quotas && a.storm == b.storm;
+    return a.imports == b.imports && a.transit == b.transit && a.grants == b.grants && a.calls == b.calls && a.tick == b.tick && a.openingDigest == b.openingDigest && a.ledger == b.ledger && balancedTick(a.ledger) && a.stocks == b.stocks && a.queued == b.queued && a.held == b.held && a.surface == b.surface && a.fractions == b.fractions && a.budgets == b.budgets && a.quotas == b.quotas && a.storm == b.storm;
 }
 bool fullHorizon(uint64_t ticks) { return ticks >= 2ULL * 86400 * 60; }
 DispatchAudit auditContinuous(const ContinuousStore& store, uint64_t ticks, const DispatchForcing& forcing)
@@ -401,6 +426,8 @@ RegionalTrial measureContinuous(const TrialSpec& spec, const std::function<void(
         const UtilityGraph& graph = p.supply.network.graph;
         size_t nodes = graph.nodes.size() + p.foul.collection.origins.size() + p.foul.surfaces.size() + p.surface.storm.ports.size() + p.surface.storm.patches.size() + p.treatment.stores.size();
         size_t links = graph.links.size() + p.foul.collection.network.arcs.size() + p.surface.storm.edges.size() + p.treatment.stages.size();
+        nodes += p.transfer.stations.origins.size() + p.transfer.mains.size();
+        links += p.transfer.stations.network.arcs.size() + p.transfer.mains.size();
         require(spec.nodes == nodes && spec.links == links, "Incorrect workload dimensions");
     };
     return measureTrial(spec, generate, install, [&] { run->step(forcing(++tick)); });

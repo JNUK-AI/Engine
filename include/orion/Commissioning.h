@@ -13,6 +13,7 @@ enum class IncidentKind {
     Valve, ///< Close a pipe.
     Leak, ///< Pipe leakage in litres per second.
     Pump, ///< Disable a powered booster.
+    Station, ///< Regional pumping outage.
     Lift ///< Suspend a powered collector lift.
 };
 /// @brief Configure a bounded replay from an installed opening.
@@ -20,7 +21,7 @@ enum class IncidentKind {
 struct IncidentStudy {
     std::string openingDigest; ///< Exact installation.
     IncidentKind kind; ///< Intervention.
-    Id target; ///< Site, feed, tile or pipe.
+    Id target; ///< Site, feed, tile, pipe or station.
     uint64_t first; ///< Start tick.
     uint64_t last; ///< Last challenged tick.
     uint64_t recoverBy; ///< Inclusive recovery deadline.
@@ -37,12 +38,13 @@ using IncidentSamples = std::map<uint64_t, std::map<Id, DistributionReading>>;
 struct IncidentTrace {
     Verdict status = Verdict::Unevaluated; ///< Combined outcome.
     IncidentSamples reference; ///< Undisturbed observations.
-    std::map<uint64_t, std::map<Id, Microlitres>> intake; ///< Confirmed terminal admissions by tick.
+    std::map<uint64_t, std::map<Id, Microlitres>> intake; ///< Treatment receipts by tick and feed after any transfer delay.
     IncidentSamples samples; ///< Challenged observations.
     std::optional<uint64_t> recoveredAt; ///< Start of sustained recovery.
 };
 /// @brief Exercise a real installed control with two independent runs.
 /// @details Recovery requires restored reachability and delivery relative to baseline.
+/// Station outages also require matching wells, pipeline batches and treatment stocks.
 /// @param store Verified opening.
 /// @param study Incident and control schedule.
 /// @return Interval evidence and verdict.
@@ -105,6 +107,10 @@ CalibrationReport calibrate(const CalibrationStudy& study);
 /// @brief Capture the rolling evidence required for a paired dispatch audit.
 /// @details Volumes use microlitres. Fractions retain the subsystem's integer units.
 struct DispatchPoint {
+    TransferQueue transit; ///< Batch deadlines and quantities.
+    std::map<Id, Microlitres> imports; ///< Known external observations.
+    std::map<Id, Microlitres> grants; ///< Pump discharges.
+    std::map<Id, std::optional<bool>> calls; ///< Level latches.
     std::string openingDigest; ///< Candidate identity.
     uint64_t tick = 0; ///< Absolute committed tick.
     BalanceTick ledger = { }; ///< Class and regional accounts.

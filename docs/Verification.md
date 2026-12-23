@@ -2,7 +2,9 @@
 
 ## Vanguard verification
 
-The [manifest](../vanguard.toml) covers R01–R16 and R18–R302. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+The [manifest](../vanguard.toml) covers R01–R16 and R18–R314. R17 is retired. After [tool setup](../CONTRIBUTING.md#formal-verification), run `cmake --build --preset dev --target verify_all` to check compiled suite links and formal evidence. Run `ctest --preset headless` for runtime behaviour.
+
+The [Phase 24 regional transfer extension](../ARCHITECTURE.md#regional-wastewater-transfers) adds twelve obligations. All 422 Core tests passed in development and under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The R299 regression rejected a regional opening measured with direct-only graph counts and accepted its full dimensions. All five design and formal checks passed with 313 obligations and 939 independent solver queries. The [transfer tests](../tests/TransferTests.cpp) exercise two-stage pumping, full receivers, deadline overflow, outlet recovery, external observations and failed publication. The simulated delay and control budgets are project assumptions.
 
 At [Phase 26](../ARCHITECTURE.md#regional-commissioning), all 409 development Core tests and five design and formal checks passed. Independent replay confirmed all 903 queries for 301 obligations. A fresh AddressSanitizer and UndefinedBehaviorSanitizer build passed all 409 Core tests with leak detection disabled. An earlier incremental build reported a stack lifetime error in `LaneFollowing.SharedLane` that did not reproduce in the fresh build. The [commissioning tests](../tests/CommissioningTests.cpp) cover synthetic interventions, independent validation, reduced dispatch, fresh candidate and stress processes, and review precedence. Full town endurance, measured regional performance and real calibration remain project work.
 
@@ -60,7 +62,7 @@ The Courageous demo failed during setup for `DeckWalk.IslandPaintHasOneSurfaceAt
 
 ## Utility networks and inspection
 
-The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 108 utility proposals into 215 active requirements through [Phase 26](../ARCHITECTURE.md#regional-commissioning) with no outstanding engine proposals. Project-specific network acceptance remains a separate check.
+The [proposal checker](../verification/check_utility_proposals.py) confirmed promotion of 114 utility proposals into 227 active requirements through [Phase 26](../ARCHITECTURE.md#regional-commissioning) with no outstanding engine proposals. Project-specific network acceptance remains a separate check.
 
 [AssemblyTests.cpp](../tests/AssemblyTests.cpp) covers R163–R172. All 261 Core tests passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection disabled. The [README](../README.md) assembly example compiled and ran with the two-study fixture, producing three bindings and three service decisions. The dependency check against Resolution `a70c1e1` validated 280 generation links and 51 earlier water links on retry after a Python bytecode import error.
 

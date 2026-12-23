@@ -58,8 +58,8 @@ def engine_plan():
     architecture = (ROOT / "ARCHITECTURE.md").read_text()
     model = (ROOT / "model/Orion.sysml").read_text()
     rows = re.findall(r"^\| (R\d+) \| (U\d+) [^|]*?\[(\w+)\]\((tests/\w+\.cpp)\) \|$", architecture, re.M)
-    require(len(rows) == 215 and {r[0] for r in rows} == {f"R{i}" for i in range(88, 303)}, "Active generation IDs")
-    require({r[1] for r in rows} == {f"U{i:02}" for i in range(1, 109)}, "Promoted proposals")
+    require(len(rows) == 227 and {r[0] for r in rows} == {f"R{i}" for i in range(88, 315)}, "Active generation IDs")
+    require({r[1] for r in rows} == {f"U{i:02}" for i in range(1, 115)}, "Promoted proposals")
     for code, proposal, suite, file in rows:
         block = model.split(f"    requirement <{code}> ")[-1].split("    requirement <")[0]
         require(f'verification def {suite} ' in block and f'runtimeTest = "{file}"' in block, code)
@@ -75,4 +75,4 @@ if __name__ == "__main__":
     subprocess.run([cli, "check", *roots], check=True)
     subprocess.run([cli, "validate", "--profile", "sysml-2.0-requirements-structure-v1", *roots], check=True)
     engine_plan()
-    print("Checked 215 active Orion generation contracts for 108 promoted proposals and 0 planned contracts")
+    print("Checked 227 active Orion generation contracts for 114 promoted proposals and 0 planned contracts")

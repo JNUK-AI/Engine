@@ -18,9 +18,9 @@ package OrionDesign {
            Phase 21 U79–U83 maps to R243–R252.
            Phase 22 U84–U88 maps to R253–R262.
            Phase 23 U89–U93 maps to R263–R272.
-           Phase 24 U94–U98 maps to R273–R282.
-           Phase 25 U99–U103 maps to R283–R292.
-           Phase 26 U104–U108 maps to R293–R302. Commissioning checks
+           Phase 24 U94–U98 and U109–U114 map to R273–R282 and R303–R314.
+           Phase 25 U99–U103 maps to R283–R292 and uses R311–R312 for regional transfers.
+           Phase 26 U104–U108 maps to R293–R302 and uses R313–R314 for regional transfers. Commissioning checks
            do not certify any project or survey. */
 
     attribute def Unitless :> MeasurementReferences::DimensionOneValue {
@@ -1922,12 +1922,54 @@ package OrionDesign {
         attribute alternatives : ScalarValues::String[0..*] ordered;
         attribute stockId : ScalarValues::Integer[0..1];
     }
+    item def TransferMain {
+        doc /* One delayed finite trunk ending at a wet well or treatment feed.
+               The station terminal ID owns the in-flight inventory. */
+        attribute mainId : ScalarValues::Integer;
+        attribute receiverId : ScalarValues::Integer;
+        attribute capacityMicrolitres : ScalarValues::Integer;
+        attribute delayTicks : ScalarValues::Integer;
+    }
+    item def TransferEvidence {
+        doc /* Separate documentary role from assumed simulation settings. */
+        attribute assetId : ScalarValues::Integer;
+        attribute documentKey : ScalarValues::String[0..1];
+        attribute simulationRule : ScalarValues::String;
+    }
+    item def TransferHandoff {
+        doc /* Pair a served local terminal with its unique compatible receiving well. */
+        attribute localTerminalId : ScalarValues::Integer;
+        attribute wellId : ScalarValues::Integer;
+    }
+    item def TransferPlan {
+        doc /* Empty station register selects direct treatment. Regional plans own the pumped path. */
+        item stations : CollectionPlan;
+        item mains : TransferMain[0..*];
+        item basis : TransferEvidence[0..*];
+        item handoffs : TransferHandoff[0..*];
+        attribute externalWells : ScalarValues::Integer[0..*];
+    }
+    item def TransferBatch {
+        doc /* Trunk inventory with earliest downstream admission tick. */
+        attribute mainId : ScalarValues::Integer;
+        attribute dueTick : ScalarValues::Integer;
+        attribute microlitres : ScalarValues::Integer;
+    }
+    item def TransferFrame {
+        doc /* Closing station and pipeline accounts with downstream receipts. */
+        item stations : CollectionSlot;
+        item batches : TransferBatch[0..*];
+        item imports : CollectionAmount[0..*];
+        item inTransit : CollectionAmount[0..*];
+        item treatment : TreatmentFrame;
+    }
     item def ContinuousPlan {
-        doc /* Project decoder binds four revisions and evidence to a common clock and coordinates. */
+        doc /* Project decoder binds core revisions and any regional transfer revision and evidence to a common clock and coordinates. */
         attribute supplyDigest : ScalarValues::String;
         attribute foulDigest : ScalarValues::String;
         attribute surfaceDigest : ScalarValues::String;
         attribute treatmentDigest : ScalarValues::String;
+        attribute transferDigest : ScalarValues::String[0..1];
         attribute frameKey : ScalarValues::String;
         attribute frequency : ScalarValues::Integer;
         item supplyGraph : UtilityGraph;
@@ -1936,6 +1978,7 @@ package OrionDesign {
         attribute serviceIds : ScalarValues::Integer[0..*];
         item foul : FoulPlan;
         item surface : SurfacePlan;
+        item transfer : TransferPlan;
         item treatment : TreatmentPlan;
         item policy : GenerationPolicy;
         item fields : ContinuousFieldBinding[0..*];
@@ -1968,11 +2011,12 @@ package OrionDesign {
         item totals : CollectionAmount[0..*];
     }
     item def ContinuousInput {
-        doc /* One weather pulse and controls. Only collection may write treatment receipts. */
+        doc /* One weather pulse and controls. Only transfer settlement writes treatment receipts. */
         item weather : WeatherPulse;
         item supply : SupplyInterval;
         item collection : CollectionInput;
         item treatment : TreatmentInput;
+        item transfer : CollectionInput;
         item confirmations : IntakeConfirmations[0..1];
     }
     item def ContinuousFrame {
@@ -1982,7 +2026,7 @@ package OrionDesign {
         item weather : WeatherFrame;
         item supply : PotableFrame;
         item foul : FoulFrame;
-        item treatment : TreatmentFrame;
+        item transfer : TransferFrame;
         item stormStocks : CollectionAmount[0..*];
     }
     item def ContinuousView {
@@ -2018,6 +2062,7 @@ package OrionDesign {
         enum valve;
         enum leak;
         enum pump;
+        enum station;
         enum lift;
     }
     item def IncidentStudy {
@@ -2035,7 +2080,7 @@ package OrionDesign {
     }
     item def IncidentInterval {
         doc /* One committed tick. Readings are keyed by site and challenged
-               collection receipts by intake terminal. */
+               treatment receipts by feed after any regional delay. */
         attribute tickNumber : ScalarValues::Integer;
         item reference : DistributionReading[0..*];
         item challenged : DistributionReading[0..*];
@@ -2110,6 +2155,10 @@ package OrionDesign {
         item storm : StormLedger;
         item budgets : CollectionAmount[0..*];
         item quotas : CollectionAmount[0..*];
+        item regionalImports : CollectionAmount[0..*];
+        item pumpingGrants : CollectionAmount[0..*];
+        attribute levelCalls : ScalarValues::Boolean[0..*];
+        item batches : TransferBatch[0..*];
     }
     item def DispatchAudit {
         doc /* At least two complete daily cycles of paired dispatch are required. */
@@ -11392,7 +11441,7 @@ package OrionDesign {
 
     requirement <R283> revisionJoin {
         subject system : Orion;
-        doc /* Join exactly one supply, foul, surface and treatment revision on a common project
+        doc /* Join exactly one supply, foul, surface and treatment revision plus any regional revision on a common project
                frame and 60 Hz clock. Match each decoded revision to its pinned payload and reject
                stale register or profile digests. */
         @NormativeRef {
@@ -11424,8 +11473,8 @@ package OrionDesign {
     requirement <R284> stockOwnership {
         subject system : Orion;
         doc /* Assign a unique owner to every supply store, collection origin, relief store, storm
-               port and treatment store. Require exact service and return keys, sewer classes and
-               typed terminal to feed bindings before opening. */
+               port, well, main and treatment store. Require exact service and return keys, sewer classes and
+               typed direct or regional bindings before opening. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -11516,7 +11565,7 @@ package OrionDesign {
 
     requirement <R287> jointRollback {
         subject system : Orion;
-        doc /* Advance only by committing one complete next frame with all four session states.
+        doc /* Advance only by committing one complete next frame with all session states.
                Reject incorrect terminal acknowledgements, conflicting receipt writers and invalid
                final intake without changing clocks, budgets, stocks, queues or carries. */
         @NormativeRef {
@@ -11549,7 +11598,7 @@ package OrionDesign {
         subject system : Orion;
         doc /* Run one consecutive 60 Hz weather pulse and current supply controls, settle
                previous return queues against actual deliveries and forward only confirmed
-               terminal admissions to treatment. Publish all four ledgers with one tick. */
+               terminal admissions to transfer settlement. Publish all ledgers with one tick. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -11703,7 +11752,7 @@ package OrionDesign {
     requirement <R293> directIncident {
         subject system : Orion;
         doc /* Bind a declared intervention to an installed supply site, source, open link,
-               powered booster, powered lift or sampled weather tile. Apply the actual control
+               powered booster, collector lift, regional station or sampled weather tile. Apply the actual control
                only within the declared interval. Treat absent targets, substitutes and incomplete forcing as
                unevaluated. */
         @NormativeRef {
@@ -11737,7 +11786,8 @@ package OrionDesign {
         doc /* Compare two independent challenged sessions and a reference from one opening.
                Retain every site request, delivery, reachability and pressure through recovery.
                Require disjoint affected and unaffected controls, stable unaffected readings and
-               recovery by the inclusive deadline. */
+               recovery by the inclusive deadline. For a regional station outage also
+               require baseline well stocks, pipeline batches and treatment inventories. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -11863,7 +11913,8 @@ package OrionDesign {
         subject system : Orion;
         doc /* Check each fluid and regional inventory against its prior closing every tick. Count
                mobile and retained surface stock, port inventories, unplaced returns, queued
-               volumes and conversions. Compare stores and fractional carries between runs without
+               volumes, external imports, well and pipeline stocks and conversions. Compare
+               batch deadlines, pump grants, level calls, stores and carries between runs without
                cancelling opposite class errors. */
         @NormativeRef {
             'standard' = "Orion Architecture";
@@ -11895,7 +11946,9 @@ package OrionDesign {
         subject system : Orion;
         doc /* Measure an installed candidate and distinct stress opening using fresh processes.
                Bind exact manifest digests, build, machine, renderer, graph counts and sample
-               schedule. Preserve generation, loading, peak resident bytes and raw step times. */
+               schedule. Include each regional well and main inventory as a node, each
+               station arc and main delivery as a link. Preserve generation, loading,
+               peak resident bytes and raw step times. */
         @NormativeRef {
             'standard' = "Orion Architecture";
             volume = "Verification map";
@@ -11907,7 +11960,7 @@ package OrionDesign {
     assert satisfy workloadIdentity by editor;
     verification def WorkloadIdentity {
         subject sut : Orion;
-        doc /* Measure synthetic openings. Substitute a graph, reuse a process or mix renderers
+        doc /* Measure direct and pumped openings. Omit transfer dimensions, substitute a graph, reuse a process or mix renderers
                and verify that the pair cannot qualify. */
         objective { verify workloadIdentity; }
         @VerificationTrace {
@@ -12014,6 +12067,342 @@ package OrionDesign {
             smtProof = "verification/smt/R302.py";
             component = "include/orion/Commissioning.h, src/core/Commissioning.cpp, src/core/Acceptance.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
+        }
+    }
+
+    requirement <R303> transferBindings {
+        subject system : Orion;
+        doc /* For regional routes match each local terminal to one compatible wet well and cover each wastewater feed once. Reject duplicate inlets and incompatible classes. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R303";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferBindings by player;
+    verification def TransferBindings {
+        subject sut : Orion;
+        doc /* Exercise mismatched handoffs and restore a complete route. */
+        objective { verify transferBindings; }
+        @VerificationTrace {
+            requirementId = "R303";
+            subsystem = "transferBindings";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A second inlet exceeds the single owner limit.";
+            smtProof = "verification/smt/R303.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R304> transferProvenance {
+        subject system : Orion;
+        doc /* Require an inference rule per well and main. Keep optional documentary role references independent of simulated geometry, ratings and duty. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R304";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferProvenance by player;
+    verification def TransferProvenance {
+        subject sut : Orion;
+        doc /* Remove a rule while retaining the document reference. */
+        objective { verify transferProvenance; }
+        @VerificationTrace {
+            requirementId = "R304";
+            subsystem = "transferProvenance";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Documentary support alone cannot enable a simulated asset.";
+            smtProof = "verification/smt/R304.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R305> transferCascade {
+        subject system : Orion;
+        doc /* Allow staged pumping only along acyclic routes ending at treatment. Dispatch only opening stock at each stage. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R305";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferCascade by player;
+    verification def TransferCascade {
+        subject sut : Orion;
+        doc /* Reject a loop and trace a second lift after an intervening arrival. */
+        objective { verify transferCascade; }
+        @VerificationTrace {
+            requirementId = "R305";
+            subsystem = "transferCascade";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An empty relay cannot forward new arrivals immediately.";
+            smtProof = "verification/smt/R305.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R306> regionalPumps {
+        subject system : Orion;
+        doc /* Apply power, duty, latch and shared reach budgets once in stable well order. Retain blocked stock. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R306";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy regionalPumps by player;
+    verification def RegionalPumps {
+        subject sut : Orion;
+        doc /* Interrupt one pump then restore it under contention. */
+        objective { verify regionalPumps; }
+        @VerificationTrace {
+            requirementId = "R306";
+            subsystem = "regionalPumps";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The priority grant leaves only residual budget.";
+            smtProof = "verification/smt/R306.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R307> transferTransit {
+        subject system : Orion;
+        doc /* Retain admitted microlitres in finite mains until at least the configured positive tick delay elapses. Reject overflowing deadlines. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R307";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferTransit by player;
+    verification def TransferTransit {
+        subject sut : Orion;
+        doc /* Check due ticks, stock and delayed arrival. */
+        objective { verify transferTransit; }
+        @VerificationTrace {
+            requirementId = "R307";
+            subsystem = "transferTransit";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A newly admitted batch is immature.";
+            smtProof = "verification/smt/R307.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R308> transferPressure {
+        subject system : Orion;
+        doc /* Hold blocked mature batches in deadline order. Bound admission by remaining main space and local handoff by opening well space. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R308";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferPressure by player;
+    verification def TransferPressure {
+        subject sut : Orion;
+        doc /* Fill a main, suspend delivery and resume without duplication. */
+        objective { verify transferPressure; }
+        @VerificationTrace {
+            requirementId = "R308";
+            subsystem = "transferPressure";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A full blocked main grants no new space.";
+            smtProof = "verification/smt/R308.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R309> transferImports {
+        subject system : Orion;
+        doc /* Admit only typed declared external inputs within opening room. Distinguish omitted observations from measured zero. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R309";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferImports by player;
+    verification def TransferImports {
+        subject sut : Orion;
+        doc /* Reject undeclared imports and retry with an explicit zero. */
+        objective { verify transferImports; }
+        @VerificationTrace {
+            requirementId = "R309";
+            subsystem = "transferImports";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A positive import above free space overfills the well.";
+            smtProof = "verification/smt/R309.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R310> transferSettlement {
+        subject system : Orion;
+        doc /* Settle direct receipts or mature volumes exactly once by feed and tick after opening treatment. Reject competing writers. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R310";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferSettlement by player;
+    verification def TransferSettlement {
+        subject sut : Orion;
+        doc /* Retry a conflicting receipt and check conversion timing. */
+        objective { verify transferSettlement; }
+        @VerificationTrace {
+            requirementId = "R310";
+            subsystem = "transferSettlement";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Processing opening stock preserves the new arrival.";
+            smtProof = "verification/smt/R310.py";
+            component = "include/orion/Transfer.h, src/core/Transfer.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R311> transferOpening {
+        subject system : Orion;
+        doc /* Pin regional plans on the common frame and reject stock aliases across subsystems. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R311";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferOpening by player;
+    verification def TransferOpening {
+        subject sut : Orion;
+        doc /* Reject a missing pin then install the same route with its revision. */
+        objective { verify transferOpening; }
+        @VerificationTrace {
+            requirementId = "R311";
+            subsystem = "transferOpening";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "One regional revision increases the core revision count by one.";
+            smtProof = "verification/smt/R311.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R312> transferCommit {
+        subject system : Orion;
+        doc /* Commit local confirmation, pump state, transit and downstream settlement together or retain the entire prior frame. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R312";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferCommit by player;
+    verification def TransferCommit {
+        subject sut : Orion;
+        doc /* Reject a late confirmation and retry the tick. */
+        objective { verify transferCommit; }
+        @VerificationTrace {
+            requirementId = "R312";
+            subsystem = "transferCommit";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Rejected publication preserves prior stock.";
+            smtProof = "verification/smt/R312.py";
+            component = "include/orion/Continuity.h, src/core/Continuity.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R313> transferAudit {
+        subject system : Orion;
+        doc /* Include external credits, wells and in-flight inventory by class in commissioning accounts and compare batch deadlines on replay. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R313";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferAudit by player;
+    verification def TransferAudit {
+        subject sut : Orion;
+        doc /* Balance imported volume and compare altered deadlines. */
+        objective { verify transferAudit; }
+        @VerificationTrace {
+            requirementId = "R313";
+            subsystem = "transferAudit";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Moving a grant into transit preserves total stock.";
+            smtProof = "verification/smt/R313.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
+        }
+    }
+
+    requirement <R314> transferIncident {
+        subject system : Orion;
+        doc /* Support a timed regional pump outage and compare recovery of well and pipeline stocks to baseline. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Verification map";
+            clause = "R314";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy transferIncident by player;
+    verification def TransferIncident {
+        subject sut : Orion;
+        doc /* Disable a powered station and check the recovery gate. */
+        objective { verify transferIncident; }
+        @VerificationTrace {
+            requirementId = "R314";
+            subsystem = "transferIncident";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A disabled station keeps its opening inventory.";
+            smtProof = "verification/smt/R314.py";
+            component = "include/orion/Commissioning.h, src/core/Commissioning.cpp";
+            runtimeTest = "tests/TransferTests.cpp";
         }
     }
 }

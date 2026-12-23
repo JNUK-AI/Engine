@@ -8,7 +8,7 @@ struct ContinuousState {
     SurfaceSession surface; ///< Weather and surface inventories.
     PotableSession supply; ///< Hydraulic state and source budgets.
     FoulSession foul; ///< Return queues and collection stock.
-    TreatmentSession treatment; ///< Process stocks and outlet allowances.
+    TransferSession transfer; ///< Process stocks and outlet allowances.
 };
 /// @brief Retain the validated installation.
 /// @details Every start shares the same immutable opening until its first tick.
@@ -69,8 +69,11 @@ namespace {
     /// @param pins Verified input graph.
     void revisions(const ContinuousPlan& plan, const RebuildManifest& pins)
     {
-        require(plan.frequency == 60 && plan.revisions.size() == 4, "Invalid continuous clock or revision set");
-        for (const std::string key : { "supply", "foul", "surface", "treatment" }) {
+        std::set<std::string> keys { "supply", "foul", "surface", "treatment" };
+        if (!plan.transfer.mains.empty())
+            keys.insert("transfer");
+        require(plan.frequency == 60 && plan.revisions.size() == keys.size(), "Invalid continuous clock or revision set");
+        for (const std::string& key : keys) {
             require(pins.contains(key) && plan.revisions.contains(key) && pins.at(key).digest == plan.revisions.at(key) && pins.at(key).frame == plan.frame, "Stale continuous component");
         }
         const GenerationManifest& manifest = plan.evidence.manifest;
@@ -112,6 +115,20 @@ namespace {
             require(stage.recipe.type.kind == ProcessKind::Wastewater, "Collection requires wastewater stages");
             feeds[stage.feed] = stage.recipe.type.feed;
         }
+        if (!plan.transfer.mains.empty()) {
+            const CollectionPlan& pumps = plan.transfer.stations;
+            const SewerClasses& classes = pumps.network.classes;
+            require(classes.foul == a.foul && classes.combined == a.combined && classes.surface == a.surface, "Inconsistent transfer classes");
+            for (const auto& [id, origin] : pumps.origins)
+                own(origin.store);
+            for (const auto& [id, main] : plan.transfer.mains)
+                require(owners.insert(id).second, "Duplicate pipeline stock");
+            feeds.clear();
+            for (const auto& [key, id] : plan.transfer.handoffs) {
+                require(pumps.origins.contains(id), "Missing station");
+                feeds[key] = pumps.origins.at(id).store.fluidClass();
+            }
+        }
         require(feeds == c.network.terminals, "Unmatched treatment terminals");
         std::map<Id, Id> ends;
         for (const CollectorArc& arc : c.network.arcs)
@@ -146,6 +163,10 @@ namespace {
             return frame.foul.surfaceStock.at(id);
         if (frame.stormStocks.contains(id))
             return frame.stormStocks.at(id);
+        if (frame.stock.contains(id))
+            return frame.stock.at(id);
+        if (frame.stations.balances.contains(id))
+            return frame.stations.balances.at(id).closing;
         return frame.treatment.stock.at(id);
     }
 }
@@ -192,7 +213,7 @@ void ContinuousStore::install(bool selected, const RebuildManifest& pins, const 
     opening->alternatives = plan.alternatives;
     opening->readings = plan.readings;
     join(plan, *opening);
-    opening->initial = std::make_shared<const ContinuousState>(SurfaceSession(plan.surface), PotableSession(plan.supply), FoulSession(plan.foul), TreatmentSession(plan.treatment));
+    opening->initial = std::make_shared<const ContinuousState>(SurfaceSession(plan.surface), PotableSession(plan.supply), FoulSession(plan.foul), TransferSession(plan.transfer, plan.treatment));
     opening->plan = std::move(plan);
     m_current = std::move(opening);
 }
@@ -233,15 +254,12 @@ ContinuousSnapshot ContinuousPlay::step(const ContinuousInput& input)
         frame->stormStocks[id] = next->surface.stock(id);
     frame->supply = next->supply.step(input.supply);
     require(frame->supply.tick == frame->tick, "Uncommitted potable step");
-    FoulFrame preview = next->foul.preview(frame->supply, input.collection);
-    TreatmentInput treatment = input.treatment;
-    treatment.receipts = terminalReceipts(preview.collection);
-    frame->treatment = next->treatment.step(treatment);
-    std::map<Id, Microlitres> accepted;
-    for (const TreatmentReceipt& receipt : frame->treatment.receipts)
-        accepted.emplace(receipt.terminal, receipt.volume);
+    CollectionInput collection = next->transfer.bound(input.collection);
+    FoulFrame preview = next->foul.preview(frame->supply, collection);
+    static_cast<TransferFrame&>(*frame) = next->transfer.step(preview.collection, input.transfer, input.treatment);
+    const std::map<Id, Microlitres>& accepted = preview.collection.received;
     require(!input.confirmations || *input.confirmations == accepted, "Conflicting terminal confirmations");
-    frame->foul = next->foul.step(frame->supply, input.collection, accepted);
+    frame->foul = next->foul.step(frame->supply, collection, accepted);
     m_state = std::move(next);
     m_frame = std::move(frame);
     return m_frame;

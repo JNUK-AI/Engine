@@ -3,7 +3,7 @@
 #include <orion/Foul.h>
 #include <orion/OperatingBundle.h>
 #include <orion/Surface.h>
-#include <orion/Treatment.h>
+#include <orion/Transfer.h>
 
 namespace Orion {
 /// @brief Pin a local source or derived product.
@@ -42,12 +42,13 @@ SharedData shareRebuild(const RebuildManifest& pins, const Payloads& data, std::
 /// @brief Supply a decoded project opening.
 /// @details All store IDs share one namespace. Service and terminal references join by ID.
 struct ContinuousPlan {
-    Payloads revisions; ///< SHA-256 for supply, foul, surface and treatment.
+    Payloads revisions; ///< SHA-256 for supply, foul, surface, treatment and any regional plan.
     std::string frame; ///< Common projected frame.
     unsigned frequency = 60; ///< Ticks per second.
     PotablePlan supply; ///< Bounded water supply.
     FoulPlan foul; ///< Delayed return queues.
     SurfacePlan surface; ///< Registered weather field.
+    TransferPlan transfer = { }; ///< Regional topology or direct handoff.
     TreatmentPlan treatment; ///< Process and release rules.
     GenerationPolicy policy; ///< Expected survey inputs and profile.
     GenerationPlan evidence; ///< Field observations and assumptions.
@@ -58,23 +59,23 @@ struct ContinuousPlan {
 /// @details The reader must not retain the input reference.
 using ContinuousDecoder = std::function<ContinuousPlan(const Payloads&)>;
 /// @brief Submit one complete tick.
-/// @details Weather and treatment ticks must agree. Only collection supplies receipts.
+/// @details Weather and treatment ticks must agree. Only transfer settlement supplies receipts.
 struct ContinuousInput {
     WeatherPulse weather = { }; ///< Consecutive 60 Hz forcing.
     SupplyInterval supply = { }; ///< Demand and controls.
     CollectionInput collection = { }; ///< Infiltration and intake budgets.
+    CollectionInput transfer = { }; ///< Regional controls.
     TreatmentInput treatment = { }; ///< Dispatch controls without receipt writers.
-    std::optional<std::map<Id, Microlitres>> confirmations = { }; ///< Optional independent check of all intake totals.
+    std::optional<std::map<Id, Microlitres>> confirmations = { }; ///< Optional check of local terminal grants before regional delay.
 };
 /// @brief Retain one committed joint result.
 /// @details Snapshots remain readable after restart and replacement.
-struct ContinuousFrame {
+struct ContinuousFrame : TransferFrame {
     std::string openingDigest; ///< Trusted manifest identity.
     uint64_t tick = 0; ///< Consecutive from one.
     WeatherFrame weather; ///< Cumulative storm accounts.
     PotableFrame supply; ///< Actual deliveries.
     FoulFrame foul; ///< Return queues and collection balances.
-    TreatmentFrame treatment; ///< Process and outlet postings.
     std::map<Id, Microlitres> stormStocks; ///< Closing storm port inventories.
 };
 /// @brief Retain a frame by identity.
