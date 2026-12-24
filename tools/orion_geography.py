@@ -1,6 +1,7 @@
 """Optional offline preparation of north-first, one-metre terrain grids."""
 
 import math
+from typing import NamedTuple
 import numpy as np
 import rasterio
 from rasterio.windows import Window
@@ -8,7 +9,56 @@ import shapely as sh
 from shapely.ops import substring
 
 
-def mosaic(paths, *, west, north, width, depth, epsg, nodata=None):
+class MosaicGrid(NamedTuple):
+    """Projected north-west corner in metres, pixel dimensions and EPSG code."""
+
+    west: float
+    north: float
+    width: int
+    depth: int
+    epsg: int
+
+
+class RoadConstraints(NamedTuple):
+    """Optional carriageway mask, rise/run bound, independent survey and sections."""
+
+    road_mask: np.ndarray | None = None
+    limit: float = 0.30
+    original: np.ndarray | None = None
+    sections: list | None = None
+
+
+class GridSampling(NamedTuple):
+    """Vertex spacing, local origin, sample step, baseline and optional wheel offsets in metres."""
+
+    spacing: float
+    origin: tuple
+    step: float
+    span: float
+    limits: dict
+    tyres: tuple | None = None
+
+
+class VertexConstraints(NamedTuple):
+    """Edge grade and optional ceiling, curvature, lateral sections and crossfall."""
+
+    limit: float
+    ceiling: np.ndarray | None = None
+    curvature: float | None = None
+    sections: np.ndarray | None = None
+    crossfall: float | None = None
+
+
+class _RoadBlend(NamedTuple):
+    """Borrow accumulation grids until all intersecting profiles have contributed."""
+
+    total: np.ndarray
+    weights: np.ndarray
+    influence: np.ndarray
+    relief: np.ndarray | None
+
+
+def mosaic(paths, extent: MosaicGrid, *, nodata=None):
     """Read aligned elevation tiles into a float32 grid in metres.
 
     West and north locate the outer corner in the projected CRS. Later paths
@@ -16,6 +66,7 @@ def mosaic(paths, *, west, north, width, depth, epsg, nodata=None):
     An explicit datum can replace masked pixels inside tiles, for example tidal
     water in a distant landscape. Uncovered tile gaps still fail.
     """
+    west, north, width, depth, epsg = extent
     grid = np.full((depth, width), np.nan, np.float32)
     for path in paths:
         with rasterio.open(path) as src:
@@ -77,28 +128,9 @@ def smooth_profile(stations, heights, curvature):
     return values
 
 
-def grade_roads(
-    ground, ways, blocked, *, road_mask=None, limit=0.30, original=None, sections=None
-):
-    """Constrain crossfall in a floating-point elevation grid in place.
+def _check_reference(ground, road_mask, original):
+    """Validate optional mask and independent survey grid."""
 
-    Supply (Shapely linestring, width in metres) pairs in local east/south
-    coordinates and a matching boolean mask of cells to preserve. Blend
-    overlapping profiles before applying any changes to the original grid.
-    Check the stored centimetre surface against the survey and metre edge
-    limit. Supply a boolean mask for clipped roads, otherwise use the line
-    buffers. Blocked cells remain fixed even when inside a road. Return
-    column indices, row indices, survey slopes and initial fit slopes in
-    mask order so the auditor can compare both stages with the final grid.
-    If bridge joins were restored, supply the independent pre-repair grid
-    as original so that the same safety check covers both corrections.
-    """
-    if ground.ndim != 2 or ground.dtype.kind != "f":
-        raise ValueError("Expected a floating-point terrain grid")
-    if blocked.shape != ground.shape or blocked.dtype != np.bool_:
-        raise ValueError("Expected a matching boolean protection mask")
-    if limit <= 0 or not np.isfinite(limit):
-        raise ValueError("Expected a positive finite slope limit")
     if road_mask is not None and (
         road_mask.shape != ground.shape or road_mask.dtype != np.bool_
     ):
@@ -107,13 +139,61 @@ def grade_roads(
         original.shape != ground.shape or np.shares_memory(original, ground)
     ):
         raise ValueError("Expected a separate matching pre-repair grid")
-    infer = road_mask is None
-    if infer:
-        road_mask = np.zeros_like(blocked)
-    total = np.zeros_like(ground)
-    weights = np.zeros_like(ground)
-    influence = np.zeros_like(ground)
-    relief = np.zeros_like(ground) if sections is not None else None
+
+
+def _check_road_grids(ground, blocked, constraints):
+    """Validate survey and mask alignment before making in-place edits."""
+    road_mask, limit, original, _ = constraints
+    if ground.ndim != 2 or ground.dtype.kind != "f":
+        raise ValueError("Expected a floating-point terrain grid")
+    if blocked.shape != ground.shape or blocked.dtype != np.bool_:
+        raise ValueError("Expected a matching boolean protection mask")
+    if limit <= 0 or not np.isfinite(limit):
+        raise ValueError("Expected a positive finite slope limit")
+    _check_reference(ground, road_mask, original)
+
+
+def _blend_line(line, samples, coverage, terrain, blend):
+    """Accumulate the profile in bounded windows without counting overlaps twice."""
+    stations, heights = samples
+    radius, margin, policy = coverage
+    ground, blocked, road_mask, infer = terrain
+    total, weights, influence, relief = blend
+    for start in np.arange(0, line.length, 100):
+        end = min(start + 100, line.length)
+        left, top, right, bottom = substring(line, start, end).bounds
+        z, x = np.mgrid[
+            max(0, int(top - margin)) : min(ground.shape[0], int(bottom + margin + 1)),
+            max(0, int(left - margin)) : min(ground.shape[1], int(right + margin + 1)),
+        ]
+        points = sh.points(x + 0.5, z + 0.5)
+        distance = sh.distance(line, points)
+        if infer:
+            road_mask[z, x] |= distance <= radius
+        valid = (distance < margin) & ~blocked[z, x]
+        along = sh.line_locate_point(line, points[valid])
+        keep = (along >= start) & ((along < end) | (end == line.length))
+        cells = z[valid][keep], x[valid][keep]
+        lateral = distance[valid][keep]
+        fade = np.minimum(1, (margin - lateral) / 1.5)
+        weight = fade / (1 + (lateral / radius) ** 2)
+        target = np.interp(along[keep], stations, heights)
+        if policy:
+            # Taper the survey allowance away from the centreline so
+            # nearby approaches do not drag a measured climb sideways.
+            allowance = 0.08
+            if not policy.retain_camber:
+                target -= policy.camber * np.minimum(radius, lateral)
+                allowance = 0.10 * np.maximum(0, 1 - lateral / 1.5)
+            relief[cells] = np.maximum(relief[cells], allowance)
+        total[cells] += weight * target
+        weights[cells] += weight
+        influence[cells] = np.maximum(influence[cells], fade)
+
+
+def _blend_roads(ways, sections, terrain, blend):
+    """Process clipped alignments using the policy of the original road."""
+    ground = terrain[0]
     bounds = sh.box(0, 0, *ground.shape[::-1])
     if sections is not None:
         ways = list(ways)
@@ -135,40 +215,42 @@ def grade_roads(
             if policy:
                 heights = smooth_profile(stations, heights, policy.curvature)
             # Bound temporary rasters even on long diagonal ways.
-            for start in np.arange(0, line.length, 100):
-                end = min(start + 100, line.length)
-                left, top, right, bottom = substring(line, start, end).bounds
-                z, x = np.mgrid[
-                    max(0, int(top - margin)) : min(
-                        ground.shape[0], int(bottom + margin + 1)
-                    ),
-                    max(0, int(left - margin)) : min(
-                        ground.shape[1], int(right + margin + 1)
-                    ),
-                ]
-                points = sh.points(x + 0.5, z + 0.5)
-                distance = sh.distance(line, points)
-                if infer:
-                    road_mask[z, x] |= distance <= radius
-                valid = (distance < margin) & ~blocked[z, x]
-                along = sh.line_locate_point(line, points[valid])
-                keep = (along >= start) & ((along < end) | (end == line.length))
-                cells = z[valid][keep], x[valid][keep]
-                lateral = distance[valid][keep]
-                fade = np.minimum(1, (margin - lateral) / 1.5)
-                weight = fade / (1 + (lateral / radius) ** 2)
-                target = np.interp(along[keep], stations, heights)
-                if policy:
-                    # Taper the survey allowance away from the centreline so
-                    # nearby approaches do not drag a measured climb sideways.
-                    allowance = 0.08
-                    if not policy.retain_camber:
-                        target -= policy.camber * np.minimum(radius, lateral)
-                        allowance = 0.10 * np.maximum(0, 1 - lateral / 1.5)
-                    relief[cells] = np.maximum(relief[cells], allowance)
-                total[cells] += weight * target
-                weights[cells] += weight
-                influence[cells] = np.maximum(influence[cells], fade)
+            _blend_line(
+                line, (stations, heights), (radius, margin, policy), terrain, blend
+            )
+
+
+def grade_roads(
+    ground, ways, blocked, constraints: RoadConstraints = RoadConstraints()
+):
+    """Constrain crossfall in a floating-point elevation grid in place.
+
+    Supply (Shapely linestring, width in metres) pairs in local east/south
+    coordinates and a matching boolean mask of cells to preserve. Blend
+    overlapping profiles before applying any changes to the original grid.
+    Check the stored centimetre surface against the survey and metre edge
+    limit. Supply a boolean mask for clipped roads, otherwise use the line
+    buffers. Blocked cells remain fixed even when inside a road. Return
+    column indices, row indices, survey slopes and initial fit slopes in
+    mask order so the auditor can compare both stages with the final grid.
+    If bridge joins were restored, supply the independent pre-repair grid
+    as original so that the same safety check covers both corrections.
+    """
+    _check_road_grids(ground, blocked, constraints)
+    road_mask, limit, original, sections = constraints
+    infer = road_mask is None
+    if infer:
+        road_mask = np.zeros_like(blocked)
+    total = np.zeros_like(ground)
+    weights = np.zeros_like(ground)
+    influence = np.zeros_like(ground)
+    relief = np.zeros_like(ground) if sections is not None else None
+    _blend_roads(
+        ways,
+        sections,
+        (ground, blocked, road_mask, infer),
+        _RoadBlend(total, weights, influence, relief),
+    )
 
     active = weights > 0
     # Reuse the accumulator for the blended centreline profile.
@@ -189,7 +271,7 @@ def grade_roads(
     # Do not grant additional movement to uncertain or separate levels.
     active[active] = confidence == 1
     del weights, influence, relief
-    return constrain_edges(ground, original, road_mask, active, limit, total)
+    return constrain_edges((ground, original), road_mask, active, limit, total)
 
 
 def corners(ground, x, z):
@@ -349,7 +431,9 @@ def _seat_support(shape, seat, spacing, origin, apron):
     along = (b[:2] - a[:2]) / length
     side = along[::-1] * [1, -1] * width / 2
     edge = a[:2] + np.array([side, -side])
-    strip = (np.vstack([edge, edge[::-1] + (apron if inside else -apron) * along]) - origin) / spacing
+    strip = (
+        np.vstack([edge, edge[::-1] + (apron if inside else -apron) * along]) - origin
+    ) / spacing
     _grid_triangles(strip, shape)
     left, top = np.floor(strip.min(axis=0)).astype(int)
     right, bottom = np.ceil(strip.max(axis=0)).astype(int)
@@ -405,7 +489,7 @@ def deck_errors(cm, seats, spacing, origin, apron):
     return errors
 
 
-def fit_deck_seats(cm, fixed, seats, spacing, origin, apron, *, tolerance=0.015):
+def fit_deck_seats(cm, fixed, seats, placement, *, tolerance=0.015):
     """Lock terrain supporting each deck joint and its approach strip.
 
     Seats contain two (east, south, height) stations, starting at the joint
@@ -413,6 +497,7 @@ def fit_deck_seats(cm, fixed, seats, spacing, origin, apron, *, tolerance=0.015)
     the deck, all in metres. Round down to centimetres to avoid protrusion.
     Reject conflicting constraints before writing either grid.
     """
+    spacing, origin, apron = placement
     if not 0 < tolerance < np.inf or cm.shape != fixed.shape:
         raise ValueError("Invalid seat tolerance or grid")
     changes = {}
@@ -457,8 +542,9 @@ def _road_summary(values, limit):
     )
 
 
-def audit_grid_edges(audit, heights, cells, spacing, origin, limit):
+def audit_grid_edges(audit, heights, cells, grid, limit):
     """Check all four axial edges per selected cell and report the NW corner."""
+    spacing, origin = grid
     if (
         heights.ndim != 2
         or cells.shape != tuple(n - 1 for n in heights.shape)
@@ -490,9 +576,7 @@ def audit_grid_edges(audit, heights, cells, spacing, origin, limit):
         )
 
 
-def audit_grid_roads(
-    audit, heights, roads, spacing, origin, *, step, span, tyres, limits
-):
+def audit_grid_roads(audit, heights, roads, sampling: GridSampling):
     """Measure final terrain triangles on ground roads without changing the grid.
 
     Supply east/south axes and widths, a vertex grid in metres, its spacing
@@ -501,55 +585,12 @@ def audit_grid_roads(
     Pass tyres=None and omit tyre_step from limits for pedestrian paths.
     Group successive breaches on one axis and report the worst station.
     """
-    _grid_measurements(
-        audit,
-        heights,
-        roads,
-        spacing,
-        origin,
-        step=step,
-        span=span,
-        tyres=tyres,
-        limits=limits,
-    )
+    _grid_measurements(audit, heights, roads, sampling)
 
 
-def grade_paths(
-    cm, fixed, paths, spacing, origin, *, step, span, limits, targets=None, tyres=None
-):
-    """Fit path grades on a signed centimetre grid, retaining fixed road corners.
+def _path_groups(rows, targets, limits):
+    """Combine repeated triangle corners before projecting path gradients."""
 
-    Use the audit's measured triangle weights to spread excess tilt and
-    curvature among free samples. Keep each corner inside the neighbouring
-    terrain range. Targets guide the fit, limits reject rounded regressions.
-    Return the number of adjusted vertices. Conflicts remain for review.
-    """
-    if (
-        cm.dtype.kind != "i"
-        or fixed.shape != cm.shape
-        or fixed.dtype != bool
-        or tyres is not None
-    ):
-        raise ValueError("Invalid path support grid")
-    if targets is None:
-        targets = limits
-    if targets.keys() != limits.keys() or any(
-        not 0 < targets[k] <= limits[k] for k in targets
-    ):
-        raise ValueError("Invalid path fitting targets")
-    rows = []
-    _grid_measurements(
-        None,
-        cm * 0.01,
-        paths,
-        spacing,
-        origin,
-        step=step,
-        span=span,
-        tyres=None,
-        limits=limits,
-        constraints=rows,
-    )
     # Merge coincident corners before distributing corrections. The two
     # sides of a narrow path often fall in the very same triangle.
     groups = []
@@ -565,10 +606,13 @@ def grade_paths(
                 weights[same, j] += weights[same, i]
                 weights[same, i] = 0
         groups.append((ix, weights, bounds, checks))
-    ids = np.unique(np.concatenate([ix.ravel() for ix, _, _, _ in groups]))
-    initial = cm.flat[ids].astype(float)
-    original = initial * 0.01
-    # Do not create a new local summit or hollow at a path edge.
+
+    return groups
+
+
+def _neighbour_range(cm, ids):
+    """Return per-vertex bounds in metres from the surrounding samples."""
+
     z, x = np.unravel_index(ids, cm.shape)
     neighbours = np.array(
         [
@@ -579,7 +623,13 @@ def grade_paths(
     )
     low = neighbours.min(axis=0) * 0.01
     high = neighbours.max(axis=0) * 0.01
-    values = original.copy()
+
+    return low, high
+
+
+def _path_kernels(fixed, ids, initial, groups):
+    """Separate free vertex influence from rounded audit limits."""
+
     free = ~fixed.flat[ids]
     kernels = []
     guards = []
@@ -591,6 +641,13 @@ def grade_paths(
         mass = abs(influence).sum(axis=1)
         use = mass > 1e-8
         kernels.append((index[use], w[use], influence[use], mass[use], bounds[use]))
+
+    return kernels, guards
+
+
+def _relax_paths(values, kernels, low, high):
+    """Spread excess slope over free neighbouring vertices."""
+
     for _ in range(160):
         total = np.zeros_like(values)
         count = np.zeros_like(values)
@@ -603,19 +660,25 @@ def grade_paths(
             corners = index[active].ravel()
             weight = influence[active]
             change = weight * (excess[active] / mass[active])[:, None]
-            total += np.bincount(corners, weights=change.ravel(), minlength=len(ids))
+            total += np.bincount(corners, weights=change.ravel(), minlength=len(values))
             count += np.bincount(
-                corners, weights=abs(weight).ravel(), minlength=len(ids)
+                corners, weights=abs(weight).ravel(), minlength=len(values)
             )
         delta = 0.65 * total / np.maximum(count, 0.01)
         if abs(delta).max() < 0.0001:
             break
         values = np.clip(values - delta, low, high)
-    rounded = np.rint(values * 100)
+
+    return values
+
+
+def _guard_paths(rounded, initial, guards):
+    """Revert rounded regressions towards the original centimetre grid."""
+
     # Back off only the corners involved in a regression. Each iteration
     # removes at least a centimetre of displacement, including at joins.
     while True:
-        revert = np.zeros(len(ids), dtype=bool)
+        revert = np.zeros(len(initial), dtype=bool)
         for index, w, ceiling in guards:
             worse = abs((rounded[index] * w).sum(axis=1)) > ceiling + 1e-7
             revert[index[worse][w[worse] != 0]] = True
@@ -624,6 +687,43 @@ def grade_paths(
         rounded[revert] = initial[revert] + np.trunc(
             (rounded[revert] - initial[revert]) * 0.75
         )
+
+
+def grade_paths(cm, fixed, paths, sampling: GridSampling, *, targets=None):
+    """Fit path grades on a signed centimetre grid, retaining fixed road corners.
+
+    Use the audit's measured triangle weights to spread excess tilt and
+    curvature among free samples. Keep each corner inside the neighbouring
+    terrain range. Targets guide the fit, limits reject rounded regressions.
+    Return the number of adjusted vertices. Conflicts remain for review.
+    """
+    limits, tyres = sampling.limits, sampling.tyres
+    if (
+        cm.dtype.kind != "i"
+        or fixed.shape != cm.shape
+        or fixed.dtype != bool
+        or tyres is not None
+    ):
+        raise ValueError("Invalid path support grid")
+    if targets is None:
+        targets = limits
+    if targets.keys() != limits.keys() or any(
+        not 0 < targets[k] <= limits[k] for k in targets
+    ):
+        raise ValueError("Invalid path fitting targets")
+    rows = []
+    _grid_measurements(None, cm * 0.01, paths, sampling, rows)
+    groups = _path_groups(rows, targets, limits)
+    ids = np.unique(np.concatenate([ix.ravel() for ix, _, _, _ in groups]))
+    initial = cm.flat[ids].astype(float)
+    original = initial * 0.01
+    # Do not create a new local summit or hollow at a path edge.
+    low, high = _neighbour_range(cm, ids)
+    values = original.copy()
+    kernels, guards = _path_kernels(fixed, ids, initial, groups)
+    values = _relax_paths(values, kernels, low, high)
+    rounded = np.rint(values * 100)
+    _guard_paths(rounded, initial, guards)
     info = np.iinfo(cm.dtype)
     if (rounded < info.min).any() or (rounded > info.max).any():
         raise ValueError("Path correction outside height range")
@@ -666,15 +766,9 @@ def _fit_grid_patch(matrix, initial, limits, budget):
     return best
 
 
-def repair_grid_roads(
-    cm, cells, fixed, roads, spacing, origin, *, budget_cm, step, span, tyres, limits
-):
-    """Correct free road vertices in a signed centimetre grid after grading.
+def _check_repair(cm, cells, fixed, budget_cm):
+    """Reject invalid grid shapes and non-integral budgets."""
 
-    Use the audit's exact triangle coefficients for all tyre, section and grade
-    checks. Preserve protected samples. Return the changed XZ points and their
-    before/after elevations in metres. Infeasible patches stay unchanged.
-    """
     if (
         cm.ndim != 2
         or cm.dtype.kind != "i"
@@ -686,22 +780,11 @@ def repair_grid_roads(
         or budget_cm < 0
     ):
         raise ValueError("Invalid road repair grid or budget")
-    heights = cm * 0.01
-    constraints = []
-    _grid_measurements(
-        None,
-        heights,
-        roads,
-        spacing,
-        origin,
-        step=step,
-        span=span,
-        tyres=tyres,
-        limits=limits,
-        constraints=constraints,
-    )
-    constraints = [(ix,w,limits[name]) for ix,w,name in constraints]
-    cols = cm.shape[1]
+
+
+def _free_corners(cells, fixed, spacing, limits, constraints):
+    """Append axial edge constraints and select free road corners."""
+    cols = fixed.shape[1]
     z, x = np.nonzero(cells)
     base = z * cols + x
     free = np.zeros_like(fixed)
@@ -714,15 +797,21 @@ def repair_grid_roads(
         weights = np.broadcast_to(np.array([-1.0, 1.0]) / spacing, ids.shape)
         constraints.append((ids, weights, limits["grade"]))
     free &= ~fixed
-    # Start with free corners of failed measurements.
-    candidates = np.zeros_like(fixed)
+
+    return free
+
+
+def _repair_candidates(free, constraints, heights):
+    """Grow patches around failing vertices to include nearly active constraints."""
+
+    candidates = np.zeros_like(free)
     for ids, weights, limit in constraints:
         values = (heights.flat[ids] * weights).sum(axis=1)
         bad = abs(values) > limit + 1e-9
         candidates.flat[ids[bad][weights[bad] != 0]] = True
     candidates &= free
     if not candidates.any():
-        return []
+        return candidates
     # Include two rings of shared support where adjacent measurements
     # already consume at least 85% of their allowance. This spreads a
     # correction across the shoulder without following an entire road.
@@ -734,7 +823,13 @@ def repair_grid_roads(
             close = active & (abs(values) > 0.85 * limit)
             expanded.flat[ids[close][weights[close] != 0]] = True
         candidates = expanded & free
-    # Include all measurements that could change, even compliant ones.
+
+    return candidates
+
+
+def _repair_rows(candidates, constraints, heights):
+    """Collect the signed influence of each free vertex in centimetres."""
+
     rows = []
     for ids, weights, limit in constraints:
         active = (candidates.flat[ids] & (weights != 0)).any(axis=1)
@@ -744,6 +839,13 @@ def repair_grid_roads(
                 if weight and candidates.flat[index]:
                     influence[index] = influence.get(index, 0.0) + weight * 0.01
             rows.append((influence, heights.flat[ids[i]] @ weights[i], limit))
+
+    return rows
+
+
+def _patch_changes(cm, candidates, rows, budget_cm):
+    """Solve each connected patch independently before applying changes."""
+
     # Solve independent sites separately. A tyre or triangle spanning
     # multiple candidates joins them into the same local problem.
     pending = set(np.flatnonzero(candidates))
@@ -769,6 +871,33 @@ def repair_grid_roads(
             if amount:
                 prior = int(cm.flat[index])
                 changed.append((index, prior, prior + int(amount)))
+
+    return changed
+
+
+def repair_grid_roads(cm, masks, roads, sampling: GridSampling, *, budget_cm):
+    """Correct free road vertices in a signed centimetre grid after grading.
+
+    Use the audit's exact triangle coefficients for all tyre, section and grade
+    checks. Preserve protected samples. Return the changed XZ points and their
+    before/after elevations in metres. Infeasible patches stay unchanged.
+    """
+    cells, fixed = masks
+    spacing, origin, limits = sampling.spacing, sampling.origin, sampling.limits
+    _check_repair(cm, cells, fixed, budget_cm)
+    heights = cm * 0.01
+    constraints = []
+    _grid_measurements(None, heights, roads, sampling, constraints)
+    constraints = [(ix, w, limits[name]) for ix, w, name in constraints]
+    cols = cm.shape[1]
+    free = _free_corners(cells, fixed, spacing, limits, constraints)
+    # Start with free corners of failed measurements.
+    candidates = _repair_candidates(free, constraints, heights)
+    if not candidates.any():
+        return []
+    # Include all measurements that could change, even compliant ones.
+    rows = _repair_rows(candidates, constraints, heights)
+    changed = _patch_changes(cm, candidates, rows, budget_cm)
     info = np.iinfo(cm.dtype)
     if any(not info.min <= new <= info.max for _, _, new in changed):
         raise ValueError("Road repair outside height range")
@@ -780,20 +909,9 @@ def repair_grid_roads(
     return result
 
 
-def _grid_measurements(
-    audit,
-    heights,
-    roads,
-    spacing,
-    origin,
-    *,
-    step,
-    span,
-    tyres,
-    limits,
-    constraints=None,
-):
-    """Share the exact linear measurements between inspection and correction."""
+def _measurement_names(sampling, heights):
+    """Validate dimensions and require exactly the applicable measurement limits."""
+    spacing, _, step, span, limits, tyres = sampling
     names = ("grade", "crossfall", "grade_change")
     if tyres is not None:
         names += ("tyre_step",)
@@ -815,6 +933,140 @@ def _grid_measurements(
     if heights.ndim != 2 or min(heights.shape) < 2:
         raise ValueError("Invalid grid audit terrain")
 
+    return names
+
+
+def _stations(line, width, step, span):
+    """Construct centreline, lateral directions and adjoining sample locations."""
+
+    if not (line.length > 0 and width > 0 and np.isfinite(line.length + width)):
+        raise ValueError("Invalid road dimensions")
+
+    def at(distance):
+        return sh.get_coordinates(sh.line_interpolate_point(line, distance))
+
+    # Include a midpoint even on short pieces. Follow the mapped bends
+    # rather than extrapolating a tangent into a neighbouring bank.
+    run = min(span, line.length / 2)
+    stations = np.unique(
+        np.r_[np.arange(0, line.length, step), line.length / 2, line.length]
+    )
+    centre = at(stations)
+    before = np.maximum(0, stations - run)
+    after = np.minimum(line.length, stations + run)
+    axis = at(np.minimum(line.length, stations + step / 2)) - at(
+        np.maximum(0, stations - step / 2)
+    )
+    length = np.linalg.norm(axis, axis=1)
+    if (length == 0).any():
+        raise ValueError("Undefined road direction")
+    axis /= length[:, None]
+    right = axis[:, ::-1] * [-1, 1]
+    side = right * width * 0.4
+    prev, following = at(before), at(after)
+
+    return stations, centre, axis, right, side, prev, following, before, after
+
+
+def _road_metrics(frame, width, measure):
+    """Measure forward and backward grades, grade change and crossfall."""
+    stations, centre, _, _, side, prev, following, before, after = frame
+    ahead = np.divide(
+        1.0, after - stations, out=np.zeros_like(after), where=after > stations
+    )
+    behind = np.divide(
+        1.0, stations - before, out=np.zeros_like(before), where=stations > before
+    )
+    up = measure(
+        "grade",
+        np.stack((centre, following), axis=1),
+        np.column_stack((-ahead, ahead)),
+    )
+    down = measure(
+        "grade",
+        np.stack((prev, centre), axis=1),
+        np.column_stack((-behind, behind)),
+    )
+    coefficients = np.column_stack((behind, -behind - ahead, ahead))
+    coefficients[[0, -1]] = 0
+    change = measure(
+        "grade_change", np.stack((prev, centre, following), axis=1), coefficients
+    )
+    crossfall = measure(
+        "crossfall",
+        np.stack((centre + side, centre - side), axis=1),
+        np.array([1.0, -1.0]) / (0.8 * width),
+    )
+    measured = dict(
+        grade=np.maximum(up, down),
+        crossfall=crossfall,
+        grade_change=change,
+    )
+
+    return measured
+
+
+def _tyre_metrics(tyres, frame, measure):
+    """Compare the tyre heights at each lateral vehicle pose."""
+    _, centre, axis, right, side = frame[:5]
+    half_base, half_track = tyres
+    offsets = np.array(
+        [[a, b] for a in (-half_base, half_base) for b in (-half_track, half_track)]
+    )
+    wheels = (
+        axis[:, None, :] * offsets[None, :, 0, None]
+        + right[:, None, :] * offsets[None, :, 1, None]
+    )
+    poses = centre[:, None, :] + side[:, None, :] * np.array([-1, 0, 1])[None, :, None]
+    contacts = poses[:, :, None, :] + wheels[:, None, :, :]
+    steps = measure(
+        "tyre_step",
+        np.stack(
+            (contacts, np.broadcast_to(poses[:, :, None, :], contacts.shape)),
+            axis=-2,
+        ),
+        [1.0, -1.0],
+    )
+
+    return poses, steps
+
+
+def _report_breaches(audit, measurement, route, frame, contact):
+    """Report the worst station in each contiguous group of violations."""
+    name, values, limit = measurement
+    number, width, tyres = route
+    stations, centre, axis = frame[:3]
+    poses, steps = contact
+    bad = np.flatnonzero(values > limit + 1e-9)
+    if not len(bad):
+        return
+    for group in np.split(bad, np.flatnonzero(np.diff(bad) > 1) + 1):
+        peak = group[np.argmax(values[group])]
+        point = centre[peak]
+        if name == "tyre_step":
+            point = poses[peak, steps[peak].max(axis=1).argmax()]
+        audit.record(
+            "review",
+            ("path." if tyres is None else "road.") + name,
+            point,
+            "Inspect the supporting terrain triangles.",
+            source=(f"Path {number}" if tyres is None else f"Ground road {number}"),
+            width_m=float(width),
+            after=float(values[peak]),
+            threshold=limit,
+            stations=len(group),
+            distance_m=float(stations[peak]),
+            bearing_deg=float(
+                np.degrees(np.arctan2(axis[peak, 0], -axis[peak, 1])) % 360
+            ),
+        )
+
+
+def _grid_measurements(audit, heights, roads, sampling, constraints=None):
+    """Share the exact linear measurements between inspection and correction."""
+    names = _measurement_names(sampling, heights)
+    spacing, origin, step, span, limits, tyres = sampling
+
     def measure(name, points, coefficients):
         corners, weights = _grid_triangles((points - origin) / spacing, heights.shape)
         weights = weights * np.asarray(coefficients)[..., None]
@@ -833,88 +1085,11 @@ def _grid_measurements(
 
     samples = {name: [] for name in names}
     for number, (line, width) in enumerate(roads, 1):
-        if not (line.length > 0 and width > 0 and np.isfinite(line.length + width)):
-            raise ValueError("Invalid road dimensions")
-
-        def at(distance):
-            return sh.get_coordinates(sh.line_interpolate_point(line, distance))
-
-        # Include a midpoint even on short pieces. Follow the mapped bends
-        # rather than extrapolating a tangent into a neighbouring bank.
-        run = min(span, line.length / 2)
-        stations = np.unique(
-            np.r_[np.arange(0, line.length, step), line.length / 2, line.length]
-        )
-        centre = at(stations)
-        before = np.maximum(0, stations - run)
-        after = np.minimum(line.length, stations + run)
-        axis = at(np.minimum(line.length, stations + step / 2)) - at(
-            np.maximum(0, stations - step / 2)
-        )
-        length = np.linalg.norm(axis, axis=1)
-        if (length == 0).any():
-            raise ValueError("Undefined road direction")
-        axis /= length[:, None]
-        right = axis[:, ::-1] * [-1, 1]
-        side = right * width * 0.4
-        prev, following = at(before), at(after)
-        ahead = np.divide(
-            1.0, after - stations, out=np.zeros_like(after), where=after > stations
-        )
-        behind = np.divide(
-            1.0, stations - before, out=np.zeros_like(before), where=stations > before
-        )
-        up = measure(
-            "grade",
-            np.stack((centre, following), axis=1),
-            np.column_stack((-ahead, ahead)),
-        )
-        down = measure(
-            "grade",
-            np.stack((prev, centre), axis=1),
-            np.column_stack((-behind, behind)),
-        )
-        coefficients = np.column_stack((behind, -behind - ahead, ahead))
-        coefficients[[0, -1]] = 0
-        change = measure(
-            "grade_change", np.stack((prev, centre, following), axis=1), coefficients
-        )
-        crossfall = measure(
-            "crossfall",
-            np.stack((centre + side, centre - side), axis=1),
-            np.array([1.0, -1.0]) / (0.8 * width),
-        )
-        measured = dict(
-            grade=np.maximum(up, down),
-            crossfall=crossfall,
-            grade_change=change,
-        )
+        frame = _stations(line, width, step, span)
+        measured = _road_metrics(frame, width, measure)
+        poses = steps = None
         if tyres is not None:
-            half_base, half_track = tyres
-            offsets = np.array(
-                [
-                    [a, b]
-                    for a in (-half_base, half_base)
-                    for b in (-half_track, half_track)
-                ]
-            )
-            wheels = (
-                axis[:, None, :] * offsets[None, :, 0, None]
-                + right[:, None, :] * offsets[None, :, 1, None]
-            )
-            poses = (
-                centre[:, None, :]
-                + side[:, None, :] * np.array([-1, 0, 1])[None, :, None]
-            )
-            contacts = poses[:, :, None, :] + wheels[:, None, :, :]
-            steps = measure(
-                "tyre_step",
-                np.stack(
-                    (contacts, np.broadcast_to(poses[:, :, None, :], contacts.shape)),
-                    axis=-2,
-                ),
-                [1.0, -1.0],
-            )
+            poses, steps = _tyre_metrics(tyres, frame, measure)
             measured["tyre_step"] = steps.max(axis=(1, 2))
         for name, values in measured.items():
             # Endpoints have only a one-sided grade, so they cannot
@@ -922,31 +1097,13 @@ def _grid_measurements(
             samples[name].append(values[1:-1] if name == "grade_change" else values)
             if audit is None:
                 continue
-            bad = np.flatnonzero(values > limits[name] + 1e-9)
-            if not len(bad):
-                continue
-            for group in np.split(bad, np.flatnonzero(np.diff(bad) > 1) + 1):
-                peak = group[np.argmax(values[group])]
-                point = centre[peak]
-                if name == "tyre_step":
-                    point = poses[peak, steps[peak].max(axis=1).argmax()]
-                audit.record(
-                    "review",
-                    ("path." if tyres is None else "road.") + name,
-                    point,
-                    "Inspect the supporting terrain triangles.",
-                    source=(
-                        f"Path {number}" if tyres is None else f"Ground road {number}"
-                    ),
-                    width_m=float(width),
-                    after=float(values[peak]),
-                    threshold=limits[name],
-                    stations=len(group),
-                    distance_m=float(stations[peak]),
-                    bearing_deg=float(
-                        np.degrees(np.arctan2(axis[peak, 0], -axis[peak, 1])) % 360
-                    ),
-                )
+            _report_breaches(
+                audit,
+                (name, values, limits[name]),
+                (number, width, tyres),
+                frame,
+                (poses, steps),
+            )
     if not samples["grade"]:
         raise ValueError("No ground routes to audit")
     if audit is None:
@@ -956,8 +1113,9 @@ def _grid_measurements(
         audit.metrics[name] = _road_summary(values, limits[name])
 
 
-def _section_weights(locked, ids, shape, sections, spacing, crossfall):
+def _section_weights(vertices, shape, sections, spacing, crossfall):
     """Reduce lateral tilt using the same NW–SE triangles as Terrain.height."""
+    locked, ids = vertices
     points = np.asarray(sections, dtype=float) / spacing
     if (
         not np.isfinite(crossfall)
@@ -998,27 +1156,9 @@ def _relax_sections(values, constraints, iterations):
         values[free] -= 0.7 * total[free] / mass[free]
 
 
-def grade_vertices(
-    heights,
-    cells,
-    fixed,
-    spacing,
-    limit,
-    *,
-    ceiling=None,
-    curvature=None,
-    sections=None,
-    crossfall=None,
-):
-    """Constrain the axial edges of selected road cells in a metric vertex grid.
+def _check_vertices(heights, cells, fixed, spacing, limit):
+    """Require float heights and matching cell and vertex masks."""
 
-    The cells mask is one smaller in each axis than the elevation grid. Keep
-    protected heights and reject an infeasible proposal before writing back.
-    An optional ceiling grid limits free vertices beneath elevated roads.
-    Optional curvature in inverse metres softens crests and dips on connected
-    triples before enforcing the hard edge bound. Optional N by 2 by 2 pairs
-    of XZ points in metres from the grid origin target a crossfall ratio.
-    """
     if (
         heights.ndim != 2
         or heights.dtype.kind != "f"
@@ -1029,6 +1169,85 @@ def grade_vertices(
         or not (spacing > 0 and limit > 0 and np.isfinite(spacing * limit))
     ):
         raise ValueError("Invalid road vertex grid")
+
+
+def _vertex_bounds(vertices, values, heights, spacing, constraints):
+    """Check optional lateral constraints and compute fixed vertex bounds."""
+    locked, ids = vertices
+    _, ceiling, _, sections, crossfall = constraints
+    if ceiling is not None and (
+        ceiling.shape != heights.shape or np.isnan(ceiling).any()
+    ):
+        raise ValueError("Invalid terrain ceiling")
+    upper = np.where(locked, values, np.inf if ceiling is None else ceiling.flat[ids])
+    if (sections is None) != (crossfall is None):
+        raise ValueError("Supply both road sections and crossfall")
+    lateral = None
+    if sections is not None:
+        lateral = _section_weights(
+            (locked, ids), heights.shape, sections, spacing, crossfall
+        )
+
+    return upper, lateral
+
+
+def _curvature_stencil(grid, ids, locked, spacing, curvature):
+    """Index connected triples and scale diagonal curvature limits."""
+    horizontal, vertical, base, cols = grid
+    if not np.isfinite(curvature) or curvature < 0:
+        raise ValueError("Invalid road curvature")
+    # Only use complete runs of two supported edges. A neighbouring
+    # cutting, embankment or road across a gap must not pull on the fit.
+    runs = []
+    for start, stride in (
+        (horizontal, 1),
+        (vertical, cols),
+        (base, cols + 1),
+        (base + 1, cols - 1),
+    ):
+        middle = np.intersect1d(start, start + stride)
+        triples = np.column_stack((middle - stride, middle, middle + stride))
+        runs.append(np.searchsorted(ids, triples))
+    left, centre, right = np.vstack(runs).T
+    # Split the correction between the crest and its two shoulders.
+    # Moving only the middle would propagate steep verge heights inward.
+    stencil = np.concatenate((left, centre, right))
+    counts = np.bincount(stencil, minlength=len(ids))
+    free = (counts > 0) & ~locked
+    # The diagonal runs have twice the squared axial spacing.
+    bound = curvature * spacing**2 * np.repeat([1, 1, 2, 2], [len(run) for run in runs])
+
+    return left, centre, right, stencil, counts, free, bound
+
+
+def _relax_curvature(values, curve, iterations):
+    """Reduce excess second differences on connected vertex triples."""
+    left, centre, right, stencil, counts, free, bound = curve
+    for _ in range(iterations):
+        delta = values[left] + values[right] - 2 * values[centre]
+        excess = delta - np.clip(delta, -bound, bound)
+        correction = np.bincount(
+            stencil,
+            weights=np.concatenate((-0.5 * excess, 2 * excess, -0.5 * excess)),
+            minlength=len(values),
+        )
+        if np.max(abs(correction[free]), initial=0) < 1e-4:
+            break
+        values[free] += 0.25 * correction[free] / counts[free]
+
+
+def grade_vertices(heights, cells, fixed, spacing, constraints: VertexConstraints):
+    """Constrain the axial edges of selected road cells in a metric vertex grid.
+
+    The cells mask is one smaller in each axis than the elevation grid. Keep
+    protected heights and reject an infeasible proposal before writing back.
+    An optional ceiling grid limits free vertices beneath elevated roads.
+    Optional curvature in inverse metres softens crests and dips on connected
+    triples before enforcing the hard edge bound. Optional N by 2 by 2 pairs
+    of XZ points in metres from the grid origin target a crossfall ratio.
+    """
+    limit, _, curvature, sections, _ = constraints
+    _check_vertices(heights, cells, fixed, spacing, limit)
     cols = heights.shape[1]
     z, x = np.nonzero(cells)
     base = z * cols + x
@@ -1040,42 +1259,12 @@ def grade_vertices(
     edges = edges.reshape(-1, 2)
     values = heights.flat[ids].astype(float)
     locked = fixed.flat[ids]
-    if ceiling is not None and (
-        ceiling.shape != heights.shape or np.isnan(ceiling).any()
-    ):
-        raise ValueError("Invalid terrain ceiling")
-    upper = np.where(locked, values, np.inf if ceiling is None else ceiling.flat[ids])
-    if (sections is None) != (crossfall is None):
-        raise ValueError("Supply both road sections and crossfall")
-    lateral = None
-    if sections is not None:
-        lateral = _section_weights(
-            locked, ids, heights.shape, sections, spacing, crossfall
-        )
+    upper, lateral = _vertex_bounds(
+        (locked, ids), values, heights, spacing, constraints
+    )
     if curvature is not None:
-        if not np.isfinite(curvature) or curvature < 0:
-            raise ValueError("Invalid road curvature")
-        # Only use complete runs of two supported edges. A neighbouring
-        # cutting, embankment or road across a gap must not pull on the fit.
-        runs = []
-        for start, stride in (
-            (horizontal, 1),
-            (vertical, cols),
-            (base, cols + 1),
-            (base + 1, cols - 1),
-        ):
-            middle = np.intersect1d(start, start + stride)
-            triples = np.column_stack((middle - stride, middle, middle + stride))
-            runs.append(np.searchsorted(ids, triples))
-        left, centre, right = np.vstack(runs).T
-        # Split the correction between the crest and its two shoulders.
-        # Moving only the middle would propagate steep verge heights inward.
-        stencil = np.concatenate((left, centre, right))
-        counts = np.bincount(stencil, minlength=len(ids))
-        free = (counts > 0) & ~locked
-        # The diagonal runs have twice the squared axial spacing.
-        bound = (
-            curvature * spacing**2 * np.repeat([1, 1, 2, 2], [len(run) for run in runs])
+        curve = _curvature_stencil(
+            (horizontal, vertical, base, cols), ids, locked, spacing, curvature
         )
     # On close parallel routes the axial limit can reintroduce tilt and
     # the lateral fit can create crests. Alternate the two soft constraints
@@ -1085,25 +1274,14 @@ def grade_vertices(
     iterations = 12 if passes > 1 else 48
     for _ in range(passes):
         if curvature is not None:
-            for _ in range(iterations):
-                delta = values[left] + values[right] - 2 * values[centre]
-                excess = delta - np.clip(delta, -bound, bound)
-                correction = np.bincount(
-                    stencil,
-                    weights=np.concatenate((-0.5 * excess, 2 * excess, -0.5 * excess)),
-                    minlength=len(ids),
-                )
-                if np.max(abs(correction[free]), initial=0) < 1e-4:
-                    break
-                values[free] += 0.25 * correction[free] / counts[free]
+            _relax_curvature(values, curve, iterations)
         if lateral is not None:
             _relax_sections(values, lateral, iterations)
         np.minimum(values, upper, out=values)
         project_edges(
             values,
             edges,
-            np.where(locked, values, -np.inf),
-            upper,
+            (np.where(locked, values, -np.inf), upper),
             bounds,
             1200,
         )
@@ -1115,10 +1293,11 @@ def grade_vertices(
     heights.flat[ids] = values
 
 
-def project_edges(values, edges, lower, upper, bounds, iterations):
+def project_edges(values, edges, interval, bounds, iterations):
     """Share each excess rise between free samples, averaging competing corrections."""
     # Direct vertex pairs use a difference. Metre-centre stencils use
     # the difference between two four-sample corner averages.
+    lower, upper = interval
     direct = edges.shape[1] == 2
     signs = np.array([1, -1] if direct else [1, 1, -1, -1])
     thresholds = (1 if direct else 4) * np.maximum(0, bounds - 0.008)
@@ -1197,13 +1376,47 @@ def edge_stencil(centres, cols):
     return ids, edges
 
 
-def reconcile_walls(
-    ground, survey, mask, fixed, buildings, walls, ways, limit, decks=()
-):
-    """Refit shared road and wall samples within the mapped width and vertical wall extent."""
-    x, z, slopes = road_slopes(ground, mask)
-    if not walls or not ways or not (slopes > limit).any():
-        return 0
+def _wall_samples(centre, route, masks, geometry, ground):
+    """Keep only samples supported by the vertical extent of adjacent walls."""
+    a, b = centre
+    line, stations, heights = route
+    fixed, buildings = masks
+    walls, outlines = geometry
+    local = {}
+    for j in range(b - 1, b + 2):
+        for i in range(a - 1, a + 2):
+            if fixed[j, i]:
+                continue
+            sample = sh.Point(i + 0.5, j + 0.5)
+            h = np.interp(line.project(sample), stations, heights)
+            if abs(h - ground[j, i]) > 2.5:
+                continue
+            nearby = outlines.query(sample, predicate="dwithin", distance=1)
+            if buildings[j, i] and not len(nearby):
+                continue
+            if any(
+                shape.boundary.distance(sample) > 1 or not bottom + 0.2 <= h < top
+                for _, shape, bottom, top in (walls[n] for n in nearby)
+            ):
+                continue
+            ceiling = min((walls[n][3] - 0.5 for n in nearby), default=h)
+            local[j, i] = min(h, max(ceiling, ground[j, i]))
+    if any(buildings[cell] for cell in local):
+        return local
+    return {}
+
+
+def _wall_targets(terrain, samples, protection, routes_and_decks, walls):
+    """Collect local corrections away from deck overlaps and protected cells."""
+    ground, survey, mask, limit = (
+        terrain.ground,
+        terrain.original,
+        terrain.mask,
+        terrain.limit,
+    )
+    x, z, slopes = samples
+    fixed, buildings = protection
+    ways, decks = routes_and_decks
     routes = sh.STRtree([line for line, _ in ways])
     outlines = sh.STRtree([shape for _, shape, _, _ in walls])
     spans = sh.STRtree([sh.LineString(d.points).buffer(d.width / 2 + 2) for d in decks])
@@ -1231,27 +1444,28 @@ def reconcile_walls(
         if route not in profiles:
             profiles[route] = road_profile(survey, line)
         stations, heights = profiles[route]
-        local = {}
-        for j in range(b - 1, b + 2):
-            for i in range(a - 1, a + 2):
-                if fixed[j, i]:
-                    continue
-                sample = sh.Point(i + 0.5, j + 0.5)
-                h = np.interp(line.project(sample), stations, heights)
-                if abs(h - ground[j, i]) > 2.5:
-                    continue
-                nearby = outlines.query(sample, predicate="dwithin", distance=1)
-                if buildings[j, i] and not len(nearby):
-                    continue
-                if any(
-                    shape.boundary.distance(sample) > 1 or not bottom + 0.2 <= h < top
-                    for _, shape, bottom, top in (walls[n] for n in nearby)
-                ):
-                    continue
-                ceiling = min((walls[n][3] - 0.5 for n in nearby), default=h)
-                local[j, i] = min(h, max(ceiling, ground[j, i]))
-        if any(buildings[cell] for cell in local):
-            targets.update(local)
+        targets.update(
+            _wall_samples(
+                (a, b),
+                (line, stations, heights),
+                (fixed, buildings),
+                (walls, outlines),
+                ground,
+            )
+        )
+
+    return targets
+
+
+def reconcile_walls(terrain, fixed, buildings, walls, routes):
+    """Refit shared road and wall samples within the mapped width and vertical wall extent."""
+    ground, mask, limit = terrain.ground, terrain.mask, terrain.limit
+    ways, _ = routes
+    x, z, slopes = road_slopes(ground, mask)
+    if not walls or not ways or not (slopes > limit).any():
+        return 0
+    targets = _wall_targets(terrain, (x, z, slopes), (fixed, buildings), routes, walls)
+    cols = mask.shape[1]
     if not targets:
         return 0
     # Include every adjacent road constraint, even for initially safe roads.
@@ -1269,8 +1483,8 @@ def reconcile_walls(
     # prevent flattening past that profile on a genuine climb. Prioritise
     # the hard limit across all neighbouring edges on the second pass.
     target = np.where(slopes[selected] > limit, min(limit, 0.08), limit)
-    project_edges(values, edges, lower, upper, np.tile(target, 4), 100)
-    project_edges(values, edges, lower, upper, np.full(len(edges), limit), 200)
+    project_edges(values, edges, (lower, upper), np.tile(target, 4), 100)
+    project_edges(values, edges, (lower, upper), np.full(len(edges), limit), 200)
     ground[cells] = values
     # Reject patches that transfer a step to another cell after storage.
     while True:
@@ -1285,13 +1499,30 @@ def reconcile_walls(
         ground[cells] = values
 
 
-def constrain_edges(ground, original, mask, adjustable, limit, profile):
-    """Refine only around residual steep road cells, then check the stored surface."""
-    x, z, before = road_slopes(original, mask)
-    _, _, after = road_slopes(ground, mask)
-    steep = after > limit
-    if not steep.any():
-        return x, z, before, after
+def _restore_edges(grids, mask, stations, before, limit):
+    """Restore survey support until every previously safe edge is safe again."""
+    ground, original = grids
+    x, z = stations
+    rows, cols = mask.shape
+    # A bounded fit can be infeasible. Restore all nine supporting samples
+    # of each newly steep cell, including neighbours affected by rollback.
+    # Each pass permanently restores at least one changed sample.
+    while True:
+        _, _, final = road_slopes(ground, mask)
+        bad = (final > limit) & (before <= limit)
+        if not bad.any():
+            break
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                support = (z[bad] + dz).clip(0, rows - 1), (x[bad] + dx).clip(
+                    0, cols - 1
+                )
+                ground[support] = original[support]
+
+
+def _steep_stencil(mask, x, z, steep):
+    """Select interior support around steep cells."""
+
     rows, cols = mask.shape
     area = np.zeros_like(mask)
     for dz in range(-3, 4):
@@ -1306,6 +1537,19 @@ def constrain_edges(ground, original, mask, adjustable, limit, profile):
     centres = z[local] * cols + x[local]
     ids, edges = edge_stencil(centres, cols)
     cells = np.divmod(ids, cols)
+
+    return cells, edges, local
+
+
+def constrain_edges(grids, mask, adjustable, limit, profile):
+    """Refine only around residual steep road cells, then check the stored surface."""
+    ground, original = grids
+    x, z, before = road_slopes(original, mask)
+    _, _, after = road_slopes(ground, mask)
+    steep = after > limit
+    if not steep.any():
+        return x, z, before, after
+    cells, edges, local = _steep_stencil(mask, x, z, steep)
     surveyed = original[cells]
     proposal = ground[cells]
     # Preserve a consistent run supported by both survey and centreline.
@@ -1330,25 +1574,12 @@ def constrain_edges(ground, original, mask, adjustable, limit, profile):
     original_bound = np.where(safe, limit, raw)
     target = np.where(np.minimum(raw, fitted) > 0.8, original_bound, limit)
     # Narrow junctions can need several passes along shared edges.
-    project_edges(values, edges, lower, upper, target, 200)
+    project_edges(values, edges, (lower, upper), target, 200)
     # Where fixed banks conflict, prioritise keeping previously usable
     # edges and avoid making the initial profile's remaining cliffs worse.
-    project_edges(values, edges, lower, upper, original_bound, 60)
-    project_edges(values, edges, lower, upper, np.where(safe, limit, fitted), 50)
+    project_edges(values, edges, (lower, upper), original_bound, 60)
+    project_edges(values, edges, (lower, upper), np.where(safe, limit, fitted), 50)
     ground[cells] = values
 
-    # A bounded fit can be infeasible. Restore all nine supporting samples
-    # of each newly steep cell, including neighbours affected by rollback.
-    # Each pass permanently restores at least one changed sample.
-    while True:
-        _, _, final = road_slopes(ground, mask)
-        bad = (final > limit) & (before <= limit)
-        if not bad.any():
-            break
-        for dz in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                support = (z[bad] + dz).clip(0, rows - 1), (x[bad] + dx).clip(
-                    0, cols - 1
-                )
-                ground[support] = original[support]
+    _restore_edges(grids, mask, (x, z), before, limit)
     return x, z, before, after

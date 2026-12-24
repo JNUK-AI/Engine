@@ -1,6 +1,6 @@
 """Project-supplied road cross sections and metre-scale geometry checks."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import numpy as np
 import shapely as sh
 from orion_geography import corners, road_slopes, edge_stencil, project_edges
@@ -127,6 +127,32 @@ def island_paths(roads, rings, paths):
     return supported
 
 
+def _split_arms(arms, roads):
+    """Identify a complete stem and complementary branches of matching width."""
+    if len(arms) != 3 or len({a.road for a in arms}) != 3:
+        return None
+    stems = [a for a in arms if roads[a.road][2] == 0]
+    branches = [a for a in arms if roads[a.road][2] in (-1, 1)]
+    if len(stems) != 1 or len(branches) != 2:
+        return None
+    if {a.direction * roads[a.road][2] for a in branches} != {-1, 1}:
+        return None
+    stem = stems[0]
+    width = roads[stem.road][1]
+    if abs(width - sum(roads[a.road][1] for a in branches)) > 0.001:
+        return None
+    if any(a.length != a.line.length for a in arms):
+        return None
+    return stem, branches, width
+
+
+def _oriented_edge(arm, side, edge):
+    """Align the first-segment extension with the digitised road direction."""
+    if arm.direction > 0:
+        edge = edge.reverse()
+    return arm.road, -side * arm.direction, edge
+
+
 def split_edges(roads):
     """Meet a two-way road with complementary one-way arms.
 
@@ -138,20 +164,10 @@ def split_edges(roads):
 
     result = {}
     for node, arms in approaches(line for line, _, _ in roads).items():
-        if len(arms) != 3 or len({a.road for a in arms}) != 3:
+        split = _split_arms(arms, roads)
+        if split is None:
             continue
-        stems = [a for a in arms if roads[a.road][2] == 0]
-        branches = [a for a in arms if roads[a.road][2] in (-1, 1)]
-        if len(stems) != 1 or len(branches) != 2:
-            continue
-        if {a.direction * roads[a.road][2] for a in branches} != {-1, 1}:
-            continue
-        stem = stems[0]
-        width = roads[stem.road][1]
-        if abs(width - sum(roads[a.road][1] for a in branches)) > 0.001:
-            continue
-        if any(a.length != a.line.length for a in arms):
-            continue
+        stem, branches, width = split
         origin, forward, _ = stem.at(0)
         normal = forward[::-1] * [-1, 1]
         fitted = {}
@@ -175,9 +191,7 @@ def split_edges(roads):
                 break
             edge = sh.LineString([origin + start, origin + end])
             # The walk uses the signed side of the original digitised line.
-            if a.direction > 0:
-                edge = edge.reverse()
-            fitted[side] = (a.road, -side * a.direction, edge)
+            fitted[side] = _oriented_edge(a, side, edge)
         if len(fitted) == 2:
             for i, sign, edge in fitted.values():
                 result.setdefault(i, []).append(
@@ -221,12 +235,23 @@ def path_finishes(available, routes, *, precision=0.001):
     return other, asphalt
 
 
-def frontage_walks(roads, districts, buildings, paths, width, reach, coverage):
+@dataclass(frozen=True)
+class FrontagePolicy:
+    """Walk width and footprint search radius in metres, and required urban fraction."""
+
+    width: float
+    reach: float
+    coverage: float
+
+
+def frontage_walks(roads, districts, buildings, paths, policy):
     """Yield paired verges on project-selected streets with developed frontage.
 
     Require two nearby footprints and a minimum fraction of mapped urban
     centreline. Keep the verges local to that land and clear of mapped paths.
     """
+    width, reach, coverage = policy.width, policy.reach, policy.coverage
+
     if not (0 < width < np.inf and 0 < reach < np.inf and 0 < coverage <= 1):
         raise ValueError("Invalid frontage dimensions")
     urban = sh.union_all(districts)
@@ -268,13 +293,8 @@ def footway_surface(line, offset, *, approach=None, ring=None, explicit=False):
     return walk if approach is None else walk - approach
 
 
-def junction_ends(roads):
-    """Return flat ends per ground road where the whole cut lies in a through road.
-
-    Index exact shared vertices, including interior vertices and split ways.
-    A geometric crossing on another level supplies no connecting arms.
-    """
-    roads = list(roads)
+def _incident_arms(roads):
+    """Index both directions at each non-degenerate segment endpoint."""
     arms = {}
     for index, (line, width) in enumerate(roads):
         points = list(line.coords)
@@ -286,6 +306,45 @@ def junction_ends(roads):
                 length = np.linalg.norm(delta)
                 arms.setdefault(node, []).append((index, delta / length, length, width))
 
+    return arms
+
+
+def _covered_cut(incident, index, tangent, normal, width):
+    """Require both corners of the cut to lie inside transverse arms."""
+    # A forward continuation means this may be a split through
+    # road. Retain its join even if a narrower street crosses it.
+    if any(
+        direction @ tangent < -abs(direction @ normal)
+        for owner, direction, _, _ in incident
+        if owner != index
+    ):
+        return False
+    sides = set()
+    for owner, direction, reach, other_width in incident:
+        if owner == index or other_width >= width:
+            continue
+        # Project each half of the proposed flat end onto the arm.
+        # Its outer corner must fall within the arm's length and
+        # half-width. Prefer transverse arms over continuations.
+        across = direction @ normal
+        along = abs(direction @ tangent)
+        if (
+            abs(across) > along
+            and width * abs(across) / 2 <= reach
+            and width * along <= other_width
+        ):
+            sides.add(np.sign(across))
+    return len(sides) == 2
+
+
+def junction_ends(roads):
+    """Return flat ends per ground road where the whole cut lies in a through road.
+
+    Index exact shared vertices, including interior vertices and split ways.
+    A geometric crossing on another level supplies no connecting arms.
+    """
+    roads = list(roads)
+    arms = _incident_arms(roads)
     ends = [set() for _ in roads]
     for index, (line, width) in enumerate(roads):
         if line.is_closed:
@@ -301,30 +360,7 @@ def junction_ends(roads):
                 continue
             tangent /= length
             normal = tangent[::-1] * [-1, 1]
-            # A forward continuation means this may be a split through
-            # road. Retain its join even if a narrower street crosses it.
-            if any(
-                direction @ tangent < -abs(direction @ normal)
-                for owner, direction, _, _ in incident
-                if owner != index
-            ):
-                continue
-            sides = set()
-            for owner, direction, reach, other_width in incident:
-                if owner == index or other_width >= width:
-                    continue
-                # Project each half of the proposed flat end onto the arm.
-                # Its outer corner must fall within the arm's length and
-                # half-width. Prefer transverse arms over continuations.
-                across = direction @ normal
-                along = abs(direction @ tangent)
-                if (
-                    abs(across) > along
-                    and width * abs(across) / 2 <= reach
-                    and width * along <= other_width
-                ):
-                    sides.add(np.sign(across))
-            if len(sides) == 2:
+            if _covered_cut(incident, index, tangent, normal, width):
                 ends[index].add(node)
     return ends
 
@@ -358,7 +394,15 @@ def shared_deck_ends(ways):
     }
 
 
-def shared_profile(profile, tags, points, ends, single_width, walkway):
+@dataclass(frozen=True)
+class SharedDeckWidths:
+    """Running lane and per-side walkway allowances in metres."""
+
+    single_width: float
+    walkway: float
+
+
+def shared_profile(profile, tags, points, ends, widths):
     """Estimate the full shared surface without adding traffic lanes.
 
     Use the project walkway allowance on a shared deck and the ordinary
@@ -375,15 +419,14 @@ def shared_profile(profile, tags, points, ends, single_width, walkway):
         return profile
     if tags.get("bridge", "no") != "no":
         sides = 1 if tags.get("sidewalk") in ("left", "right") else 2
-        width = single_width + sides * walkway
+        width = widths.single_width + sides * widths.walkway
     else:
-        width = max(single_width, profile.lanes * profile.lane_width)
+        width = max(widths.single_width, profile.lanes * profile.lane_width)
     return replace(profile, lane_width=width, lanes=1, retain_camber=True)
 
 
-def resolve_section(profile, tags, source, audit=None, point=None):
-    """Prefer measured dimensions over lane counts and project defaults."""
-    errors = []
+def _lane_count(tags, errors):
+    """Reconcile declared lane counts with directional totals."""
 
     def count(key):
         value = tags.get(key)
@@ -398,16 +441,6 @@ def resolve_section(profile, tags, source, audit=None, point=None):
             return None
         return int(value)
 
-    def metres(value):
-        try:
-            width = float(str(value).strip().removesuffix("m"))
-            if 0 < width < 100:
-                return width
-        except ValueError:
-            pass
-        errors.append("width")
-        return None
-
     lanes = count("lanes")
     forward, backward = count("lanes:forward"), count("lanes:backward")
     if forward and backward:
@@ -416,19 +449,53 @@ def resolve_section(profile, tags, source, audit=None, point=None):
             errors.append("directional counts")
         else:
             lanes = total
+    return lanes
+
+
+def _metres(value, errors):
+    """Record malformed and out-of-range measurements for review."""
+    try:
+        width = float(str(value).strip().removesuffix("m"))
+        if 0 < width < 100:
+            return width
+    except ValueError:
+        errors.append("width")
+        return None
+    errors.append("width")
+    return None
+
+
+def _valid_widths(widths, lanes):
+    """Check that each lane has a measurement and any explicit count agrees."""
+    return (
+        None not in widths and len(widths) <= 16 and (not lanes or lanes == len(widths))
+    )
+
+
+def _lane_widths(profile, tags, lanes, errors):
+    """Prefer per-lane measurements consistent with the total carriageway width."""
     widths = ()
     if "width:lanes" in tags:
-        widths = tuple(metres(w) for w in tags["width:lanes"].split("|"))
-        if None in widths or len(widths) > 16 or (lanes and lanes != len(widths)):
+        widths = tuple(_metres(w, errors) for w in tags["width:lanes"].split("|"))
+        if not _valid_widths(widths, lanes):
             widths = ()
             errors.append("width:lanes")
-    width = metres(tags["width"]) if "width" in tags else None
+    width = _metres(tags["width"], errors) if "width" in tags else None
     if widths and width and abs(sum(widths) - width) > 0.01:
         errors.append("conflicting widths")
         widths = ()
     if not widths:
         lanes = lanes or profile.lanes
         widths = (width / lanes if width else profile.lane_width,) * lanes
+    return widths
+
+
+def resolve_section(profile, tags, source, audit=None, point=None):
+    """Prefer measured dimensions over lane counts and project defaults."""
+    errors = []
+
+    lanes = _lane_count(tags, errors)
+    widths = _lane_widths(profile, tags, lanes, errors)
     if (
         min(widths) < profile.lane_width * 0.65
         or max(widths) > profile.lane_width * 1.6
@@ -575,8 +642,47 @@ def spread(weights, free, *, crossfall=False):
     return response
 
 
-def refine_stretch(stretch, values, survey, ground, original, free):
+@dataclass(frozen=True)
+class RoadTerrain:
+    """Editable metre grid and road footprint with optional survey and exclusion masks."""
+
+    ground: np.ndarray
+    mask: np.ndarray
+    original: np.ndarray | None = None
+    blocked: np.ndarray | None = None
+    limit: float = 0.30
+    wall_only: np.ndarray | None = None
+
+    @property
+    def can_refine(self):
+        """Only edit with both independent survey evidence and a protection mask."""
+        return self.original is not None and self.blocked is not None
+
+
+@dataclass
+class ProfileFit:
+    """Retain shared edge budgets and pre-edit heights across refinement passes."""
+
+    terrain: RoadTerrain
+    stretches: list
+    caps: dict = field(default_factory=dict)
+    prior: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _Pass:
+    """Metric selection and editable cells for one projection pass."""
+
+    free: np.ndarray
+    focus: tuple
+    previous: np.ndarray | None = None
+
+
+def refine_stretch(stretch, values, terrain, free):
     """Project short outliers onto the profile limits using bounded corrections."""
+    ground = terrain.ground
+    survey = stretch.measure(terrain.original)
+
     constraints = []
     restore = set()
     for metric, k in np.argwhere(abs(values) > stretch.limits + 1e-6):
@@ -603,6 +709,12 @@ def refine_stretch(stretch, values, survey, ground, original, free):
                 abs(survey[1:, nearby]) <= stretch.limits[1:]
             ):
                 restore.update(response)
+    return _project_outliers(constraints, restore, terrain)
+
+
+def _project_outliers(constraints, restore, terrain):
+    """Bound survey restoration and local displacement in metres."""
+    ground, original = terrain.ground, terrain.original
     delta = {}
     for _ in range(12):
         for weights, response, gain, value, bound in constraints:
@@ -637,58 +749,70 @@ def edge_allowance(ground, region, original, limit, caps):
     return x, z, bounds
 
 
-def residual_targets(stretches, measured, original, free, focus, *, previous=None):
+def _survey_supports(survey, metric, k, value, bound):
+    """Retain coherent curvature or a plane across opposite shoulders."""
+    nearby = slice(max(0, k - 1), k + 2)
+    side = survey[metric, nearby]
+    consistent = side * np.sign(value) > 0.75 * bound
+    if metric == 1:
+        return np.all(consistent)
+    opposite = survey[5 - metric, nearby]
+    return np.all(consistent & (opposite * np.sign(value) < -0.75 * bound)) and np.all(
+        abs(side + opposite) < 0.04
+    )
+
+
+def _residual_goal(weights, free, metric, value, bound):
+    """Reject corrections beyond the displacement budget or with negligible gain."""
+    margin = 0.01 * sum(abs(w) for w in weights.values())
+    if abs(value) - bound > sum(abs(w) * 0.20 for w in weights.values()):
+        return None
+    response = spread(weights, free, crossfall=metric >= 2)
+    gain = sum(w * response[p] for p, w in weights.items())
+    if gain > 1e-10:
+        return value, max(0.85 * bound, bound - margin), weights, response, gain
+    return None
+
+
+def _new_samples(weights, previous):
+    """Only revisit constraints that gain an editable sample in this pass."""
+    return bool(weights) and (previous is None or any(not previous[p] for p in weights))
+
+
+def residual_targets(fit, measured, selection):
     """Select attainable bends and banks without targeting the longitudinal grade."""
     goals = []
-    for s, values in zip(stretches, measured):
+    free, focus, previous = selection.free, selection.focus, selection.previous
+    for s, values in zip(fit.stretches, measured):
         if not (abs(values[1:]) > s.limits[1:] + 1e-6).any():
             continue
-        survey = s.measure(original)
+        survey = s.measure(fit.terrain.original)
         for metric, k in np.argwhere(abs(values) > s.limits + 1e-6):
             if metric == 0 or (focus and metric not in focus):
                 continue
             value = values[metric, k]
             bound = s.limits[metric, 0]
-            nearby = slice(max(0, k - 1), k + 2)
-            if metric == 1:
-                if np.all(survey[metric, nearby] * np.sign(value) > 0.75 * bound):
-                    continue
-            else:
-                # A coherent plane across both sides may be real banking.
-                side = survey[metric, nearby]
-                opposite = survey[5 - metric, nearby]
-                if np.all(
-                    (side * np.sign(value) > 0.75 * bound)
-                    & (opposite * np.sign(value) < -0.75 * bound)
-                ) and np.all(abs(side + opposite) < 0.04):
-                    continue
+            if _survey_supports(survey, metric, k, value, bound):
+                continue
             weights = {
                 p: w
                 for p, w in s.weights(metric, k, free.shape).items()
                 if free[p] and abs(w) > 1e-8
             }
-            if not weights or (
-                previous is not None and all(previous[p] for p in weights)
-            ):
+            if not _new_samples(weights, previous):
                 continue
-            margin = 0.01 * sum(abs(w) for w in weights.values())
-            if abs(value) - bound > sum(abs(w) * 0.20 for w in weights.values()):
-                continue
-            response = spread(weights, free, crossfall=metric >= 2)
-            gain = sum(w * response[p] for p, w in weights.items())
-            if gain > 1e-10:
-                goals.append(
-                    (value, max(0.85 * bound, bound - margin), weights, response, gain)
-                )
+            goal = _residual_goal(weights, free, metric, value, bound)
+            if goal is not None:
+                goals.append(goal)
     return goals
 
 
-def neighbouring_limits(stretches, measured, region, cells, baseline, focus):
+def neighbouring_limits(profiles, region, cells, focus):
     """Protect overlapping roads and limit incidental changes in grade."""
     guards = []
     grade_budget = 0.024 if focus else 0.023
     # Track other measurements sharing any sample of the correction.
-    for s, values, base in zip(stretches, measured, baseline):
+    for s, values, base in profiles:
         x, z = np.floor(s.points).astype(int).T
         near = region[z.clip(0, len(region) - 1), x.clip(0, region.shape[1] - 1)].any(
             axis=0
@@ -721,25 +845,30 @@ def neighbouring_limits(stretches, measured, region, cells, baseline, focus):
     return guards
 
 
-def retry_profiles(
-    stretches,
-    measured,
-    ground,
-    original,
-    free,
-    prior,
-    mask,
-    limit,
-    caps,
-    baseline,
-    focus,
-    *,
-    previous=None,
-):
+def _move_samples(fit, constraints, moves, step):
+    """Update the shared proposal while respecting the initial 20 cm budget."""
+    ground, prior = fit.terrain.ground, fit.prior
+    for value, bound, weights, response, gain in constraints:
+        score = value + sum(w * moves.get(p, 0) for p, w in weights.items())
+        excess = score - max(-bound, min(score, bound))
+        if abs(excess) < 1e-7:
+            continue
+        if step >= 4:
+            response = weights
+            gain = sum(w * w for w in weights.values())
+        for p, w in response.items():
+            offset = float(prior.get(p, ground[p]) - ground[p])
+            moves[p] = min(
+                offset + 0.2, max(offset - 0.2, moves.get(p, 0) - w * excess / gain)
+            )
+
+
+def retry_profiles(fit, measured, baseline, selection):
     """Alternate profile and edge projections, then let the rounded checks decide."""
-    goals = residual_targets(
-        stretches, measured, original, free, focus, previous=previous
-    )
+    free, focus = selection.free, selection.focus
+    ground, mask = fit.terrain.ground, fit.terrain.mask
+    prior = fit.prior
+    goals = residual_targets(fit, measured, selection)
     if not goals:
         return {}
     cells = {p for _, _, _, response, _ in goals for p in response}
@@ -750,14 +879,16 @@ def retry_profiles(
     for z, x in cells:
         region[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = True
     constraints = goals + neighbouring_limits(
-        stretches, measured, region, cells, baseline, focus
+        zip(fit.stretches, measured, baseline), region, cells, focus
     )
     # The compact edge stencil needs a full neighbourhood. Clamped boundary
     # cells are still checked by apply_corrections before accepting changes.
     region &= mask
     region[[0, -1], :] = False
     region[:, [0, -1]] = False
-    x, z, allowance = edge_allowance(ground, region, original, limit, caps)
+    x, z, allowance = edge_allowance(
+        ground, region, fit.terrain.original, fit.terrain.limit, fit.caps
+    )
     ids, edges = edge_stencil(z * ground.shape[1] + x, ground.shape[1])
     points = list(zip(*np.divmod(ids, ground.shape[1])))
     values = np.array([ground[p] for p in points], float)
@@ -775,159 +906,119 @@ def retry_profiles(
     reserve = 0.0025 * len(focus)
     edge_bounds = np.tile(allowance + reserve, 4)
     for step in range(120 if focus else 48):
-        for value, bound, weights, response, gain in constraints:
-            score = value + sum(w * moves.get(p, 0) for p, w in weights.items())
-            excess = score - max(-bound, min(score, bound))
-            if abs(excess) < 1e-7:
-                continue
-            if step >= 4:
-                response = weights
-                gain = sum(w * w for w in weights.values())
-            for p, w in response.items():
-                offset = float(prior.get(p, ground[p]) - ground[p])
-                moves[p] = min(
-                    offset + 0.2, max(offset - 0.2, moves.get(p, 0) - w * excess / gain)
-                )
+        _move_samples(fit, constraints, moves, step)
         for i in active:
             values[i] = ground[points[i]] + moves.get(points[i], 0)
-        project_edges(values, edges, lower, upper, edge_bounds, 4)
+        project_edges(values, edges, (lower, upper), edge_bounds, 4)
         for i in active:
             moves[points[i]] = values[i] - ground[points[i]]
     return {p: [d] for p, d in moves.items() if abs(d) > 0.0001}
 
 
-def validate_sections(
-    audit,
-    ground,
-    ways,
-    sections,
-    mask,
-    *,
-    original=None,
-    blocked=None,
-    limit=0.30,
-    wall_only=None,
-):
-    """Check final rounded terrain and retain only non-regressing local fits."""
-    stretches = list(sample_stretches(ways, sections, mask))
-    initial = [s.measure(ground) for s in stretches]
-    measured = initial
-    if original is not None and blocked is not None:
-        free = mask & ~blocked
-        # Anchors at street endpoints are shared with approaches and junctions.
-        for s in stretches:
-            for x, z in np.floor([s.points[0, 0], s.points[-1, 2]]).astype(int):
-                free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
-        # Keep the first fits clear of every protected cell. For the final
-        # crossfall pass allow road samples beside buildings, never inside
-        # them. A hard exclusion takes precedence even at a shared corner.
-        shared = np.argwhere(mask & blocked)
-        for z, x in shared:
-            if wall_only is None or not wall_only[z, x]:
-                free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
-        shoulders = free
-        if wall_only is not None:
-            free = free.copy()
-            for z, x in np.argwhere(wall_only):
-                free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
-        proposals = {}
-        for s, values in zip(stretches, initial):
-            if (abs(values) > s.limits + 1e-6).any():
-                delta = refine_stretch(
-                    s, values, s.measure(original), ground, original, free
-                )
-                for p, d in delta.items():
-                    proposals.setdefault(p, []).append(d)
-        caps = {}
-        prior = {p: ground[p] for p in proposals}
-        if proposals:
-            measured = apply_corrections(
-                ground, original, mask, limit, stretches, initial, proposals, caps
-            )
-        baseline = measured
-        # Fit jointly first, then separate bends from competing shoulder targets.
-        # All passes share the same sample, edge and grade budgets.
-        passes = [((), free), ((1,), free), ((2, 3), free)]
-        if shoulders is not free:
-            passes.append(((2, 3), shoulders))
-        for focus, available in passes:
-            retry = retry_profiles(
-                stretches,
-                measured,
-                ground,
-                original,
-                available,
-                prior,
-                mask,
-                limit,
-                caps,
-                baseline,
-                focus,
-                previous=free if available is not free else None,
-            )
-            if not retry:
-                continue
+def _editable_masks(terrain, stretches):
+    """Protect junctions and distinguish hard exclusions from wall contacts."""
+    mask, blocked, wall_only = terrain.mask, terrain.blocked, terrain.wall_only
+    free = mask & ~blocked
+    # Anchors at street endpoints are shared with approaches and junctions.
+    for s in stretches:
+        for x, z in np.floor([s.points[0, 0], s.points[-1, 2]]).astype(int):
+            free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
+    # Keep the first fits clear of every protected cell. For the final
+    # crossfall pass allow road samples beside buildings, never inside
+    # them. A hard exclusion takes precedence even at a shared corner.
+    shared = np.argwhere(mask & blocked)
+    for z, x in shared:
+        if wall_only is None or not wall_only[z, x]:
+            free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
+    shoulders = free
+    if wall_only is not None:
+        free = free.copy()
+        for z, x in np.argwhere(wall_only):
+            free[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = False
+    return free, shoulders
+
+
+def _refine_profiles(fit, initial):
+    """Fit jointly first, then separate bends from competing shoulder targets."""
+    free, shoulders = _editable_masks(fit.terrain, fit.stretches)
+    proposals = {}
+    for stretch, values in zip(fit.stretches, initial):
+        if (abs(values) > stretch.limits + 1e-6).any():
+            delta = refine_stretch(stretch, values, fit.terrain, free)
+            for point, change in delta.items():
+                proposals.setdefault(point, []).append(change)
+    fit.prior.update({p: fit.terrain.ground[p] for p in proposals})
+    baseline = apply_corrections(fit, initial, proposals) if proposals else initial
+    measured = baseline
+    passes = [_Pass(free, ()), _Pass(free, (1,)), _Pass(free, (2, 3))]
+    if shoulders is not free:
+        passes.append(_Pass(shoulders, (2, 3), free))
+    for selection in passes:
+        retry = retry_profiles(fit, measured, baseline, selection)
+        if retry:
             for p in retry:
-                prior.setdefault(p, ground[p])
-            measured = apply_corrections(
-                ground,
-                original,
-                mask,
-                limit,
-                stretches,
-                measured,
-                retry,
-                caps,
-                grade_baseline=baseline,
-            )
-    through = {}
-    if original is not None and blocked is not None:
-        for s, values in zip(stretches, measured):
-            for node in s.vertices:
-                through.setdefault(node, []).append((s, values))
-    for s, old, new in zip(stretches, initial, measured):
-        for metric, issue in enumerate(("grade", "curvature", "crossfall")):
-            before, after = [
-                abs(m[metric:]).max(axis=0) if metric == 2 else abs(m[metric])
-                for m in (old, new)
-            ]
-            threshold = s.limits[metric, 0]
-            if max(before.max(), after.max()) <= threshold + 1e-6:
-                continue
-            status = "review"
-            action = (
-                "Compare the measured "
-                + issue
-                + " with the survey and junction geometry."
-            )
-            k = int(after.argmax())
-            if after[k] <= threshold + 1e-6:
-                status = "repaired"
-                k = int(before.argmax())
-                action = "Refined the road profile and rechecked adjacent cells."
-            elif metric == 0 and original is not None and blocked is not None:
-                if supported_grade(s, new, original, blocked):
-                    status = "confirmed"
-                    action = "Retained sustained grade corroborated by the bare-earth survey."
-            elif (
-                metric == 2
-                and through
-                and _junction_bank(s, new, original, blocked, through)
-            ):
+                fit.prior.setdefault(p, fit.terrain.ground[p])
+            measured = apply_corrections(fit, measured, retry, grade_baseline=baseline)
+    return measured
+
+
+def _report_profile(audit, terrain, through, s, readings):
+    """Report the worst change for each profile metric, keeping original station order."""
+    original, blocked = terrain.original, terrain.blocked
+    old, new = readings
+    for metric, issue in enumerate(("grade", "curvature", "crossfall")):
+        before, after = [
+            abs(m[metric:]).max(axis=0) if metric == 2 else abs(m[metric])
+            for m in (old, new)
+        ]
+        threshold = s.limits[metric, 0]
+        if max(before.max(), after.max()) <= threshold + 1e-6:
+            continue
+        status = "review"
+        action = (
+            "Compare the measured " + issue + " with the survey and junction geometry."
+        )
+        k = int(after.argmax())
+        if after[k] <= threshold + 1e-6:
+            status = "repaired"
+            k = int(before.argmax())
+            action = "Refined the road profile and rechecked adjacent cells."
+        elif metric == 0 and terrain.can_refine:
+            if supported_grade(s, new, original, blocked):
                 status = "confirmed"
-                action = "Retained terminal crossfall supported by both shoulders and the intersecting road grade."
-            audit.record(
-                status,
-                "road." + issue,
-                s.points[k, 1],
-                action,
-                source=s.section.source,
-                before=round(float(before.max()), 5),
-                after=round(float(after.max()), 5),
-                threshold=threshold,
-                width_m=s.section.width,
-                lanes=len(s.section.widths),
-            )
+                action = (
+                    "Retained sustained grade corroborated by the bare-earth survey."
+                )
+        elif metric == 2 and through and _junction_bank(s, new, terrain, through):
+            status = "confirmed"
+            action = "Retained terminal crossfall supported by both shoulders and the intersecting road grade."
+        audit.record(
+            status,
+            "road." + issue,
+            s.points[k, 1],
+            action,
+            source=s.section.source,
+            before=round(float(before.max()), 5),
+            after=round(float(after.max()), 5),
+            threshold=threshold,
+            width_m=s.section.width,
+            lanes=len(s.section.widths),
+        )
+
+
+def validate_sections(audit, terrain, ways, sections):
+    """Check final rounded terrain and retain only non-regressing local fits."""
+    stretches = list(sample_stretches(ways, sections, terrain.mask))
+    initial = [s.measure(terrain.ground) for s in stretches]
+    measured = initial
+    through = {}
+    if terrain.can_refine:
+        measured = _refine_profiles(ProfileFit(terrain, stretches), initial)
+        for stretch, values in zip(stretches, measured):
+            for node in stretch.vertices:
+                through.setdefault(node, []).append((stretch, values))
+    for stretch, old, new in zip(stretches, initial, measured):
+        _report_profile(audit, terrain, through, stretch, (old, new))
     audit.metrics.update(
         profiled_roads=len(sections),
         profile_stations=sum(int(s.valid[0].sum()) for s in stretches),
@@ -955,8 +1046,41 @@ def terminal_slope(fitted, survey, step, limit):
     )
 
 
-def _junction_bank(side, values, original, blocked, through):
+def _supports_bank(other, measured, terrain, crossing, bank):
+    """Compare the side-road bank with three projected through-road grades."""
+    node, direction = crossing
+    value, surveyed_bank = bank
+    blocked, original = terrain.blocked, terrain.original
+    i = np.linalg.norm(other.points[:, 1] - node, axis=1).argmin()
+    if (
+        i == 0
+        or i == len(other.points) - 1
+        or np.linalg.norm(other.points[i, 1] - node) > other.step
+    ):
+        return False
+    nearby = slice(i - 1, i + 2)
+    x, z = other.points[nearby, 1].astype(int).T
+    if not other.valid[0, nearby].all() or blocked[z, x].any():
+        return False
+    tangent = (other.points[i, 2] - other.points[i, 0]) / (2 * other.step)
+    projection = tangent @ direction
+    if abs(projection) < 0.9:
+        return False
+    slopes = (
+        np.array([other.measure(original)[0, nearby], measured[0, nearby]]) * projection
+    )
+    if (
+        np.min(slopes * np.sign(value)) >= abs(value)
+        and np.max(abs(slopes - value)) <= 0.07
+        and abs(slopes[0, 1] - surveyed_bank) <= 0.04
+    ):
+        return True
+    return False
+
+
+def _junction_bank(side, values, terrain, through):
     """A terminal crossfall can follow the longitudinal slope of a through road."""
+    original, blocked = terrain.original, terrain.blocked
     limit = side.limits[2, 0]
     survey = side.measure(original)
     for m, k in np.argwhere(abs(values[2:]) > limit + 1e-6):
@@ -977,31 +1101,10 @@ def _junction_bank(side, values, original, blocked, through):
             return False
         direction = (points[m + 1] - centre) / side.reach
         for other, measured in through.get(node, ()):
-            if other is side or other.section.source == side.section.source:
+            if other.section.source == side.section.source:
                 continue
-            i = np.linalg.norm(other.points[:, 1] - node, axis=1).argmin()
-            if (
-                i == 0
-                or i == len(other.points) - 1
-                or np.linalg.norm(other.points[i, 1] - node) > other.step
-            ):
-                continue
-            nearby = slice(i - 1, i + 2)
-            x, z = other.points[nearby, 1].astype(int).T
-            if not other.valid[0, nearby].all() or blocked[z, x].any():
-                continue
-            tangent = (other.points[i, 2] - other.points[i, 0]) / (2 * other.step)
-            projection = tangent @ direction
-            if abs(projection) < 0.9:
-                continue
-            slopes = (
-                np.array([other.measure(original)[0, nearby], measured[0, nearby]])
-                * projection
-            )
-            if (
-                np.min(slopes * np.sign(value)) >= abs(value)
-                and np.max(abs(slopes - value)) <= 0.07
-                and abs(slopes[0, 1] - survey[m, k]) <= 0.04
+            if _supports_bank(
+                other, measured, terrain, (node, direction), (value, survey[m, k])
             ):
                 break
         else:
@@ -1009,11 +1112,8 @@ def _junction_bank(side, values, original, blocked, through):
     return True
 
 
-def supported_grade(stretch, values, original, blocked):
-    """Require sustained matching slopes at every excessive station."""
-    surveyed = stretch.measure(original)[0]
-    limit = stretch.limits[0, 0]
-    excessive = np.flatnonzero(abs(values[0]) > limit + 1e-6)
+def _sustained_runs(stretch, values, surveyed, excessive, limit):
+    """Identify sustained climbs where integrated height drift stays within budget."""
     supported_runs = set()
     for run in np.split(excessive, np.flatnonzero(np.diff(excessive) > 1) + 1):
         if len(run) < 3:
@@ -1032,80 +1132,95 @@ def supported_grade(stretch, values, original, blocked):
             and np.ptp(np.r_[0, drift]) <= 0.40
         ):
             supported_runs.update(run)
+    return supported_runs
+
+
+def _supported_terminal(stretch, values, surveyed, blocked, k):
+    """Check the four unblocked samples leading into a terminal slope."""
+    limit = stretch.limits[0, 0]
+    if k in (0, len(surveyed) - 1) and len(surveyed) >= 4:
+        window = slice(3, None, -1) if k == 0 else slice(-4, None)
+        x, z = stretch.points[window, 1].astype(int).T
+        if (
+            stretch.valid[0, window].all()
+            and not blocked[z, x].any()
+            and terminal_slope(values[0, window], surveyed[window], stretch.step, limit)
+        ):
+            return True
+    return False
+
+
+def _steady_grade(measured, fitted, supported, limit):
+    """Require a five-station climb with consistent slope and direction."""
+    return (
+        len(measured) == 5
+        and supported.all()
+        and measured.mean() >= limit - 0.005
+        and abs(measured.mean() - fitted.mean()) <= 0.015
+        and abs(measured - fitted).max() <= 0.05
+    )
+
+
+def _local_grade(grades, surveyed, k, limit):
+    """Corroborate station grades against three- and five-station survey windows."""
+    same = np.sign(grades[k])
+    nearby = slice(max(0, k - 2), k + 3)
+    measured = surveyed[nearby] * same
+    fitted = grades[nearby] * same
+    # A longer baseline can corroborate a steady hill despite noisy
+    # individual returns. Require a full window with no sign reversal.
+    supported = np.minimum(fitted, measured) >= limit * 0.65
+    if _steady_grade(measured, fitted, supported, limit):
+        return True
+    for i in range(len(supported) - 2):
+        window = slice(i, i + 3)
+        if not supported[window].all():
+            continue
+        if (
+            abs(grades[k] - surveyed[k]) <= 0.025
+            and surveyed[k] * same >= limit - 0.005
+        ):
+            return True
+        trend = measured[window]
+        if (
+            trend.mean() >= limit
+            and abs(trend.mean() - fitted[window].mean()) <= 0.015
+            and abs(trend - fitted[window]).max() <= 0.05
+        ):
+            return True
+    return False
+
+
+def supported_grade(stretch, values, original, blocked):
+    """Require sustained matching slopes at every excessive station."""
+    surveyed = stretch.measure(original)[0]
+    limit = stretch.limits[0, 0]
+    excessive = np.flatnonzero(abs(values[0]) > limit + 1e-6)
+    supported_runs = _sustained_runs(stretch, values, surveyed, excessive, limit)
     for k in excessive:
         x, z = np.floor(stretch.points[k, 1]).astype(int)
         if blocked[z, x]:
             return False
         if k in supported_runs:
             continue
-        if k in (0, len(surveyed) - 1) and len(surveyed) >= 4:
-            window = slice(3, None, -1) if k == 0 else slice(-4, None)
-            x, z = stretch.points[window, 1].astype(int).T
-            if (
-                stretch.valid[0, window].all()
-                and not blocked[z, x].any()
-                and terminal_slope(
-                    values[0, window], surveyed[window], stretch.step, limit
-                )
-            ):
-                continue
-        same = np.sign(values[0, k])
-        nearby = slice(max(0, k - 2), k + 3)
-        measured = surveyed[nearby] * same
-        fitted = values[0, nearby] * same
-        # A longer baseline can corroborate a steady hill despite noisy
-        # individual returns. Require a full window with no sign reversal.
-        supported = np.minimum(fitted, measured) >= limit * 0.65
-        if (
-            len(measured) == 5
-            and supported.all()
-            and measured.mean() >= limit - 0.005
-            and abs(measured.mean() - fitted.mean()) <= 0.015
-            and abs(measured - fitted).max() <= 0.05
-        ):
+        if _supported_terminal(stretch, values, surveyed, blocked, k):
             continue
-        for i in range(len(supported) - 2):
-            window = slice(i, i + 3)
-            if not supported[window].all():
-                continue
-            if (
-                abs(values[0, k] - surveyed[k]) <= 0.025
-                and surveyed[k] * same >= limit - 0.005
-            ):
-                break
-            trend = measured[window]
-            if (
-                trend.mean() >= limit
-                and abs(trend.mean() - fitted[window].mean()) <= 0.015
-                and abs(trend - fitted[window]).max() <= 0.05
-            ):
-                break
-        else:
+        if not _local_grade(values[0], surveyed, k, limit):
             return False
     return True
 
 
-def apply_corrections(
-    ground,
-    original,
-    mask,
-    limit,
-    stretches,
-    initial,
-    proposals,
-    caps=None,
-    *,
-    grade_baseline=None,
-):
+def apply_corrections(fit, initial, proposals, *, grade_baseline=None):
     """Roll back edits that introduce or worsen a violation on any overlapping way."""
-    if caps is None:
-        caps = {}
+    terrain = fit.terrain
+    ground, mask, original = terrain.ground, terrain.mask, terrain.original
+    stretches = fit.stretches
     before = {cell: ground[cell] for cell in proposals}
     region = np.zeros_like(mask)
     for z, x in proposals:
         region[max(0, z - 1) : z + 2, max(0, x - 1) : x + 2] = True
     region &= mask
-    x, z, allowance = edge_allowance(ground, region, original, limit, caps)
+    x, z, allowance = edge_allowance(ground, region, original, terrain.limit, fit.caps)
     for cell, changes in proposals.items():
         ground[cell] += np.mean(changes)
     while True:
@@ -1134,20 +1249,25 @@ def apply_corrections(
         affected = revert.intersection(proposals)
         if not affected:
             return measured
-        # Include the one-cell smoothing halo so a rejected correction
-        # does not leave its outer samples behind.
-        affected.update(
-            proposals.keys()
-            & {
-                (z + dz, x + dx)
-                for z, x in affected
-                for dz in (-1, 0, 1)
-                for dx in (-1, 0, 1)
-            }
-        )
-        for cell in affected:
-            ground[cell] = before[cell]
-            del proposals[cell]
+        _rollback_halo(ground, proposals, before, affected)
+
+
+def _rollback_halo(ground, proposals, before, affected):
+    """Undo rejected cells together with the one-cell smoothing halo."""
+    # Include the one-cell smoothing halo so a rejected correction
+    # does not leave its outer samples behind.
+    affected.update(
+        proposals.keys()
+        & {
+            (z + dz, x + dx)
+            for z, x in affected
+            for dz in (-1, 0, 1)
+            for dx in (-1, 0, 1)
+        }
+    )
+    for cell in affected:
+        ground[cell] = before[cell]
+        del proposals[cell]
 
 
 def yield_setbacks(controls, clearance):
@@ -1162,7 +1282,9 @@ def yield_setbacks(controls, clearance):
     for arm, corridor in controls:
         vertices = list(arm.line.coords)
         joint = arm.line.interpolate(arm.station)
-        index = min(range(len(vertices)), key=lambda i: joint.distance(sh.Point(vertices[i])))
+        index = min(
+            range(len(vertices)), key=lambda i: joint.distance(sh.Point(vertices[i]))
+        )
         end = vertices[index]
         start = vertices[index - arm.direction]
         edge = sh.LineString([start, end])
@@ -1211,6 +1333,40 @@ def lane_centres(widths, *, reverse=False):
     return [sum(widths[:i]) + width / 2 - total / 2 for i, width in enumerate(widths)]
 
 
+def _connect_corridor(edge, groups, shared, neighbours, group):
+    """Assign one resource to opposing lanes through degree-two continuations."""
+    pending = [edge]
+    while pending:
+        a, b = pending.pop()
+        if (a, b) in groups:
+            continue
+        groups[a, b] = groups[b, a] = group
+        for p in (a, b):
+            if len(neighbours[p]) == 2:
+                pending.extend((p, q) for q in neighbours[p] if (p, q) in shared)
+
+
+def _shared_groups(sections, shared, rings, neighbours):
+    """Validate opposing travel and number distinct single-track corridors."""
+    # Both directions and all degree-two continuations share a resource.
+    # An ordinary branch splits the corridor into separate encounters.
+    groups = {}
+    if shared:
+        available = {(a, b) for _, _, a, b in sections}
+        if any(
+            (b, a) not in shared or (a, b) not in available or (a, b) in rings
+            for a, b in shared
+        ):
+            raise ValueError("Expected opposing shared lanes outside rings")
+        group = 0
+        for edge in sorted(shared):
+            if edge in groups:
+                continue
+            group += 1
+            _connect_corridor(edge, groups, shared, neighbours, group)
+    return groups
+
+
 def lane_features(sections, rings, shared=frozenset()):
     """Index circulating segments, junctions and available exits by station range.
 
@@ -1224,36 +1380,35 @@ def lane_features(sections, rings, shared=frozenset()):
         neighbours.setdefault(b, set()).add(a)
         if (a, b) not in rings:
             departures.add(a)
-    # Both directions and all degree-two continuations share a resource.
-    # An ordinary branch splits the corridor into separate encounters.
-    groups = {}
-    if shared:
-        available = {(a, b) for _, _, a, b in sections}
-        if any((b, a) not in shared or (a, b) not in available or (a, b) in rings
-               for a, b in shared):
-            raise ValueError("Expected opposing shared lanes outside rings")
-        group = 0
-        for edge in sorted(shared):
-            if edge in groups:
-                continue
-            group += 1
-            pending = [edge]
-            while pending:
-                a, b = pending.pop()
-                if (a, b) in groups:
-                    continue
-                groups[a, b] = groups[b, a] = group
-                for p in (a, b):
-                    if len(neighbours[p]) == 2:
-                        pending.extend((p, q) for q in neighbours[p] if (p, q) in shared)
+    groups = _shared_groups(sections, shared, rings, neighbours)
     result = []
     for first, last, a, b in sections:
         ring = (a, b) in rings
-        flags = int(ring) + 2 * (len(neighbours[b]) >= 3) + 4 * (ring and b in departures)
+        flags = (
+            int(ring) + 2 * (len(neighbours[b]) >= 3) + 4 * (ring and b in departures)
+        )
         flags |= groups.get((a, b), 0) << 3
         if flags:
             result.append((first, last, flags))
     return result
+
+
+def _join_segments(segments, starts, nodes, branches):
+    """Rank outgoing lanes and record the best continuation and alternate turns."""
+    for last, joint, tangent, offset in segments:
+        choices = {}
+        for first, heading, side, end in starts.get(joint, ()):
+            delta = np.subtract(nodes[first][:2], nodes[last][:2])
+            alignment = tangent @ heading
+            if alignment < -0.15 or delta @ (tangent + heading) <= 0.05:
+                continue
+            candidate = (1 - alignment + 0.15 * abs(side - offset), first)
+            if end not in choices or candidate < choices[end]:
+                choices[end] = candidate
+        ranked = sorted(choices.values())
+        nodes[last][3] = ranked[0][1] if ranked else last
+        if branches is not None:
+            branches.extend((last, first) for _, first in ranked[1:])
 
 
 def lane_links(lanes, setbacks=None, branches=None, sections=None):
@@ -1289,18 +1444,5 @@ def lane_links(lanes, setbacks=None, branches=None, sections=None):
         if sections is not None:
             sections.append((first, len(nodes) - 1, a, b))
         segments.append((len(nodes) - 1, b, tangent, offset))
-    for last, joint, tangent, offset in segments:
-        choices = {}
-        for first, heading, side, end in starts.get(joint, ()):
-            delta = np.subtract(nodes[first][:2], nodes[last][:2])
-            alignment = tangent @ heading
-            if alignment < -0.15 or delta @ (tangent + heading) <= 0.05:
-                continue
-            candidate = (1 - alignment + 0.15 * abs(side - offset), first)
-            if end not in choices or candidate < choices[end]:
-                choices[end] = candidate
-        ranked = sorted(choices.values())
-        nodes[last][3] = ranked[0][1] if ranked else last
-        if branches is not None:
-            branches.extend((last, first) for _, first in ranked[1:])
+    _join_segments(segments, starts, nodes, branches)
     return nodes

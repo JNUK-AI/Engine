@@ -36,6 +36,22 @@ def network(parcels, bounds, audit):
     return lines
 
 
+def _supported_runs(possible, ids, points, h):
+    """Keep runs of at least five consecutive samples of the same kind and edge."""
+    active = np.flatnonzero(possible)
+    if not len(active):
+        return
+    cuts = (
+        (np.diff(active) != 1) | (np.diff(ids[active]) != 0) | np.diff(h[active] >= 4)
+    )
+    for run in np.split(active, np.flatnonzero(cuts) + 1):
+        if len(run) < 5:
+            continue
+        kind = "tree" if h[run[0]] >= 4 else "hedge"
+        for i in run:
+            yield kind, *points[i], float(h[i])
+
+
 def evidence(lines, ground, surface, vegetation, mapped):
     """Yield linear green ridges and canopy runs, ignoring explicit alignments.
 
@@ -84,18 +100,17 @@ def evidence(lines, ground, surface, vegetation, mapped):
     x, z = np.floor(points[possible]).astype(int).T
     if len(x):
         possible[possible] = vegetation(x, z)
-    active = np.flatnonzero(possible)
-    if not len(active):
-        return
-    cuts = (
-        (np.diff(active) != 1) | (np.diff(ids[active]) != 0) | np.diff(h[active] >= 4)
-    )
-    for run in np.split(active, np.flatnonzero(cuts) + 1):
-        if len(run) < 5:
-            continue
-        kind = "tree" if h[run[0]] >= 4 else "hedge"
-        for i in run:
-            yield kind, *points[i], float(h[i])
+    yield from _supported_runs(possible, ids, points, h)
+
+
+def _clear_panel(line, fixed):
+    """Trim a mapped alignment against nearby obstacle footprints."""
+    if line.is_empty:
+        return line
+    indices = fixed.query(line, predicate="dwithin", distance=0.25)
+    clip = line.envelope.buffer(0.6)
+    cuts = sh.union_all([fixed.geometries[i] & clip for i in indices]).buffer(0.25)
+    return line - cuts
 
 
 def panels(mapped, bounds, obstacles, audit):
@@ -127,15 +142,7 @@ def panels(mapped, bounds, obstacles, audit):
                 )
             line = line - other
         reserved.append((kind, line, source))
-        if not line.is_empty:
-            indices = fixed.query(line, predicate="dwithin", distance=0.25)
-            clip = line.envelope.buffer(0.6)
-            cuts = sh.union_all([fixed.geometries[i] & clip for i in indices]).buffer(
-                0.25
-            )
-            clear = line - cuts
-        else:
-            clear = line
+        clear = _clear_panel(line, fixed)
         if clear.length < original.length - 0.001:
             audit.record(
                 "repaired",
@@ -162,6 +169,25 @@ def row_sites(rows, ground, surface):
                 x, z = int(pt.x), int(pt.y)
                 if 4 <= surface[z, x] - ground[z, x] < 34:
                     yield x, z
+
+
+def _connected_shrubs(retained, counts):
+    """Drop isolated fragments and count the retained hedge samples."""
+    # Preserve the ends of runs, but discard isolated shrubs and pairs left by cuts.
+    if retained:
+        points = sh.points(np.asarray(retained)[:, :2])
+        ids, neighbors = sh.STRtree(points).query(
+            points, predicate="dwithin", distance=1.2
+        )
+        middle = np.bincount(ids) >= 3  # Two neighbours plus the point itself.
+        keep = np.zeros(len(points), dtype=bool)
+        keep[neighbors[middle[ids]]] = True
+        for valid, site in zip(keep, retained):
+            if valid:
+                counts["hedge"] += 1
+                yield site
+            else:
+                counts["trimmed_fragments"] += 1
 
 
 def plantings(candidates, occupied, blocked, eligible, audit):
@@ -201,19 +227,5 @@ def plantings(candidates, occupied, blocked, eligible, audit):
             continue
         reserve(x, z, 0.6)
         retained.append((x, z, height))
-    # Preserve the ends of runs, but discard isolated shrubs and pairs left by cuts.
-    if retained:
-        points = sh.points(np.asarray(retained)[:, :2])
-        ids, neighbors = sh.STRtree(points).query(
-            points, predicate="dwithin", distance=1.2
-        )
-        middle = np.bincount(ids) >= 3  # Two neighbours plus the point itself.
-        keep = np.zeros(len(points), dtype=bool)
-        keep[neighbors[middle[ids]]] = True
-        for valid, site in zip(keep, retained):
-            if valid:
-                counts["hedge"] += 1
-                yield site
-            else:
-                counts["trimmed_fragments"] += 1
+    yield from _connected_shrubs(retained, counts)
     audit.metrics["boundary_vegetation"] = dict(counts)

@@ -112,6 +112,14 @@ The revision tracks observed document changes within a session. It provides no e
 
 ## Offline terrain preparation
 
+[MosaicGrid](tools/orion_geography.py) defines the projected extent and CRS. GridSampling pairs a vertex grid’s local origin and spacing with the measurement step, baseline, limits and optional tyre offsets. Use the same sampling parameters for grading and auditing. VertexConstraints holds the slope and optional ceiling, curvature and crossfall bounds. [BridgeSurvey](tools/orion_bridges.py) and [SubwaySite](tools/orion_subways.py) keep aligned elevations and nearby routes together.
+
+Pass [BuildingOptions](tools/orion_buildings.py) to roof fitting and pair each set of sample points with its heights. [EntranceSurvey](tools/orion_plots.py) records mapped and inferred dividers separately. [FacilityContext](tools/orion_environment.py) supplies the transport surfaces, pedestrian reservations and local sport names. The facility planner reserves surveyed objects before adding inferred equipment.
+
+Projects supply survey inputs separately from placement rules. [GradingContext](tools/orion_validation.py) groups optional sections, building masks and deck constraints. Elevations pairs the ground and surface arrays in Z, X order. [RoadTerrain](tools/orion_roads.py) borrows the editable ground, road mask and any protected or original cells. ProfileFit retains the shared edge budgets across passes.
+
+For street imports, pass the mutable [LaneGraph](tools/orion_roundabouts.py) to departure fitting. Supply [SignSearch and ApproachPaint](tools/orion_junctions.py) for junction placements. [CrossingMap and Signals](tools/orion_crossings.py) carry survey evidence, while Markers and RefugeSize carry project dimensions in metres. [AccessEvidence](tools/orion_calming.py) keeps walking links and mapped restrictions separate from bollard spacing. [PowerSurvey and CrownClearance](tools/orion_power.py) supply equipment constraints and the project’s crown radius function. These Python records do not change the runtime file formats.
+
 [orion_geography.py](tools/orion_geography.py) is an optional Python module outside the runtime dependency graph. Projects supply ordered north-up raster paths, projected EPSG code, west and north coordinates and extent in metres. The mosaic reads intersecting windows at one metre resolution. The project selects roads and supplies local X east, Z south lines, widths in metres and a boolean protection mask. It owns all source licences, classification rules, special structures and output encoding.
 
 `VisualTrack` retains an observed direction flash for 60 ticks across unlit intervals. At a give-way, project the junction onto the approaching vehicle’s measured heading. If it can reach the junction during the gap check and the signalled side leads towards the waiting approach, account for a turn conflict. A flash never cancels a straight-path conflict. For roundabout entries, pass the public lane network to `LaneNetwork::giveWay` when the planned route omits the upstream rim. A moving observation within 1.75 m of a circulating segment and aligned to within about 30° also follows the unique circulating continuation for the gap check. This forecast uses no other driver’s route.
@@ -356,7 +364,7 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R01–R04 and R11 | [Graph, history, registration, fixed steps and systems](tests/CoreTests.cpp) |
 | R05–R07 | [Mesh input, persistence and extraction](tests/DataTests.cpp) |
 | R08 and linked module coverage for R03 | [Real OpenGL readback and project behaviours](tests/GraphicsTests.cpp) |
-| R09–R10 and R16 | [Editor interaction, independent player processes and launcher arguments](tests/HostTests.cpp) |
+| R09–R10 and R16 | [Editor interaction, independent player processes and launcher arguments](tests/HostTests.cpp) plus [device playback and recovery](tests/GraphicsTests.cpp) |
 | R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
 | R18 | [Desktop mouse capture](src/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
 | R65 | [Support topology and terrain clearance](tests/test_geometry.py) and [record validation, wires and solids](tests/CoreTests.cpp) |

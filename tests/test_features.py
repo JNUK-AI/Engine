@@ -15,6 +15,8 @@ import shapely as sh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from orion_buildings import (
+    BuildingOptions,
+    OutlinePolicy,
     RouteClearance,
     additional_outlines,
     cap_triangles,
@@ -34,11 +36,11 @@ class BuildingTests(unittest.TestCase):
         axis = np.array([0.0, 1.0])
         streets = sh.STRtree([sh.LineString([(10, z), (30, z)]) for z in (13, 32)])
         top = ((20.0, 28.0), (25.0, 28.0))
-        self.assertEqual(frontage(cell, axis, set(), streets, 20), top)
+        self.assertEqual(frontage(cell, (axis, set()), streets, 20), top)
         blockers = sh.STRtree([sh.box(20, 29, 25, 30)])
-        self.assertIsNone(frontage(cell, axis, set(), streets, 6, blockers))
-        self.assertIsNone(frontage(cell, axis, {top}, streets, 6))
-        self.assertIsNone(frontage(cell, axis, set(), sh.STRtree([]), 20))
+        self.assertIsNone(frontage(cell, (axis, set()), streets, 6, blockers))
+        self.assertIsNone(frontage(cell, (axis, {top}), streets, 6))
+        self.assertIsNone(frontage(cell, (axis, set()), sh.STRtree([]), 20))
 
     def test_property_sections(self):
         import orion_roofs
@@ -53,7 +55,7 @@ class BuildingTests(unittest.TestCase):
 
         def divide(locations, heights, index=plots):
             return orion_roofs.property_sections(
-                row, fit, locations, index, points, heights, 0
+                row, fit, (locations, index), (points, heights), 0
             )
 
         self.assertFalse(divide(sites, levels, sh.STRtree([])))
@@ -105,7 +107,7 @@ class BuildingTests(unittest.TestCase):
         self.assertTrue(sh.union_all(triangles).equals(courtyard))
         self.assertEqual(sum(triangle.area for triangle in triangles), courtyard.area)
 
-    def test_secondary_outlines_and_passages(self):
+    def test_secondary_outlines(self):
         block = sh.box(2, 2, 12, 10)
         extra = sh.box(14, 2, 18, 10)
         additions = list(
@@ -113,14 +115,15 @@ class BuildingTests(unittest.TestCase):
                 [block],
                 [block, extra],
                 sh.box(0, 0, 20, 20),
-                min_area=8,
-                overlap_fraction=0.12,
-                setback=0.05,
+                OutlinePolicy(min_area=8, overlap_fraction=0.12, setback=0.05),
             )
         )
         self.assertEqual(len(additions), 1)
         self.assertTrue(additions[0][0].equals(extra))
         self.assertEqual(additions[0][1], 1)
+
+    def test_building_passages(self):
+        block = sh.box(2, 2, 12, 10)
         road = sh.LineString([(7, 0), (7, 14)])
         corridor = RouteClearance([(road, 1, False)])
         self.assertEqual(len(corridor.resolve(block, True)[0].geoms), 2)
@@ -133,11 +136,9 @@ class BuildingTests(unittest.TestCase):
             cut,
             ground,
             ground,
-            shape="flat",
-            percentile=65,
-            fallback_height=3,
-            clearance=3.5,
-            style=0,
+            BuildingOptions(
+                shape="flat", percentile=65, fallback_height=3, clearance=3.5, style=0
+            ),
         )
         self.assertFalse(result.measured)
         self.assertTrue(result.lower.disjoint(road))
@@ -150,11 +151,9 @@ class BuildingTests(unittest.TestCase):
                 None,
                 ground,
                 ground,
-                shape=None,
-                percentile=65,
-                fallback_height=3,
-                clearance=3,
-                style=0,
+                BuildingOptions(
+                    shape=None, percentile=65, fallback_height=3, clearance=3, style=0
+                ),
             )
         )
 
@@ -258,7 +257,7 @@ class RoofTests(unittest.TestCase):
         )
         x, y = samples.T
         heights = 7 + np.maximum(4 - abs(x - 4), 4 - abs(y - 4)) * 0.55
-        pieces = sections(shape, None, samples, heights, 8.5, 0)
+        pieces = sections(shape, None, (samples, heights), 8.5, 0)
         self.assertEqual(len(pieces), 2)
         self.assertTrue(all(fit[3] > 0 for _, fit in pieces))
         self.assertAlmostEqual(np.dot(pieces[0][1][1], pieces[1][1][1]), 0, places=5)
@@ -269,7 +268,7 @@ class RoofTests(unittest.TestCase):
         # Cross-gable valleys meet inside the main roof.
         shared = pieces[0][0].boundary & pieces[1][0].boundary
         self.assertGreater(shared.length, 9)
-        self.assertEqual(len(sections(shape, "flat", samples, heights, 8.5, 0)), 1)
+        self.assertEqual(len(sections(shape, "flat", (samples, heights), 8.5, 0)), 1)
 
     def test_party_walls(self):
         houses = []
@@ -301,7 +300,7 @@ class RoofTests(unittest.TestCase):
         )
         x, z = points.T
         heights = 10 - np.minimum(abs(z - 4), np.minimum(abs(x - 4), abs(x - 32))) * 0.5
-        pieces = layout(shape, None, points, heights, 9, 0)
+        pieces = layout(shape, None, (points, heights), 9, 0)
         self.assertEqual(len(pieces), 3)
         self.assertAlmostEqual(sum(p.area for p, _, _ in pieces), shape.area)
         self.assertTrue(all(shared for _, _, shared in pieces))
@@ -313,12 +312,12 @@ class RoofTests(unittest.TestCase):
         x, z = samples.T
         heights = 10 - abs(z - 4) * 0.5
         heights[50] = 55
-        self.assertEqual(len(sections(shape, None, samples, heights, 9, 0)), 1)
+        self.assertEqual(len(sections(shape, None, (samples, heights), 9, 0)), 1)
         self.assertEqual(
-            len(sections(shape, None, samples, heights + 0.08 * x, 10, 0)), 1
+            len(sections(shape, None, (samples, heights + 0.08 * x), 10, 0)), 1
         )
         steps = heights + np.where(x > 24, 3, np.where(x > 12, 1.5, 0))
-        pieces = sections(shape, None, samples, steps, 10, 0)
+        pieces = sections(shape, None, (samples, steps), 10, 0)
         self.assertEqual(len(pieces), 3)
         self.assertEqual(sum(p.area for p, _ in pieces), shape.area)
         ridges = []

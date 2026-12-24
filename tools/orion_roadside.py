@@ -45,12 +45,20 @@ def stations(line, spacing, setback):
             yield distance
 
 
+@dataclass(frozen=True)
+class PostClearance:
+    """Post radius, rear setback and required clear footway in metres."""
+
+    radius: float
+    inset: float
+    clear: float
+
+
 class FootwayPosts:
     """Fit a circular post base to the rear of the first adjacent walk."""
 
-    def __init__(
-        self, walks, radius, inset, clear, *, audit=None, limit=3.0, returns=()
-    ):
+    def __init__(self, walks, clearance, *, audit=None, limit=3.0, returns=()):
+        radius, inset, clear = clearance.radius, clearance.inset, clearance.clear
         if not (0 < radius <= inset < math.inf and 0 < clear < math.inf):
             raise ValueError("Invalid post or footway clearance")
         self.walks = sh.STRtree(sh.get_parts(walks))
@@ -234,9 +242,35 @@ def approaches(lines):
             if length:
                 result[a].append(Approach(i, line, station, -1))
                 # Match the GEOS endpoint exactly despite summation roundoff.
-                station = total if vertex == len(points) - 1 else min(total, station + length)
+                station = (
+                    total if vertex == len(points) - 1 else min(total, station + length)
+                )
                 result[b].append(Approach(i, line, station, 1))
     return result
+
+
+def _stop_approach(arm, controls, network):
+    """Bound the divided approach at the nearest junction or control."""
+    # Bound the search by the next junction or conflicting control.
+    points = list(arm.line.coords)
+    if arm.direction > 0:
+        points.reverse()
+    end = next(
+        (
+            i
+            for i, p in enumerate(points[1:], 1)
+            if p in controls or len(network[p]) != 2
+        ),
+        len(points) - 1,
+    )
+    if end < len(points) - 1:
+        line = sh.LineString(points[: end + 1])
+        if arm.direction > 0:
+            line = sh.reverse(line)
+        arm = Approach(
+            arm.road, line, line.length if arm.direction > 0 else 0, arm.direction
+        )
+    return arm
 
 
 def shared_stop(network, arm, shared, divided, controls):
@@ -272,20 +306,7 @@ def shared_stop(network, arm, shared, divided, controls):
         arm = onward[0]
     if arm.road not in divided:
         return None
-    # Bound the search by the next junction or conflicting control.
-    points = list(arm.line.coords)
-    if arm.direction > 0:
-        points.reverse()
-    end = next(
-        (i for i, p in enumerate(points[1:], 1) if p in controls or len(network[p]) != 2),
-        len(points) - 1,
-    )
-    if end < len(points) - 1:
-        line = sh.LineString(points[: end + 1])
-        if arm.direction > 0:
-            line = sh.reverse(line)
-        arm = Approach(arm.road, line, line.length if arm.direction > 0 else 0, arm.direction)
-    return arm, distance
+    return _stop_approach(arm, controls, network), distance
 
 
 def turn(incoming, outgoing):
@@ -312,15 +333,8 @@ def bands(width, minimum, maximum):
     ]
 
 
-def passing_lanes(roads, taper):
-    """Return solid and broken axes for connected, symmetric 2+1 sections.
-
-    Each road supplies a line and a signed offset to the opposing flow, or
-    None for an ineligible road. Only an actual change of lane allocation
-    establishes an alternating corridor. Taper is the run on each side.
-    """
-    if not 0 < taper < math.inf:
-        raise ValueError("Expected a positive taper length")
+def _passing_network(roads, taper):
+    """Connect compatible two-way sections and locate allocation changes."""
     network = approaches(line for line, _ in roads)
     neighbours = defaultdict(set)
     switches = set()
@@ -352,6 +366,47 @@ def passing_lanes(roads, taper):
         neighbours[i].add(j)
         neighbours[j].add(i)
 
+    return neighbours, switches, joins
+
+
+def _taper_axes(line, offset, start, end, joins):
+    """Generate and check both painted axes between the supplied taper limits."""
+    coords = np.array(line.coords)
+    # Insert the taper limits even on sparse, long straight segments.
+    interior = np.cumsum(np.linalg.norm(np.diff(coords, axis=0), axis=1))[:-1]
+    stations = np.unique(np.r_[0, interior, start, line.length - end, line.length])
+    axis = []
+    for s in stations:
+        point, _, left = frame(line, s)
+        fraction = min(
+            s / start if start else 1, (line.length - s) / end if end else 1, 1
+        )
+        axis.append(point - left * offset * fraction)
+    for k in (0, -1):
+        if line.coords[k] in joins:
+            axis[k] = joins[line.coords[k]]
+    solid = sh.LineString(axis)
+    broken = sh.offset_curve(substring(line, start, line.length - end), -offset)
+    if (
+        not solid.is_simple
+        or broken.is_empty
+        or not solid.disjoint(broken)
+        or not line.buffer(abs(offset) * 3).covers(solid)
+    ):
+        raise ValueError("Invalid passing lane geometry")
+    return solid, broken
+
+
+def passing_lanes(roads, taper):
+    """Return solid and broken axes for connected, symmetric 2+1 sections.
+
+    Each road supplies a line and a signed offset to the opposing flow, or
+    None for an ineligible road. Only an actual change of lane allocation
+    establishes an alternating corridor. Taper is the run on each side.
+    """
+    if not 0 < taper < math.inf:
+        raise ValueError("Expected a positive taper length")
+    neighbours, switches, joins = _passing_network(roads, taper)
     pending = [i for i, _ in switches]
     result = {}
     while pending:
@@ -359,32 +414,9 @@ def passing_lanes(roads, taper):
         if i in result:
             continue
         line, offset = roads[i]
-        coords = np.array(line.coords)
         start = taper if (i, line.coords[0]) in switches else 0
         end = taper if (i, line.coords[-1]) in switches else 0
-        # Insert the taper limits even on sparse, long straight segments.
-        interior = np.cumsum(np.linalg.norm(np.diff(coords, axis=0), axis=1))[:-1]
-        stations = np.unique(np.r_[0, interior, start, line.length - end, line.length])
-        axis = []
-        for s in stations:
-            point, _, left = frame(line, s)
-            fraction = min(
-                s / start if start else 1, (line.length - s) / end if end else 1, 1
-            )
-            axis.append(point - left * offset * fraction)
-        for k in (0, -1):
-            if line.coords[k] in joins:
-                axis[k] = joins[line.coords[k]]
-        solid = sh.LineString(axis)
-        broken = sh.offset_curve(substring(line, start, line.length - end), -offset)
-        if (
-            not solid.is_simple
-            or broken.is_empty
-            or not solid.disjoint(broken)
-            or not line.buffer(abs(offset) * 3).covers(solid)
-        ):
-            raise ValueError("Invalid passing lane geometry")
-        result[i] = (solid, broken)
+        result[i] = _taper_axes(line, offset, start, end, joins)
         pending.extend(neighbours[i])
     return result
 
@@ -407,6 +439,104 @@ class PassingFork:
     arms: tuple
 
 
+def _fork_stem(roads, arms):
+    """Find the two-way arm facing a pair of diverging one-way approaches."""
+    flow = [roads[a.road][3] for a in arms]
+    if len(arms) != 3 or flow.count(0) != 1 or None in flow:
+        return None
+    stem = arms[flow.index(0)]
+    tangent = stem.at(0)[1]
+    if all(tangent @ arm.at(0)[1] < -0.78 for arm in arms if arm is not stem):
+        return stem
+    return None
+
+
+def _fit_branches(roads, arms, stem, node, audit):
+    """Fit a complete fork or report the first unsupported condition for review."""
+    branches = {
+        -arm.direction * roads[arm.road][3]: arm for arm in arms if arm is not stem
+    }
+    _, width, count, _ = roads[stem.road]
+    if set(branches) != {-1, 1} or len({a.road for a in arms}) != 3:
+        audit.record(
+            "review",
+            "lane.direction",
+            node,
+            "Check branch directions and connectivity",
+        )
+        return
+    ordered = [branches[1], branches[-1]]
+    counts = [roads[a.road][2] for a in ordered]
+    if sum(counts) != count or count not in (2, 3) or min(counts) < 1:
+        audit.record(
+            "review",
+            "lane.allocation",
+            node,
+            "Check lane gain or loss at fork",
+            lanes=[count, *counts],
+        )
+        return
+    fit = None
+    if all(a.length == a.line.length for a in arms):
+        axis = stem.line if stem.direction > 0 else stem.line.reverse()
+        offset = width * (counts[0] / count - 0.5)
+        fit = passing_fork(
+            axis,
+            width,
+            offset,
+            [
+                (
+                    a.line if a.direction < 0 else a.line.reverse(),
+                    roads[a.road][1],
+                )
+                for a in ordered
+            ],
+        )
+    if fit is None:
+        audit.record(
+            "review",
+            "lane.geometry",
+            node,
+            "Check branch curvature and splitter tip",
+        )
+    else:
+        yield stem, ordered, fit
+    return
+
+
+def _check_transitions(roads, arms, node, audit):
+    """Count through pairs and report abrupt changes of lane allocation or width."""
+    directions = [a.at(0)[1] for a in arms]
+    flow = [roads[a.road][3] for a in arms]
+    through = 0
+    # Only compare near-straight continuations with compatible travel.
+    # Turning movements and side roads need not have the same capacity.
+    for i, a in enumerate(arms):
+        for j in range(i + 1, len(arms)):
+            b = arms[j]
+            if a.road == b.road or directions[i] @ directions[j] > -0.95:
+                continue
+            if (
+                None in (flow[i], flow[j])
+                or flow[i] * a.direction * flow[j] * b.direction > 0
+            ):
+                continue
+            through += 1
+            _, w, n, _ = roads[a.road]
+            _, v, m, _ = roads[b.road]
+            gap = abs(w - v) / 2
+            if n != m or gap > 0.5:
+                audit.record(
+                    "review",
+                    "lane.transition",
+                    node,
+                    "Check through lane allocation and edge taper",
+                    lanes=[n, m],
+                    gap_m=round(gap, 3),
+                )
+    return through
+
+
 def junction_forks(roads, audit, bounds=None):
     """Screen all shared road vertices, yielding supported left-driving forks.
 
@@ -424,86 +554,11 @@ def junction_forks(roads, audit, bounds=None):
             joins += 1
         else:
             junctions += 1
-        directions = [a.at(0)[1] for a in arms]
-        flow = [roads[a.road][3] for a in arms]
-        if len(arms) == 3 and flow.count(0) == 1 and None not in flow:
-            i = flow.index(0)
-            stem = arms[i]
-            pair = [j for j in range(3) if i != j]
-            # Two diverging arms must continue the stem, not cross it.
-            if all(directions[i] @ directions[j] < -0.78 for j in pair):
-                _, width, count, _ = roads[stem.road]
-                branches = {-arms[j].direction * flow[j]: arms[j] for j in pair}
-                if set(branches) != {-1, 1} or len({a.road for a in arms}) != 3:
-                    audit.record(
-                        "review",
-                        "lane.direction",
-                        node,
-                        "Check branch directions and connectivity",
-                    )
-                    continue
-                ordered = [branches[1], branches[-1]]
-                counts = [roads[a.road][2] for a in ordered]
-                if sum(counts) != count or count not in (2, 3) or min(counts) < 1:
-                    audit.record(
-                        "review",
-                        "lane.allocation",
-                        node,
-                        "Check lane gain or loss at fork",
-                        lanes=[count, *counts],
-                    )
-                    continue
-                fit = None
-                if all(a.length == a.line.length for a in arms):
-                    axis = stem.line if stem.direction > 0 else stem.line.reverse()
-                    offset = width * (counts[0] / count - 0.5)
-                    fit = passing_fork(
-                        axis,
-                        width,
-                        offset,
-                        [
-                            (
-                                a.line if a.direction < 0 else a.line.reverse(),
-                                roads[a.road][1],
-                            )
-                            for a in ordered
-                        ],
-                    )
-                if fit is None:
-                    audit.record(
-                        "review",
-                        "lane.geometry",
-                        node,
-                        "Check branch curvature and splitter tip",
-                    )
-                else:
-                    yield stem, ordered, fit
-                continue
-        # Only compare near-straight continuations with compatible travel.
-        # Turning movements and side roads need not have the same capacity.
-        for i, a in enumerate(arms):
-            for j in range(i + 1, len(arms)):
-                b = arms[j]
-                if a.road == b.road or directions[i] @ directions[j] > -0.95:
-                    continue
-                if (
-                    None in (flow[i], flow[j])
-                    or flow[i] * a.direction * flow[j] * b.direction > 0
-                ):
-                    continue
-                through += 1
-                _, w, n, _ = roads[a.road]
-                _, v, m, _ = roads[b.road]
-                gap = abs(w - v) / 2
-                if n != m or gap > 0.5:
-                    audit.record(
-                        "review",
-                        "lane.transition",
-                        node,
-                        "Check through lane allocation and edge taper",
-                        lanes=[n, m],
-                        gap_m=round(gap, 3),
-                    )
+        stem = _fork_stem(roads, arms)
+        if stem is not None:
+            yield from _fit_branches(roads, arms, stem, node, audit)
+        else:
+            through += _check_transitions(roads, arms, node, audit)
     audit.metrics.update(junctions=junctions, way_joins=joins, through_pairs=through)
 
 
@@ -581,21 +636,8 @@ def align_fork_lanes(nodes, sections, running):
                 break
 
 
-def passing_fork(stem, width, offset, arms):
-    """Fit a symmetric 1+1 or 2+1 section to two outward ways ordered left to right.
-
-    The stem ends at the common node. Offset is the signed opposing divider
-    in the stem frame. Each arm supplies its axis and paved width in metres.
-    Return None for ambiguous or unsupported geometry, leaving inputs intact.
-    """
-    if (
-        len(arms) != 2
-        or not 0 < width < math.inf
-        or (offset != 0 and not math.isclose(abs(offset) * 6, width))
-    ):
-        return None
-    origin, along, _ = frame(stem, stem.length)
-    right = along[::-1] * [-1, 1]
+def _splitter_tip(stem, width, offset, arms):
+    """Find the first shared nose on both compatible branch offsets."""
     edges = []
     for (line, size), side in zip(arms, (-1, 1)):
         if line.coords[0] != stem.coords[-1] or not 0 < size < math.inf:
@@ -617,6 +659,27 @@ def passing_fork(stem, width, offset, arms):
             tip = a
     if tip.is_empty or not isinstance(tip, sh.Point):
         return None
+    return tip
+
+
+def passing_fork(stem, width, offset, arms):
+    """Fit a symmetric 1+1 or 2+1 section to two outward ways ordered left to right.
+
+    The stem ends at the common node. Offset is the signed opposing divider
+    in the stem frame. Each arm supplies its axis and paved width in metres.
+    Return None for ambiguous or unsupported geometry, leaving inputs intact.
+    """
+    if (
+        len(arms) != 2
+        or not 0 < width < math.inf
+        or (offset != 0 and not math.isclose(abs(offset) * 6, width))
+    ):
+        return None
+    origin, along, _ = frame(stem, stem.length)
+    right = along[::-1] * [-1, 1]
+    tip = _splitter_tip(stem, width, offset, arms)
+    if tip is None:
+        return None
     end = np.array(tip.coords[0])
     reach = (end - origin) @ along
     if (
@@ -625,6 +688,14 @@ def passing_fork(stem, width, offset, arms):
     ):
         return None
 
+    return _fork_surface((origin, along, right), width, offset, arms, tip)
+
+
+def _fork_surface(axes, width, offset, arms, tip):
+    """Interpolate the divider and both outer edges in the same stem frame."""
+    origin, along, right = axes
+    end = np.array(tip.coords[0])
+    reach = (end - origin) @ along
     # Match the incoming tangent and the surveyed branch tangents. Use
     # corresponding samples across the section for paint and wheel paths.
     t = np.linspace(0, 1, math.ceil(reach) + 1)[:, None]

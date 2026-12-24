@@ -21,14 +21,37 @@ class ExitArm:
     following: sh.LineString | None
 
 
-def exit_arms(roads, members):
-    """Trace left-driving exits of complete clockwise rings in east/south metres.
+def _rim_exits(roads, attachments, points, joins, ring):
+    """Trace one outward axis and its available arcs at each unambiguous join."""
+    indices, diameter = ring
+    for k, j in enumerate(joins):
+        p = points[j]
+        if len(attachments[p]) != 1:
+            continue
+        (i,) = attachments[p]
+        line, _, sign = roads[i]
+        outward = (
+            line if sign > 0 or (not sign and line.coords[0] == p) else line.reverse()
+        )
+        if outward.coords[0] != p or outward.is_closed:
+            continue
+        previous = joins[k - 1]
+        arc = (
+            points[previous : j + 1]
+            if previous < j
+            else points[previous:] + points[: j + 1]
+        )
+        following = None
+        if not sign:
+            stop = joins[(k + 1) % len(joins)]
+            following = sh.LineString(
+                points[j : stop + 1] if stop > j else points[j:] + points[: stop + 1]
+            )
+        yield ExitArm(i, outward, sh.LineString(arc), indices, diameter, following)
 
-    Each road supplies its axis, width and permitted direction (0 or +/-1).
-    Follow directed pieces through survey seams but stop at the preceding
-    arm. Do not interpret a crossing without a shared vertex as a junction.
-    """
-    members = set(members)
+
+def _ring_network(roads, members):
+    """Index directed perimeter edges and their off-ring attachments."""
     rims = []
     edges = {}
     for i in sorted(members):
@@ -45,6 +68,18 @@ def exit_arms(roads, members):
             continue
         for p in line.coords:
             attachments.setdefault(p, set()).add(i)
+    return rims, edges, attachments
+
+
+def exit_arms(roads, members):
+    """Trace left-driving exits of complete clockwise rings in east/south metres.
+
+    Each road supplies its axis, width and permitted direction (0 or +/-1).
+    Follow directed pieces through survey seams but stop at the preceding
+    arm. Do not interpret a crossing without a shared vertex as a junction.
+    """
+    members = set(members)
+    rims, edges, attachments = _ring_network(roads, members)
     for loop in sh.get_parts(sh.line_merge(sh.MultiLineString(rims), directed=True)):
         if not loop.is_ring or not sh.is_ccw(loop):
             continue
@@ -57,49 +92,22 @@ def exit_arms(roads, members):
         joins = [j for j, p in enumerate(points) if p in attachments]
         if len(joins) < 2:
             continue
-        for k, j in enumerate(joins):
-            p = points[j]
-            if len(attachments[p]) != 1:
-                continue
-            (i,) = attachments[p]
-            line, _, sign = roads[i]
-            outward = (
-                line
-                if sign > 0 or (not sign and line.coords[0] == p)
-                else line.reverse()
-            )
-            if outward.coords[0] != p or outward.is_closed:
-                continue
-            previous = joins[k - 1]
-            arc = (
-                points[previous : j + 1]
-                if previous < j
-                else points[previous:] + points[: j + 1]
-            )
-            following = None
-            if not sign:
-                stop = joins[(k + 1) % len(joins)]
-                following = sh.LineString(
-                    points[j : stop + 1]
-                    if stop > j
-                    else points[j:] + points[: stop + 1]
-                )
-            yield ExitArm(i, outward, sh.LineString(arc), indices, diameter, following)
+        yield from _rim_exits(roads, attachments, points, joins, (indices, diameter))
 
 
 def arm_corner(site, width, exit_width, radius, protected=None):
     """Fit both corners of a shared arm or neither, keeping neighbouring arms clear."""
     if site.following is None:
         return exit_corner(
-            site.arc, width, site.outgoing, exit_width, radius, protected
+            (site.arc, width), (site.outgoing, exit_width), radius, protected
         )
     # Adjacent arms can each use half the intervening rim. The incoming
     # traversal is the reverse of the same undivided outward axis.
     before = substring(site.arc, 0.5, 1, normalized=True)
     after = substring(site.following, 0, 0.5, normalized=True)
-    left = exit_corner(before, width, site.outgoing, exit_width, radius, protected)
+    left = exit_corner((before, width), (site.outgoing, exit_width), radius, protected)
     right = exit_corner(
-        site.outgoing.reverse(), exit_width, after, width, radius, protected
+        (site.outgoing.reverse(), exit_width), (after, width), radius, protected
     )
     if left is None or right is None:
         return None
@@ -172,10 +180,38 @@ def _shared_departure(nodes, first, incoming, asphalt):
     return [join]
 
 
-def ease_departures(nodes, sections, branches, rings, corners, asphalt, audit):
+@dataclass(frozen=True)
+class LaneGraph:
+    """Borrow mutable lane stations and their section and branch connectivity."""
+
+    nodes: list
+    sections: list
+    branches: list
+
+
+def _departure_curve(nodes, span, incoming, rim, asphalt):
+    """Fit only complete departures with consistent circulating predecessors."""
+    first, last = span
+    curve = None
+    if len(incoming) == 1 and incoming[0] in rim:
+        start = incoming[0]
+        heading = np.subtract(nodes[start][:2], nodes[start - 1][:2])
+        points = [nodes[start][:2]] + [row[:2] for row in nodes[first : last + 1]]
+        fitted = departure(points, heading, asphalt, 1.1)
+        if fitted is not None:
+            curve = fitted[1:]
+    elif len(incoming) > 1 and first < last:
+        feeders = {rim.get(i) for i in incoming}
+        if len(feeders) == 1 and None not in feeders:
+            curve = _shared_departure(nodes, first, incoming, asphalt)
+    return curve
+
+
+def ease_departures(graph, rings, corners, asphalt, audit):
     """Ease dedicated departure stations without changing links or rim traffic."""
     # Only change dedicated departure stations. Shared circulating stations,
     # successor indices and the give-way approaches stay in place.
+    nodes, sections, branches = graph.nodes, graph.sections, graph.branches
     predecessors = {}
     for start, end in branches + [(i, row[3]) for i, row in enumerate(nodes)]:
         predecessors.setdefault(end, []).append(start)
@@ -184,18 +220,7 @@ def ease_departures(nodes, sections, branches, rings, corners, asphalt, audit):
         if (a, b) not in corners:
             continue
         incoming = predecessors.get(first, [])
-        curve = None
-        if len(incoming) == 1 and incoming[0] in rim:
-            start = incoming[0]
-            heading = np.subtract(nodes[start][:2], nodes[start - 1][:2])
-            points = [nodes[start][:2]] + [row[:2] for row in nodes[first : last + 1]]
-            fitted = departure(points, heading, asphalt, 1.1)
-            if fitted is not None:
-                curve = fitted[1:]
-        elif len(incoming) > 1 and first < last:
-            feeders = {rim.get(i) for i in incoming}
-            if len(feeders) == 1 and None not in feeders:
-                curve = _shared_departure(nodes, first, incoming, asphalt)
+        curve = _departure_curve(nodes, (first, last), incoming, rim, asphalt)
         if curve is None:
             audit.record("review", "roundabout.path", a, "Retained original exit path")
             continue
@@ -291,22 +316,19 @@ def entries(roads, members, directions):
             yield Entry(Approach(i, line, s, d), width, *zones[region])
 
 
-def marking(site, side, incoming, mark, gap, thickness, *, surface=None, grid_size=0):
-    """Fit a row of full dashes to the outer arc within the inbound lane band.
+@dataclass(frozen=True)
+class EntryPaint:
+    """Roundabout dash length, gap, stroke and optional export grid in metres."""
 
-    Side +1 selects the left edge in travel coordinates, -1 the right.
-    The incoming width may include multiple lanes of unequal widths.
-    A positive grid size in metres matches the receiving surface precision
-    before testing coverage on the optional surface. Reject grids that join
-    or collapse dashes.
-    """
-    if (
-        side not in (-1, 1)
-        or not 0 <= grid_size < np.inf
-        or not 0 < incoming <= site.width
-        or not all(0 < v < np.inf for v in (mark, gap, thickness))
-    ):
-        raise ValueError("Invalid roundabout marking profile")
+    mark: float
+    gap: float
+    thickness: float
+    grid_size: float = 0
+
+
+def _entry_arc(site, side, incoming, paint):
+    """Find a usable arc within the selected inbound lane band."""
+    mark, thickness = paint.mark, paint.thickness
     arm = site.arm
     reach = min(arm.length, site.width * 2 + 8)
     approach = substring(arm.line, arm.station - arm.direction * reach, arm.station)
@@ -329,15 +351,48 @@ def marking(site, side, incoming, mark, gap, thickness, *, surface=None, grid_si
     arc = min(arcs, key=lambda g: g.distance(sh.Point(arm.at(0)[0])))
     if not 0.8 * incoming <= arc.length <= 2 * incoming:
         return None
+    return arc
+
+
+def marking(site, side, incoming, paint, *, surface=None):
+    """Fit a row of full dashes to the outer arc within the inbound lane band.
+
+    Side +1 selects the left edge in travel coordinates, -1 the right.
+    The incoming width may include multiple lanes of unequal widths.
+    A positive grid size in metres matches the receiving surface precision
+    before testing coverage on the optional surface. Reject grids that join
+    or collapse dashes.
+    """
+    mark, gap, thickness, grid_size = (
+        paint.mark,
+        paint.gap,
+        paint.thickness,
+        paint.grid_size,
+    )
+    if (
+        side not in (-1, 1)
+        or not 0 <= grid_size < np.inf
+        or not 0 < incoming <= site.width
+        or not all(0 < v < np.inf for v in (mark, gap, thickness))
+    ):
+        raise ValueError("Invalid roundabout marking profile")
+    arc = _entry_arc(site, side, incoming, paint)
+    if arc is None:
+        return None
     count = int((arc.length + gap) / (mark + gap))
     inset = max(0, (arc.length - count * mark - (count - 1) * gap) / 2)
     ink = sh.union_all(list(dashes(arc, mark, gap, thickness, inset)))
+    return _export_ink(ink, site.rim, surface, grid_size)
+
+
+def _export_ink(ink, rim, surface, grid_size):
+    """Check dash count and coverage at the receiving surface precision."""
     if grid_size:
         rounded = sh.set_precision(ink, grid_size)
         if sh.get_num_geometries(rounded) != sh.get_num_geometries(ink):
             return None
         ink = rounded
-    if ink.is_empty or site.rim.intersects(ink):
+    if ink.is_empty or rim.intersects(ink):
         return None
     if surface is not None and not surface.covers(ink):
         # Predicates use exact coordinates even after precision reduction.
@@ -381,8 +436,10 @@ def board(site, width, blocked, reserve):
     return None
 
 
-def validate(site, asphalt, finish, ink, sign, width, audit):
+def validate(site, surfaces, ink, board_spec, audit):
     """Fail invalid exported geometry and flag missing sign positions for review."""
+    asphalt, finish = surfaces
+    sign, width = board_spec
     point, along, _ = site.arm.at(0)
 
     def fail(reason):

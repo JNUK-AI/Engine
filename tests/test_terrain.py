@@ -17,8 +17,7 @@ from rasterio.transform import from_origin
 import shapely as sh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from orion_geography import grade_roads, mosaic
-
+from orion_geography import MosaicGrid, RoadConstraints, grade_roads, mosaic
 
 class TerrainTests(unittest.TestCase):
 
@@ -32,15 +31,15 @@ class TerrainTests(unittest.TestCase):
         seats = [(a, b, 10, 0.018), (b, a, 10, 0.018)]
         args = seats, 5, (-40, -30), 1
         locked[12, 12] = True
-        fit_deck_seats(heights, locked, *args)
+        fit_deck_seats(heights, locked, seats, args[1:])
         self.assertLess(max(deck_errors(heights, *args)), 0.015)
         self.assertEqual(heights[12, 12], 1200)
         self.assertEqual(heights[0, 0], 1200)
         original = heights.copy()
-        fit_deck_seats(heights, locked, *args)
+        fit_deck_seats(heights, locked, seats, args[1:])
         np.testing.assert_array_equal(heights, original)
         with self.assertRaises(ValueError):
-            fit_deck_seats(heights, locked, [((3, 11, 22), b, 10, 0)], *args[1:])
+            fit_deck_seats(heights, locked, [((3, 11, 22), b, 10, 0)], args[1:])
         np.testing.assert_array_equal(heights, original)
 
     def test_shared_seat_vertex(self):
@@ -54,13 +53,18 @@ class TerrainTests(unittest.TestCase):
         for seats in ([a, b], [b, a]):
             heights = np.zeros((10, 10), dtype=np.int16)
             args = seats, 5, (0, 0), 1
-            fit_deck_seats(heights, np.zeros_like(heights, bool), *args)
+            fit_deck_seats(heights, np.zeros_like(heights, bool), seats, args[1:])
             self.assertLess(max(deck_errors(heights, *args)), 0.015)
             results.append(heights)
         np.testing.assert_array_equal(*results)
 
     def test_deck_ceiling(self):
-        from orion_geography import deck_ceiling, deck_errors, grade_vertices
+        from orion_geography import (
+            VertexConstraints,
+            deck_ceiling,
+            deck_errors,
+            grade_vertices,
+        )
 
         h = np.full((12, 12), 12.0)
         seat = ((10, 20, 11), (45, 20, 11), 6, 0)
@@ -69,14 +73,16 @@ class TerrainTests(unittest.TestCase):
         fixed = np.zeros_like(h, bool)
         fixed[4, 6] = True
         h[4, 6] = 10.5
-        grade_vertices(h, np.ones((11, 11), bool), fixed, 5, 0.16, ceiling=cap)
+        grade_vertices(
+            h, np.ones((11, 11), bool), fixed, 5, VertexConstraints(0.16, ceiling=cap)
+        )
         self.assertLessEqual(h[4, 4], 11)
         self.assertLess(deck_errors(h * 100, [seat], 5, (0, 0), None)[0], 1e-6)
         self.assertEqual(h[4, 6], 10.5)
         self.assertEqual(h[0, 0], 12)
 
     def test_path_bank(self):
-        from orion_geography import grade_paths, audit_grid_roads
+        from orion_geography import GridSampling, grade_paths, audit_grid_roads
         from orion_validation import GeometryAudit
 
         paths = [(sh.LineString([(5, 12.5), (45, 12.5)]), 2)]
@@ -95,47 +101,46 @@ class TerrainTests(unittest.TestCase):
                 cm,
                 fixed,
                 paths,
-                5,
-                (0, 0),
+                GridSampling(5, (0, 0), **profile),
                 targets=dict(grade=0.2, crossfall=0.05, grade_change=0.1),
-                **profile
             )
-        grade_paths(cm, fixed, paths, 5, (0, 0), **profile)
+        grade_paths(cm, fixed, paths, GridSampling(5, (0, 0), **profile))
         np.testing.assert_array_equal(cm, clean)
         cm[3, 1:10] += np.array([100, 160, 120] * 3)
         cm[4] += 250
         original = cm.copy()
-        grade_paths(cm, fixed, paths, 5, (0, 0), **profile)
+        grade_paths(cm, fixed, paths, GridSampling(5, (0, 0), **profile))
         np.testing.assert_array_equal(cm[fixed], original[fixed])
         audit = GeometryAudit()
-        audit_grid_roads(audit, cm * 0.01, paths, 5, (0, 0), **profile)
+        audit_grid_roads(audit, cm * 0.01, paths, GridSampling(5, (0, 0), **profile))
         self.assertNotIn("tyre_step", audit.metrics)
         self.assertFalse(audit.findings)
 
     def test_constrained_approach(self):
-        from orion_geography import repair_grid_roads
+        from orion_geography import GridSampling, repair_grid_roads
 
         cm = np.tile(np.array([0, 90, 170, 250, 300], dtype=np.int16), (2, 1))
         locked = np.zeros_like(cm, bool)
         locked[:, [0, -1]] = True
         repair_grid_roads(
             cm,
-            np.ones((1, 4), bool),
-            locked,
+            (np.ones((1, 4), bool), locked),
             [(sh.LineString([(1, 0), (1, 5)]), 2)],
-            5,
-            (0, 0),
+            GridSampling(
+                5,
+                (0, 0),
+                step=1,
+                span=5,
+                tyres=None,
+                limits=dict(grade=0.16, crossfall=0.2, grade_change=0.1),
+            ),
             budget_cm=20,
-            step=1,
-            span=5,
-            tyres=None,
-            limits=dict(grade=0.16, crossfall=0.2, grade_change=0.1),
         )
         self.assertLessEqual(np.diff(cm, axis=1).max(), 80)
         self.assertTrue((cm[:, [0, -1]] == [0, 300]).all())
 
     def test_grid_repair(self):
-        from orion_geography import repair_grid_roads
+        from orion_geography import GridSampling, repair_grid_roads
 
         road = sh.LineString([(5, 10), (45, 10)])
         cm = np.tile(np.arange(11, dtype=np.int16) * 10, (5, 1))
@@ -146,18 +151,19 @@ class TerrainTests(unittest.TestCase):
         def repair(budget):
             return repair_grid_roads(
                 cm,
-                cells,
-                fixed,
+                (cells, fixed),
                 [(road, 6)],
-                5,
-                (0, 0),
-                budget_cm=budget,
-                step=2,
-                span=5,
-                tyres=(1.25, 0.78),
-                limits=dict(
-                    grade=0.16, crossfall=0.06, grade_change=0.1, tyre_step=0.41
+                GridSampling(
+                    5,
+                    (0, 0),
+                    step=2,
+                    span=5,
+                    tyres=(1.25, 0.78),
+                    limits=dict(
+                        grade=0.16, crossfall=0.06, grade_change=0.1, tyre_step=0.41
+                    ),
                 ),
+                budget_cm=budget,
             )
 
         cm[2, 5] += 32
@@ -189,14 +195,14 @@ class TerrainTests(unittest.TestCase):
         audit = GeometryAudit()
         h = np.array([[1.0, 1.0, 1.0, 7.0], [1.0, 2.0, 1.0, 7.0]])
         cells = np.array([[True, True, False]])
-        audit_grid_edges(audit, h, cells, 5, (-20, 40), 0.16)
+        audit_grid_edges(audit, h, cells, (5, (-20, 40)), 0.16)
         self.assertEqual(len(audit.findings), 2)
         self.assertAlmostEqual(audit.metrics["edge_grade"]["max"], 0.2)
         self.assertEqual(audit.findings[0]["x"], -20)
         self.assertEqual(audit.findings[0]["z"], 40)
 
     def test_grid_audit(self):
-        from orion_geography import audit_grid_roads
+        from orion_geography import GridSampling, audit_grid_roads
         from orion_validation import GeometryAudit
 
         road = sh.LineString([(-40, 110), (0, 110)])
@@ -208,13 +214,15 @@ class TerrainTests(unittest.TestCase):
                 audit,
                 h,
                 [(road, 6)],
-                5,
-                (-45, 100),
-                step=2,
-                span=5,
-                tyres=(1.25, 0.78),
-                limits=dict(
-                    grade=0.16, crossfall=0.06, grade_change=0.10, tyre_step=0.41
+                GridSampling(
+                    5,
+                    (-45, 100),
+                    step=2,
+                    span=5,
+                    tyres=(1.25, 0.78),
+                    limits=dict(
+                        grade=0.16, crossfall=0.06, grade_change=0.10, tyre_step=0.41
+                    ),
                 ),
             )
             return audit
@@ -258,24 +266,24 @@ class TerrainTests(unittest.TestCase):
             fit_road_grid(heights, fixed, [profile], 0)
 
     def test_coarse_crest(self):
-        from orion_geography import grade_vertices
+        from orion_geography import VertexConstraints, grade_vertices
 
         h = np.tile(np.arange(9) * 0.2, (3, 1))
         fixed = np.zeros_like(h, dtype=bool)
         fixed[:, [0, -1]] = True
         mask = np.ones((2, 8), dtype=bool)
         reference = h.copy()
-        grade_vertices(h, mask, fixed, 5, 0.16, curvature=0.004)
+        grade_vertices(h, mask, fixed, 5, VertexConstraints(0.16, curvature=0.004))
         np.testing.assert_array_equal(h, reference)
         h[:, 4] += 0.5
-        grade_vertices(h, mask, fixed, 5, 0.16, curvature=0.004)
+        grade_vertices(h, mask, fixed, 5, VertexConstraints(0.16, curvature=0.004))
         self.assertLess(abs(np.diff(h, 2, axis=1)).max(), 0.12)
         np.testing.assert_array_equal(h[:, [0, -1]], reference[:, [0, -1]])
         with self.assertRaises(ValueError):
-            grade_vertices(h, mask, fixed, 5, 0.16, curvature=-1)
+            grade_vertices(h, mask, fixed, 5, VertexConstraints(0.16, curvature=-1))
 
     def test_grid_sections(self):
-        from orion_geography import grade_vertices
+        from orion_geography import VertexConstraints, grade_vertices
 
         h = np.array([[1.0, 1.4, 1.8], [1.0, 1.4, 1.8], [1.0, 1.4, 1.8]])
         fixed = np.zeros_like(h, dtype=bool)
@@ -283,33 +291,45 @@ class TerrainTests(unittest.TestCase):
         mask = np.ones((2, 2), dtype=bool)
         sections = np.array([[[1.0, z], [9.0, z]] for z in (0.0, 2.0, 5.0, 8.0, 10.0)])
         grade_vertices(
-            h, mask, fixed, 5, 0.16, sections=sections, crossfall=0.025, curvature=0.002
+            h,
+            mask,
+            fixed,
+            5,
+            VertexConstraints(
+                0.16, sections=sections, crossfall=0.025, curvature=0.002
+            ),
         )
         self.assertLessEqual((h[:, 2] - h[:, 0]).max(), 0.32)
         np.testing.assert_array_equal(h[:, 0], 1.0)
         before = h.copy()
         with self.assertRaises(ValueError):
-            grade_vertices(h, mask, fixed, 5, 0.16, sections=sections, crossfall=-0.1)
+            grade_vertices(
+                h,
+                mask,
+                fixed,
+                5,
+                VertexConstraints(0.16, sections=sections, crossfall=-0.1),
+            )
         np.testing.assert_array_equal(h, before)
 
     def test_vertex_grade(self):
-        from orion_geography import grade_vertices
+        from orion_geography import VertexConstraints, grade_vertices
 
         heights = np.array([[0.0, 3.0, 0.0, 8.0], [0.0, 0.2, 0.4, 7.0]])
         mask = np.array([[True, True, False]])
         fixed = np.zeros_like(heights, dtype=bool)
         fixed[:, 0] = True
-        grade_vertices(heights, mask, fixed, 5.0, 0.15)
+        grade_vertices(heights, mask, fixed, 5.0, VertexConstraints(0.15))
         self.assertLessEqual(abs(np.diff(heights[:, :3], axis=1)).max(), 0.75)
         self.assertLessEqual(abs(np.diff(heights[:, :3], axis=0)).max(), 0.75)
         np.testing.assert_array_equal(heights[:, [0, 3]], [[0.0, 8.0], [0.0, 7.0]])
         before = heights.copy()
-        grade_vertices(heights, mask, fixed, 5.0, 0.15)
+        grade_vertices(heights, mask, fixed, 5.0, VertexConstraints(0.15))
         np.testing.assert_array_equal(before, heights)
         fixed[:] = True
         heights[0, 1] = 8.0
         with self.assertRaises(ValueError):
-            grade_vertices(heights, mask, fixed, 5.0, 0.15)
+            grade_vertices(heights, mask, fixed, 5.0, VertexConstraints(0.15))
 
     def test_lane_sections(self):
         from orion_roads import RoadProfile, resolve_section
@@ -349,7 +369,12 @@ class TerrainTests(unittest.TestCase):
         np.testing.assert_allclose(smooth[[0, -1]], h[[0, -1]])
         grid = np.tile(h, (21, 1))
         line = sh.LineString([(0.5, 10.5), (50.5, 10.5)])
-        grade_roads(grid, [(line, 7)], np.zeros_like(grid, bool), sections=[section])
+        grade_roads(
+            grid,
+            [(line, 7)],
+            np.zeros_like(grid, bool),
+            RoadConstraints(sections=[section]),
+        )
         np.testing.assert_allclose(grid[10], h, atol=0.005)
         np.testing.assert_allclose(grid[[7, 13], 25], h[25] - 0.075, atol=0.015)
 
@@ -379,7 +404,9 @@ class TerrainTests(unittest.TestCase):
             missing = tile("missing.tif", 100, 200, [[1], [-999]])
 
             def read(paths, epsg=32630):
-                return mosaic(paths, west=100, north=200, width=3, depth=2, epsg=epsg)
+                return mosaic(
+                    paths, MosaicGrid(west=100, north=200, width=3, depth=2, epsg=epsg)
+                )
 
             for paths in ([left], [shifted, right], [missing, right]):
                 with self.assertRaises(ValueError):

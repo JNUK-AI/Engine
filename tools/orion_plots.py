@@ -21,6 +21,22 @@ class Profile:
     built: bool
 
 
+def _shared_edges(sites, profile):
+    """Yield usable common edges once per adjacent pair."""
+
+    tree = sh.STRtree(sites)
+    for i, site in enumerate(sites):
+        for j in sorted(tree.query(site, predicate="touches")):
+            if j <= i:
+                continue
+            common = sh.intersection(site.boundary, sites[j].boundary, grid_size=0.001)
+            if common.length < 3:
+                continue
+            for part in sh.get_parts(sh.line_merge(common)):
+                if part.length >= 3:
+                    yield part, profile
+
+
 def shared(plots, zones, buildings, audit):
     """Keep matching neighbours, never an isolated title perimeter or crop edge."""
     land = sh.STRtree([poly for poly, _ in zones])
@@ -48,18 +64,7 @@ def shared(plots, zones, buildings, audit):
         groups[profile].append(plot)
     audit.metrics["context_plots"] = sum(map(len, groups.values()))
     for profile, sites in groups.items():
-        tree = sh.STRtree(sites)
-        for i, site in enumerate(sites):
-            for j in sorted(tree.query(site, predicate="touches")):
-                if j <= i:
-                    continue
-                common = sh.intersection(
-                    site.boundary, sites[j].boundary, grid_size=0.001
-                )
-                if common.length >= 3:
-                    for part in sh.get_parts(sh.line_merge(common)):
-                        if part.length >= 3:
-                            yield part, profile
+        yield from _shared_edges(sites, profile)
 
 
 def leaf_end(a, b):
@@ -68,8 +73,9 @@ def leaf_end(a, b):
     return np.add(a, np.array([-z, x]) * min(0.45, 1.55 / math.hypot(x, z)))
 
 
-def _fit_gate(point, axis, span, leaf, obstacles, bounds):
+def _fit_gate(point, axis, span, leaf, clearance):
     """Try both hinges, then posts alone. Never span the access path."""
+    obstacles, bounds = clearance
     length = math.hypot(*axis)
     if not 0 < length < math.inf or not 1.2 <= span <= 8:
         raise ValueError("Invalid entrance axis or span")
@@ -148,21 +154,61 @@ def _mouth_offsets(point, route, width, paths, routes):
     return ()
 
 
-def gate(
-    point,
-    axis,
-    span,
-    leaf,
-    obstacles,
-    bounds,
-    audit,
-    *,
-    route=None,
-    buildings=None,
-    mouth=()
-):
+@dataclass(frozen=True)
+class GateSite:
+    """Local obstacle index, map extent and optional access alignment."""
+
+    obstacles: sh.STRtree
+    bounds: sh.Geometry
+    route: sh.Geometry | None = None
+    buildings: sh.STRtree | None = None
+    mouth: tuple = ()
+
+
+@dataclass(frozen=True)
+class EntranceSurvey:
+    """Mapped barriers, inferred boundaries and fixed footprints within the map."""
+
+    mapped: list
+    edges: list
+    obstacles: list
+    bounds: sh.Geometry
+    buildings: tuple | list = ()
+
+
+def _setback(point, axis, opening, site, audit):
+    """Try nearby stations without leaving the mapped route."""
+    span, leaf = opening
+    route = site.route
+    centre = sh.Point(point)
+    station = route.project(centre)
+    for delta in (0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0, *site.mouth):
+        if not 0 <= station + delta <= route.length:
+            continue
+        p, _, normal = frame(route, station + delta)
+        if (
+            normal @ axis < 0.95
+            or centre.distance(sh.Point(p)) > max(1, abs(delta)) + 0.001
+        ):
+            continue
+        result = _fit_gate(p, normal, span, leaf, (site.obstacles, site.bounds))
+        if result:
+            audit.record(
+                "repaired",
+                "boundary.gate",
+                point,
+                "Set back entrance along its mapped route.",
+                offset_m=float(delta),
+                leaf=result[2],
+            )
+            return result
+
+
+def gate(point, axis, opening, site: GateSite, audit):
     """Prefer the mapped station, then a nearby clear section on the same route."""
-    fallback = _fit_gate(point, axis, span, leaf, obstacles, bounds)
+    span, leaf = opening
+    route, buildings = site.route, site.buildings
+    fallback = _fit_gate(point, axis, span, leaf, (site.obstacles, site.bounds))
     if fallback and (fallback[2] or not leaf):
         return fallback
     if fallback is None and route is not None:
@@ -178,28 +224,9 @@ def gate(
                 "Retained paired building faces framing the mapped opening.",
             )
             return None
-        centre = sh.Point(point)
-        station = route.project(centre)
-        for delta in (0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0, *mouth):
-            if not 0 <= station + delta <= route.length:
-                continue
-            p, _, normal = frame(route, station + delta)
-            if (
-                normal @ axis < 0.95
-                or centre.distance(sh.Point(p)) > max(1, abs(delta)) + 0.001
-            ):
-                continue
-            result = _fit_gate(p, normal, span, leaf, obstacles, bounds)
-            if result:
-                audit.record(
-                    "repaired",
-                    "boundary.gate",
-                    point,
-                    "Set back entrance along its mapped route.",
-                    offset_m=float(delta),
-                    leaf=result[2],
-                )
-                return result
+        result = _setback(point, axis, opening, site, audit)
+        if result:
+            return result
     if fallback:
         audit.record(
             "repaired",
@@ -217,31 +244,37 @@ def gate(
     return fallback
 
 
-def entrances(
-    requests, routes, mapped, edges, obstacles, bounds, audit, *, buildings=()
-):
+def _alignment(point, width, routes, paths, surveys):
+    """Find a transverse route normal or the nearest divider axis."""
+
+    centre = sh.Point(point)
+    index = paths.nearest(centre)
+    axis = route = size = None
+    if index is not None and paths.geometries[index].distance(centre) < 1.5:
+        route, size = routes[index]
+        _, _, axis = frame(route, route.project(centre))
+        width = max(width, size + 0.56)
+    else:
+        for tree in surveys:
+            index = tree.nearest(centre)
+            if index is not None and tree.geometries[index].distance(centre) < 1.5:
+                line = tree.geometries[index]
+                _, axis, _ = frame(line, line.project(centre))
+                break
+
+    return axis, route, size, width
+
+
+def entrances(requests, routes, survey: EntranceSurvey, audit):
     """Orient entrance posts across the access route, falling back to nearby dividers."""
     paths = sh.STRtree([line for line, _ in routes])
-    surveys = [sh.STRtree(lines) for lines in (mapped, edges)]
-    fixed = sh.STRtree(obstacles)
-    structures = sh.STRtree(buildings)
+    surveys = [sh.STRtree(lines) for lines in (survey.mapped, survey.edges)]
+    fixed = sh.STRtree(survey.obstacles)
+    structures = sh.STRtree(survey.buildings)
     reserved = []
     counts = Counter()
     for point, width, leaf in requests:
-        centre = sh.Point(point)
-        index = paths.nearest(centre)
-        axis = route = None
-        if index is not None and paths.geometries[index].distance(centre) < 1.5:
-            route, size = routes[index]
-            _, _, axis = frame(route, route.project(centre))
-            width = max(width, size + 0.56)
-        else:
-            for tree in surveys:
-                index = tree.nearest(centre)
-                if index is not None and tree.geometries[index].distance(centre) < 1.5:
-                    line = tree.geometries[index]
-                    _, axis, _ = frame(line, line.project(centre))
-                    break
+        axis, route, size, width = _alignment(point, width, routes, paths, surveys)
         if axis is None or width > 8:
             audit.record(
                 "review",
@@ -250,22 +283,13 @@ def entrances(
                 "Check entrance alignment or width. Retained open gap.",
             )
             continue
-        result = gate(
-            point,
-            axis,
-            width,
-            leaf,
-            fixed,
-            bounds,
-            audit,
-            route=route,
-            buildings=structures,
-            mouth=(
-                _mouth_offsets(point, route, size, paths, routes)
-                if route is not None
-                else ()
-            ),
+        mouth = (
+            _mouth_offsets(point, route, size, paths, routes)
+            if route is not None
+            else ()
         )
+        site = GateSite(fixed, survey.bounds, route, structures, mouth)
+        result = gate(point, axis, (width, leaf), site, audit)
         if result is None:
             continue
         a, b, folded = result
@@ -301,6 +325,60 @@ def obstacle_index(shapes):
     return sh.STRtree(small)
 
 
+def _clear_runs(lines, fixed):
+    """Remove short sections in conflict with fixed features."""
+
+    # Node shared corners and collapse repeated candidates before clipping.
+    merged = sh.union_all(lines, grid_size=0.001)
+    parts = sh.get_parts(merged)
+    points, ids = sh.get_coordinates(sh.segmentize(parts, 0.5), return_index=True)
+    starts = np.flatnonzero(ids[1:] == ids[:-1])
+    pieces = sh.linestrings(np.stack([points[starts], points[starts + 1]], axis=1))
+    good = np.ones(len(pieces), bool)
+    good[fixed.query(pieces, predicate="dwithin", distance=0.35)[0]] = False
+    clear = sh.line_merge(sh.multilinestrings(pieces[good]))
+
+    return merged, clear
+
+
+def _panel_heights(run, profile, end_height):
+    """Interpolate endpoint transitions in metres along the run."""
+
+    run = run.simplify(0.015)
+    coords = sh.get_coordinates(sh.segmentize(run, 2)).round(3)
+    # Limit the rate of height change independently of survey vertex density.
+    stations = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(coords, axis=0), axis=1))]
+    base = profile.height
+    heights = base + (end_height(sh.Point(coords[0]), base) - base) * np.maximum(
+        0, 1 - stations / 1.5
+    )
+    heights += (end_height(sh.Point(coords[-1]), base) - base) * np.maximum(
+        0, 1 - (stations[-1] - stations) / 1.5
+    )
+
+    return coords, heights
+
+
+def _panels(coords, heights, fixed, audit):
+    """Recheck each panel after rounding and report any conflict."""
+
+    for a, b, h, k in zip(coords, coords[1:], heights, heights[1:]):
+        panel = sh.LineString([a, b])
+        if panel.length < 0.01:
+            continue
+        if panel.length > 2.002 or len(
+            fixed.query(panel, predicate="dwithin", distance=0.3)
+        ):
+            audit.record(
+                "repaired",
+                "boundary.rounding",
+                a,
+                "Dropped conflicting rounded panel.",
+            )
+            continue
+        yield panel, h, k
+
+
 def fences(candidates, obstacles, transitions, audit, *, openings=()):
     """Trim provisional runs, then recheck millimetre-rounded panels against obstacles."""
     grouped = defaultdict(list)
@@ -325,46 +403,13 @@ def fences(candidates, obstacles, transitions, audit, *, openings=()):
     counts = Counter()
     retained = []
     for profile, lines in grouped.items():
-        # Node shared corners and collapse repeated candidates before clipping.
-        merged = sh.union_all(lines, grid_size=0.001)
-        parts = sh.get_parts(merged)
-        points, ids = sh.get_coordinates(sh.segmentize(parts, 0.5), return_index=True)
-        starts = np.flatnonzero(ids[1:] == ids[:-1])
-        pieces = sh.linestrings(np.stack([points[starts], points[starts + 1]], axis=1))
-        good = np.ones(len(pieces), bool)
-        good[fixed.query(pieces, predicate="dwithin", distance=0.35)[0]] = False
-        clear = sh.line_merge(sh.multilinestrings(pieces[good]))
+        merged, clear = _clear_runs(lines, fixed)
         length = 0
         for run in sh.get_parts(clear):
             if run.length < 3 or run.is_closed:
                 continue
-            run = run.simplify(0.015)
-            coords = sh.get_coordinates(sh.segmentize(run, 2)).round(3)
-            # Limit the rate of height change independently of survey vertex density.
-            stations = np.r_[
-                0.0, np.cumsum(np.linalg.norm(np.diff(coords, axis=0), axis=1))
-            ]
-            base = profile.height
-            heights = base + (
-                end_height(sh.Point(coords[0]), base) - base
-            ) * np.maximum(0, 1 - stations / 1.5)
-            heights += (end_height(sh.Point(coords[-1]), base) - base) * np.maximum(
-                0, 1 - (stations[-1] - stations) / 1.5
-            )
-            for a, b, h, k in zip(coords, coords[1:], heights, heights[1:]):
-                panel = sh.LineString([a, b])
-                if panel.length < 0.01:
-                    continue
-                if panel.length > 2.002 or len(
-                    fixed.query(panel, predicate="dwithin", distance=0.3)
-                ):
-                    audit.record(
-                        "repaired",
-                        "boundary.rounding",
-                        a,
-                        "Dropped conflicting rounded panel.",
-                    )
-                    continue
+            coords, heights = _panel_heights(run, profile, end_height)
+            for panel, h, k in _panels(coords, heights, fixed, audit):
                 length += panel.length
                 counts[str(profile.kind)] += 1
                 counts["transitions"] += int(h != k)
@@ -374,6 +419,17 @@ def fences(candidates, obstacles, transitions, audit, *, openings=()):
         context_panels=dict(counts), context_clipped_m=round(clipped, 2)
     )
     yield from verify(retained, openings, audit)
+
+
+def _open_loops(lines, tree, blocked, remove):
+    """Leave a gap where closed boundaries would prevent access."""
+
+    for ring in sh.get_parts(sh.polygonize(lines)):
+        nearby = tree.query(ring.boundary, predicate="covers")
+        if len(nearby) and blocked.isdisjoint(nearby):
+            i = max(nearby, key=lambda k: lines[k].length)
+            for j in tree.query(lines[i].centroid, predicate="dwithin", distance=0.85):
+                remove(j, "Left an access gap in a closed inferred boundary.")
 
 
 def verify(records, openings, audit):
@@ -404,12 +460,7 @@ def verify(records, openings, audit):
         if lines[i].crosses(lines[j]) or lines[i].intersection(lines[j]).length > 0.001:
             remove(j, "Removed crossing or repeated inferred geometry.")
     # A closed inferred divider must not turn an open plot into an enclosure.
-    for ring in sh.get_parts(sh.polygonize(lines)):
-        nearby = tree.query(ring.boundary, predicate="covers")
-        if len(nearby) and blocked.isdisjoint(nearby):
-            i = max(nearby, key=lambda k: lines[k].length)
-            for j in tree.query(lines[i].centroid, predicate="dwithin", distance=0.85):
-                remove(j, "Left an access gap in a closed inferred boundary.")
+    _open_loops(lines, tree, blocked, remove)
     audit.metrics["verified_context_panels"] = len(records) - len(blocked)
     for i, record in enumerate(records):
         if i not in blocked:

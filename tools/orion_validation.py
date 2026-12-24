@@ -1,6 +1,8 @@
 """Offline geometry checks using local X east, Z south and elevations in metres."""
 
 from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 import csv
 import json
 from pathlib import Path
@@ -8,16 +10,44 @@ from pathlib import Path
 import numpy as np
 import shapely as sh
 
-from orion_roads import validate_sections
+from orion_roads import RoadTerrain, validate_sections
 from orion_buildings import Building, polygons
 from orion_bridges import (
+    BridgeSurvey,
     fit_road_ends,
     fit_deck,
     bridge_masks,
     check_joins,
     fit_underpasses,
 )
-from orion_geography import corners, grade_roads, road_slopes, reconcile_walls
+from orion_geography import (
+    RoadConstraints,
+    corners,
+    grade_roads,
+    road_slopes,
+    reconcile_walls,
+)
+
+
+@dataclass(frozen=True)
+class Elevations:
+    """Borrow aligned bare-earth and surface grids in metres, indexed by Z then X."""
+
+    ground: np.ndarray
+    surface: np.ndarray
+
+
+@dataclass(frozen=True)
+class GradingContext:
+    """Optional survey constraints for one road grading run, with rise/run limit."""
+
+    limit: float = 0.30
+    references: Iterable = ()
+    sections: list | None = None
+    building_mask: np.ndarray | None = None
+    walls: Sequence = ()
+    decks: Sequence = ()
+    surface: np.ndarray | None = None
 
 
 def wall_contacts(roads, buildings, fixed, decks):
@@ -67,6 +97,117 @@ def connected_crown(x, z, ground, surface, blocked):
     # A flat roof with a single spike has little variation away from the extremes.
     low, high = np.percentile([canopy[p] for p in connected], [10, 90])
     return bool(high - low >= 1)
+
+
+def _common_wall(part, other, strip, tolerance):
+    """Check horizontal overlap and vertical coincidence before trimming a flat cap."""
+    poly, fit, _, bottom, _ = part
+    if other.portal is not None:
+        return None
+    overlap = poly & other.lower
+    if overlap.area <= tolerance:
+        return None
+    if not strip and (
+        overlap.area > 0.05 * min(poly.area, other.lower.area)
+        or not overlap.buffer(-0.3).is_empty
+    ):
+        return None
+    # Only cut a common wall volume. A nearby wing may sit
+    # at a different level from the part touching this cap.
+    if any(
+        (base >= fit[-1] or roof[-1] <= bottom) and (part & overlap).area > 0
+        for part, roof, _, base, _ in other.parts
+    ):
+        return None
+    return overlap
+
+
+def _wall_cuts(part, neighbours, strip, tolerance):
+    """Collect higher-priority adjoining volumes in source order."""
+    cuts = []
+    for owner, other in neighbours:
+        overlap = _common_wall(part, other, strip, tolerance)
+        if overlap is not None:
+            cuts.append((owner, other.lower, overlap))
+    return cuts
+
+
+def _trim_cap(building, cuts):
+    """Rebuild the cap and lower wall together if the residual footprint is sound."""
+    poly, fit, shared, bottom, style = building.parts[0]
+    remainder = poly - sh.union_all([shape for _, shape, _ in cuts])
+    if remainder.area < 0.1 * poly.area:
+        return None
+    # The geometry pipeline drops fragments below 0.01 square
+    # metres. Bound the total loss even at complex intersections.
+    pieces = list(polygons(remainder))
+    if not pieces or remainder.area - sum(p.area for p in pieces) > 0.01:
+        return None
+    lower = pieces[0] if len(pieces) == 1 else sh.MultiPolygon(pieces)
+    if not lower.is_valid:
+        return None
+    return Building(
+        [(lower, fit, shared, bottom, style)], lower, None, building.measured
+    )
+
+
+def _tall_crown(elevations, blocked, cell, height, evidence_at):
+    """Require both a broad summit and independent evidence for a tall crown."""
+    ground, surface = elevations.ground, elevations.surface
+    x, z = cell
+    # A vegetation pixel alone may include cliffs or buildings.
+    # Require a broad canopy and a locally supported summit.
+    confirmed = False
+    if (
+        evidence_at is not None
+        and 3 <= x < ground.shape[1] - 3
+        and 3 <= z < len(ground) - 3
+    ):
+        patch = np.s_[z - 3 : z + 4, x - 3 : x + 4]
+        terrain = ground[patch]
+        canopy = surface[patch]
+        supported = bool(
+            np.ptp(terrain) < 10
+            and np.ptp(canopy[2:5, 2:5]) >= 0.5
+            and abs(surface[z, x] - np.median(canopy[2:5, 2:5])) <= 3
+            and np.count_nonzero((canopy - terrain >= height * 0.8) & ~blocked[patch])
+            >= 20
+        )
+        confirmed = bool(
+            (supported or connected_crown(x, z, ground, surface, blocked))
+            and evidence_at(np.array([x]), np.array([z]))[0]
+        )
+    return confirmed
+
+
+def _check_deck_grids(ground, blocked, context):
+    """Check deck grid compatibility before any terrain or mask changes."""
+    surface, limit = context.surface, context.limit
+    if (
+        surface is None
+        or surface.shape != ground.shape
+        or blocked.shape != ground.shape
+        or blocked.dtype != np.bool_
+    ):
+        raise ValueError("Expected matching survey and protection grids")
+    if (
+        ground.ndim != 2
+        or ground.dtype.kind != "f"
+        or not np.isfinite(limit)
+        or limit <= 0
+    ):
+        raise ValueError("Expected floating-point ground and a positive slope limit")
+
+
+def _check_wall_grids(ground, blocked, building_mask):
+    """Reject inconsistent footprints before combining building and fixed masks."""
+    if (
+        building_mask.shape != ground.shape
+        or building_mask.dtype != np.bool_
+        or blocked.shape != ground.shape
+        or blocked.dtype != np.bool_
+    ):
+        raise ValueError("Expected matching building and exclusion masks")
 
 
 class GeometryAudit:
@@ -210,55 +351,18 @@ class GeometryAudit:
             accepted.add(i)
             if building.portal is not None or len(building.parts) != 1:
                 continue
-            poly, fit, shared, bottom, style = building.parts[0]
+            poly, fit, shared, _, _ = building.parts[0]
             if fit[3] or shared:
                 continue
-            cuts = []
-            for j in sorted(index.query(poly, predicate="intersects")):
-                if j == i or j not in accepted:
-                    continue
-                owner, other = result[j]
-                if other.portal is not None:
-                    continue
-                overlap = poly & other.lower
-                if overlap.area <= tolerance:
-                    continue
-                if not strip and (
-                    overlap.area > 0.05 * min(poly.area, other.lower.area)
-                    or not overlap.buffer(-0.3).is_empty
-                ):
-                    continue
-                # Only cut a common wall volume. A nearby wing may sit
-                # at a different level from the part touching this cap.
-                if any(
-                    (base >= fit[-1] or roof[-1] <= bottom)
-                    and (part & overlap).area > 0
-                    for part, roof, _, base, _ in other.parts
-                ):
-                    continue
-                cuts.append((owner, other.lower, overlap))
+            candidates = sorted(index.query(poly, predicate="intersects"))
+            neighbours = (result[j] for j in candidates if j != i and j in accepted)
+            cuts = _wall_cuts(building.parts[0], neighbours, strip, tolerance)
             if not cuts:
                 continue
-            remainder = poly - sh.union_all([shape for _, shape, _ in cuts])
-            if remainder.area < 0.1 * poly.area:
+            trimmed = _trim_cap(building, cuts)
+            if trimmed is None:
                 continue
-            # The geometry pipeline drops fragments below 0.01 square
-            # metres. Bound the total loss even at complex intersections.
-            pieces = list(polygons(remainder))
-            if not pieces or remainder.area - sum(p.area for p in pieces) > 0.01:
-                continue
-            lower = pieces[0] if len(pieces) == 1 else sh.MultiPolygon(pieces)
-            if not lower.is_valid:
-                continue
-            result[i] = (
-                source,
-                Building(
-                    [(lower, fit, shared, bottom, style)],
-                    lower,
-                    None,
-                    building.measured,
-                ),
-            )
+            result[i] = source, trimmed
             for owner, _, overlap in cuts:
                 self.record(
                     "repaired",
@@ -336,10 +440,41 @@ class GeometryAudit:
             raise ValueError(f"Building blocks {len(hits)} route samples")
         return count
 
+    def _trunk_height(self, elevations, blocked, x, z):
+        """Return a valid new trunk height or audit the reason for rejection."""
+        ground, surface = elevations.ground, elevations.surface
+        point = x + 0.5, z + 0.5
+        if not (0 <= x < ground.shape[1] and 0 <= z < ground.shape[0]):
+            self.record(
+                "repaired",
+                "tree.outside",
+                point,
+                "Removed out-of-bounds candidate.",
+            )
+            return None
+        height = float(surface[z, x] - ground[z, x])
+        if blocked[z, x]:
+            self.record(
+                "repaired",
+                "tree.obstructed",
+                point,
+                "Removed trunk on excluded ground.",
+            )
+        elif not np.isfinite(height) or height <= 0:
+            self.record(
+                "repaired", "tree.invalid", point, "Removed invalid height return."
+            )
+        elif (x, z) in self.trunks:
+            self.record("repaired", "tree.duplicate", point, "Removed duplicate trunk.")
+        else:
+            return height
+        return None
+
     def trees(
-        self, candidates, ground, surface, blocked, *, max_height=34, evidence_at=None
+        self, candidates, elevations, blocked, *, max_height=34, evidence_at=None
     ):
         """Discard impossible inferred trunks and flag unusually tall returns."""
+        ground, surface = elevations.ground, elevations.surface
         if (
             blocked.shape != ground.shape
             or surface.shape != ground.shape
@@ -349,191 +484,113 @@ class GeometryAudit:
                 "Expected matching elevations and boolean trunk exclusions"
             )
         for x, z in candidates:
-            point = x + 0.5, z + 0.5
-            if not (0 <= x < ground.shape[1] and 0 <= z < ground.shape[0]):
-                self.record(
-                    "repaired",
-                    "tree.outside",
-                    point,
-                    "Removed out-of-bounds candidate.",
-                )
+            height = self._trunk_height(elevations, blocked, x, z)
+            if height is None:
                 continue
-            height = float(surface[z, x] - ground[z, x])
-            if blocked[z, x]:
-                self.record(
-                    "repaired",
-                    "tree.obstructed",
-                    point,
-                    "Removed trunk on excluded ground.",
+            self.trunks.add((x, z))
+            if height > max_height:
+                confirmed = _tall_crown(
+                    elevations, blocked, (x, z), height, evidence_at
                 )
-            elif not np.isfinite(height) or height <= 0:
                 self.record(
-                    "repaired", "tree.invalid", point, "Removed invalid height return."
+                    "confirmed" if confirmed else "review",
+                    "tree.tall",
+                    (x + 0.5, z + 0.5),
+                    (
+                        "Retained broad canopy with independent vegetation evidence."
+                        if confirmed
+                        else "Check for canopy, roof or mast returns."
+                    ),
+                    height_m=round(height, 3),
                 )
-            elif (x, z) in self.trunks:
-                self.record(
-                    "repaired", "tree.duplicate", point, "Removed duplicate trunk."
-                )
-            else:
-                self.trunks.add((x, z))
-                if height > max_height:
-                    # A vegetation pixel alone may include cliffs or buildings.
-                    # Require a broad canopy and a locally supported summit.
-                    confirmed = False
-                    if (
-                        evidence_at is not None
-                        and 3 <= x < ground.shape[1] - 3
-                        and 3 <= z < len(ground) - 3
-                    ):
-                        patch = np.s_[z - 3 : z + 4, x - 3 : x + 4]
-                        terrain = ground[patch]
-                        canopy = surface[patch]
-                        supported = bool(
-                            np.ptp(terrain) < 10
-                            and np.ptp(canopy[2:5, 2:5]) >= 0.5
-                            and abs(surface[z, x] - np.median(canopy[2:5, 2:5])) <= 3
-                            and np.count_nonzero(
-                                (canopy - terrain >= height * 0.8) & ~blocked[patch]
-                            )
-                            >= 20
-                        )
-                        confirmed = bool(
-                            (
-                                supported
-                                or connected_crown(x, z, ground, surface, blocked)
-                            )
-                            and evidence_at(np.array([x]), np.array([z]))[0]
-                        )
-                    self.record(
-                        "confirmed" if confirmed else "review",
-                        "tree.tall",
-                        point,
-                        (
-                            "Retained broad canopy with independent vegetation evidence."
-                            if confirmed
-                            else "Check for canopy, roof or mast returns."
-                        ),
-                        height_m=round(height, 3),
-                    )
-                yield x, z
+            yield x, z
         self.metrics["retained_trees"] = len(self.trunks)
 
-    def deck(self, line, width, ground, surface, source, *, limit=0.30):
+    def deck(self, line, width, elevations, source, *, limit=0.30):
         """Fit and audit an elevated surface independently of lower roads."""
-        return fit_deck(line, width, ground, surface, source, self, limit)
+        return fit_deck((line, width), elevations, source, self, limit)
 
-    def grade(
-        self,
-        ground,
-        ways,
-        blocked,
-        road_mask,
-        *,
-        limit=0.30,
-        references=(),
-        sections=None,
-        building_mask=None,
-        walls=(),
-        decks=(),
-        surface=None,
-    ):
+    def _deck_approaches(self, ground, ways, blocked, road_mask, context):
+        """Fit lower roads first and retain deck reservations for approach fitting."""
+        sections, decks = context.sections, context.decks
+        _check_deck_grids(ground, blocked, context)
+        surface = context.surface
+        surveyed = road_mask.sum()
+        if sections is not None and len(sections) != len(ways):
+            raise ValueError("Expected one matching road section per way")
+        blocked = blocked.copy()
+        fit_underpasses(self, (ground, blocked), ways, decks, sections)
+        protected = blocked
+        blocked, road_mask, joins = bridge_masks(
+            BridgeSurvey(ground, surface), ways, blocked, road_mask, decks
+        )
+        self.metrics["deck_only_cells"] = int(surveyed - road_mask.sum())
+        return protected, blocked, road_mask, joins
+
+    def grade(self, ground, ways, blocked, road_mask, context=GradingContext()):
         """Grade once and classify corrected and persistent slopes in ten-metre groups."""
+        sections, limit = context.sections, context.limit
+        decks = context.decks
+        building_mask = context.building_mask
         if (
             road_mask.shape != ground.shape
             or road_mask.dtype != np.bool_
             or not np.isfinite(ground).all()
         ):
             raise ValueError("Expected finite terrain and a matching road mask")
+        fixed = blocked
         original = None
-        if sections is not None:
+        if sections is not None or building_mask is not None or decks:
             ways = list(ways)
             original = ground.copy()
-        references = list(references)
-        if references:
-            index = sh.STRtree([line for line, _ in references])
+        references = list(context.references)
         if building_mask is not None:
-            if (
-                building_mask.shape != ground.shape
-                or building_mask.dtype != np.bool_
-                or blocked.shape != ground.shape
-                or blocked.dtype != np.bool_
-            ):
-                raise ValueError("Expected matching building and exclusion masks")
-            fixed = blocked
+            _check_wall_grids(ground, blocked, building_mask)
             blocked = blocked | building_mask
-            ways = list(ways)
-            if original is None:
-                original = ground.copy()
         if decks:
-            if (
-                surface is None
-                or surface.shape != ground.shape
-                or blocked.shape != ground.shape
-                or blocked.dtype != np.bool_
-            ):
-                raise ValueError("Expected matching survey and protection grids")
-            if (
-                ground.ndim != 2
-                or ground.dtype.kind != "f"
-                or not np.isfinite(limit)
-                or limit <= 0
-            ):
-                raise ValueError(
-                    "Expected floating-point ground and a positive slope limit"
-                )
-            if original is None:
-                original = ground.copy()
-            ways = list(ways)
-            surveyed = road_mask.sum()
-            if sections is not None and len(sections) != len(ways):
-                raise ValueError("Expected one matching road section per way")
-            blocked = blocked.copy()
-            fit_underpasses(self, ground, ways, blocked, decks, sections)
-            protected = blocked
-            blocked, road_mask, joins = bridge_masks(
-                ground, surface, ways, blocked, road_mask, decks
+            protected, blocked, road_mask, joins = self._deck_approaches(
+                ground, ways, blocked, road_mask, context
             )
-            self.metrics["deck_only_cells"] = int(surveyed - road_mask.sum())
         x, z, before, initial = grade_roads(
             ground,
             ways,
             blocked,
-            road_mask=road_mask,
-            limit=limit,
-            original=original,
-            sections=sections,
+            RoadConstraints(
+                road_mask=road_mask, limit=limit, original=original, sections=sections
+            ),
         )
+        terrain = RoadTerrain(ground, road_mask, original, blocked, limit)
+        self._refine_terrain(terrain, fixed, ways, context)
+        if decks:
+            fit_road_ends(self, joins, ground, (protected, road_mask), limit)
+            check_joins(self, joins, original, ground)
+        _, _, after = road_slopes(ground, road_mask)
+        self._grade_metrics(
+            (x, z), (before, initial, after), limit, blocked, references
+        )
+
+    def _refine_terrain(self, terrain, fixed, ways, context):
+        """Reconcile building boundaries before projecting the road profiles."""
+        building_mask, walls = context.building_mask, context.walls
+        decks, sections = context.decks, context.sections
+        ground, original, road_mask = terrain.ground, terrain.original, terrain.mask
+        limit = terrain.limit
         if building_mask is not None:
             self.metrics["wall_cells_resolved"] = reconcile_walls(
-                ground,
-                original,
-                road_mask,
-                fixed,
-                building_mask,
-                walls,
-                ways,
-                limit,
-                decks,
+                terrain, fixed, building_mask, walls, (ways, decks)
             )
         if sections is not None:
             wall_only = None
             if building_mask is not None and walls:
                 wall_only = wall_contacts(road_mask, building_mask, fixed, decks)
             validate_sections(
-                self,
-                ground,
-                ways,
-                sections,
-                road_mask,
-                original=original,
-                blocked=blocked,
-                limit=limit,
-                wall_only=wall_only,
+                self, replace(terrain, wall_only=wall_only), ways, sections
             )
-        if decks:
-            fit_road_ends(self, joins, ground, protected, road_mask, limit)
-            check_joins(self, joins, original, ground)
-        _, _, after = road_slopes(ground, road_mask)
+
+    def _grade_metrics(self, cells, slopes, limit, blocked, references):
+        """Count steep cells at each stage and index protected neighbours."""
+        x, z = cells
+        before, initial, after = slopes
         self.metrics.update(
             road_cells=len(x),
             slope_limit=limit,
@@ -551,10 +608,18 @@ class GeometryAudit:
         touches = np.zeros(len(x), bool)
         for dz in (-1, 0, 1):
             for dx in (-1, 0, 1):
-                rows = (z[review] + dz).clip(0, ground.shape[0] - 1)
-                cols = (x[review] + dx).clip(0, ground.shape[1] - 1)
+                rows = (z[review] + dz).clip(0, blocked.shape[0] - 1)
+                cols = (x[review] + dx).clip(0, blocked.shape[1] - 1)
                 touches[review] |= blocked[rows, cols]
         self.metrics["steep_touching_protected"] = int(touches.sum())
+        self._report_slopes(cells, (before, after), limit, touches, references)
+
+    def _report_slopes(self, cells, slopes, limit, touches, references):
+        """Report the steepest cell in each ten-metre group and the nearest survey reference."""
+        x, z = cells
+        before, after = slopes
+        if references:
+            index = sh.STRtree([line for line, _ in references])
         for status, selection, values, action in (
             (
                 "repaired",

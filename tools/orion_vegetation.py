@@ -47,6 +47,15 @@ def hedge_points(line, excluded, eligible, *, spacing):
             yield x, z
 
 
+def canopy_height(surface, ground):
+    """Subtract aligned metre grids in floating point to preserve signed differences."""
+    if surface.shape != ground.shape or ground.ndim != 2:
+        raise ValueError("Expected matching metre grids")
+    return np.subtract(
+        surface, ground, dtype=np.result_type(surface, ground, np.float32)
+    )
+
+
 def additional_crowns(surface, ground, existing, allowed, evidence_at):
     """Yield spaced metre peaks in descending height order.
 
@@ -54,11 +63,7 @@ def additional_crowns(surface, ground, existing, allowed, evidence_at):
     boolean arrays. Evaluate expensive evidence only for viable canopy peaks.
     Pad partial five-metre blocks outside the grid with negative infinity.
     """
-    if surface.shape != ground.shape or ground.ndim != 2:
-        raise ValueError("Expected matching metre grids")
-    height = np.subtract(
-        surface, ground, dtype=np.result_type(surface, ground, np.float32)
-    )
+    height = canopy_height(surface, ground)
     depth, width = height.shape
     padded = height
     if depth % 5 or width % 5:
@@ -72,17 +77,15 @@ def additional_crowns(surface, ground, existing, allowed, evidence_at):
     offsets = blocks[ids].argmax(axis=1)
     z = ids // columns * 5 + offsets // 5
     x = ids % columns * 5 + offsets % 5
-    yield from supported_crowns(surface, ground, existing, allowed, evidence_at, x, z)
+    yield from supported_crowns(height, existing, allowed, evidence_at, (x, z))
 
 
-def supported_crowns(surface, ground, existing, allowed, evidence_at, x, z):
-    """Filter candidate columns and rows using shared canopy support and spacing."""
-    if surface.shape != ground.shape or ground.ndim != 2 or x.shape != z.shape:
-        raise ValueError("Expected paired coordinates and matching metre grids")
-    depth, width = ground.shape
-    height = np.subtract(
-        surface, ground, dtype=np.result_type(surface, ground, np.float32)
-    )
+def supported_crowns(height, existing, allowed, evidence_at, stations):
+    """Filter (X, Z) index arrays against canopy height in metres and prior stems."""
+    x, z = stations
+    if height.ndim != 2 or x.shape != z.shape:
+        raise ValueError("Expected paired coordinates and a metre grid")
+    depth, width = height.shape
     interior = (z > 3) & (z < depth - 4) & (x > 3) & (x < width - 4)
     x, z = x[interior], z[interior]
     if not len(x):

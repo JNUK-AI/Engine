@@ -4,6 +4,7 @@ from importlib.util import find_spec
 import csv
 import json
 from pathlib import Path
+from typing import NamedTuple
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -18,21 +19,28 @@ import shapely as sh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from orion_geography import road_slopes
-from orion_validation import GeometryAudit
+from orion_roads import ProfileFit, RoadTerrain
+from orion_validation import Elevations, GeometryAudit, GradingContext
 from orion_buildings import Building, RouteClearance
 
 
-def junction_fixture(
-    audit, cross=False, rank=2, flow=0, reverse=False, blocked=(), length=25
-):
+class Branch(NamedTuple):
+    """Branch length in metres, signed traffic direction and coordinate order."""
+
+    length: float = 25
+    flow: int = 0
+    reverse: bool = False
+
+
+def junction_fixture(audit, cross=False, rank=2, branch=Branch(), blocked=()):
     from orion_junctions import Road, junctions
 
     p = (30, 30)
-    branch = sh.LineString([(30, 30 - length), p])
+    line = sh.LineString([(30, 30 - branch.length), p])
     roads = [
         Road(sh.LineString([(0, 30), p]), 6, rank, 0, "A"),
         Road(sh.LineString([(60, 30), p]), 6, rank, 0, "A"),
-        Road(branch.reverse() if reverse else branch, 6, 1, flow, "B"),
+        Road(line.reverse() if branch.reverse else line, 6, 1, branch.flow, "B"),
     ]
     if cross:
         roads.append(Road(sh.LineString([p, (30, 60)]), 6, 1, 0, "B"))
@@ -52,11 +60,11 @@ class PedestrianSubways(unittest.TestCase):
         ]
 
     def test_openings_and_road(self):
-        from orion_subways import fit
+        from orion_subways import SubwaySite, fit
 
         road = sh.box(0, 34, 80, 42)
         cells, faces, grades, steps = fit(
-            self.line, self.ends, self.grid, road, self.profile
+            self.line, self.ends, SubwaySite(self.grid, road), self.profile
         )
         self.assertEqual(steps, [16, 16])
         self.assertEqual(len(grades), 2)
@@ -75,12 +83,15 @@ class PedestrianSubways(unittest.TestCase):
         self.assertAlmostEqual(area, len(cells), places=3)
 
     def test_flush_crossfall_and_protected_edges(self):
-        from orion_subways import fit, elevation
+        from orion_subways import SubwaySite, fit, elevation
 
         self.grid += np.arange(80)[:, None] * 0.05
         branch = sh.LineString([(20, 30), (16, 30)])
         _, faces, _, steps = fit(
-            self.line, self.ends, self.grid, sh.Polygon(), self.profile, [(branch, 1.6)]
+            self.line,
+            self.ends,
+            SubwaySite(self.grid, sh.Polygon(), [(branch, 1.6)]),
+            self.profile,
         )
         # Every vertical face is a genuine riser. No extra strip at the lip.
         self.assertEqual(sum(k == "R" for k, t in faces), 2 * sum(steps))
@@ -111,7 +122,7 @@ class PedestrianSubways(unittest.TestCase):
                 )
 
     def test_move_only_limiting_mouth_and_preserve_survey(self):
-        from orion_subways import fit
+        from orion_subways import SubwaySite, fit
 
         # A shallow bank near the first portal limits the entire flat roof.
         self.grid[31:33, 38:42] = 11.5
@@ -122,8 +133,7 @@ class PedestrianSubways(unittest.TestCase):
         _, faces, grades, _ = fit(
             self.line,
             self.ends,
-            self.grid,
-            sh.box(0, 34, 80, 42),
+            SubwaySite(self.grid, sh.box(0, 34, 80, 42)),
             self.profile,
             diagnostics=info,
         )
@@ -138,20 +148,23 @@ class PedestrianSubways(unittest.TestCase):
         _, _, grades, _ = fit(
             self.line,
             self.ends,
-            np.full_like(self.grid, 12),
-            sh.Polygon(),
+            SubwaySite(np.full_like(self.grid, 12), sh.Polygon()),
             self.profile,
         )
         self.assertGreater(max(grades), self.profile.grade)
 
     def test_retract_from_paving_and_fit_short_stairs(self):
-        from orion_subways import fit, Access
+        from orion_subways import SubwaySite, fit, Access
 
         self.ends[1][0] = Access(sh.LineString([(40, 46), (34, 46)]), 1.5, True)
         paving = sh.box(36, 32, 44, 35)
         info = {}
         _, faces, _, steps = fit(
-            self.line, self.ends, self.grid, paving, self.profile, diagnostics=info
+            self.line,
+            self.ends,
+            SubwaySite(self.grid, paving),
+            self.profile,
+            diagnostics=info,
         )
         self.assertLess(info["portal_setbacks"][0], 2)
         self.assertEqual(steps, [16, 16])
@@ -160,17 +173,15 @@ class PedestrianSubways(unittest.TestCase):
                 self.assertFalse(sh.Polygon(tri[:, [0, 2]]).intersects(paving))
 
     def test_upper_walk_continues_around_opening(self):
-        from orion_subways import fit
+        from orion_subways import SubwaySite, fit
 
         path = sh.LineString([(32, 31.8), (48, 31.8)])
         info = {}
         _, faces, _, _ = fit(
             self.line,
             self.ends,
-            self.grid,
-            sh.Polygon(),
+            SubwaySite(self.grid, sh.Polygon(), [(path, 1.2)]),
             self.profile,
-            [(path, 1.2)],
             diagnostics=info,
         )
         self.assertEqual(info["surface_connections"], 1)
@@ -178,7 +189,7 @@ class PedestrianSubways(unittest.TestCase):
         self.assertTrue(paint.covers(sh.Point(40, 33)))
 
     def test_ramp_rail_yields_to_same_way_and_separate_branches(self):
-        from orion_subways import Access, fit
+        from orion_subways import SubwaySite, Access, fit
 
         # Both representations have a path joining the north side of a ramp.
         node = (72, 30)
@@ -192,10 +203,10 @@ class PedestrianSubways(unittest.TestCase):
                 _, faces, _, _ = fit(
                     self.line,
                     self.ends,
-                    self.grid,
-                    sh.Polygon(),
+                    SubwaySite(
+                        self.grid, sh.Polygon(), [] if same_way else [(branch, 1.6)]
+                    ),
                     self.profile,
-                    [] if same_way else [(branch, 1.6)],
                 )
                 rails = [
                     sh.LineString(t[:2, [0, 2]])
@@ -234,13 +245,9 @@ class PedestrianSubways(unittest.TestCase):
             return path_opening(
                 arm,
                 [(branch, 1.6)],
-                start,
-                end,
-                offset,
-                10,
-                12,
-                self.grid,
-                self.profile,
+                (start, end, offset),
+                (10, 12),
+                (self.grid, self.profile),
             )
 
         branch = sh.LineString([(65, 25), (72, 30)])
@@ -250,7 +257,7 @@ class PedestrianSubways(unittest.TestCase):
         self.assertEqual(opening(False, branch), 0)
 
     def test_never_bypass_a_surface_junction(self):
-        from orion_subways import fit
+        from orion_subways import SubwaySite, fit
 
         junction = (40, 31.8)
         paths = [
@@ -258,16 +265,26 @@ class PedestrianSubways(unittest.TestCase):
             (sh.LineString([junction, (40, 38)]), 1.2),
         ]
         with self.assertRaisesRegex(ValueError, "Surface junction"):
-            fit(self.line, self.ends, self.grid, sh.Polygon(), self.profile, paths)
+            fit(
+                self.line,
+                self.ends,
+                SubwaySite(self.grid, sh.Polygon(), paths),
+                self.profile,
+            )
 
     def test_refuse_obstructed_or_missing_portal(self):
-        from orion_subways import fit
+        from orion_subways import SubwaySite, fit
 
         with self.assertRaisesRegex(ValueError, "obstructed"):
-            fit(self.line, self.ends, self.grid, sh.box(39, 29, 41, 31), self.profile)
+            fit(
+                self.line,
+                self.ends,
+                SubwaySite(self.grid, sh.box(39, 29, 41, 31)),
+                self.profile,
+            )
         self.ends[1] = []
         with self.assertRaises(ValueError):
-            fit(self.line, self.ends, self.grid, sh.Polygon(), self.profile)
+            fit(self.line, self.ends, SubwaySite(self.grid, sh.Polygon()), self.profile)
 
     def test_ceiling_uses_low_interior_terrain_vertex(self):
         from orion_subways import underside
@@ -463,9 +480,10 @@ class JunctionPriority(unittest.TestCase):
 
         p = (30, 30)
 
-        def solve(a, b, c, rank=1, group="", reverse=False):
+        def solve(ends, spur_end, rank=1, group="", reverse=False):
+            a, b = ends
             through = sh.LineString([a, p, b])
-            spur = sh.LineString([c, p])
+            spur = sh.LineString([spur_end, p])
             roads = [
                 Road(through.reverse() if reverse else through, 5.5, 1, group=group),
                 Road(spur, 5, rank, group=group),
@@ -473,14 +491,14 @@ class JunctionPriority(unittest.TestCase):
             return list(junctions(roads, set(), GeometryAudit()))
 
         for reverse in [False, True]:
-            (entry,) = solve((5, 20), (55, 20), (30, 55), reverse=reverse)
+            (entry,) = solve(((5, 20), (55, 20)), (30, 55), reverse=reverse)
             self.assertEqual(entry.arm.road, 1)
-        self.assertFalse(solve((5, 20), (55, 20), (30, 55), rank=2))
-        self.assertFalse(solve((5, 30), (55, 30), (54, 32)))
-        self.assertFalse(solve((5, 30), (30, 5), (55, 55)))
-        self.assertFalse(solve((5, 30), (55, 30), (30, 5), rank=2))
+        self.assertFalse(solve(((5, 20), (55, 20)), (30, 55), rank=2))
+        self.assertFalse(solve(((5, 30), (55, 30)), (54, 32)))
+        self.assertFalse(solve(((5, 30), (30, 5)), (55, 55)))
+        self.assertFalse(solve(((5, 30), (55, 30)), (30, 5), rank=2))
         self.assertEqual(
-            len(solve((5, 30), (55, 30), (30, 5), rank=2, group="local")), 1
+            len(solve(((5, 30), (55, 30)), (30, 5), rank=2, group="local")), 1
         )
 
     def test_endpoint_roundoff_and_split(self):
@@ -506,8 +524,10 @@ class JunctionPriority(unittest.TestCase):
         audit = GeometryAudit()
         self.assertEqual(len(junction_fixture(audit, rank=1)), 1)
         self.assertEqual(len(junction_fixture(audit, True)), 2)
-        self.assertEqual(len(junction_fixture(audit, True, flow=-1)), 1)
-        self.assertEqual(len(junction_fixture(audit, flow=-1, reverse=True)), 1)
+        self.assertEqual(len(junction_fixture(audit, True, branch=Branch(flow=-1))), 1)
+        self.assertEqual(
+            len(junction_fixture(audit, branch=Branch(flow=-1, reverse=True))), 1
+        )
         self.assertFalse(junction_fixture(audit, blocked=[(30, 30)]))
         self.assertFalse(junction_fixture(audit, True, rank=1))
         self.assertEqual(audit.findings[-1]["status"], "review")
@@ -520,7 +540,13 @@ class JunctionPriority(unittest.TestCase):
 
 class JunctionYield(unittest.TestCase):
     def test_two_way_mouth(self):
-        from orion_junctions import Profile, fit, approach_marks, validate
+        from orion_junctions import (
+            ApproachPaint,
+            Profile,
+            fit,
+            approach_marks,
+            validate,
+        )
 
         profile = Profile(0.6, 0.3, 0.2, 0.3, 2.7, 3.75, 1.25, 0.1)
         audit = GeometryAudit()
@@ -529,7 +555,7 @@ class JunctionYield(unittest.TestCase):
         for side in (-1, 1):
             layout = fit(site, profile, side, 3)
             complete = approach_marks(
-                layout, profile, 3, 0.1, (4, 2, 0.1), 2, asphalt.covers
+                layout, profile, 3, ApproachPaint(0.1, (4, 2, 0.1), 2), asphalt.covers
             )
             self.assertEqual(len(sh.get_parts(complete.exit_row)), 3)
             self.assertTrue(complete.exit_row.disjoint(layout.lane))
@@ -537,14 +563,14 @@ class JunctionYield(unittest.TestCase):
             self.assertFalse(complete.divider.contains(sh.Point(30, 22)))
             self.assertTrue(complete.divider.contains(sh.Point(30, 19)))
             self.assertTrue(
-                validate(complete, asphalt, complete.paint, None, False, audit)
+                validate(complete, (asphalt, complete.paint), None, False, audit)
             )
             with self.assertRaises(ValueError):
-                validate(complete, asphalt, layout.paint, None, False, audit)
+                validate(complete, (asphalt, layout.paint), None, False, audit)
             for width, clear in [(6, asphalt.covers), (3, lambda shape: False)]:
                 original = fit(site, profile, side, width)
                 result = approach_marks(
-                    original, profile, width, 0.1, (4, 2, 0.1), 2, clear
+                    original, profile, width, ApproachPaint(0.1, (4, 2, 0.1), 2), clear
                 )
                 self.assertTrue(original.paint.equals(result.paint))
 
@@ -564,7 +590,7 @@ class JunctionYield(unittest.TestCase):
         self.assertIsNone(fit(site, profile, 1, 3, window=sh.box(0, 0, 31, 60)))
 
     def test_geometry(self):
-        from orion_junctions import Profile, fit, sign_position, validate
+        from orion_junctions import SignSearch, Profile, fit, sign_position, validate
 
         profile = Profile(0.6, 0.3, 0.2, 0.3, 2.7, 3.75, 1.25, 0.1)
         audit = GeometryAudit()
@@ -576,32 +602,41 @@ class JunctionYield(unittest.TestCase):
             self.assertLess(result.paint.bounds[3], 27)
             self.assertGreater((result.paint.centroid.x - 30) * side, 0)
             self.assertIsNotNone(result.triangle)
-            self.assertIsNone(sign_position(result, [0.8], [1], lambda p: False))
-            sign = sign_position(result, [0.8], [1], lambda p: True)
+            search = SignSearch([0.8], [1])
+            self.assertIsNone(sign_position(result, search, lambda p: False))
+            sign = sign_position(result, search, lambda p: True)
             target = sign[0] + sign[1] * 0.23
             refined = sign_position(
                 result,
-                [0.8],
-                iter([1, 1.5]),
+                SignSearch([0.8], iter([1, 1.5]), refinement=0.01),
                 lambda p: np.linalg.norm(p - target) < 0.004,
-                refinement=0.01,
             )
             np.testing.assert_allclose(refined[0], target)
             with self.assertRaises(ValueError):
-                sign_position(result, [0.8], [1], lambda p: True, refinement=0)
+                sign_position(
+                    result, SignSearch([0.8], [1], refinement=0), lambda p: True
+                )
             self.assertGreater((sign[0][0] - 30) * side, 3)
-            self.assertFalse(validate(result, asphalt, result.paint, None, True, audit))
+            self.assertFalse(
+                validate(result, (asphalt, result.paint), None, True, audit)
+            )
             for finish, bad in [
                 (sh.GeometryCollection(), sign),
                 (result.paint, (sign[0], -sign[1])),
                 (result.paint, (np.array([30, 20]), sign[1])),
             ]:
                 with self.assertRaises(ValueError):
-                    validate(result, asphalt, finish, bad, True, audit)
-            self.assertTrue(validate(result, asphalt, result.paint, sign, True, audit))
-        self.assertIsNone(fit(junction_fixture(audit, length=2)[0], profile, 1, 3))
+                    validate(result, (asphalt, finish), bad, True, audit)
+            self.assertTrue(
+                validate(result, (asphalt, result.paint), sign, True, audit)
+            )
         self.assertIsNone(
-            fit(junction_fixture(audit, length=6)[0], profile, 1, 3).triangle
+            fit(junction_fixture(audit, branch=Branch(length=2))[0], profile, 1, 3)
+        )
+        self.assertIsNone(
+            fit(
+                junction_fixture(audit, branch=Branch(length=6))[0], profile, 1, 3
+            ).triangle
         )
         with self.assertRaises(ValueError):
             fit(site, profile, 1, 7)
@@ -665,7 +700,7 @@ class RoundaboutEntries(unittest.TestCase):
         self.assertEqual([s.road for s in exit_arms(roads, [0, 1])], [3])
 
     def test_parallel_departures(self):
-        from orion_roundabouts import ease_departures
+        from orion_roundabouts import LaneGraph, ease_departures
         from orion_validation import GeometryAudit
 
         a, b, c = (0, 0), (10, 0), (20, -10)
@@ -674,18 +709,24 @@ class RoundaboutEntries(unittest.TestCase):
         nodes = [[x, y, 10, n, 0] for (x, y), n in zip(points, [1, 4, 3, 4, 5, 6, 6])]
         pavement = sh.box(-10, -15, 25, 10)
         audit = GeometryAudit()
-        ease_departures(nodes, sections, [], {(a, b)}, {(b, c)}, pavement, audit)
+        ease_departures(
+            LaneGraph(nodes, sections, []), {(a, b)}, {(b, c)}, pavement, audit
+        )
         self.assertEqual([tuple(n[:2]) for n in nodes[:4]], points[:4])
         # Shortening the outer turn would sharpen the inner one here.
         self.assertEqual(nodes[4][:2], list(points[4]))
         nodes[4][:2] = (12, -1)
         nodes[5][:2] = (15, -3)
-        ease_departures(nodes, sections, [], {(a, b)}, {(b, c)}, pavement, audit)
+        ease_departures(
+            LaneGraph(nodes, sections, []), {(a, b)}, {(b, c)}, pavement, audit
+        )
         self.assertEqual(nodes[4][:2], [13.5, -2])
         self.assertEqual(nodes[-1][:2], list(points[-1]))
         # A second feeder from outside the ring makes this exit ambiguous.
         nodes[4][:2] = points[4]
-        ease_departures(nodes, sections, [(0, 4)], {(a, b)}, {(b, c)}, pavement, audit)
+        ease_departures(
+            LaneGraph(nodes, sections, [(0, 4)]), {(a, b)}, {(b, c)}, pavement, audit
+        )
         self.assertEqual(nodes[4][:2], list(points[4]))
 
     def test_exit_corner(self):
@@ -693,16 +734,18 @@ class RoundaboutEntries(unittest.TestCase):
 
         incoming = sh.LineString([(10, 90), (90, 90)])
         outgoing = sh.LineString([(90, 90), (90, 10)])
-        corner = exit_corner(incoming, 8, outgoing, 6, 20)
+        corner = exit_corner((incoming, 8), (outgoing, 6), 20)
         self.assertTrue(corner.contains(sh.Point(85, 84)))
         self.assertFalse(corner.contains(sh.Point(80, 77)))
         centre = sh.Point(67, 66)
         self.assertAlmostEqual(corner.distance(centre), 20, delta=0.005)
-        self.assertIsNone(exit_corner(incoming, 8, outgoing.reverse(), 6, 20))
+        self.assertIsNone(exit_corner((incoming, 8), (outgoing.reverse(), 6), 20))
         self.assertIsNone(
-            exit_corner(incoming, 8, sh.LineString([(90, 90), (90, 85)]), 6, 20)
+            exit_corner((incoming, 8), (sh.LineString([(90, 90), (90, 85)]), 6), 20)
         )
-        self.assertIsNone(exit_corner(incoming, 8, outgoing, 6, 20, sh.Point(85, 84)))
+        self.assertIsNone(
+            exit_corner((incoming, 8), (outgoing, 6), 20, sh.Point(85, 84))
+        )
         pavement = incoming.buffer(4) | outgoing.buffer(3) | corner
         points = [(75, 88), (90, 87), (90, 82), (90, 78), (90, 74)]
         path = departure(points, (1, 0), pavement, 1)
@@ -752,25 +795,33 @@ class RoundaboutEntries(unittest.TestCase):
             circulating_marks(ring, 4, 0, 0.1)
 
     def test_export_precision(self):
-        from orion_roundabouts import marking
+        from orion_roundabouts import EntryPaint, marking
 
         (site,) = ring_fixture(1)
-        args = site, 1, 6, 0.6, 0.3, 0.203
-        original = marking(*args)
+        args = site, 1, 6
+        original = marking(*args, EntryPaint(0.6, 0.3, 0.203))
         surface = sh.set_precision(original.envelope, 0.01)
         self.assertFalse(surface.covers(original))
-        self.assertIsNone(marking(*args, surface=surface))
-        self.assertIsNone(marking(*args, surface=surface.buffer(-0.05), grid_size=0.01))
-        rounded = marking(*args, surface=surface, grid_size=0.01)
+        self.assertIsNone(marking(*args, EntryPaint(0.6, 0.3, 0.203), surface=surface))
+        self.assertIsNone(
+            marking(
+                *args,
+                EntryPaint(0.6, 0.3, 0.203, grid_size=0.01),
+                surface=surface.buffer(-0.05)
+            )
+        )
+        rounded = marking(
+            *args, EntryPaint(0.6, 0.3, 0.203, grid_size=0.01), surface=surface
+        )
         self.assertTrue(surface.covers(rounded))
         self.assertEqual(len(rounded.geoms), len(original.geoms))
         self.assertFalse(rounded.intersects(site.rim))
-        self.assertTrue(marking(*args).equals(original))
+        self.assertTrue(marking(*args, EntryPaint(0.6, 0.3, 0.203)).equals(original))
         with self.assertRaises(ValueError):
-            marking(*args, grid_size=-1)
+            marking(*args, EntryPaint(0.6, 0.3, 0.203, grid_size=-1))
 
     def test_directions(self):
-        from orion_roundabouts import marking, entries
+        from orion_roundabouts import EntryPaint, marking, entries
 
         self.assertFalse(ring_fixture(-1))
         self.assertFalse(ring_fixture(1, True))
@@ -780,29 +831,29 @@ class RoundaboutEntries(unittest.TestCase):
         for reverse in (False, True):
             (site,) = ring_fixture(0, reverse)
             for side in (-1, 1):
-                ink = marking(site, side, 3, 0.6, 0.3, 0.2)
+                ink = marking(site, side, 3, EntryPaint(0.6, 0.3, 0.2))
                 self.assertLess(ink.bounds[2], 8)
                 self.assertGreater((20 - ink.centroid.y) * side, 0)
                 self.assertGreater(ink.area, 0.3)
         (site,) = ring_fixture(1)
-        ink = marking(site, 1, 6, 0.6, 0.3, 0.2)
+        ink = marking(site, 1, 6, EntryPaint(0.6, 0.3, 0.2))
         self.assertLess(ink.bounds[1], 18)
         self.assertGreater(ink.bounds[3], 22)
         with self.assertRaises(ValueError):
-            marking(site, 1, 7, 0.6, 0.3, 0.2)
+            marking(site, 1, 7, EntryPaint(0.6, 0.3, 0.2))
         from dataclasses import replace
 
         short = replace(site, arm=replace(site.arm, station=1))
-        self.assertIsNone(marking(short, 1, 3, 0.6, 0.3, 0.2))
+        self.assertIsNone(marking(short, 1, 3, EntryPaint(0.6, 0.3, 0.2)))
 
 
 class RoundaboutBoards(unittest.TestCase):
     def test_validation(self):
-        from orion_roundabouts import board, marking, validate
+        from orion_roundabouts import EntryPaint, board, marking, validate
 
         (site,) = ring_fixture()
         audit = GeometryAudit()
-        ink = marking(site, 1, 3, 0.6, 0.3, 0.2)
+        ink = marking(site, 1, 3, EntryPaint(0.6, 0.3, 0.2))
         empty = sh.GeometryCollection()
         road = site.rim.boundary.buffer(0.01) | site.arm.line.buffer(
             3, cap_style="flat"
@@ -819,11 +870,11 @@ class RoundaboutBoards(unittest.TestCase):
         self.assertLess(face[0], -0.9)
         self.assertTrue(site.island.contains(sh.Point(p)))
         self.assertGreater(len(positions), 1)
-        self.assertFalse(validate(site, road, ink, ink, None, 2, audit))
+        self.assertFalse(validate(site, (road, ink), ink, (None, 2), audit))
         for visible, bad in [(empty, sign), (ink, (p, -face)), (ink, ([10, 20], face))]:
             with self.assertRaises(ValueError):
-                validate(site, road, visible, ink, bad, 2, audit)
-        self.assertTrue(validate(site, road, ink, ink, sign, 2, audit))
+                validate(site, (road, visible), ink, (bad, 2), audit)
+        self.assertTrue(validate(site, (road, ink), ink, (sign, 2), audit))
 
 
 class TrafficCalming(unittest.TestCase):
@@ -845,14 +896,18 @@ class TrafficCalming(unittest.TestCase):
 
 class InformalCrossing(unittest.TestCase):
     def test_dropped_kerbs(self):
-        from orion_calming import dropped_kerbs, opening
+        from orion_calming import AccessEvidence, RampProfile, dropped_kerbs, opening
 
         audit = GeometryAudit()
         site = pinch(audit)
         paving = sh.box(30, 15, 46, 25) - site.surface
         empty = sh.GeometryCollection()
         access = opening(
-            site, site.surface, paving, [], True, False, empty, audit, width=2
+            site,
+            (site.surface, paving, empty),
+            AccessEvidence([], True, False),
+            audit,
+            width=2,
         )
         self.assertIsNotNone(access)
 
@@ -860,12 +915,9 @@ class InformalCrossing(unittest.TestCase):
             return dropped_kerbs(
                 site,
                 candidate,
-                pavement,
-                paint,
+                (pavement, paint),
                 audit,
-                run=1.5,
-                warning=0.6,
-                margin=0.1,
+                RampProfile(run=1.5, warning=0.6, margin=0.1),
             )
 
         self.assertFalse(fit(None))
@@ -897,9 +949,7 @@ class InformalCrossing(unittest.TestCase):
             return opposite_frontage(
                 pinch(audit, reverse=reverse),
                 road,
-                sh.STRtree(paths),
-                sh.STRtree(buildings),
-                sh.STRtree(barriers),
+                (sh.STRtree(paths), sh.STRtree(buildings), sh.STRtree(barriers)),
                 reach=10,
             )
 
@@ -916,7 +966,7 @@ class InformalCrossing(unittest.TestCase):
         )
 
     def test_access(self):
-        from orion_calming import opening
+        from orion_calming import AccessEvidence, opening
 
         audit = GeometryAudit()
         site = pinch(audit)
@@ -927,12 +977,8 @@ class InformalCrossing(unittest.TestCase):
         ):
             return opening(
                 site,
-                site.surface,
-                walk,
-                links,
-                context,
-                prohibited,
-                blocked,
+                (site.surface, walk, blocked),
+                AccessEvidence(links, context, prohibited),
                 audit,
                 width=2.4,
             )
@@ -950,7 +996,7 @@ class InformalCrossing(unittest.TestCase):
 
 class CalmingValidation(unittest.TestCase):
     def test_clearance(self):
-        from orion_calming import opening, validate, check_finish
+        from orion_calming import AccessEvidence, CrossingPosts, opening, validate
 
         audit = GeometryAudit()
         site = pinch(audit, 0)
@@ -958,32 +1004,31 @@ class CalmingValidation(unittest.TestCase):
         paving = sh.box(30, 15, 46, 25) - road
         access = opening(
             site,
-            road,
-            paving,
-            [],
-            True,
-            False,
-            sh.GeometryCollection(),
+            (road, paving, sh.GeometryCollection()),
+            AccessEvidence([], True, False),
             audit,
             width=2.4,
         )
-        with self.assertRaises(ValueError):
-            validate(site, road, [], 0, access, [(38, 22.5)], audit)
-        self.assertFalse(validate(site, road, [], 0, access, [(40, 22.5)], audit))
-        with self.assertRaisesRegex(ValueError, "kerb"):
-            validate(site, road, [], 0, access, [(40, 24)], audit, max_kerb=0.65)
-        corners = [(x, y) for x in (36, 40) for y in (17.7, 22.3)]
-        self.assertTrue(
-            validate(site, road, [], 0, access, corners, audit, max_kerb=0.65)
-        )
-        self.assertEqual(audit.metrics["validated_kerb_bollards"], 4)
-        self.assertFalse(
-            validate(site, road, [], 0, access, corners[:-1], audit, max_kerb=0.65)
-        )
 
-        self.assertTrue(
-            validate(site, road, [], 0, access, [(40, 22.5), (40, 17.5)], audit)
-        )
+        def check(posts):
+            return validate(site, road, ([], 0), posts, audit)
+
+        with self.assertRaises(ValueError):
+            check(CrossingPosts(access, [(38, 22.5)]))
+        self.assertFalse(check(CrossingPosts(access, [(40, 22.5)])))
+        with self.assertRaisesRegex(ValueError, "kerb"):
+            check(CrossingPosts(access, [(40, 24)], max_kerb=0.65))
+        corners = [(x, y) for x in (36, 40) for y in (17.7, 22.3)]
+        self.assertTrue(check(CrossingPosts(access, corners, max_kerb=0.65)))
+        self.assertEqual(audit.metrics["validated_kerb_bollards"], 4)
+        self.assertFalse(check(CrossingPosts(access, corners[:-1], max_kerb=0.65)))
+
+        self.assertTrue(check(CrossingPosts(access, [(40, 22.5), (40, 17.5)])))
+        self.assert_finish(access, paving, audit)
+
+    def assert_finish(self, access, paving, audit):
+        from orion_calming import check_finish
+
         with self.assertRaises(ValueError):
             check_finish(
                 access, access.landings, paving, sh.GeometryCollection(), audit
@@ -1005,24 +1050,38 @@ class CalmingValidation(unittest.TestCase):
         )
 
     def test_conflict(self):
-        from orion_calming import validate
+        from orion_calming import CrossingPosts, validate
 
         audit = GeometryAudit()
         site = pinch(audit)
         signs = [(1, (-1, 0), True), (-1, (1, 0), False)]
-        self.assertTrue(validate(site, site.surface, signs, -1, None, [], audit))
-        self.assertFalse(validate(site, site.surface, signs[:1], 1, None, [], audit))
+        self.assertTrue(
+            validate(site, site.surface, (signs, -1), CrossingPosts(None, []), audit)
+        )
+        self.assertFalse(
+            validate(site, site.surface, (signs[:1], 1), CrossingPosts(None, []), audit)
+        )
         self.assertFalse(
             validate(
-                site, site.surface, [(1, (1, 0), True), signs[1]], -1, None, [], audit
+                site,
+                site.surface,
+                ([(1, (1, 0), True), signs[1]], -1),
+                CrossingPosts(None, []),
+                audit,
             )
         )
         with self.assertRaises(ValueError):
             validate(
-                site, site.surface - sh.box(37, 18, 39, 20), signs, -1, None, [], audit
+                site,
+                site.surface - sh.box(37, 18, 39, 20),
+                (signs, -1),
+                CrossingPosts(None, []),
+                audit,
             )
         self.assertEqual(audit.findings[-1]["status"], "error")
-        self.assertTrue(validate(site, site.surface, signs, -1, None, [], audit))
+        self.assertTrue(
+            validate(site, site.surface, (signs, -1), CrossingPosts(None, []), audit)
+        )
 
 
 class BoundaryContext(unittest.TestCase):
@@ -1049,7 +1108,7 @@ class BoundaryContext(unittest.TestCase):
 
 class BoundaryAccess(unittest.TestCase):
     def test_gate_at_road_mouth(self):
-        from orion_plots import entrances
+        from orion_plots import EntranceSurvey, entrances
 
         line = sh.LineString([(10, 10), (10, 40)])
         through = sh.LineString([(0, 10), (40, 10)])
@@ -1063,10 +1122,12 @@ class BoundaryAccess(unittest.TestCase):
                 entrances(
                     [((10, 12), 1.6, True)],
                     routes,
-                    [],
-                    [],
-                    [line.buffer(1.75), through.buffer(4.6)],
-                    sh.box(0, 0, 40, 40),
+                    EntranceSurvey(
+                        [],
+                        [],
+                        [line.buffer(1.75), through.buffer(4.6)],
+                        sh.box(0, 0, 40, 40),
+                    ),
                     audit,
                 )
             )
@@ -1080,7 +1141,7 @@ class BoundaryAccess(unittest.TestCase):
         self.assertLessEqual(result[0][0][1], 15.5)
 
     def test_built_jambs_and_setback(self):
-        from orion_plots import entrances
+        from orion_plots import EntranceSurvey, entrances
 
         path = sh.LineString([(2, 10), (18, 10)])
 
@@ -1090,12 +1151,14 @@ class BoundaryAccess(unittest.TestCase):
                 entrances(
                     [((10, 10), 1.6, leaf)],
                     [(path, 1.8)],
-                    [],
-                    [],
-                    [path.buffer(0.9), *solids],
-                    sh.box(0, 0, 20, 20),
+                    EntranceSurvey(
+                        [],
+                        [],
+                        [path.buffer(0.9), *solids],
+                        sh.box(0, 0, 20, 20),
+                        buildings=solids,
+                    ),
                     audit,
-                    buildings=solids,
                 )
             )
             return result, audit.findings[-1]["status"]
@@ -1113,7 +1176,7 @@ class BoundaryAccess(unittest.TestCase):
         self.assertEqual(resolve([returns[0]], False), ([], "review"))
 
     def test_gate(self):
-        from orion_plots import gate
+        from orion_plots import GateSite, gate
 
         audit = GeometryAudit()
         route = sh.box(9, 0, 11, 20)
@@ -1122,10 +1185,8 @@ class BoundaryAccess(unittest.TestCase):
             return gate(
                 (10, 10),
                 (1, 0),
-                3.4,
-                True,
-                sh.STRtree([route, *obstacles]),
-                sh.box(0, 0, 20, 20),
+                (3.4, True),
+                GateSite(sh.STRtree([route, *obstacles]), sh.box(0, 0, 20, 20)),
                 audit,
             )
 
@@ -1139,7 +1200,7 @@ class BoundaryAccess(unittest.TestCase):
         self.assertEqual([f["status"] for f in audit.findings], ["repaired", "review"])
 
     def test_existing_returns(self):
-        from orion_plots import entrances
+        from orion_plots import EntranceSurvey, entrances
 
         # A narrow mapped walk stops between two existing fence ends.
         walk = sh.LineString([(5, 10), (15, 10)])
@@ -1148,10 +1209,7 @@ class BoundaryAccess(unittest.TestCase):
             entrances(
                 [((10, 10), 1.6, True)],
                 [(walk, 1.8)],
-                [],
-                [],
-                fixed,
-                sh.box(0, 0, 20, 20),
+                EntranceSurvey([], [], fixed, sh.box(0, 0, 20, 20)),
                 GeometryAudit(),
             )
         )
@@ -1238,7 +1296,7 @@ class BoundaryValidation(unittest.TestCase):
 
 class CrossingInference(unittest.TestCase):
     def test_network(self):
-        from orion_crossings import generate
+        from orion_crossings import CrossingMap, Signals, Markers, generate
 
         path = sh.LineString([(20, 5), (20, 35)])
         roads = [(sh.LineString([(0, 20), (16, 20), (24, 20), (40, 20)]), 6, False)]
@@ -1247,18 +1305,16 @@ class CrossingInference(unittest.TestCase):
             return list(
                 generate(
                     roads,
-                    {(16, 20): 1, (24, 20): -1},
-                    {},
-                    paths,
-                    sh.box(0, 17, 40, 23),
-                    [],
-                    conflicts,
-                    sh.box(0, 0, 40, 40),
+                    Signals({(16, 20): 1, (24, 20): -1}, {}),
+                    CrossingMap(
+                        paths,
+                        sh.box(0, 17, 40, 23),
+                        [],
+                        conflicts,
+                        sh.box(0, 0, 40, 40),
+                    ),
                     audit,
-                    width=3,
-                    depth=2,
-                    pitch=0.5,
-                    stud=0.1,
+                    Markers(width=3, depth=2, pitch=0.5, stud=0.1),
                 )
             )
 
@@ -1290,7 +1346,7 @@ class CrossingInference(unittest.TestCase):
         self.assertEqual(centres({a: 1, b: -1}), [])
 
     def test_purpose(self):
-        from orion_crossings import resolve
+        from orion_crossings import CrossingEvidence, resolve
         from orion_roadside import approaches
 
         p = (20, 10)
@@ -1300,7 +1356,9 @@ class CrossingInference(unittest.TestCase):
         audit = GeometryAudit()
 
         def site(paths, explicit=False, competing=False):
-            return resolve(p, arms, 6, explicit, paths, competing, audit)
+            return resolve(
+                p, arms, 6, CrossingEvidence(explicit, paths, competing), audit
+            )
 
         self.assertIsNone(site([]))
         self.assertEqual(audit.findings[-1]["status"], "review")
@@ -1310,23 +1368,35 @@ class CrossingInference(unittest.TestCase):
         self.assertIsNone(site(paths, competing=True))
         self.assertIsNotNone(site([], explicit=True))
         self.assertIsNotNone(site(paths))
-        self.assertIsNone(resolve(p, arms + [arms[0]], 6, False, paths, False, audit))
+        self.assertIsNone(
+            resolve(
+                p, arms + [arms[0]], 6, CrossingEvidence(False, paths, False), audit
+            )
+        )
 
 
 class CrossingLayout(unittest.TestCase):
     def test_signal_island(self):
-        from orion_crossings import Site, layout, signal_refuge
+        from orion_crossings import Markers, RefugeSize, Site, layout, signal_refuge
 
         site = Site((15, 15), np.array([1.0, 0.0]), np.array([0.0, 1.0]), 3.65, True)
         road = sh.box(1, 11.35, 30, 18.65)
         audit = GeometryAudit()
         plan = layout(
-            site, road, sh.Polygon(), audit, width=3, depth=2, pitch=0.5, stud=0.1
+            site,
+            road,
+            sh.Polygon(),
+            audit,
+            Markers(width=3, depth=2, pitch=0.5, stud=0.1),
         )
 
         def fit(asphalt):
             return signal_refuge(
-                plan, asphalt, sh.Polygon(), audit, lane=3, island=1.1, gap=3, nose=2
+                plan,
+                asphalt,
+                sh.Polygon(),
+                audit,
+                RefugeSize(lane=3, island=1.1, gap=3, nose=2),
             )
 
         self.assertIsNone(fit(sh.box(1, 12, 30, 18)))
@@ -1355,13 +1425,7 @@ class CrossingLayout(unittest.TestCase):
         def fit(roads, road=road, blocked=()):
             return list(
                 splitters(
-                    roads,
-                    [link],
-                    road,
-                    sh.STRtree(blocked),
-                    GeometryAudit(),
-                    gap=3,
-                    nose=2,
+                    (roads, [link]), road, sh.STRtree(blocked), GeometryAudit(), (3, 2)
                 )
             )
 
@@ -1374,7 +1438,7 @@ class CrossingLayout(unittest.TestCase):
         self.assertTrue(ends.contains(sh.Point(10, 12)))
 
     def test_refuge(self):
-        from orion_crossings import refuges
+        from orion_crossings import RefugeMap, RefugeSize, refuges
 
         p = (20, 20)
         lines = [sh.LineString([p, (20, z)]) for z in (0, 40)]
@@ -1384,17 +1448,11 @@ class CrossingLayout(unittest.TestCase):
         def fit(links=paths, width=8, obstacles=(), paint=sh.Polygon(), explicit=False):
             return list(
                 refuges(
-                    [(line, width, True) for line in lines],
-                    links,
+                    ([(line, width, True) for line in lines], links),
                     {p} if explicit else set(),
-                    road,
-                    paint,
-                    sh.STRtree(obstacles),
+                    RefugeMap(road, paint, sh.STRtree(obstacles)),
                     GeometryAudit(),
-                    lane=3,
-                    island=1.4,
-                    gap=3,
-                    nose=2,
+                    RefugeSize(lane=3, island=1.4, gap=3, nose=2),
                 )
             )
 
@@ -1413,18 +1471,22 @@ class CrossingLayout(unittest.TestCase):
             self.assertTrue(clear.covers(ends))
 
     def test_fit(self):
-        from orion_crossings import resolve, layout, validate
+        from orion_crossings import CrossingEvidence, Markers, resolve, layout, validate
         from orion_roadside import approaches
 
         p = (12, 20)
         arms = approaches([sh.LineString([(12, 0), p, (12, 40)])])[p]
         road = sh.box(9, 0, 15, 40)
         audit = GeometryAudit()
-        site = resolve(p, arms, 6, True, [], False, audit)
+        site = resolve(p, arms, 6, CrossingEvidence(True, [], False), audit)
 
         def fit(road, blocked):
             return layout(
-                site, road, blocked, audit, width=3, depth=2, pitch=0.5, stud=0.1
+                site,
+                road,
+                blocked,
+                audit,
+                Markers(width=3, depth=2, pitch=0.5, stud=0.1),
             )
 
         self.assertIsNone(fit(road, sh.box(7, 19, 8, 20)))
@@ -1457,7 +1519,7 @@ class ParcelNetwork(unittest.TestCase):
 class BoundaryEvidence(unittest.TestCase):
     def test_row_support(self):
         from orion_boundaries import row_sites
-        from orion_vegetation import supported_crowns
+        from orion_vegetation import canopy_height, supported_crowns
 
         ground = np.zeros((24, 40))
         surface = ground.copy()
@@ -1471,7 +1533,9 @@ class BoundaryEvidence(unittest.TestCase):
             return np.ones_like(x, dtype=bool)
 
         accepted = list(
-            supported_crowns(surface, ground, [(6, 12)], green, green, x, z)
+            supported_crowns(
+                canopy_height(surface, ground), [(6, 12)], green, green, (x, z)
+            )
         )
         self.assertEqual(accepted, [(13, 12)])
 
@@ -1642,7 +1706,6 @@ class RoadsideLayout(unittest.TestCase):
         self.assertIsNone(shared_stop(network, start, {0, 1}, set(), set()))
         branch = approaches(lines + [sh.LineString([(5, 0), (5, 10)])])
         self.assertIsNone(shared_stop(branch, start, {0, 1}, {2}, set()))
-
 
     def test_shared_stop_limit(self):
         from orion_roadside import approaches, shared_stop
@@ -1989,34 +2052,38 @@ class RoadsideLayout(unittest.TestCase):
             passing_lanes(links, 0)
 
     def test_footway_posts(self):
-        from orion_roadside import FootwayPosts
+        from orion_roadside import FootwayPosts, PostClearance
 
         walks = sh.union_all(
             [sh.box(0, 0, 10, 2), sh.box(12, 0, 18, 1.1), sh.box(0, 2.3, 10, 3)]
         )
-        fit = FootwayPosts(walks, 0.12, 0.16, 1)
+        fit = FootwayPosts(walks, PostClearance(0.12, 0.16, 1))
         np.testing.assert_allclose(fit.position((5, 0), (0, 1), 0.9), (5, 1.84))
         self.assertIsNone(fit.position((15, 0), (0, 1), 0.9))
         self.assertIsNone(fit.position((0.05, 0), (0, 1), 0.9))
         np.testing.assert_allclose(fit.position((25, 0), (0, -1), 0.9), (25, -0.9))
         with self.assertRaises(ValueError):
-            FootwayPosts(walks, 0.2, 0.1, 1)
+            FootwayPosts(walks, PostClearance(0.2, 0.1, 1))
 
     def test_widened_kerb(self):
-        from orion_roadside import FootwayPosts
+        from orion_roadside import FootwayPosts, PostClearance
 
         fit = FootwayPosts(
-            sh.box(0, 2, 10, 3.6), 0.12, 0.16, 1, returns=[sh.box(0, -3, 10, 2)]
+            sh.box(0, 2, 10, 3.6),
+            PostClearance(0.12, 0.16, 1),
+            returns=[sh.box(0, -3, 10, 2)],
         )
         np.testing.assert_allclose(fit.position((5, 0), (0, 1), 0.85), (5, 3.44))
         np.testing.assert_allclose(fit.position((15, 0), (0, 1), 0.85), (15, 0.85))
 
     def test_furniture_validation(self):
-        from orion_roadside import FootwayPosts
+        from orion_roadside import FootwayPosts, PostClearance
         from orion_validation import GeometryAudit
 
         audit = GeometryAudit()
-        fit = FootwayPosts(sh.box(0, 0, 10, 1.6), 0.12, 0.16, 1, audit=audit)
+        fit = FootwayPosts(
+            sh.box(0, 0, 10, 1.6), PostClearance(0.12, 0.16, 1), audit=audit
+        )
         p = fit.reserve((5, 0), (0, 1), 0.8, lambda p: True)
         np.testing.assert_allclose(p, [5, 1.44])
         self.assertIsNone(fit.reserve((5, 0), (0, 1), 0.8, lambda p: False))
@@ -2079,11 +2146,11 @@ class GeometrySections(unittest.TestCase):
         # Both quarter circles must meet the straight runs tangentially.
         for side in (-1, 1):
             centre = sh.Point(3 * side, 1)
-            self.assertAlmostEqual(extra.distance(centre), 1, delta=.001)
-            self.assertTrue(extra.covers(sh.Point(2.2 * side, .2)))
-            self.assertFalse(extra.covers(sh.Point(2.4 * side, .4)))
+            self.assertAlmostEqual(extra.distance(centre), 1, delta=0.001)
+            self.assertTrue(extra.covers(sh.Point(2.2 * side, 0.2)))
+            self.assertFalse(extra.covers(sh.Point(2.4 * side, 0.4)))
         self.assertTrue(kerb_returns(road, [road], walk, 1).is_empty)
-        narrow = walk & sh.box(-8, 0, 8, .4)
+        narrow = walk & sh.box(-8, 0, 8, 0.4)
         self.assertTrue(kerb_returns(road, arms, narrow, 1).is_empty)
         with self.assertRaises(ValueError):
             kerb_returns(road, arms, walk, 0)
@@ -2168,7 +2235,7 @@ class GeometrySections(unittest.TestCase):
         self.assertEqual(roundabout_limits([branch, first, second], []), ({}, {}))
 
     def test_frontage_walks(self):
-        from orion_roads import frontage_walks
+        from orion_roads import FrontagePolicy, frontage_walks
 
         street = sh.LineString([(0, 0), (100, 0)])
         rural = sh.LineString([(0, 60), (100, 60)])
@@ -2178,7 +2245,11 @@ class GeometrySections(unittest.TestCase):
         def walks(buildings, area):
             return list(
                 frontage_walks(
-                    [(street, 6), (rural, 6)], [area], buildings, [path], 1.6, 30, 0.75
+                    [(street, 6), (rural, 6)],
+                    [area],
+                    buildings,
+                    [path],
+                    FrontagePolicy(1.6, 30, 0.75),
                 )
             )
 
@@ -2189,7 +2260,7 @@ class GeometrySections(unittest.TestCase):
         self.assertFalse(walk.intersects(sh.Point(98, 4)))
         self.assertEqual((walk & path).area, 0)
         with self.assertRaises(ValueError):
-            list(frontage_walks([], [], [], [], 1.6, 30, 1.1))
+            list(frontage_walks([], [], [], [], FrontagePolicy(1.6, 30, 1.1)))
         self.assertFalse(walks(houses[:1], district))
         self.assertFalse(walks(houses, sh.box(0, -10, 25, 30)))
 
@@ -2260,7 +2331,12 @@ class GeometrySections(unittest.TestCase):
         self.assertTrue(road_surface(lower, 4, ends).contains(sh.Point(9, 8)))
 
     def test_shared_deck_profiles(self):
-        from orion_roads import RoadProfile, shared_deck_ends, shared_profile
+        from orion_roads import (
+            SharedDeckWidths,
+            RoadProfile,
+            shared_deck_ends,
+            shared_profile,
+        )
 
         policy = RoadProfile(3, 2, 0.02, 0.1, 0.06, 0.02)
         tags = {"highway": "secondary", "lanes": "1", "foot": "yes", "bridge": "yes"}
@@ -2269,11 +2345,16 @@ class GeometrySections(unittest.TestCase):
         road = {"highway": "secondary", "lanes": "1"}
         for end in deck:
             self.assertEqual(
-                shared_profile(policy, road, [end, (0, 0)], ends, 3.5, 1.5).lane_width,
+                shared_profile(
+                    policy, road, [end, (0, 0)], ends, SharedDeckWidths(3.5, 1.5)
+                ).lane_width,
                 6,
             )
         self.assertEqual(
-            shared_profile(policy, tags, deck, ends, 3.5, 1.5).lane_width, 6.5
+            shared_profile(
+                policy, tags, deck, ends, SharedDeckWidths(3.5, 1.5)
+            ).lane_width,
+            6.5,
         )
         for extra in (
             {"oneway": "yes"},
@@ -2282,10 +2363,16 @@ class GeometrySections(unittest.TestCase):
             {"lanes": "2"},
         ):
             self.assertIs(
-                shared_profile(policy, road | extra, deck, ends, 3.5, 1.5), policy
+                shared_profile(
+                    policy, road | extra, deck, ends, SharedDeckWidths(3.5, 1.5)
+                ),
+                policy,
             )
         self.assertIs(
-            shared_profile(policy, road, [(0, 0), (5, 6)], ends, 3.5, 1.5), policy
+            shared_profile(
+                policy, road, [(0, 0), (5, 6)], ends, SharedDeckWidths(3.5, 1.5)
+            ),
+            policy,
         )
 
     def test_lane_dimensions(self):
@@ -2337,12 +2424,11 @@ class GeometryProfiles(unittest.TestCase):
             mask = (abs(z - 20) <= 3) | ((abs(x - 30) <= 3) & (z <= 20))
             validate_sections(
                 audit,
-                grid.copy(),
+                RoadTerrain(
+                    grid.copy(), mask, original=grid, blocked=np.full_like(mask, locked)
+                ),
                 [(side, 6), (through, 6)],
                 [road, main],
-                mask,
-                original=grid,
-                blocked=np.full_like(mask, locked),
             )
             entry = next(
                 f
@@ -2373,12 +2459,14 @@ class GeometryProfiles(unittest.TestCase):
                     audit = GeometryAudit()
                     validate_sections(
                         audit,
-                        grid,
+                        RoadTerrain(
+                            grid,
+                            mask,
+                            original=10 + direction * x * trend,
+                            blocked=~mask,
+                        ),
                         [(line, 6)],
                         [section],
-                        mask,
-                        original=10 + direction * x * trend,
-                        blocked=~mask,
                     )
                     self.assertEqual(audit.findings[0]["status"], status)
                     np.testing.assert_equal(grid, 10 + direction * x * 0.21)
@@ -2399,12 +2487,9 @@ class GeometryProfiles(unittest.TestCase):
             audit = GeometryAudit()
             validate_sections(
                 audit,
-                grid,
+                RoadTerrain(grid, mask, original=slope, blocked=~mask | locked),
                 [(line, 6)],
                 [section],
-                mask,
-                original=slope,
-                blocked=~mask | locked,
             )
             bend = next(f for f in audit.findings if f["issue"] == "road.curvature")
             self.assertEqual(bend["status"], "review" if locked else "repaired")
@@ -2426,12 +2511,9 @@ class GeometryProfiles(unittest.TestCase):
             audit = GeometryAudit()
             validate_sections(
                 audit,
-                grid,
+                RoadTerrain(grid, mask, original=original, blocked=~mask),
                 [(line, 6)],
                 [section],
-                mask,
-                original=original,
-                blocked=~mask,
             )
             finding = next(f for f in audit.findings if f["issue"] == "road.crossfall")
             if planar:
@@ -2457,12 +2539,9 @@ class GeometryProfiles(unittest.TestCase):
             audit = GeometryAudit()
             validate_sections(
                 audit,
-                grid,
+                RoadTerrain(grid, mask, original=original, blocked=~mask),
                 [(sh.LineString([(1.5, 12.5), (52.5, 12.5)]), 6)],
                 [section],
-                mask,
-                original=original,
-                blocked=~mask,
             )
             self.assertEqual(
                 audit.findings[0]["status"], "confirmed" if noise < 1 else "review"
@@ -2483,7 +2562,10 @@ class GeometryProfiles(unittest.TestCase):
         section = resolve_section(RoadProfile(3, 2, 0.025, 0.1, 0.06, 0.02), {}, "hill")
         audit = GeometryAudit()
         validate_sections(
-            audit, grid, [(line, 6)], [section], mask, original=slope, blocked=blocked
+            audit,
+            RoadTerrain(grid, mask, original=slope, blocked=blocked),
+            [(line, 6)],
+            [section],
         )
         self.assertTrue(
             any(
@@ -2503,12 +2585,9 @@ class GeometryProfiles(unittest.TestCase):
         constant = slope.copy()
         validate_sections(
             audit,
-            constant,
+            RoadTerrain(constant, mask, original=slope, blocked=blocked),
             [(line, 6)],
             [section],
-            mask,
-            original=slope,
-            blocked=blocked,
         )
         np.testing.assert_equal(constant, slope)
         self.assertEqual(audit.findings[0]["status"], "confirmed")
@@ -2527,12 +2606,9 @@ class GeometryProfiles(unittest.TestCase):
         )
         validate_sections(
             GeometryAudit(),
-            grid,
+            RoadTerrain(grid, mask, original=np.zeros_like(grid), blocked=blocked),
             [(sh.LineString([(2.5, 10.5), (38.5, 10.5)]), 6)],
             [section],
-            mask,
-            original=np.zeros_like(grid),
-            blocked=blocked,
         )
         np.testing.assert_equal(grid[12:], original[12:])
 
@@ -2562,13 +2638,15 @@ class GeometryProfiles(unittest.TestCase):
                 audit = GeometryAudit()
                 validate_sections(
                     audit,
-                    grid,
+                    RoadTerrain(
+                        grid,
+                        mask,
+                        original=survey,
+                        blocked=buildings | fixed,
+                        wall_only=wall_contacts(mask, buildings, fixed, decks),
+                    ),
                     [(sh.LineString([(2.5, 10.5), (38.5, 10.5)]), 6)],
                     [section],
-                    mask,
-                    original=survey,
-                    blocked=buildings | fixed,
-                    wall_only=wall_contacts(mask, buildings, fixed, decks),
                 )
                 self.assertEqual(
                     [(f["issue"], f["status"]) for f in audit.findings],
@@ -2602,14 +2680,13 @@ class GeometryProfiles(unittest.TestCase):
         for _ in range(2):
             proposals = {(j, i): [-0.04] for j in range(9, 12) for i in range(7, 10)}
             measured = apply_corrections(
-                ground,
-                original,
-                mask,
-                0.30,
-                stretches,
+                ProfileFit(
+                    RoadTerrain(ground, mask, original=original, limit=0.3),
+                    stretches,
+                    caps,
+                ),
                 measured,
                 proposals,
-                caps,
                 grade_baseline=baseline,
             )
             np.testing.assert_allclose(measured[0][0], 0.2 - 0.04 / 6)
@@ -2624,7 +2701,11 @@ class GeometryProfiles(unittest.TestCase):
         # Each rise is safe on its own but their combined edge exceeds 5%.
         for cell in ((5, 5), (6, 5)):
             apply_corrections(
-                ground, original, mask, 0.30, [], [], {cell: [0.14]}, caps
+                ProfileFit(
+                    RoadTerrain(ground, mask, original=original, limit=0.3), [], caps
+                ),
+                [],
+                {cell: [0.14]},
             )
         self.assertEqual(ground[5, 5], 0.14)
         self.assertEqual(ground[6, 5], 0)
@@ -2652,7 +2733,11 @@ class GeometryProfiles(unittest.TestCase):
         proposals[4, 4] = [0.30]
         proposals[3, 29] = [0.02]
         apply_corrections(
-            ground, ground.copy(), mask, 0.30, stretches, initial, proposals
+            ProfileFit(
+                RoadTerrain(ground, mask, original=ground.copy(), limit=0.3), stretches
+            ),
+            initial,
+            proposals,
         )
         self.assertEqual(ground[3, 29], 0.02)
         self.assertEqual(np.count_nonzero(ground), 1)
@@ -2672,7 +2757,7 @@ class GeometryProfiles(unittest.TestCase):
             [(line, 7)],
             np.ones_like(grid, bool),
             abs(z - 10) <= 4,
-            sections=[section],
+            GradingContext(sections=[section]),
         )
         np.testing.assert_equal(grid, original)
         self.assertCountEqual(
@@ -2739,7 +2824,7 @@ class GeometryGrades(unittest.TestCase):
         audit = GeometryAudit()
         for limit in (0, -1, np.nan, np.inf):
             with self.assertRaises(ValueError):
-                audit.grade(grid, ways, blocked, mask, limit=limit)
+                audit.grade(grid, ways, blocked, mask, GradingContext(limit=limit))
         np.testing.assert_array_equal(grid, original)
         audit.grade(grid, ways, blocked, mask)
         self.assertEqual(audit.metrics["newly_steep_initial_fit"], 1)
@@ -2798,7 +2883,11 @@ class GeometryWalls(unittest.TestCase):
         hard[:, :5] = True
         with self.assertRaises(ValueError):
             GeometryAudit().grade(
-                survey.copy(), [], hard, mask, building_mask=building[:-1]
+                survey.copy(),
+                [],
+                hard,
+                mask,
+                GradingContext(building_mask=building[:-1]),
             )
         for width, top, expected in [(4, 27, True), (2, 27, False), (4, 19, False)]:
             grid = survey.copy()
@@ -2808,8 +2897,10 @@ class GeometryWalls(unittest.TestCase):
                 [(line, width)],
                 hard,
                 mask,
-                building_mask=building,
-                walls=[("wall", sh.box(0, 13, 44, 24), 15, top)],
+                GradingContext(
+                    building_mask=building,
+                    walls=[("wall", sh.box(0, 13, 44, 24), 15, top)],
+                ),
             )
             if expected:
                 self.assertGreater(audit.metrics["wall_cells_resolved"], 0)
@@ -2832,13 +2923,16 @@ class GeometryDecks(unittest.TestCase):
         surface[10, 2:9] = 11.1
         audit = GeometryAudit()
         deck = audit.deck(
-            sh.LineString([(2.5, 10.5), (22.5, 10.5)]), 2.2, ground, surface, "rail"
+            sh.LineString([(2.5, 10.5), (22.5, 10.5)]),
+            2.2,
+            Elevations(ground, surface),
+            "rail",
         )
         np.testing.assert_allclose(deck.heights, 10)
         self.assertTrue(any(f["status"] == "repaired" for f in audit.findings))
 
     def test_bent_path_landing(self):
-        from orion_bridges import connect_paths
+        from orion_bridges import BridgeSurvey, connect_paths
 
         ground = np.full((32, 46), 8.0)
         ground[:, 10:30] = 3
@@ -2846,15 +2940,17 @@ class GeometryDecks(unittest.TestCase):
         line = sh.LineString([(18, 14), (32, 14)])
         path = sh.LineString([(3, 15), (16.5, 14), (18, 14)])
         audit = GeometryAudit()
-        deck = audit.deck(line, 2, ground, surface, "bent")
-        cuts = connect_paths(audit, deck, line, [(path, 2)], ground, surface)
+        deck = audit.deck(line, 2, Elevations(ground, surface), "bent")
+        cuts = connect_paths(
+            audit, deck, line, [(path, 2)], BridgeSurvey(ground, surface)
+        )
         self.assertEqual(len(cuts), 1)
         self.assertLess(deck.points[0, 0], 10)
         self.assertLess(path.distance(sh.Point(deck.points[0])), 0.001)
         self.assertTrue(cuts[0][2].covers(path.interpolate(10)))
 
     def test_parallel_path_requires_deck_evidence(self):
-        from orion_bridges import Deck, traced_landing
+        from orion_bridges import BridgeSurvey, Deck, traced_landing
 
         ground = np.full((30, 100), 12.0)
         ground[:, 12:80] = 3
@@ -2862,16 +2958,24 @@ class GeometryDecks(unittest.TestCase):
         deck = Deck(np.array([[60.0, 10.0], [70.0, 10.0]]), np.full(2, 12.0), 2, "walk")
         road = Deck(np.array([[9.0, 15.0], [85.0, 15.0]]), np.full(2, 12.0), 8, "road")
         path = sh.LineString([(60, 10), (3, 10)])
-        self.assertIsNone(traced_landing(deck, 0, path, ground, surface, []))
+        self.assertIsNone(
+            traced_landing(deck, 0, path, BridgeSurvey(ground, surface, []))
+        )
         surface[:, 32:34] = 13
-        points, heights = traced_landing(deck, 0, path, ground, surface, [road])
+        points, heights = traced_landing(
+            deck, 0, path, BridgeSurvey(ground, surface, [road])
+        )
         self.assertLess(points[-1, 0], 12)
         self.assertLess(max(heights), 12.04)
         surface[:, 32:40] = 13
-        self.assertIsNone(traced_landing(deck, 0, path, ground, surface, [road]))
+        self.assertIsNone(
+            traced_landing(deck, 0, path, BridgeSurvey(ground, surface, [road]))
+        )
         surface[:, 32:40] = 3
         surface[11:, 32:40] = 12  # Returns from the neighbouring road alone.
-        self.assertIsNone(traced_landing(deck, 0, path, ground, surface, [road]))
+        self.assertIsNone(
+            traced_landing(deck, 0, path, BridgeSurvey(ground, surface, [road]))
+        )
 
     def test_same_level_footway_exit(self):
         from orion_bridges import Deck, shared_landing, shared_rails
@@ -2913,7 +3017,7 @@ class GeometryDecks(unittest.TestCase):
         self.assertEqual(audit.findings[-1]["status"], "review")
 
     def test_footbridge_banks(self):
-        from orion_bridges import connect_paths
+        from orion_bridges import BridgeSurvey, connect_paths
 
         ground = np.full((24, 50), 10.0)
         ground[:, 11:39] = 4
@@ -2925,8 +3029,8 @@ class GeometryDecks(unittest.TestCase):
             (sh.LineString([(32, 12), (48, 12)]), 2),
         ]
         audit = GeometryAudit()
-        deck = audit.deck(line, 2, ground, surface, "path")
-        cuts = connect_paths(audit, deck, line, paths, ground, surface)
+        deck = audit.deck(line, 2, Elevations(ground, surface), "path")
+        cuts = connect_paths(audit, deck, line, paths, BridgeSurvey(ground, surface))
         self.assertEqual(len(cuts), 2)
         for i, k, cut, seam in cuts:
             self.assertAlmostEqual(seam.length, deck.width)
@@ -2955,7 +3059,7 @@ class GeometryDecks(unittest.TestCase):
         np.testing.assert_array_equal(heights, original)
 
     def test_footbridge_ambiguous_approaches(self):
-        from orion_bridges import connect_paths
+        from orion_bridges import BridgeSurvey, connect_paths
 
         ground = np.full((24, 50), 10.0)
         ground[:, 11:39] = 4
@@ -2968,8 +3072,10 @@ class GeometryDecks(unittest.TestCase):
             (sh.LineString([(32, 12), (40, 15)]), 2),
         ]
         audit = GeometryAudit()
-        deck = audit.deck(line, 2, ground, surface, "path")
-        self.assertFalse(connect_paths(audit, deck, line, paths, ground, surface))
+        deck = audit.deck(line, 2, Elevations(ground, surface), "path")
+        self.assertFalse(
+            connect_paths(audit, deck, line, paths, BridgeSurvey(ground, surface))
+        )
         np.testing.assert_array_equal(deck.points[[0, -1]], line.coords)
         self.assertEqual(
             sum(
@@ -2985,7 +3091,9 @@ class GeometryDecks(unittest.TestCase):
         ground[5, [2, 12]] = 7
         surface[5, [2, 12]] = 7
         audit = GeometryAudit()
-        deck = audit.deck(sh.LineString([(2, 5), (12, 5)]), 2, ground, surface, "steps")
+        deck = audit.deck(
+            sh.LineString([(2, 5), (12, 5)]), 2, Elevations(ground, surface), "steps"
+        )
         np.testing.assert_equal(deck.heights[[0, -1]], [7, 7])
         self.assertEqual(sum(f["issue"] == "bridge.steep" for f in audit.findings), 2)
 
@@ -2994,12 +3102,16 @@ class GeometryDecks(unittest.TestCase):
         surface = ground + 4
         audit = GeometryAudit()
         deck = audit.deck(
-            sh.LineString([(10, 10), (30, 10)]), 4, ground, surface, "high"
+            sh.LineString([(10, 10), (30, 10)]), 4, Elevations(ground, surface), "high"
         )
         blocked = np.zeros_like(ground, bool)
         route = sh.LineString([(1, 10), (10, 10)])
         audit.grade(
-            ground, [(route, 4)], blocked, ~blocked, decks=[deck], surface=surface
+            ground,
+            [(route, 4)],
+            blocked,
+            ~blocked,
+            GradingContext(decks=[deck], surface=surface),
         )
         self.assertFalse(ground.any())
         self.assertTrue(
@@ -3013,10 +3125,12 @@ class GeometryDecks(unittest.TestCase):
         ground = np.zeros((30, 30))
         audit = GeometryAudit()
         with self.assertRaises(ValueError):
-            audit.deck(sh.LineString([(2, 2), (2, 2)]), 4, ground, ground, "bad")
+            audit.deck(
+                sh.LineString([(2, 2), (2, 2)]), 4, Elevations(ground, ground), "bad"
+            )
         surface = np.indices(ground.shape)[1] * 0.4 + 6
         deck = audit.deck(
-            sh.LineString([(2, 5), (26, 5)]), 4, ground, surface, "incline"
+            sh.LineString([(2, 5), (26, 5)]), 4, Elevations(ground, surface), "incline"
         )
         self.assertTrue(
             any(
@@ -3035,7 +3149,10 @@ class GeometryUnderpasses(unittest.TestCase):
             surface = g + 6
             audit = GeometryAudit()
             deck = audit.deck(
-                sh.LineString([(19.5, 5), (19.5, 35)]), 6, g, surface, "span"
+                sh.LineString([(19.5, 5), (19.5, 35)]),
+                6,
+                Elevations(g, surface),
+                "span",
             )
             ways = [
                 (sh.LineString([(1, 20), (23, 20)]), 5),
@@ -3044,7 +3161,13 @@ class GeometryUnderpasses(unittest.TestCase):
             if branch:
                 ways.append((sh.LineString([(23, 20), (27, 32)]), 4))
             blocked = np.zeros_like(g, bool)
-            audit.grade(g, ways, blocked, ~blocked, decks=[deck], surface=surface)
+            audit.grade(
+                g,
+                ways,
+                blocked,
+                ~blocked,
+                GradingContext(decks=[deck], surface=surface),
+            )
             self.assertEqual(audit.metrics["underpass_runs"], int(not branch))
             self.assertEqual(
                 [
@@ -3067,8 +3190,7 @@ class GeometryUnderpasses(unittest.TestCase):
             audit.deck(
                 sh.LineString([(8, start), (43, start + 6)]),
                 width,
-                ground,
-                surface,
+                Elevations(ground, surface),
                 "span",
             )
             for start, width in ((22, 9), (30, 4))
@@ -3077,7 +3199,11 @@ class GeometryUnderpasses(unittest.TestCase):
         blocked[27, 28] = True
         ways = [(sh.LineString([(25.5, 1), (25.5, 59)]), 5)]
         audit.grade(
-            ground, ways, blocked, abs(x - 25) <= 2, decks=spans, surface=surface
+            ground,
+            ways,
+            blocked,
+            abs(x - 25) <= 2,
+            GradingContext(decks=spans, surface=surface),
         )
         np.testing.assert_allclose(ground[23:35, 23:28], slope[23:35, 23:28], atol=0.1)
         self.assertEqual(ground[27, 28], slope[27, 28])
@@ -3087,10 +3213,18 @@ class GeometryUnderpasses(unittest.TestCase):
         ground = np.full((32, 40), 6.0)
         audit = GeometryAudit()
         surface = ground + 5
-        span = audit.deck(sh.LineString([(4, 6), (36, 6)]), 8, ground, surface, "edge")
+        span = audit.deck(
+            sh.LineString([(4, 6), (36, 6)]), 8, Elevations(ground, surface), "edge"
+        )
         line = sh.LineString([(20, -10), (20, 30)])
         mask = np.zeros_like(ground, bool)
-        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
+        audit.grade(
+            ground,
+            [(line, 4)],
+            mask,
+            ~mask,
+            GradingContext(decks=[span], surface=surface),
+        )
         self.assertEqual(audit.metrics["underpass_runs"], 0)
         self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
 
@@ -3098,10 +3232,18 @@ class GeometryUnderpasses(unittest.TestCase):
         ground = np.full((40, 40), 6.0)
         audit = GeometryAudit()
         surface = ground + 1
-        span = audit.deck(sh.LineString([(4, 20), (36, 20)]), 8, ground, surface, "low")
+        span = audit.deck(
+            sh.LineString([(4, 20), (36, 20)]), 8, Elevations(ground, surface), "low"
+        )
         line = sh.LineString([(20, 2), (20, 37)])
         mask = np.zeros_like(ground, bool)
-        audit.grade(ground, [(line, 4)], mask, ~mask, decks=[span], surface=surface)
+        audit.grade(
+            ground,
+            [(line, 4)],
+            mask,
+            ~mask,
+            GradingContext(decks=[span], surface=surface),
+        )
         self.assertEqual(audit.metrics["underpass_runs"], 0)
         self.assertTrue(any(f["issue"] == "bridge.underpass" for f in audit.findings))
         np.testing.assert_equal(ground, 6)
@@ -3125,7 +3267,7 @@ class GeometryUnderpasses(unittest.TestCase):
         fixed[:, 12:24] = True
         before = grid.copy()
         audit = GeometryAudit()
-        fit_road_ends(audit, [(deck, 0), (deck, -1)], grid, fixed, ~fixed, 0.30)
+        fit_road_ends(audit, [(deck, 0), (deck, -1)], grid, (fixed, ~fixed), 0.30)
         self.assertEqual(
             [f["status"] for f in audit.findings], ["repaired", "repaired"]
         )
@@ -3136,7 +3278,7 @@ class GeometryUnderpasses(unittest.TestCase):
                 )
         np.testing.assert_array_equal(grid[fixed], before[fixed])
         blocked = before.copy()
-        fit_road_ends(audit, [(deck, 0)], blocked, ~fixed, fixed, 0.30)
+        fit_road_ends(audit, [(deck, 0)], blocked, (~fixed, fixed), 0.30)
         self.assertEqual(audit.findings[-1]["status"], "review")
         np.testing.assert_array_equal(blocked, before)
 
@@ -3148,7 +3290,10 @@ class GeometryUnderpasses(unittest.TestCase):
         ground[:, 20:31] = 5
         audit = GeometryAudit()
         deck = audit.deck(
-            sh.LineString([(10.5, 20.5), (40.5, 20.5)]), 8, ground, surface, "span"
+            sh.LineString([(10.5, 20.5), (40.5, 20.5)]),
+            8,
+            Elevations(ground, surface),
+            "span",
         )
         np.testing.assert_allclose(
             deck.heights, 12 + (deck.points[:, 0] - 10.5) * 0.04, atol=0.09
@@ -3165,7 +3310,9 @@ class GeometryUnderpasses(unittest.TestCase):
         ]
         blocked = np.zeros_like(mask)
         blocked[17, 9] = True
-        audit.grade(ground, ways, blocked, mask, decks=[deck], surface=surface)
+        audit.grade(
+            ground, ways, blocked, mask, GradingContext(decks=[deck], surface=surface)
+        )
         self.assertAlmostEqual(ground[20, 10], 12, delta=0.15)
         self.assertEqual(ground[17, 9], 10)
         self.assertEqual(ground[20, 25], 5)
@@ -3201,8 +3348,9 @@ class GeometryBuildings(unittest.TestCase):
             roads = [(main, 6), (arm, 4)]
             routes = [(axis, False, [axis.buffer(width / 2 + 1.5)])
                       for axis, width in roads]
-            walks = WalkingClearance(routes, ground, ground + 8, GeometryAudit(),
-                                     carriageways=roads)
+            walks = WalkingClearance(
+                routes, (ground, ground + 8), GeometryAudit(), carriageways=roads
+            )
             result, _ = walks.resolve(corner, None, "shop")
             if arm == side or arm == sh.reverse(side):
                 self.assertAlmostEqual(result.bounds[1], 34.5)
@@ -3224,7 +3372,7 @@ class GeometryBuildings(unittest.TestCase):
             for line in (portal, approach, cross)
         ]
         audit = GeometryAudit(None)
-        walks = WalkingClearance(routes, ground, surface, audit)
+        walks = WalkingClearance(routes, (ground, surface), audit)
         gate = sh.box(20, 13, 28, 27)
         roof, opening = walks.resolve(gate, portal.buffer(1.8), "gate")
         self.assertEqual(roof, gate)
@@ -3239,7 +3387,7 @@ class GeometryBuildings(unittest.TestCase):
         self.assertAlmostEqual(walks.resolve(wall, None, "low")[0].area, 54)
         self.assertTrue(any(item["status"] == "review" for item in audit.findings))
         with self.assertRaises(ValueError):
-            WalkingClearance(routes, ground, surface[:-1], audit)
+            WalkingClearance(routes, (ground, surface[:-1]), audit)
 
     def test_roof_connection(self):
         from orion_buildings import WalkingClearance
@@ -3253,7 +3401,7 @@ class GeometryBuildings(unittest.TestCase):
         for height in (8, 0):
             surface[:, 17:] = height
             walks = WalkingClearance(
-                [(axis, True, [corridor])], ground, surface, GeometryAudit()
+                [(axis, True, [corridor])], (ground, surface), GeometryAudit()
             )
             wall, _ = walks.resolve(neighbour, None, "shop")
             roof, opening = walks.resolve(gate, axis.buffer(2), "passage")
@@ -3272,7 +3420,7 @@ class GeometryBuildings(unittest.TestCase):
             (line, line == gate, [line.buffer(3, cap_style="flat")])
             for line in (gate, street)
         ]
-        walks = WalkingClearance(routes, grid, grid, GeometryAudit())
+        walks = WalkingClearance(routes, (grid, grid), GeometryAudit())
         point = sh.Point(20.4, 17.5)
         self.assertTrue(sh.union_all(walks.joins).contains(point))
         wall = sh.box(16, 10, 24, 18)
@@ -3327,8 +3475,12 @@ class GeometryBuildings(unittest.TestCase):
         access = [sh.LineString([(5, 5), (35, 5)])]
 
         def plan(evidence):
-            return facade_plan({1: shell, 2: shed}, {1: walls}, evidence,
-                               access, {"studio": 3, "hall": 4})
+            return facade_plan(
+                ({1: shell, 2: shed}, {1: walls}),
+                evidence,
+                access,
+                {"studio": 3, "hall": 4},
+            )
 
         result, issues = plan([(shell, "studio")])
         self.assertFalse(issues)
@@ -3350,23 +3502,27 @@ class GeometryBuildings(unittest.TestCase):
         paths = [sh.LineString([(0, -6), (16, -6)])]
         evidence = [(shell, "hall")]
         with self.assertRaises(ValueError):
-            facade_plan(footprints, walls, evidence, paths, {"hall": 0})
-        result, _ = facade_plan(footprints, walls, evidence, paths, {"hall": 4})
+            facade_plan((footprints, walls), evidence, paths, {"hall": 0})
+        result, _ = facade_plan((footprints, walls), evidence, paths, {"hall": 4})
         self.assertEqual(result[1][1], [(4, -1)])
-        result, _ = facade_plan({1: shell}, walls, evidence, paths, {"hall": 4})
+        result, _ = facade_plan(({1: shell}, walls), evidence, paths, {"hall": 4})
         self.assertEqual(result[1][1], [(4, 2)])
         result, issues = facade_plan(
-            {1: shell, 2: sh.box(16, 0, 24, 12)}, walls,
-            [(sh.Point(16, 6), "hall")], paths, {"hall": 4}
+            ({1: shell, 2: sh.box(16, 0, 24, 12)}, walls),
+            [(sh.Point(16, 6), "hall")],
+            paths,
+            {"hall": 4},
         )
         self.assertFalse(result)
         self.assertTrue(issues)
 
-    def test_wall_and_building_joins(self):
-        def fitted(name, poly, top, strip=False):
-            fit = ((0, 0), (1, 0), 1, 0, top)
-            return name, Building([(poly, fit, set(), 0, 0)], poly, None, True), strip
+    @staticmethod
+    def fitted(name, poly, top, strip=False):
+        fit = ((0, 0), (1, 0), 1, 0, top)
+        return name, Building([(poly, fit, set(), 0, 0)], poly, None, True), strip
 
+    def test_wall_and_building_joins(self):
+        fitted = self.fitted
         wall = fitted("wall", sh.box(0, 4, 20, 6), 6, True)
         tower = fitted("tower", sh.box(8, 1, 12, 9), 10)
         wing = fitted("wing", sh.box(11, 5, 18, 8), 8, True)
@@ -3457,7 +3613,10 @@ class GeometryTrees(unittest.TestCase):
             self.assertEqual(
                 list(
                     audit.trees(
-                        [(9, 9)], g, surface, blocked, evidence_at=lambda a, b: [green]
+                        [(9, 9)],
+                        Elevations(g, surface),
+                        blocked,
+                        evidence_at=lambda a, b: [green],
                     )
                 ),
                 [(9, 9)],
@@ -3479,8 +3638,7 @@ class GeometryTrees(unittest.TestCase):
                 list(
                     audit.trees(
                         trees,
-                        ground,
-                        surface,
+                        Elevations(ground, surface),
                         ground > 0,
                         evidence_at=lambda x, z: np.full_like(x, green, dtype=bool),
                     )
@@ -3502,8 +3660,7 @@ class GeometryTrees(unittest.TestCase):
             list(
                 audit.trees(
                     [(4, 4)],
-                    ground,
-                    surface,
+                    Elevations(ground, surface),
                     ground > 0,
                     evidence_at=lambda x, z: [True],
                 )
@@ -3520,7 +3677,8 @@ class GeometryTrees(unittest.TestCase):
         blocked[1, 3] = True
         trees = [(3, 1), (2, 1), (2, 1), (6, 4), (4, 3)]
         self.assertEqual(
-            list(audit.trees(trees, ground, surface, blocked)), [(2, 1), (6, 4)]
+            list(audit.trees(trees, Elevations(ground, surface), blocked)),
+            [(2, 1), (6, 4)],
         )
         self.assertEqual(sum(f["status"] == "repaired" for f in audit.findings), 3)
         self.assertEqual(audit.findings[0]["x"], 3.5)
@@ -3659,17 +3817,21 @@ class AmenityPlacement(unittest.TestCase):
             ("way/6", sh.box(40, 20, 65, 40), {"leisure": "playground"}),
             ("node/3", sh.Point(65, 48), {"amenity": "bench"}),
         ]
-        from orion_environment import layout
+        from orion_environment import FacilityContext, layout
 
         rows = layout(
-            items, [paths], np.zeros((120, 120)), GeometryAudit(), paths=paths
+            items,
+            [paths],
+            np.zeros((120, 120)),
+            GeometryAudit(),
+            FacilityContext(paths=paths),
         )
         self.assertEqual(sum(r.kind == "bench" for r in rows), 1)
         self.assertTrue(any(r.kind == "table" for r in rows))
         self.assertTrue(all(not r.shape.intersects(paths) for r in rows))
 
     def test_rear_edge(self):
-        from orion_environment import layout
+        from orion_environment import FacilityContext, layout
 
         road = sh.box(2, 44, 110, 52)
         walks = sh.union_all([sh.box(2, 42, 110, 44), sh.box(2, 52, 110, 54)])
@@ -3680,8 +3842,7 @@ class AmenityPlacement(unittest.TestCase):
             [road, walks],
             np.zeros((120, 120)),
             GeometryAudit(),
-            roads=road,
-            walks=walks,
+            FacilityContext(roads=road, walks=walks),
         )
         pads = sh.union_all([r.shape for r in rows if r.kind == "platform"])
         self.assertTrue(pads.touches(walks))
@@ -3700,8 +3861,7 @@ class AmenityPlacement(unittest.TestCase):
             [road, walks],
             np.zeros((120, 120)),
             GeometryAudit(),
-            roads=road,
-            walks=walks,
+            FacilityContext(roads=road, walks=walks),
         )
         self.assertEqual(station_rows[0].centre, (40, 38))
         blocked = sh.box(36, 39, 44, 41.99)
@@ -3711,14 +3871,13 @@ class AmenityPlacement(unittest.TestCase):
             [road, walks, blocked],
             np.zeros((120, 120)),
             audit,
-            roads=road,
-            walks=walks,
+            FacilityContext(roads=road, walks=walks),
         )
         self.assertFalse(rows)
         self.assertTrue(audit.findings)
 
     def test_adjacent_path_and_constrained_station(self):
-        from orion_environment import layout
+        from orion_environment import FacilityContext, layout
 
         road = sh.box(2, 20, 90, 28)
         walk = sh.box(2, 18, 42, 20)
@@ -3737,9 +3896,7 @@ class AmenityPlacement(unittest.TestCase):
                 [road, walk, path, wall],
                 np.zeros((100, 100)),
                 audit,
-                road,
-                path,
-                walks=walk,
+                FacilityContext(road, path, walks=walk),
             )
             flags = [r for r in rows if r.kind == "stop"]
             self.assertEqual(len(flags), 2)
@@ -3754,7 +3911,7 @@ class AmenityPlacement(unittest.TestCase):
                 self.assertTrue(any("shelter" in str(f) for f in audit.findings))
 
     def test_separated_table(self):
-        from orion_environment import layout
+        from orion_environment import FacilityContext, layout
 
         z, x = np.indices((100, 100))
         grid = np.maximum(0, 25 - z).astype(float)
@@ -3764,11 +3921,13 @@ class AmenityPlacement(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0].origin, "adjusted")
         road = sh.box(1, 24, 95, 25)
-        self.assertFalse(layout(items, [road], grid, GeometryAudit(), roads=road))
+        self.assertFalse(
+            layout(items, [road], grid, GeometryAudit(), FacilityContext(roads=road))
+        )
         np.testing.assert_array_equal(grid, before)
 
     def test_pedestrian_edge(self):
-        from orion_environment import layout
+        from orion_environment import FacilityContext, layout
 
         for width in (2, 5):
             path = sh.box(10, 10, 80, 10 + width)
@@ -3779,8 +3938,7 @@ class AmenityPlacement(unittest.TestCase):
                 walls,
                 np.zeros((100, 100)),
                 GeometryAudit(),
-                paths=path,
-                pedestrian=[path],
+                FacilityContext(paths=path, pedestrian=[path]),
             )
             self.assertEqual(len(rows), int(width == 5))
             if rows:
@@ -3788,7 +3946,7 @@ class AmenityPlacement(unittest.TestCase):
                 self.assertFalse(rows[0].shape.intersects(sh.box(10, 12, 80, 14)))
 
     def test_bench_support(self):
-        from orion_environment import layout, terrain_levels
+        from orion_environment import FacilityContext, layout, terrain_levels
 
         # A linear slope through cell centres is exact on either triangle.
         z, x = np.indices((100, 100))
@@ -3801,7 +3959,11 @@ class AmenityPlacement(unittest.TestCase):
         stop = ("node/1", sh.Point(50, 17.75), {"highway": "bus_stop", "bench": "yes"})
         for slope in (0.1, 0.5):
             rows = layout(
-                [stop], [road, walk], slope * x, GeometryAudit(), road, walks=walk
+                [stop],
+                [road, walk],
+                slope * x,
+                GeometryAudit(),
+                FacilityContext(road, walks=walk),
             )
             self.assertEqual(sum(r.kind == "stop" for r in rows), 1)
             self.assertEqual(sum(r.kind == "bench" for r in rows), int(slope < 0.2))
@@ -3822,7 +3984,7 @@ class AmenityPlacement(unittest.TestCase):
 class TransmissionScenery(unittest.TestCase):
     def test_masked_tidal_surface(self):
         import rasterio
-        from orion_geography import mosaic
+        from orion_geography import MosaicGrid, mosaic
 
         with TemporaryDirectory() as folder:
             path = Path(folder) / "coast.tif"
@@ -3834,11 +3996,13 @@ class TransmissionScenery(unittest.TestCase):
                 tile.write(np.array([[3, -999], [2, -2]], dtype="float32"), 1)
             options = dict(west=100, north=200, width=2, depth=2, epsg=27700)
             with self.assertRaises(ValueError):
-                mosaic([path], **options)
-            np.testing.assert_array_equal(mosaic([path], nodata=0, **options), [[3, 0], [2, -2]])
+                mosaic([path], MosaicGrid(**options))
+            np.testing.assert_array_equal(
+                mosaic([path], MosaicGrid(**options), nodata=0), [[3, 0], [2, -2]]
+            )
             options["width"] = 3
             with self.assertRaises(ValueError):
-                mosaic([path], nodata=0, **options)
+                mosaic([path], MosaicGrid(**options), nodata=0)
 
     def test_clipped_network(self):
         from orion_power import transmission
@@ -3857,7 +4021,7 @@ class TransmissionScenery(unittest.TestCase):
 
 class PowerDistribution(unittest.TestCase):
     def test_crown_clearance(self):
-        from orion_power import clear_crowns
+        from orion_power import CrownClearance, clear_crowns
         from orion_environment import Record
 
         ground = np.zeros((120, 160))
@@ -3876,7 +4040,11 @@ class PowerDistribution(unittest.TestCase):
         ]
         audit = GeometryAudit()
         result = clear_crowns(
-            crowns, rows, ground, audit, clearance=3, reach=lambda height: height * 0.5
+            crowns,
+            rows,
+            ground,
+            audit,
+            CrownClearance(clearance=3, reach=lambda height: height * 0.5),
         )
         self.assertGreater(result[0], 4)
         self.assertLessEqual(result[0], 4.5)
@@ -3905,7 +4073,7 @@ class PowerDistribution(unittest.TestCase):
         )
 
     def test_network(self):
-        from orion_power import distribution
+        from orion_power import PowerSurvey, distribution
 
         grid = np.zeros((90, 100))
         poles = {"a": ((10, 20), False), "b": ((60, 20), True)}
@@ -3916,11 +4084,8 @@ class PowerDistribution(unittest.TestCase):
                 poles,
                 routes,
                 [],
-                terrain,
-                grid,
-                blocked,
+                PowerSurvey(terrain, grid, blocked, default_height=10),
                 GeometryAudit(),
-                default_height=10,
             )
 
         records = layout(lines)
@@ -3950,7 +4115,7 @@ class PowerDistribution(unittest.TestCase):
         )
 
     def test_station(self):
-        from orion_power import distribution
+        from orion_power import PowerSurvey, distribution
 
         grid = np.zeros((90, 100))
         sites = [
@@ -3958,7 +4123,11 @@ class PowerDistribution(unittest.TestCase):
             ("unit", "transformer", sh.Point(25, 24)),
         ]
         records = distribution(
-            {}, [], sites, grid, grid, [], GeometryAudit(), default_height=10
+            {},
+            [],
+            sites,
+            PowerSurvey(grid, grid, [], default_height=10),
+            GeometryAudit(),
         )
         kinds = [r.kind for r in records]
         self.assertEqual(kinds.count("transformer"), 1)
@@ -3969,11 +4138,8 @@ class PowerDistribution(unittest.TestCase):
                 {},
                 [],
                 sites,
-                grid,
-                grid,
-                [sh.box(18, 18, 32, 30)],
+                PowerSurvey(grid, grid, [sh.box(18, 18, 32, 30)], default_height=10),
                 GeometryAudit(),
-                default_height=10,
             )
         )
 

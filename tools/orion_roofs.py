@@ -40,15 +40,9 @@ def profile(poly, shape, samples, level, ground):
     return centre, axis, half, rise / half, eaves
 
 
-def _wings(poly, depth=0):
-    """Extend walls at reflex corners when two substantially better boxes result."""
-    fill = poly.area / poly.oriented_envelope.area
-    if depth >= 3 or poly.area < 70 or fill > 0.89:
-        return [poly]
-    simple = sh.orient_polygons(poly.simplify(0.45))
-    points = np.asarray(simple.exterior.coords)[:-1]
-    best, pair = fill + 0.08, None
-    bridge = None
+def _wing_splits(poly, points):
+    """Score two viable wings cut at a reflex corner."""
+
     for i, point in enumerate(points):
         a = points[i - 1] - point
         b = points[(i + 1) % len(points)] - point
@@ -76,49 +70,45 @@ def _wings(poly, depth=0):
             )
             # Prefer retaining the longest run of the main ridge on a tie.
             score += 0.005 * max(p.area for p in parts) / poly.area
-            # A U-shaped footprint may need a second cut before the
-            # rectangular fit improves substantially.
-            if (
-                fill < 0.78
-                and score > fill + 0.015
-                and (not bridge or score > bridge[0])
-            ):
-                bridge = (score, list(parts))
-            if score > best:
-                best, pair = score, list(parts)
-    if pair is None and bridge:
+
+            yield score, parts
+
+
+def _bridge_wings(bridge, depth, poly, best):
+    """Accept recursive cuts only when the combined fill improves."""
+
+    if bridge:
         pieces = [piece for part in bridge[1] for piece in _wings(part, depth + 1)]
         if sum(p.area**2 / p.oriented_envelope.area for p in pieces) / poly.area > best:
             return pieces
-    if pair is None:
+
+    return None
+
+
+def _wings(poly, depth=0):
+    """Extend walls at reflex corners when two substantially better boxes result."""
+    fill = poly.area / poly.oriented_envelope.area
+    if depth >= 3 or poly.area < 70 or fill > 0.89:
         return [poly]
+    simple = sh.orient_polygons(poly.simplify(0.45))
+    points = np.asarray(simple.exterior.coords)[:-1]
+    best, pair = fill + 0.08, None
+    bridge = None
+    for score, parts in _wing_splits(poly, points):
+        # A U-shaped footprint may need a second cut before the
+        # rectangular fit improves substantially.
+        if fill < 0.78 and score > fill + 0.015 and (not bridge or score > bridge[0]):
+            bridge = (score, list(parts))
+        if score > best:
+            best, pair = score, list(parts)
+    if pair is None:
+        return _bridge_wings(bridge, depth, poly, best) or [poly]
     return [piece for part in pair for piece in _wings(part, depth + 1)]
 
 
-def _terrace(poly, fit, points, heights):
-    """Find sustained roof steps along a row, keeping its common cross-section."""
-    centre, axis, half, slope, eave = fit
-    along = np.array([-axis[1], axis[0]])
-    span = np.ptp(np.asarray(poly.exterior.coords) @ along)
-    if (
-        not slope
-        or span < max(16, 4 * half)
-        or half > 8
-        or poly.area < 0.80 * span * 2 * half
-    ):
-        return [(poly, fit)]
-    local = points - centre
-    x, y = local @ along, abs(local @ axis)
-    # Detrend the gable so different numbers of samples near the eaves
-    # do not masquerade as steps. Discard the outermost facade returns.
-    bins = int(span / 1.5)
-    step = span / bins
-    ids = np.floor((x + span / 2) / step).astype(int)
-    levels = np.full(bins, np.nan)
-    for i in range(bins):
-        mask = (ids == i) & (y < half * 0.78)
-        if mask.sum() >= 3:
-            levels[i] = np.median(heights[mask] + y[mask] * slope)
+def _step_cuts(levels):
+    """Find separated steps with sustained levels on both sides."""
+    bins = len(levels)
     candidates = []
     for i in range(3, bins - 2):
         left, right = levels[i - 3 : i], levels[i : i + 3]
@@ -134,6 +124,44 @@ def _terrace(poly, fit, points, heights):
     for _, i in sorted(candidates, reverse=True):
         if all(abs(i - k) >= 3 for k in cuts):
             cuts.append(i)
+
+    return cuts
+
+
+def _ridge_levels(fit, samples, along, span):
+    """Estimate height bands after removing the gable slope."""
+    points, heights = samples
+    centre, axis, half, slope, _ = fit
+    local = points - centre
+    x, y = local @ along, abs(local @ axis)
+    # Detrend the gable so different numbers of samples near the eaves
+    # do not masquerade as steps. Discard the outermost facade returns.
+    bins = int(span / 1.5)
+    step = span / bins
+    ids = np.floor((x + span / 2) / step).astype(int)
+    levels = np.full(bins, np.nan)
+    for i in range(bins):
+        mask = (ids == i) & (y < half * 0.78)
+        if mask.sum() >= 3:
+            levels[i] = np.median(heights[mask] + y[mask] * slope)
+
+    return levels, bins, step
+
+
+def _terrace(poly, fit, points, heights):
+    """Find sustained roof steps along a row, keeping its common cross-section."""
+    centre, axis, half, slope, eave = fit
+    along = np.array([-axis[1], axis[0]])
+    span = np.ptp(np.asarray(poly.exterior.coords) @ along)
+    if (
+        not slope
+        or span < max(16, 4 * half)
+        or half > 8
+        or poly.area < 0.80 * span * 2 * half
+    ):
+        return [(poly, fit)]
+    levels, bins, step = _ridge_levels(fit, (points, heights), along, span)
+    cuts = _step_cuts(levels)
     if not cuts:
         return [(poly, fit)]
     parts = [poly]
@@ -156,11 +184,10 @@ def _terrace(poly, fit, points, heights):
     return result
 
 
-def _valley(main, wing):
-    """Extend a perpendicular wing into the main slope to their ridge intersection."""
-    body, (centre, axis, half, slope, level) = main
-    end, (_, normal, width, pitch, eave) = wing
-    seam = body.boundary & end.boundary
+def _meets_valley(main, wing, seam):
+    """Require near-perpendicular pitches meeting on a shared eave."""
+    _, (_, axis, _, slope, level) = main
+    _, (_, normal, width, pitch, eave) = wing
     if (
         not slope
         or not pitch
@@ -169,6 +196,17 @@ def _valley(main, wing):
         or seam.length < 1.7 * width
         or abs(eave - level) > 1.2
     ):
+        return False
+
+    return True
+
+
+def _valley(main, wing):
+    """Extend a perpendicular wing into the main slope to their ridge intersection."""
+    body, (centre, axis, half, slope, level) = main
+    end, (_, normal, _, pitch, _) = wing
+    seam = body.boundary & end.boundary
+    if not _meets_valley(main, wing, seam):
         return main, wing
     a, b = np.asarray(seam.coords)[[0, -1]]
     mid = (a + b) / 2
@@ -197,8 +235,9 @@ def _valley(main, wing):
     return (rest, main[1]), (joined, (mid, normal, span, pitch, level))
 
 
-def sections(poly, shape, points, heights, level, ground):
+def sections(poly, shape, samples, level, ground):
     """Fit connected roof sections. Preserve the previous profile on weak evidence."""
+    points, heights = samples
     original = profile(poly, shape, heights, level, ground)
     fallback = [(poly, original)]
     if (
@@ -228,28 +267,40 @@ def sections(poly, shape, points, heights, level, ground):
     return result
 
 
-def layout(poly, shape, points, heights, level, ground):
+def layout(poly, shape, samples, level, ground):
     """Node the sections together so every internal edge has two matching sides."""
-    fits = sections(poly, shape, points, heights, level, ground)
+    _, heights = samples
+    fits = sections(poly, shape, samples, level, ground)
     if len(fits) == 1:
         return [(poly, fits[0][1], set())]
     fallback = [(poly, profile(poly, shape, heights, level, ground), set())]
     return _paired_cells(fits, fallback)
 
 
-def _common_pitch(sides, distance, heights, half, slope, eave, ground):
-    """Refit one cross-section when both slopes improve across the row."""
-    original = slope, eave
+def _pitch_estimates(sides, distance, heights, half):
+    """Estimate each slope from interior and exterior sample bands."""
+
     estimates = []
     for mask in sides:
         inner = mask & (distance < 0.4 * half)
         outer = mask & (distance >= 0.4 * half)
         if min(inner.sum(), outer.sum()) < 3 or not np.isfinite(heights[mask]).all():
-            return original
+            return None
         run = np.median(distance[outer]) - np.median(distance[inner])
         if run < 1:
-            return original
+            return None
         estimates.append((np.median(heights[inner]) - np.median(heights[outer])) / run)
+
+    return estimates
+
+
+def _common_pitch(sides, distance, heights, fit, ground):
+    """Refit one cross-section when both slopes improve across the row."""
+    half, slope, eave = fit
+    original = slope, eave
+    estimates = _pitch_estimates(sides, distance, heights, half)
+    if not estimates:
+        return original
     pitch = np.median(estimates)
     if not 0.25 <= pitch <= 0.8 or half * pitch > 4.5 or np.ptp(estimates) > 0.25:
         return original
@@ -269,23 +320,9 @@ def _common_pitch(sides, distance, heights, half, slope, eave, ground):
     return pitch, level
 
 
-def property_sections(poly, fit, sites, plots, points, heights, ground):
-    """Return paired roof cells for a simple row, or [] on ambiguous evidence.
+def _owners(poly, sites, plots, centre, along):
+    """Order unique interior plot matches along the ridge."""
 
-    Sites are independent interior points, plots an STRtree of freehold polygons.
-    Project only near-complete transverse joins onto the original ridge. All
-    coordinates, surface samples and the ground datum are in local metres.
-    """
-    centre, axis, half, slope, eave = fit
-    along = np.array([-axis[1], axis[0]])
-    if (
-        len(sites) < 2
-        or not slope
-        or poly.interiors
-        or not 2 <= half <= 8
-        or poly.area < 0.92 * poly.oriented_envelope.area
-    ):
-        return []
     owners = []
     for site in sites:
         hits = plots.query(site, predicate="intersects")
@@ -296,6 +333,13 @@ def property_sections(poly, fit, sites, plots, points, heights, ground):
             return []
         owners.append(((np.array(site.coords[0]) - centre) @ along, plot))
     owners.sort(key=lambda item: item[0])
+
+    return owners
+
+
+def _party_walls(poly, fit, along, owners):
+    """Project transverse plot joins into accepted ridge stations."""
+    centre, axis, half = fit[:3]
     span = (np.asarray(poly.exterior.coords) - centre) @ along
     stops = [span.min()]
     for (left, a), (right, b) in zip(owners, owners[1:]):
@@ -318,6 +362,12 @@ def property_sections(poly, fit, sites, plots, points, heights, ground):
     if min(np.diff(stops)) < 3.5 or max(np.diff(stops)) > 14:
         return []
 
+    return stops
+
+
+def _split_row(poly, fit, along, stops, owners):
+    """Check each split cell against its owner."""
+    centre, axis, half = fit[:3]
     cells = [poly]
     for cut in stops[1:-1]:
         mid = centre + along * cut
@@ -330,6 +380,13 @@ def property_sections(poly, fit, sites, plots, points, heights, ground):
         if cell.area < 20 or (cell & plot).area < 0.85 * cell.area:
             return []
 
+    return cells
+
+
+def _row_levels(fit, along, stops, samples, ground):
+    """Accept relative level changes supported by both slopes."""
+    points, heights = samples
+    centre, axis, half, slope, eave = fit
     # Remove the common pitch. Both slopes must independently support the
     # same step across the join. Weak evidence keeps the continuous roof.
     x, y = (points - centre) @ along, (points - centre) @ axis
@@ -337,7 +394,7 @@ def property_sections(poly, fit, sites, plots, points, heights, ground):
     for start, end in zip(stops, stops[1:]):
         inside = (x > start + 0.4) & (x < end - 0.4) & (abs(y) < 0.8 * half)
         sides.extend(inside & (y * sign > 0) for sign in (-1, 1))
-    slope, eave = _common_pitch(sides, abs(y), heights, half, slope, eave, ground)
+    slope, eave = _common_pitch(sides, abs(y), heights, (half, slope, eave), ground)
     ridge = heights + abs(y) * slope
     bands = []
     for mask in sides:
@@ -350,7 +407,7 @@ def property_sections(poly, fit, sites, plots, points, heights, ground):
             bands = []
             break
         bands.append(np.median(values))
-    levels = np.full(len(cells), float(eave))
+    levels = np.full(len(stops) - 1, float(eave))
     if bands:
         jumps = np.diff(np.reshape(bands, (-1, 2)), axis=0)
         changes = jumps.mean(axis=1)
@@ -363,11 +420,61 @@ def property_sections(poly, fit, sites, plots, points, heights, ground):
         offsets -= np.average(offsets, weights=np.diff(stops))
         if eave + offsets.min() >= ground + 2.2 and np.ptp(offsets) <= 4:
             levels += offsets
+
+    return slope, levels
+
+
+def property_sections(poly, fit, ownership, samples, ground):
+    """Return paired roof cells for a simple row, or [] on ambiguous evidence.
+
+    Sites are independent interior points, plots an STRtree of freehold polygons.
+    Project only near-complete transverse joins onto the original ridge. All
+    coordinates, surface samples and the ground datum are in local metres.
+    """
+    sites, plots = ownership
+    centre, axis, half, slope, _ = fit
+    along = np.array([-axis[1], axis[0]])
+    if (
+        len(sites) < 2
+        or not slope
+        or poly.interiors
+        or not 2 <= half <= 8
+        or poly.area < 0.92 * poly.oriented_envelope.area
+    ):
+        return []
+    owners = _owners(poly, sites, plots, centre, along)
+    if not owners:
+        return []
+    stops = _party_walls(poly, fit, along, owners)
+    if not stops:
+        return []
+
+    cells = _split_row(poly, fit, along, stops, owners)
+    if not cells:
+        return []
+
+    slope, levels = _row_levels(fit, along, stops, samples, ground)
     fits = []
     for cell, start, end, level in zip(cells, stops, stops[1:], levels):
         origin = centre + along * ((start + end) / 2)
         fits.append((cell, (origin, axis, half, slope, level)))
     return _paired_cells(fits, [])
+
+
+def _internal_edges(cell, cells):
+    """Collect shared segments in canonical endpoint order."""
+
+    shared = set()
+    for other in cells:
+        if other is cell:
+            continue
+        for segment in sh.get_parts(cell.boundary & other.boundary):
+            if segment.geom_type == "LineString":
+                line = list(segment.coords)
+                for a, b in zip(line, line[1:]):
+                    shared.add(tuple(sorted((a, b))))
+
+    return shared
 
 
 def _paired_cells(fits, fallback):
@@ -384,23 +491,16 @@ def _paired_cells(fits, fallback):
         if len(match) != 1 or cell.interiors:
             return fallback
         ring = sh.orient_polygons(cell)
-        shared = set()
-        for other in cells:
-            if other is cell:
-                continue
-            for segment in sh.get_parts(cell.boundary & other.boundary):
-                if segment.geom_type == "LineString":
-                    line = list(segment.coords)
-                    for a, b in zip(line, line[1:]):
-                        shared.add(tuple(sorted((a, b))))
+        shared = _internal_edges(cell, cells)
         if not shared:
             return fallback
         result.append((ring, match[0], shared))
     return result
 
 
-def mapped_rows(buildings):
-    """Align runs of separately mapped houses sharing parallel party walls."""
+def _party_links(buildings):
+    """Index long reversed edges between simple roofs."""
+
     edges = {}
     links = {}
     for index, building in enumerate(buildings):
@@ -423,6 +523,75 @@ def mapped_rows(buildings):
             for i, j in ((index, other), (other, index)):
                 links.setdefault(i, []).append((j, axis))
 
+    return edges, links
+
+
+def _row_group(seed, links, seen):
+    """Trace connected houses along parallel walls."""
+
+    direction = links[seed][0][1]
+    group = set()
+    pending = [seed]
+    while pending:
+        i = pending.pop()
+        if i in group or i in seen:
+            continue
+        group.add(i)
+        pending.extend(j for j, axis in links[i] if abs(axis @ direction) > 0.98)
+
+    return group, direction
+
+
+def _align_row(buildings, group, direction, edges):
+    """Fit one cross-section to a coherent run of houses."""
+
+    houses = [buildings[i][0] for i in sorted(group)]
+    centres = np.array([fit[0] for _, fit, *_ in houses])
+    origin = centres.mean(axis=0)
+    # Fit the row through the house centres, keeping the roof cross
+    # section parallel to the party walls even on narrow houses.
+    _, _, axes = np.linalg.svd(centres - origin, full_matrices=False)
+    axis = axes[1]
+    if axis @ direction < 0:
+        axis = -axis
+    if abs(axis @ direction) < 0.96:
+        for i in sorted(group):
+            yield buildings[i]
+        return
+    spans = [(np.asarray(p.exterior.coords) - origin) @ axis for p, *_ in houses]
+    half = max(np.max(abs(v)) for v in spans)
+    if half > 10 or min(np.ptp(v) for v in spans) < half * 1.35:
+        for i in sorted(group):
+            yield buildings[i]
+        return
+    ridges = np.array([f[4] + f[2] * f[3] for _, f, *_ in houses])
+    rise = min(half * 0.8, 4.5, np.median([f[2] * f[3] for _, f, *_ in houses]))
+    if np.ptp(ridges) < 0.6:
+        ridges[:] = np.median(ridges)
+    row = []
+    for (poly, _, _, base, style), ridge in zip(houses, ridges):
+        coords = list(poly.exterior.coords)
+        shared = {
+            tuple(sorted((a, b)))
+            for a, b in zip(coords, coords[1:])
+            if edges.get((b, a)) in group
+        }
+        row.append(
+            (
+                poly,
+                (origin, axis, half, rise / half, ridge - rise),
+                shared,
+                base,
+                style,
+            )
+        )
+    yield row
+
+
+def mapped_rows(buildings):
+    """Align runs of separately mapped houses sharing parallel party walls."""
+    edges, links = _party_links(buildings)
+
     seen = set()
     for seed, building in enumerate(buildings):
         if seed in seen:
@@ -431,61 +600,13 @@ def mapped_rows(buildings):
             yield building
             continue
         # A terrace continues along one street, never around a corner.
-        direction = links[seed][0][1]
-        group = set()
-        pending = [seed]
-        while pending:
-            i = pending.pop()
-            if i in group or i in seen:
-                continue
-            group.add(i)
-            pending.extend(j for j, axis in links[i] if abs(axis @ direction) > 0.98)
+        group, direction = _row_group(seed, links, seen)
         if len(group) < 3:
             seen.add(seed)
             yield building
             continue
         seen.update(group)
-        houses = [buildings[i][0] for i in sorted(group)]
-        centres = np.array([fit[0] for _, fit, *_ in houses])
-        origin = centres.mean(axis=0)
-        # Fit the row through the house centres, keeping the roof cross
-        # section parallel to the party walls even on narrow houses.
-        _, _, axes = np.linalg.svd(centres - origin, full_matrices=False)
-        axis = axes[1]
-        if axis @ direction < 0:
-            axis = -axis
-        if abs(axis @ direction) < 0.96:
-            for i in sorted(group):
-                yield buildings[i]
-            continue
-        spans = [(np.asarray(p.exterior.coords) - origin) @ axis for p, *_ in houses]
-        half = max(np.max(abs(v)) for v in spans)
-        if half > 10 or min(np.ptp(v) for v in spans) < half * 1.35:
-            for i in sorted(group):
-                yield buildings[i]
-            continue
-        ridges = np.array([f[4] + f[2] * f[3] for _, f, *_ in houses])
-        rise = min(half * 0.8, 4.5, np.median([f[2] * f[3] for _, f, *_ in houses]))
-        if np.ptp(ridges) < 0.6:
-            ridges[:] = np.median(ridges)
-        row = []
-        for (poly, _, _, base, style), ridge in zip(houses, ridges):
-            coords = list(poly.exterior.coords)
-            shared = {
-                tuple(sorted((a, b)))
-                for a, b in zip(coords, coords[1:])
-                if edges.get((b, a)) in group
-            }
-            row.append(
-                (
-                    poly,
-                    (origin, axis, half, rise / half, ridge - rise),
-                    shared,
-                    base,
-                    style,
-                )
-            )
-        yield row
+        yield from _align_row(buildings, group, direction, edges)
 
 
 def approach_distance(start, outward, streets, reach, structures=None):
@@ -505,8 +626,9 @@ def approach_distance(start, outward, streets, reach, structures=None):
     return nearest
 
 
-def frontage(cell, axis, shared, streets, reach, structures=None):
+def frontage(cell, roof, streets, reach, structures=None):
     """Choose a non-shared eave with a clear outward ray to a street in metres."""
+    axis, shared = roof
     best = None
     nearest = reach
     ring = list(sh.orient_polygons(cell).exterior.coords)

@@ -1,6 +1,8 @@
 """Resolve pedestrian signal purpose and fit metric crossings in the east/south grid."""
 
 from dataclasses import dataclass
+from typing import NamedTuple
+from collections.abc import Collection, Mapping, Sequence
 import math
 import numpy as np
 import shapely as sh
@@ -28,8 +30,66 @@ class Layout:
     refuge: bool = False
 
 
-def resolve(point, arms, road_width, explicit, paths, competing, audit):
+class Signals(NamedTuple):
+    """Directions by stop position and independently marked crossing points."""
+
+    directions: Mapping
+    explicit: Collection
+
+
+class CrossingMap(NamedTuple):
+    """Source geometries in the same metric grid as the road network."""
+
+    paths: Sequence
+    asphalt: sh.Geometry
+    obstacles: Sequence
+    conflicts: Sequence
+    bounds: sh.Geometry
+
+
+class CrossingEvidence(NamedTuple):
+    """Local evidence for a mapped or inferred crossing."""
+
+    explicit: bool
+    paths: Sequence
+    competing: bool
+
+
+class Markers(NamedTuple):
+    """Crossing width, landing depth, stud pitch and stud size in metres."""
+
+    width: float
+    depth: float
+    pitch: float
+    stud: float
+
+
+class RefugeSize(NamedTuple):
+    """Clear lane width, island width, opening and nose length in metres."""
+
+    lane: float
+    island: float
+    gap: float
+    nose: float
+
+    @property
+    def extent(self):
+        """Return the distance from the centre to the nose tip in metres."""
+        return self.gap / 2 + self.nose
+
+
+class RefugeMap(NamedTuple):
+    """Road surface, existing paint and spatial index of fixed obstacles."""
+
+    asphalt: sh.Geometry
+    paint: sh.Geometry
+    obstacles: sh.STRtree
+
+
+def resolve(point, arms, road_width, evidence: CrossingEvidence, audit):
     """Prefer mapped crossings. Infer only across a supported two-way corridor."""
+
+    explicit, paths, competing = evidence
 
     def uncertain(reason):
         audit.record("review", "crossing.unresolved", point, reason)
@@ -50,39 +110,48 @@ def resolve(point, arms, road_width, explicit, paths, competing, audit):
     along = (a - b) / np.linalg.norm(a - b)
     across = along[::-1] * [1, -1]
     radius = road_width / 2
-    if not explicit:
-        # Parallel footways alone cannot explain the signal. Look for walking
-        # links approaching the kerb or a continuous mapped path across it.
-        sides = set()
-        for path in paths:
-            if path.distance(sh.Point(point)) > radius + 3:
+    site = Site(point, along, across, radius, explicit)
+    if not explicit and not _paired_links(site, paths):
+        return uncertain("No paired walking links. Check signal purpose.")
+    return site
+
+
+def _paired_links(site, paths):
+    """Count links reaching opposite kerbs, excluding parallel footways."""
+    point, radius, along, across = site.point, site.radius, site.along, site.across
+    sides = set()
+    for path in paths:
+        if path.distance(sh.Point(point)) > radius + 3:
+            continue
+        coords = np.asarray(path.coords) - point
+        for start, end in zip(coords, coords[1:]):
+            delta = end - start
+            if (
+                abs(delta @ across) < 0.75 * np.linalg.norm(delta)
+                or abs(delta @ across) < 0.01
+            ):
                 continue
-            coords = np.asarray(path.coords) - point
-            for start, end in zip(coords, coords[1:]):
-                delta = end - start
-                if (
-                    abs(delta @ across) < 0.75 * np.linalg.norm(delta)
-                    or abs(delta @ across) < 0.01
-                ):
-                    continue
-                for sign in (-1, 1):
-                    t = np.clip(
-                        (sign * radius - start @ across) / (delta @ across), 0, 1
-                    )
-                    offset = start + delta * t
-                    if (
-                        abs(offset @ along) <= 2
-                        and abs(offset @ across - sign * radius) <= 1.5
-                        and sign * (offset @ across) > 0
-                    ):
-                        sides.add(sign)
-        if len(sides) < 2:
-            return uncertain("No paired walking links. Check signal purpose.")
-    return Site(point, along, across, radius, explicit)
+            sides.update(_kerbs(site, start, delta))
+    return len(sides) == 2
 
 
-def layout(site, asphalt, blocked, audit, *, width, depth, pitch, stud):
+def _kerbs(site, start, delta):
+    """Yield the kerbs reached within the crossing approach tolerance."""
+    radius, along, across = site.radius, site.along, site.across
+    for sign in (-1, 1):
+        t = np.clip((sign * radius - start @ across) / (delta @ across), 0, 1)
+        offset = start + delta * t
+        if (
+            abs(offset @ along) <= 2
+            and abs(offset @ across - sign * radius) <= 1.5
+            and sign * (offset @ across) > 0
+        ):
+            yield sign
+
+
+def layout(site, asphalt, blocked, audit, markers: Markers):
     """Fit complete edge markers and flat approaches, rejecting obstructed sites."""
+    width, depth, pitch, stud = markers
     if not all(
         math.isfinite(v) and v > 0 for v in (width, depth, pitch, stud)
     ) or stud >= min(width, pitch):
@@ -191,37 +260,9 @@ def paired(lines, network, directions):
             yield centre, arms, ends
 
 
-def generate(
-    roads,
-    signals,
-    explicit,
-    paths,
-    asphalt,
-    obstacles,
-    conflicts,
-    bounds,
-    audit,
-    *,
-    width,
-    depth,
-    pitch,
-    stud
-):
-    """Resolve controls and yield clear layouts, with any merged stop positions.
-
-    Roads contain centreline, width and a flag excluding opposing traffic.
-    Signals map positions to travel directions. Explicit positions take priority
-    over inferred sites. Project policies supply hazards and marking dimensions.
-    """
-    from orion_roadside import approaches
-
-    lines = [road[0] for road in roads]
-    network = approaches(lines)
-    junctions = [sh.Point(p) for p, arms in network.items() if len(arms) > 2]
-    exclusions = sh.STRtree([*conflicts, *junctions])
-    fixed = sh.STRtree(obstacles)
-    walking = sh.STRtree(paths)
-    used = []
+def _candidates(lines, network, controls):
+    """Visit mapped sites before isolated signals and paired stops."""
+    signals, explicit = controls
     pairs = {
         p: (arms, ends)
         for p, arms, ends in paired(lines, network, signals)
@@ -233,6 +274,39 @@ def generate(
     )
     for p in candidates:
         arms, ends = pairs[p] if p in pairs else (network.get(p, []), ())
+        yield p, arms, ends
+
+
+def _fit(site, fixed, asphalt, audit, markers):
+    """Limit obstacle checks to the full diagonal reach of the crossing."""
+    nearby = fixed.query(
+        sh.Point(site.point),
+        predicate="dwithin",
+        distance=math.hypot(site.radius + markers.depth, markers.width / 2),
+    )
+    blocked = sh.union_all(fixed.geometries[nearby])
+    return layout(site, asphalt, blocked, audit, markers)
+
+
+def generate(roads, controls: Signals, survey: CrossingMap, audit, markers: Markers):
+    """Resolve controls and yield clear layouts, with any merged stop positions.
+
+    Roads contain centreline, width and a flag excluding opposing traffic.
+    Signals map positions to travel directions. Explicit positions take priority
+    over inferred sites. Project policies supply hazards and marking dimensions.
+    """
+    from orion_roadside import approaches
+
+    signals, explicit = controls
+    paths, asphalt, obstacles, conflicts, bounds = survey
+    lines = [road[0] for road in roads]
+    network = approaches(lines)
+    junctions = [sh.Point(p) for p, arms in network.items() if len(arms) > 2]
+    exclusions = sh.STRtree([*conflicts, *junctions])
+    fixed = sh.STRtree(obstacles)
+    walking = sh.STRtree(paths)
+    used = []
+    for p, arms, ends in _candidates(lines, network, controls):
         point = sh.Point(p)
         marked = p in explicit
         if not marked and (
@@ -248,25 +322,11 @@ def generate(
         size = min((roads[a.road][1] for a in arms), default=0)
         competing = any(roads[a.road][2] for a in arms)
         adjacent = walking.query(point, predicate="dwithin", distance=size / 2 + 3)
-        site = resolve(
-            p, arms, size, marked, walking.geometries[adjacent], competing, audit
-        )
+        evidence = CrossingEvidence(marked, walking.geometries[adjacent], competing)
+        site = resolve(p, arms, size, evidence, audit)
         if site is None:
             continue
-        nearby = fixed.query(
-            point, predicate="dwithin", distance=math.hypot(size / 2 + depth, width / 2)
-        )
-        blocked = sh.union_all(fixed.geometries[nearby])
-        plan = layout(
-            site,
-            asphalt,
-            blocked,
-            audit,
-            width=width,
-            depth=depth,
-            pitch=pitch,
-            stud=stud,
-        )
+        plan = _fit(site, fixed, asphalt, audit, markers)
         if plan is None:
             continue
         if not bounds.covers(plan.corridor) or any(
@@ -283,8 +343,9 @@ def generate(
         yield plan, arms[0].road, ends
 
 
-def _island(p, along, gap, extent, island, clear, audit):
+def _island(p, along, size: RefugeSize, clear, audit):
     """Round both noses and the flush gap together before publishing either."""
+    gap, extent, island = size.gap, size.extent, size.island
     middle = sh.LineString([p - gap / 2 * along, p + gap / 2 * along]).buffer(
         island / 2, cap_style="flat"
     )
@@ -313,19 +374,23 @@ def _island(p, along, gap, extent, island, clear, audit):
     return ends, middle
 
 
-def signal_refuge(plan, asphalt, blocked, audit, *, lane, island, gap, nose):
-    """Fit raised noses outside an explicit signal crossing, preserving its landings."""
+def _validate_refuge(size):
+    """Reject invalid dimensions before processing any sites."""
+    lane, island, gap, nose = size
     if (
         not all(0 < v < math.inf for v in (lane, island, gap, nose))
         or nose <= island / 2
     ):
         raise ValueError("Invalid refuge dimensions")
-    site = plan.site
+
+
+def _signal_axis(site, size, asphalt, blocked):
+    """Search for a centreline within the spare lane width on a bend."""
+    lane, island, gap, nose = size
     p = np.asarray(site.point)
     extent = gap / 2 + nose
     # At a bend the chord can lie off centre. Spend only the spare lane width.
     slack = min(island / 4, site.radius - lane - island / 2)
-    centre = None
     for shift in [
         0,
         *(sign * slack * k / 10 for k in range(1, 11) for sign in (1, -1)),
@@ -338,8 +403,15 @@ def signal_refuge(plan, asphalt, blocked, audit, *, lane, island, gap, nose):
         )
         lanes = axis.buffer(lane + island / 2, cap_style="flat")
         if asphalt.covers(lanes) and blocked.disjoint(lanes):
-            centre = candidate
-            break
+            return candidate, axis
+    return None, None
+
+
+def signal_refuge(plan, asphalt, blocked, audit, size: RefugeSize):
+    """Fit raised noses outside an explicit signal crossing, preserving its landings."""
+    _validate_refuge(size)
+    site = plan.site
+    centre, axis = _signal_axis(site, size, asphalt, blocked)
     if centre is None:
         audit.record(
             "review",
@@ -348,8 +420,8 @@ def signal_refuge(plan, asphalt, blocked, audit, *, lane, island, gap, nose):
             "Verify lane width and signal island clearance.",
         )
         return None
-    clear = axis.buffer(island / 2, cap_style="flat")
-    shapes = _island(centre, site.along, gap, extent, island, clear, audit)
+    clear = axis.buffer(size.island / 2, cap_style="flat")
+    shapes = _island(centre, site.along, size, clear, audit)
     if shapes is None:
         return None
     ends, middle = shapes
@@ -372,70 +444,90 @@ def signal_refuge(plan, asphalt, blocked, audit, *, lane, island, gap, nose):
     return ends, middle, studs
 
 
-def refuges(
-    roads, paths, mapped, asphalt, paint, obstacles, audit, *, lane, island, gap, nose
-):
+def _refuge_site(point, arms, roads, size, report):
+    """Check through traffic and lane widths, reporting rejected mapped sites."""
+    lane, island, gap, nose = size
+    extent = gap / 2 + nose
+    if len(arms) != 2 or any(not roads[a.road][2] or a.length < extent for a in arms):
+        if report is not None:
+            report.record(
+                "review",
+                "crossing.refuge",
+                point,
+                "Check road continuity and lane directions.",
+            )
+        return None
+    radius = min(roads[a.road][1] for a in arms) / 2
+    a, b = (arm.at(extent / 2)[1] for arm in arms)
+    if a @ b > -0.95 or radius < lane + island / 2:
+        if report is not None:
+            report.record(
+                "review",
+                "crossing.refuge",
+                point,
+                "Check bend and clear lane widths.",
+            )
+        return None
+    along = (a - b) / np.linalg.norm(a - b)
+    across = along[::-1] * [1, -1]
+    return Site(point, along, across, radius, report is not None)
+
+
+def _connected(site, links, gap):
+    """Check for genuine walking connections beyond both kerbs."""
+    point = site.point
+    p = np.asarray(point)
+    along, across, radius = site.along, site.across, site.radius
+    # Require two actual connections continuing beyond the carriageway.
+    # Parallel paths and geometrically intersecting overpasses do not count.
+    sides = set()
+    for arm in links.get(point, []):
+        reach = radius + 1.5
+        if arm.length >= reach:
+            delta = arm.at(reach)[0] - p
+            if abs(delta @ across) > radius and abs(delta @ along) < gap * 0.75:
+                sides.add(np.sign(delta @ across))
+    return len(sides) == 2
+
+
+def _available(site, survey, footprints, reserved):
+    """Keep running lanes clear and preserve paint at inferred sites."""
+    lanes, crossing, clear = footprints
+    return (
+        survey.asphalt.covers(lanes)
+        and not len(survey.obstacles.query(lanes | crossing, predicate="intersects"))
+        and not any(lanes.intersects(other) for other in reserved)
+        and (site.explicit or not survey.paint.intersects(clear))
+    )
+
+
+def refuges(network_data, mapped, survey: RefugeMap, audit, size: RefugeSize):
     """Yield raised ends, flush waiting space and transverse clearance at shared nodes."""
     from orion_roadside import approaches
 
-    if (
-        not all(0 < v < math.inf for v in (lane, island, gap, nose))
-        or nose <= island / 2
-    ):
-        raise ValueError("Invalid refuge dimensions")
+    _validate_refuge(size)
+    roads, paths = network_data
+    lane, island, gap = size.lane, size.island, size.gap
     network = approaches(line for line, _, _ in roads)
     links = approaches(paths)
     reserved = []
     for point in sorted((network.keys() & links.keys()) | mapped):
         explicit = point in mapped
         arms = network.get(point, [])
-        extent = gap / 2 + nose
-        if len(arms) != 2 or any(
-            not roads[a.road][2] or a.length < extent for a in arms
-        ):
-            if explicit:
-                audit.record(
-                    "review",
-                    "crossing.refuge",
-                    point,
-                    "Check road continuity and lane directions.",
-                )
-            continue
-        radius = min(roads[a.road][1] for a in arms) / 2
-        a, b = (arm.at(extent / 2)[1] for arm in arms)
-        if a @ b > -0.95 or radius < lane + island / 2:
-            if explicit:
-                audit.record(
-                    "review",
-                    "crossing.refuge",
-                    point,
-                    "Check bend and clear lane widths.",
-                )
+        site = _refuge_site(point, arms, roads, size, audit if explicit else None)
+        if site is None:
             continue
         p = np.asarray(point)
-        along = (a - b) / np.linalg.norm(a - b)
-        across = along[::-1] * [1, -1]
-        # Require two actual connections continuing beyond the carriageway.
-        # Parallel paths and geometrically intersecting overpasses do not count.
-        sides = set()
-        for arm in links.get(point, []):
-            reach = radius + 1.5
-            if arm.length >= reach:
-                delta = arm.at(reach)[0] - p
-                if abs(delta @ across) > radius and abs(delta @ along) < gap * 0.75:
-                    sides.add(np.sign(delta @ across))
+        along, across, radius = site.along, site.across, site.radius
+        extent = size.extent
         axis = sh.LineString([p - extent * along, p + extent * along])
         clear = axis.buffer(island / 2, cap_style="flat")
         lanes = axis.buffer(lane + island / 2, cap_style="flat")
         crossing = sh.LineString(
             [p - (radius + 1.5) * across, p + (radius + 1.5) * across]
         ).buffer(gap / 2, cap_style="flat")
-        if (
-            len(sides) != 2
-            or not asphalt.covers(lanes)
-            or len(obstacles.query(lanes | crossing, predicate="intersects"))
-            or any(lanes.intersects(other) for other in reserved)
-            or (not explicit and paint.intersects(clear))
+        if not _connected(site, links, gap) or not _available(
+            site, survey, (lanes, crossing, clear), reserved
         ):
             if explicit:
                 audit.record(
@@ -445,7 +537,7 @@ def refuges(
                     "Check path access, obstructions and running width.",
                 )
             continue
-        shapes = _island(p, along, gap, extent, island, clear, audit)
+        shapes = _island(p, along, size, clear, audit)
         if shapes is None:
             continue
         ends, middle = shapes
@@ -455,22 +547,8 @@ def refuges(
         yield ends, middle, clear.buffer(0.01), crossing
 
 
-def splitters(roads, paths, asphalt, obstacles, audit, *, gap, nose):
-    """Find transverse links across an enclosed gap between diverging one-way arms."""
-    from orion_roadside import approaches
-
-    if not all(0 < v < math.inf for v in (gap, nose)):
-        raise ValueError("Invalid splitter dimensions")
-    network = approaches(line for line, _ in roads)
-    holes = sh.STRtree(
-        [
-            sh.Polygon(ring)
-            for part in sh.get_parts(asphalt)
-            if part.geom_type == "Polygon"
-            for ring in part.interiors
-        ]
-    )
-    used = set()
+def _split_links(roads, paths, network):
+    """Yield links between two opposing arms at a common split."""
     for path in paths:
         coords = list(path.coords)
         for p, q in zip(coords[1:-2], coords[2:-1]):
@@ -493,30 +571,51 @@ def splitters(roads, paths, asphalt, obstacles, audit, *, gap, nose):
             other_start, other_end = (second.coords[0], second.coords[-1])[::b]
             if end != other_start and other_end != start:
                 continue
-            link = sh.LineString([p, q])
-            centre = link.centroid
-            hits = holes.query(centre, predicate="within")
-            if len(hits) != 1 or hits[0] in used:
-                continue
-            area = holes.geometries[hits[0]]
-            opening = link.buffer(gap / 2, cap_style="flat")
-            # Follow the existing kerblines, retaining the planted core beyond
-            # the two raised ends. Leave both traffic surfaces untouched.
-            waiting = area & opening
-            raised = (area & link.buffer(gap / 2 + nose, cap_style="flat")) - opening
-            if (
-                waiting.geom_type != "Polygon"
-                or not waiting.covers(centre.buffer(0.5))
-                or len(sh.get_parts(raised)) != 2
-                or len(obstacles.query(opening | raised, predicate="intersects"))
-            ):
-                audit.record(
-                    "review",
-                    "crossing.splitter",
-                    centre.coords[0],
-                    "Check island clearance and both approaches.",
-                )
-                continue
-            used.add(hits[0])
-            audit.metrics["splitter_refuges"] = len(used)
-            yield raised, waiting
+            yield sh.LineString([p, q])
+
+
+def splitters(network_data, asphalt, obstacles, audit, dimensions):
+    """Find transverse links across an enclosed gap between diverging one-way arms."""
+    from orion_roadside import approaches
+
+    roads, paths = network_data
+    gap, nose = dimensions
+    if not all(0 < v < math.inf for v in (gap, nose)):
+        raise ValueError("Invalid splitter dimensions")
+    network = approaches(line for line, _ in roads)
+    holes = sh.STRtree(
+        [
+            sh.Polygon(ring)
+            for part in sh.get_parts(asphalt)
+            if part.geom_type == "Polygon"
+            for ring in part.interiors
+        ]
+    )
+    used = set()
+    for link in _split_links(roads, paths, network):
+        centre = link.centroid
+        hits = holes.query(centre, predicate="within")
+        if len(hits) != 1 or hits[0] in used:
+            continue
+        area = holes.geometries[hits[0]]
+        opening = link.buffer(gap / 2, cap_style="flat")
+        # Follow the existing kerblines, retaining the planted core beyond
+        # the two raised ends. Leave both traffic surfaces untouched.
+        waiting = area & opening
+        raised = (area & link.buffer(gap / 2 + nose, cap_style="flat")) - opening
+        if (
+            waiting.geom_type != "Polygon"
+            or not waiting.covers(centre.buffer(0.5))
+            or len(sh.get_parts(raised)) != 2
+            or len(obstacles.query(opening | raised, predicate="intersects"))
+        ):
+            audit.record(
+                "review",
+                "crossing.splitter",
+                centre.coords[0],
+                "Check island clearance and both approaches.",
+            )
+            continue
+        used.add(hits[0])
+        audit.metrics["splitter_refuges"] = len(used)
+        yield raised, waiting
