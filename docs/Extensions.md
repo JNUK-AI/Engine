@@ -2,6 +2,10 @@
 
 ## Add a module to the standard hosts
 
+Define the entry point inside `namespace orion`. Existing calls and type names
+can still use `Orion::`, but a namespace alias cannot be reopened. Rebuild
+extensions and hosts together because the namespace changes C++ symbol names.
+
 [Pulse.cpp](../examples/Pulse.cpp) implements the optional `Orion::extendProject(Registry&)` entry point. It adds a scale behaviour with two editable parameters. The default build includes [Spin, Move and Bob](../extensions/Project.cpp). A separate build directory keeps these binaries independent.
 
 ```sh

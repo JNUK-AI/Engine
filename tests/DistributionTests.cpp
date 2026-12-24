@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Distribution.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Supply one consumer from a primary and a smaller pumped standby.
     /// @details The opening consumer stock is empty, so only the second step can serve demand.

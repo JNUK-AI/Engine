@@ -2,7 +2,7 @@
 #include <orion/Collection.h>
 #include <orion/Potable.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Declare a directed continuation from a collector frontier.
 /// @details A lift replaces the first reach only. Permission is independent of mapped geometry.
 struct FoulAlternative {

@@ -32,7 +32,7 @@ glm::vec2 coordinates(Finish finish, Point p, Point n)
     }
 }
 
-namespace Texture {
+namespace detail {
     constexpr int size = 512; ///< Texels along each side of a tile.
 
     /// @brief Synthesize the material at one texel centre.

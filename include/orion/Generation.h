@@ -7,7 +7,7 @@
 #include <string_view>
 #include <variant>
 
-namespace Orion {
+namespace orion {
 /// @brief Classify the support for one value.
 /// @details Unknown fields have no class. Source coverage never extends to sibling attributes.
 enum class EvidenceClass {

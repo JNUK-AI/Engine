@@ -6,11 +6,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <orion/Namespace.h>
 #include <string>
 #include <vector>
 
 /// Public model, authoring, simulation and graphics interfaces.
-namespace Orion {
+namespace orion {
 /// @brief Identify an entity within a world.
 /// @details Zero denotes the hierarchy root or a pixel with no entity.
 using Id = std::uint32_t;

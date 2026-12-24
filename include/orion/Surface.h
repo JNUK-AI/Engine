@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Storm.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Register a square grid shared by the entire mask.
 /// @details Coordinates use millimetres. Positive axes follow the two flags.
 struct SurfaceGrid {

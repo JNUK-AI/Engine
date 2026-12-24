@@ -1,6 +1,6 @@
 #pragma once
 #include <orion/Treatment.h>
-namespace Orion {
+namespace orion {
 /// @brief Identify the basis of a simulated asset.
 /// @details A role document never certifies modelled dimensions or geometry.
 struct TransferEvidence {

@@ -6,6 +6,11 @@ The [SysML model](model/Orion.sysml) defines requirements and verification objec
 
 ## Build boundaries
 
+The public headers under `include/orion` and implementations under `src/orion` share
+the `orion` namespace. Subdirectories correspond to nested namespaces. The original
+headers re-export the desktop, graphics and control types, and `Orion` aliases
+`orion` for existing callers.
+
 Arrows show the main dependencies between targets. The launcher starts a client process that communicates with the editor over standard I/O.
 
 ```mermaid
@@ -27,8 +32,8 @@ flowchart TD
 | Boundary | Responsibility and entry points |
 |---|---|
 | `Orion::Core` | [World and components](include/orion/World.h), [document history](include/orion/Document.h), [simulation](include/orion/Simulation.h), [motion and tracking](include/orion/Motion.h), [project files](include/orion/Project.h) and [frame extraction](include/orion/Frame.h). Uses GLM for maths, yaml-cpp for persistence and OpenSSL Crypto for generation digests. |
-| `Orion::Graphics` | [Renderer](src/graphics/Renderer.cpp) and [shaders](src/graphics/Shaders.cpp). Converts a frame into OpenGL colour, depth and picking data. |
-| `orion_desktop` | [Desktop](src/desktop/Desktop.cpp) owns the SDL window and GL context, samples movement and swaps buffers. |
+| `Orion::Graphics` | [Renderer](src/orion/graphics/Renderer.cpp) and [shaders](src/orion/graphics/Shaders.cpp). Converts a frame into OpenGL colour, depth and picking data. |
+| `orion_desktop` | [Desktop](src/orion/desktop/Desktop.cpp) owns the SDL window and GL context, samples movement and swaps buffers. |
 | `project_module` | [Project registration](extensions/Project.cpp) installs the same compiled behaviours and optional extension in both hosts. |
 | `editor` and `orion_ui` | [Editor host](editor/Main.cpp), [commands and document](editor/Editor.cpp), [inspector](editor/Inspector.cpp) and [viewport](editor/Viewport.cpp). Dear ImGui and ImGuizmo provide panels and transform handles. |
 | `player` | [Player loop](player/Main.cpp) loads a project, advances the simulation and presents frames directly. |
@@ -51,11 +56,11 @@ Keep public declarations and their contracts in headers. Put implementation in t
 
 ### Authoring and persistence
 
-[World.cpp](src/core/World.cpp) implements both the entity hierarchy and document history. Reparenting rejects cycles and preserves the local pose. Ancestors contribute to the world transform and inherited visibility. Duplicate and delete operate on whole branches.
+[World.cpp](src/orion/World.cpp) implements both the entity hierarchy and document history. Reparenting rejects cycles and preserves the local pose. Ancestors contribute to the world transform and inherited visibility. Duplicate and delete operate on whole branches.
 
 An inspector drag may update the draft over many frames. Committing a changed gesture adds one undo entry, retains up to 64 prior states and clears redo. Dirty state compares the draft with the last saved snapshot. Undoing back to the saved state clears the dirty indicator.
 
-[Project.cpp](src/core/Project.cpp) writes versioned YAML. Loading creates a candidate world, resolves registered components and linked OBJ geometry, then connects parents after all IDs exist. A failed load leaves the active document intact. Linked paths are relative to the project on disk. Repeated references share geometry during load. Saving validates data, writes and synchronises a temporary sibling, then renames it over the destination.
+[Project.cpp](src/orion/Project.cpp) writes versioned YAML. Loading creates a candidate world, resolves registered components and linked OBJ geometry, then connects parents after all IDs exist. A failed load leaves the active document intact. Linked paths are relative to the project on disk. Repeated references share geometry during load. Saving validates data, writes and synchronises a temporary sibling, then renames it over the destination.
 
 ### Simulation and extensions
 
@@ -67,7 +72,7 @@ Both hosts use [AmbientMixer](include/orion/Desktop.h). The device callback rend
 
 [Navigation](include/orion/Navigation.h) provides rectangular and convex footprint collision queries, stair flights with optional handrail clearance, sliding and hinged doors and passenger lifts. The world system owns each mechanism for one simulation session. A hinged door manages its own proximity thresholds and drive. A lift route coordinates a drive across successive landings. [Courageous](projects/Courageous/Portals.cpp) binds the drives to ship entities and controls, checks aircraft interlocks and publishes the resulting travel fractions for lighting and walking. Its [layout](projects/Courageous/Layout.h) defines the deck outlines, labelled stair routes and stepped lift wells.
 
-[Simulation.cpp](src/core/Simulation.cpp) copies the authored world on the first Play. Play resumes a paused session with its clock and callbacks intact. A second Play while running fails. Stop releases the copy before a new session starts. Real-time advancement runs at 60 Hz with at most eight ticks per call. Paused sessions can advance one tick explicitly. Only that update sets [Step::manual](include/orion/Simulation.h) for all systems and enabled entity callbacks. Each tick has three ordered phases.
+[Simulation.cpp](src/orion/Simulation.cpp) copies the authored world on the first Play. Play resumes a paused session with its clock and callbacks intact. A second Play while running fails. Stop releases the copy before a new session starts. Real-time advancement runs at 60 Hz with at most eight ticks per call. Paused sessions can advance one tick explicitly. Only that update sets [Step::manual](include/orion/Simulation.h) for all systems and enabled entity callbacks. Each tick has three ordered phases.
 
 1. Run world systems in registration order. Systems may create, remove or reparent entities.
 2. Reconcile behaviour instances by entity ID, attachment index and behaviour key. Changing parameters preserves callback state. New attachments can run in this tick.
@@ -79,7 +84,7 @@ The registry is the extension point for reusable meshes, behaviours and systems.
 
 Coordinates are right-handed, with metres, +Y up and cameras looking down local −Z. Local transforms compose as `T × Rz × Ry × Rx × S` with angles in degrees. A child's world matrix is its parent's world matrix multiplied by its local matrix.
 
-[Frame extraction](src/core/Frame.cpp) resolves visibility and transforms without touching OpenGL. For streamed geometry, call `Entity::replaceSurface` and advance it with `advanceSurface` each simulation tick. During a transition both surfaces share the entity ID and use complementary pixel masks in the material, visibility and shadow passes. A zero duration swaps immediately. For foliage, the optional runtime `Surface::foliageFade` gives a world XZ centre and two radii in metres. Coverage falls smoothly between the radii in every pass. Equal radii disable the effect. Editing uses a separate navigation view. Preview and player choose the first visible camera by ID, falling back to the default view. The renderer uses a studio light and up to eight point lights. Vertex tints multiply the display colour before shading. An interpolated unlit weight blends the shaded result towards this tinted colour.
+[Frame extraction](src/orion/Frame.cpp) resolves visibility and transforms without touching OpenGL. For streamed geometry, call `Entity::replaceSurface` and advance it with `advanceSurface` each simulation tick. During a transition both surfaces share the entity ID and use complementary pixel masks in the material, visibility and shadow passes. A zero duration swaps immediately. For foliage, the optional runtime `Surface::foliageFade` gives a world XZ centre and two radii in metres. Coverage falls smoothly between the radii in every pass. Equal radii disable the effect. Editing uses a separate navigation view. Preview and player choose the first visible camera by ID, falling back to the default view. The renderer uses a studio light and up to eight point lights. Vertex tints multiply the display colour before shading. An interpolated unlit weight blends the shaded result towards this tinted colour.
 
 Registered meshes can share [material detail maps](docs/Extensions.md#material-detail). The registry resolves the maps by mesh key and each frame keeps them alive through its surfaces. The renderer caches one mipmapped texture array per shared library. The material pass derives tangent directions from world positions and UVs, applies relief to lighting and uses the original normals for shadow bias. Foliage layers use colour alpha for cutouts and a shared vertex shader for tip movement. Camera, picking, ambient and shadow passes agree on coverage. Changes to the wind, layer mask or texture invalidate affected shadow views. Culling bounds include the maximum displacement. Other materials keep their original depth and picking geometry.
 
@@ -105,9 +110,9 @@ Picking reads the nearest visible ID and converts top-left UI coordinates to the
 
 The normal editor runs without a model connection. With `--mcp`, the editor services requests alongside local input. With `--mcp-headless`, it waits on the pipe while idle and retains an OpenGL context for captures. Both modes run tool operations on the host thread.
 
-1. [ModelChannel](editor/ModelChannel.cpp) reads bounded, newline-delimited messages and queues replies. [Control.cpp](src/control/Control.cpp) negotiates the session and dispatches known tools.
-2. [Schema.cpp](src/control/Schema.cpp) defines the schemas used for discovery and validation. The adapter checks whether the editor is busy and compares any supplied revision against the observed authoring state.
-3. [Tools.cpp](src/control/Tools.cpp) stages edits and validates every entity in the candidate world, including untouched entities. A successful batch commits once to the shared document. A rejected batch or dry run leaves history untouched. During preview, inspection reads runtime state and authoring operations are blocked.
+1. [ModelChannel](editor/ModelChannel.cpp) reads bounded, newline-delimited messages and queues replies. [Control.cpp](src/orion/control/Control.cpp) negotiates the session and dispatches known tools.
+2. [Schema.cpp](src/orion/control/Schema.cpp) defines the schemas used for discovery and validation. The adapter checks whether the editor is busy and compares any supplied revision against the observed authoring state.
+3. [Tools.cpp](src/orion/control/Tools.cpp) stages edits and validates every entity in the candidate world, including untouched entities. A successful batch commits once to the shared document. A rejected batch or dry run leaves history untouched. During preview, inspection reads runtime state and authoring operations are blocked.
 4. [Capture.cpp](editor/Capture.cpp) renders a clean 640 × 360 PNG for the client. Saving is explicit and limited to the original launch project while it remains current.
 
 The revision tracks observed document changes within a session. It provides no external file locking. Compiled extensions run with host privileges. The [model control guide](docs/ModelControl.md) covers the seven tools, client configuration and limits.
@@ -294,7 +299,7 @@ For road surfaces sampled at mesh vertices, R32 provides `fit_road_grid` and `gr
 
 ### Transmission scenery
 
-R66 uses [survey topology](tools/orion_power.py) to select linked supports and [transmission geometry](src/core/Transmission.cpp) to form two detail levels. The [file contract](docs/Environment.md#transmission-scenery) keeps regional dimensions and visibility bounds in the project.
+R66 uses [survey topology](tools/orion_power.py) to select linked supports and [transmission geometry](src/orion/Transmission.cpp) to form two detail levels. The [file contract](docs/Environment.md#transmission-scenery) keeps regional dimensions and visibility bounds in the project.
 
 ### Electricity distribution
 
@@ -358,9 +363,9 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R43 | [GeometryTrees](tests/test_geometry.py) — Check independent canopy evidence, blocked, repeated, unsupported and unusually tall crowns. |
 | R33 | [Offline feature preparation](#offline-feature-preparation) and [synthetic feature tests](tests/test_features.py) |
 | R32 | [Offline terrain preparation](tools/orion_geography.py) and [synthetic survey tests](tests/test_terrain.py) |
-| R30–R31 | [Contact impulses and mechanical wear](src/core/Vehicle.cpp), [fixed obstacle normals](src/core/Navigation.cpp) and [vehicle tests](tests/CoreTests.cpp) |
+| R30–R31 | [Contact impulses and mechanical wear](src/orion/Vehicle.cpp), [fixed obstacle normals](src/orion/Navigation.cpp) and [vehicle tests](tests/CoreTests.cpp) |
 | R64 | [LaneFollowing](tests/CoreTests.cpp) and [directed lane links](tests/test_geometry.py) — Check shared-lane admission, release and exercise routes. |
-| R29 | [Four-wheel suspension and combined tyre forces](src/core/Vehicle.cpp) and [contact tests](tests/CoreTests.cpp) |
+| R29 | [Four-wheel suspension and combined tyre forces](src/orion/Vehicle.cpp) and [contact tests](tests/CoreTests.cpp) |
 | R28 | [Bicycle steering and vehicle speed](include/orion/Navigation.h) with [fixed-tick tests](tests/CoreTests.cpp) |
 | R20–R27 | [Flight, payloads, bipeds, cameras, clearance, walker dynamics and jumping](tests/CoreTests.cpp) and [door and lift components](tests/ComponentTests.cpp) |
 | R01–R04 and R11 | [Graph, history, registration, fixed steps and systems](tests/CoreTests.cpp) |
@@ -368,16 +373,16 @@ Each requirement below has a scoped [symbolic proof](verification/smt/) and a ru
 | R08 and linked module coverage for R03 | [Real OpenGL readback and project behaviours](tests/GraphicsTests.cpp) |
 | R09–R10 and R16 | [Editor interaction, independent player processes and launcher arguments](tests/HostTests.cpp) plus [device playback and recovery](tests/GraphicsTests.cpp) |
 | R12–R16 | [Protocol, edits, preview, save scope and launcher](tests/ControlTests.cpp) and [end-to-end stdio](tests/Mcp.cmake) |
-| R18 | [Desktop mouse capture](src/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
+| R18 | [Desktop mouse capture](src/orion/desktop/Desktop.cpp) and [focus, camera and motion tests](tests/GraphicsTests.cpp) |
 | R65 | [Support topology and terrain clearance](tests/test_geometry.py) and [record validation, wires and solids](tests/CoreTests.cpp) |
 | R66 | [Transmission topology](tests/test_geometry.py), [tower and wire geometry](tests/CoreTests.cpp) and [sky range](tests/DataTests.cpp) |
 | R67 | [Terrain paging, interpolation and distance bands](tests/DataTests.cpp) |
-| R68–R71 | [Utility topology, validation, pipe profiles and balance](src/core/Utility.cpp) and [synthetic network tests](tests/UtilityTests.cpp) |
-| R72–R77 | [Head, pipe resistance, gravity, storage, pump and valve controls](src/core/Hydraulics.cpp) and [hydraulic tests](tests/HydraulicTests.cpp) |
-| R78–R81 | [Treatment, class boundaries, rain capture and releases](src/core/Hydraulics.cpp) and [process tests](tests/ProcessTests.cpp) |
-| R82–R84 | [Pipe damage, device power and service isolation](src/core/Hydraulics.cpp) and [incident tests](tests/IncidentTests.cpp) |
-| R85 | [Inspection meshes](src/core/UtilityView.cpp), [depth layers](src/graphics/Renderer.cpp) and [rendering checks](tests/GraphicsTests.cpp) |
-| R86 | [Completed-step diagnostics](src/core/Hydraulics.cpp) and [snapshot tests](tests/IncidentTests.cpp) |
+| R68–R71 | [Utility topology, validation, pipe profiles and balance](src/orion/Utility.cpp) and [synthetic network tests](tests/UtilityTests.cpp) |
+| R72–R77 | [Head, pipe resistance, gravity, storage, pump and valve controls](src/orion/Hydraulics.cpp) and [hydraulic tests](tests/HydraulicTests.cpp) |
+| R78–R81 | [Treatment, class boundaries, rain capture and releases](src/orion/Hydraulics.cpp) and [process tests](tests/ProcessTests.cpp) |
+| R82–R84 | [Pipe damage, device power and service isolation](src/orion/Hydraulics.cpp) and [incident tests](tests/IncidentTests.cpp) |
+| R85 | [Inspection meshes](src/orion/UtilityView.cpp), [depth layers](src/orion/graphics/Renderer.cpp) and [rendering checks](tests/GraphicsTests.cpp) |
+| R86 | [Completed-step diagnostics](src/orion/Hydraulics.cpp) and [snapshot tests](tests/IncidentTests.cpp) |
 | R87 | [Session-owned utility systems](include/orion/Utility.h) and [restart and pause checks](tests/UtilityTests.cpp) |
 | R88 | U01 field evidence and direct support, [AttributeBasis](tests/GenerationTests.cpp) |
 | R89 | U02 acyclic parent closure, [LineageClosure](tests/GenerationTests.cpp) |
@@ -669,7 +674,7 @@ Phase 6 promotes U01–U05 to R88–R96 in [OrionDesign](model/Orion.sysml). [Ge
 
 ### Field evidence
 
-[Generation.cpp](src/core/Generation.cpp) keys a field by asset and attribute. Declare its kind, units and inclusive numeric limits separately in the project policy. Points and paths use finite XYZ metres. Keep nonempty text labels distinct from numbers. Use `m` for geometry and a nonempty unit token for every populated field. A missing value has no basis, units, method or parents. Zero is a value.
+[Generation.cpp](src/orion/Generation.cpp) keys a field by asset and attribute. Declare its kind, units and inclusive numeric limits separately in the project policy. Points and paths use finite XYZ metres. Keep nonempty text labels distinct from numbers. Use `m` for geometry and a nonempty unit token for every populated field. A missing value has no basis, units, method or parents. Zero is a value.
 
 | Basis | Required support |
 | --- | --- |
@@ -690,13 +695,13 @@ A port requires one `position` point. A pipe requires an ordered `route` with en
 
 ### Generation file
 
-[GenerationFile.cpp](src/core/GenerationFile.cpp) serialises schema 1 with a classic locale, round-trip double precision, quoted strings and sorted input, source, field, parent and graph keys. The header contains `ORION-GENERATION`, a space and the SHA-256 hex digest of the remaining bytes. The payload records schema, versioned generator, seed and profile digest followed by input digests, observations, selected fields, ports, pipes and an end marker. Values use explicit type tags. Field class codes are −1 for unknown and 0–3 in the table order. The loader recomputes graph identities and review findings and requires exact canonical re-encoding.
+[GenerationFile.cpp](src/orion/GenerationFile.cpp) serialises schema 1 with a classic locale, round-trip double precision, quoted strings and sorted input, source, field, parent and graph keys. The header contains `ORION-GENERATION`, a space and the SHA-256 hex digest of the remaining bytes. The payload records schema, versioned generator, seed and profile digest followed by input digests, observations, selected fields, ports, pipes and an end marker. Values use explicit type tags. Field class codes are −1 for unknown and 0–3 in the table order. The loader recomputes graph identities and review findings and requires exact canonical re-encoding.
 
-Pin the expected manifest independently, including input digests computed from the actual input bytes. Projects own source permissions, attribution, rule semantics and trust decisions. A checksum alone cannot establish provenance. File publication shares the project writer in [Project.cpp](src/core/Project.cpp) and replaces the destination by synchronising a complete sibling and renaming it. A single owner thread controls the store. Readers retain immutable snapshots. Failures leave prior handles and the live graph unchanged.
+Pin the expected manifest independently, including input digests computed from the actual input bytes. Projects own source permissions, attribution, rule semantics and trust decisions. A checksum alone cannot establish provenance. File publication shares the project writer in [Project.cpp](src/orion/Project.cpp) and replaces the destination by synchronising a complete sibling and renaming it. A single owner thread controls the store. Readers retain immutable snapshots. Failures leave prior handles and the live graph unchanged.
 
 ## Demand and routing
 
-Phase 7 promotes U06–U10 to R97–R106. [Routing.h](include/orion/Routing.h) exposes independent Core values for offline tools and both hosts. [Routing.cpp](src/core/Routing.cpp) operates on project declarations. The engine never reads a street map or edits the active utility graph during routing.
+Phase 7 promotes U06–U10 to R97–R106. [Routing.h](include/orion/Routing.h) exposes independent Core values for offline tools and both hosts. [Routing.cpp](src/orion/Routing.cpp) operates on project declarations. The engine never reads a street map or edits the active utility graph during routing.
 
 ### Consumer requests
 
@@ -775,7 +780,7 @@ Subtract the greater of zero, static rise and downstream minus upstream hydrauli
 
 ### Sewer separation
 
-Run `sewerConflicts` on the sewer graph with one outside diameter per pipe and a minimum wall gap in metres. The [implementation](src/core/Sewer.cpp) sweeps expanded X intervals, then measures three-dimensional distances between finite spans. It checks interior perpendiculars and endpoint projections. Subtract both outside radii from centreline distance. Equality passes. Each violation identifies both link IDs, their zero-based span indices and the gap. Negative gaps mean overlap. Check for an empty conflict list before accepting a design.
+Run `sewerConflicts` on the sewer graph with one outside diameter per pipe and a minimum wall gap in metres. The [implementation](src/orion/Sewer.cpp) sweeps expanded X intervals, then measures three-dimensional distances between finite spans. It checks interior perpendiculars and endpoint projections. Subtract both outside radii from centreline distance. Equality passes. Each violation identifies both link IDs, their zero-based span indices and the gap. Negative gaps mean overlap. Check for an empty conflict list before accepting a design.
 
 The check compares distinct pipes and exempts spans directly incident at the same node. A later bend is still checked. Coordinates never create a junction. Distinct effective fluid classes require explicit compatible conversion devices for transfer. Projects retain the original geometry and review conflicts without editing the survey.
 
@@ -785,7 +790,7 @@ Phase 10 promotes U22–U26 to R129–R138. The [field](include/orion/Drainage.h
 
 ### Catchments and streaming
 
-Supply a complete catalogue of cells and undirected neighbour pairs. Omit edges across kerbs, walls and disconnected levels. Set each terminal to an inlet or an explicit boundary exit. The [partition](src/core/Drainage.cpp) searches backwards from all terminals in ascending ID order, visiting equal or higher neighbours. Each cell reaches the nearest terminal in edge count along a level or descending path. The lowest terminal ID breaks ties. An unreachable cell keeps its own water. This is a static routing approximation with instantaneous delivery. It does not simulate travel time, changes of water level across a flat or overtopping.
+Supply a complete catalogue of cells and undirected neighbour pairs. Omit edges across kerbs, walls and disconnected levels. Set each terminal to an inlet or an explicit boundary exit. The [partition](src/orion/Drainage.cpp) searches backwards from all terminals in ascending ID order, visiting equal or higher neighbours. Each cell reaches the nearest terminal in edge count along a level or descending path. The lowest terminal ID breaks ties. An unreachable cell keeps its own water. This is a static routing approximation with instantaneous delivery. It does not simulate travel time, changes of water level across a flat or overtopping.
 
 All cells start active. Pass the stable IDs of the new window to `remap`. Duplicate seam IDs share one balance. A bad ID leaves the previous window intact. Inactive cells can receive routed water, but cannot receive direct rain pulses or exchange with devices. Balances and carry persist in memory for the session. Construct a fresh field for a dry restart.
 
@@ -803,9 +808,9 @@ After treatment, capture in ascending device ID order using remaining receiver s
 
 Phase 11 promotes U27–U32 to R139–R150. Construct a [WaterOperation](include/orion/Operation.h) with a fresh hydraulic network, a project plan and optionally a persistent flood field. Register `operationSystem` once per network in either host. The registry copies the initial session for Play. Pause holds the clock and stepping advances it once. [Tests](tests/OperationTests.cpp) cover independent copies, restart and failed ticks.
 
-Each [update](src/core/Operation.cpp) stages a copy of the session and legacy rain snapshot. Remap before effective rainfall. Use distinct rain contributions for the persistent field and R08. Index each repeating permission vector by successful ticks modulo its length. Off slots mask source connectivity and external admission, pump permission or stage enablement. Existing stored water remains available to ordinary pipes. Manual settings survive schedule changes. Power, damage and availability still apply.
+Each [update](src/orion/Operation.cpp) stages a copy of the session and legacy rain snapshot. Remap before effective rainfall. Use distinct rain contributions for the persistent field and R08. Index each repeating permission vector by successful ticks modulo its length. Off slots mask source connectivity and external admission, pump permission or stage enablement. Existing stored water remains available to ordinary pipes. Manual settings survive schedule changes. Power, damage and availability still apply.
 
-[Hydraulic dispatch](src/core/Hydraulics.cpp) reserves opening stock and space. After external admission, offer the previous delivery queues in ascending delivery node ID order before pipe dispatch. Rejected returns expire separately from overflow. Stages run in ID order using remaining feed, power, rated throughput and remaining product space. New product and newly freed space become available next tick. Assign every outlet to a boundary with a shared per-tick microlitre limit. Ordinary releases precede overflow. Read individual outlet grants from the network and totals by boundary and fluid from `received`.
+[Hydraulic dispatch](src/orion/Hydraulics.cpp) reserves opening stock and space. After external admission, offer the previous delivery queues in ascending delivery node ID order before pipe dispatch. Rejected returns expire separately from overflow. Stages run in ID order using remaining feed, power, rated throughput and remaining product space. New product and newly freed space become available next tick. Assign every outlet to a boundary with a shared per-tick microlitre limit. Ordinary releases precede overflow. Read individual outlet grants from the network and totals by boundary and fluid from `received`.
 
 Multiply actual delivery by the return share in basis points. Carry the fractional remainder by delivery node and queue whole microlitres for the next successful tick. The balance counts the rest as consumption. The project declares compatible return destinations and conversion policies. Delivery without a route counts entirely as consumption unless the project declares a disconnected return fraction under the [works policy](#treatment-and-return-flows).
 
@@ -821,7 +826,7 @@ Phase 12 promotes U33–U38 to R151–R162. [Validation.h](include/orion/Validat
 
 Call `balanceStep` instead of the ordinary step for a tick that requires joint head adjustment. List free junction IDs and their signed storage changes in whole microlitres. All other nodes prescribe opening heads, including tank depth where present. Head commands at free nodes provide initial base guesses. An operating connection to at least one prescribed node is necessary in each component. The anchor check uses physical adjacency in either direction. Actual dispatch still enforces check valves, power, pump permissions, damage and ratings.
 
-The [solver](src/core/Validation.cpp) dispatches each trial from the unchanged opening session. At a free junction the signed volume residual is closing stock less opening stock less the target change. It includes actual admissions, leaks, grants and withdrawals. Divide the excess rate in litres per second by summed incident conductance to correct the head. Each active pipe contributes the reciprocal of its linear resistance. Test the inclusive pressure threshold when a correction crosses a delivery cutoff. For every link compare the constrained requested rate with accepted plus diverted signed volume converted to litres per second. Multiply that difference by resistance to report a residual in metres.
+The [solver](src/orion/Validation.cpp) dispatches each trial from the unchanged opening session. At a free junction the signed volume residual is closing stock less opening stock less the target change. It includes actual admissions, leaks, grants and withdrawals. Divide the excess rate in litres per second by summed incident conductance to correct the head. Each active pipe contributes the reciprocal of its linear resistance. Test the inclusive pressure threshold when a correction crosses a delivery cutoff. For every link compare the constrained requested rate with accepted plus diverted signed volume converted to litres per second. Multiply that difference by resistance to report a residual in metres.
 
 Both absolute tolerances must hold. If a failed trial would repeat the same effective junction heads, the solver returns exhausted immediately with the measured residuals. Whole-volume rounding, stock limits, valves and nonlinear controls can prevent convergence. A connected graph alone cannot guarantee a solution. Inspect status, trial count, affected IDs and available residuals before using the result. Only convergence advances the caller. The operating overload includes persistent field weather, duty cycles, queues and ledgers. It does not sample the external R08 snapshot. Existing prescribed-head calls remain unchanged. Convergence reflects actual grants and does not guarantee that requests were served.
 
@@ -1012,7 +1017,7 @@ Phase 21 promotes U79–U83 to R243–R252. [Potable.h](include/orion/Potable.h)
 
 Phase 22 promotes U84–U88 to R253–R262. [Foul.h](include/orion/Foul.h) joins committed potable deliveries to [collection](include/orion/Collection.h). Projects supply candidate routes, limits, equipment permissions and current receiving allowances. The engine does not derive operating rights from mapped features.
 
-**R253–R254** require one return rule per site. Each delivery generates consumed volume and either a disconnected share or a connected share due next tick. The [shared calculation](src/core/Operation.cpp) carries the remainder in ten-thousandths of a microlitre. An unknown request contributes no new volume. The previous queue still matures. An origin key identifies the allocation independently of the physical junction.
+**R253–R254** require one return rule per site. Each delivery generates consumed volume and either a disconnected share or a connected share due next tick. The [shared calculation](src/orion/Operation.cpp) carries the remainder in ten-thousandths of a microlitre. An unknown request contributes no new volume. The previous queue still matures. An origin key identifies the allocation independently of the physical junction.
 
 **R255–R256** check project alternatives from a frontier to a matching foul or combined terminal. Every directed reach must be permitted. The gravity review fits the entire chain, retains observed invert values and records missing dimensions, conflicts and failed joints. A selected route remains inferred. The preferred feasible route has the least summed corridor cost, with stable candidate key as the tie breaker. The review retains the first identifiable failing reach. An unresolved independent obstacle can block clearance without identifying a local reach.
 
@@ -1078,7 +1083,7 @@ An interactive owner may submit one detached interval and poll for completion. T
 
 ### One-second water publication
 
-**R315–R316** retain the 60 Hz engineering clock. [WaterWorkers](src/core/WaterInterval.cpp) consumes a second of ordered samples per transaction. A session reuses one to eight computation threads and a separate asynchronous coordinator. Each second starts with one copy of the last committed state for rollback. Surface dispatch can run alongside disjoint supply components. The first and last supply ticks use ordinary dispatch. For fixed heads and unchanged equipment, reuse the first tick’s quantised pipe requests for the 58 interior ticks. Recompute connectivity, opening stock and room, source allowances and demand at each tick. Allocate pipes in ascending ID order within each connected component. Dynamic head, equipment or balance controls use the scalar path. Delivery columns retain ascending service ID order.
+**R315–R316** retain the 60 Hz engineering clock. [WaterWorkers](src/orion/WaterInterval.cpp) consumes a second of ordered samples per transaction. A session reuses one to eight computation threads and a separate asynchronous coordinator. Each second starts with one copy of the last committed state for rollback. Surface dispatch can run alongside disjoint supply components. The first and last supply ticks use ordinary dispatch. For fixed heads and unchanged equipment, reuse the first tick’s quantised pipe requests for the 58 interior ticks. Recompute connectivity, opening stock and room, source allowances and demand at each tick. Allocate pipes in ascending ID order within each connected component. Dynamic head, equipment or balance controls use the scalar path. Delivery columns retain ascending service ID order.
 
 **R317–R318** settle returns, collector limits, pumping, transit and treatment in order. A failed job drains all others before the trial is discarded. Repeated dry weather with unchanged closures skips routing only after a dry tick with no movement, returns or capture. Remount invalidates this shortcut. The closing snapshot carries the last tick’s grants and cumulative storm ledger. Use single ticks for per-tick audits. One-second publication does not certify a commissioning workload.
 

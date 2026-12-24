@@ -23,7 +23,7 @@ Orion::Vertex Paint::vertex(glm::vec3 position, glm::vec3 normal, glm::vec3 proj
 
 void Geometry::publish(Orion::Registry& registry, std::string key)
 {
-    registry.addMesh(std::move(key), release(), Texture::library());
+    registry.addMesh(std::move(key), release(), detail::library());
 }
 
 void Geometry::publishExterior(Orion::Registry& registry, std::string key)

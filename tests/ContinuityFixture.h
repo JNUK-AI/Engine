@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Continuity.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 inline const FieldKey measured { "plot", "position" }; ///< A mapped footprint point.
 inline const FieldKey proposed { "pump", "position" }; ///< Proposed feature at the same location.
 inline const FieldKey unresolved { "plot", "name" }; ///< No supporting data.

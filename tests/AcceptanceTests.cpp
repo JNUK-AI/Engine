@@ -3,7 +3,7 @@
 #include <orion/Acceptance.h>
 #include <unistd.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Construct a two-tick reporting cycle.
     /// @details The initial stock is 100 microlitres beside a dry cell.

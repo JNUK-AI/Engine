@@ -5,7 +5,7 @@
 #include <orion/Utility.h>
 #include <set>
 
-namespace Orion {
+namespace orion {
 struct OperationPlan;
 struct OperationReport;
 /// @brief Distinguish origins of external supply.

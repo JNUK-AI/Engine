@@ -3,7 +3,7 @@
 #include <orion/Generation.h>
 #include <orion/Operation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Identify the process service.
 /// @details Catalogue and site eligibility require the same service and both classes.
 enum class ProcessKind {

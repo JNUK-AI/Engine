@@ -8,7 +8,7 @@
 /// @file
 /// @brief Run both executables against a disposable project.
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 namespace {
     /// @brief Launch a program for integration checks.

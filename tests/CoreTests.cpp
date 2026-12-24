@@ -12,11 +12,23 @@
 #include <orion/Simulation.h>
 #include <orion/Vehicle.h>
 #include <sstream>
+#include <type_traits>
 
 /// @file
 /// @brief Verifies graph identity, edit transactions and extension dispatch.
 
-namespace Orion::Tests {
+namespace orion::Tests {
+
+/// @brief Verify the legacy spelling of the engine API.
+/// @details A project may pass a registry and a mesh between old and new callers without conversion.
+TEST(Modules, PublicNamespaceCompatibility)
+{
+    static_assert(std::is_same_v<Orion::Registry, orion::Registry>);
+    static_assert(std::is_same_v<Orion::Lettering::Glyph, orion::lettering::Glyph>);
+    Orion::Registry registry;
+    const orion::Registry& view = registry;
+    EXPECT_EQ(&registry.meshes(), &view.meshes());
+}
 
 /// @brief Check the initial world and hierarchy.
 /// @details Builds parent links and exercises transform composition from an empty world.

@@ -2,7 +2,7 @@
 #include <limits>
 #include <orion/Utility.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 namespace {
     /// @brief Build two crossing pipes with independent node identities.

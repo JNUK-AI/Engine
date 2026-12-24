@@ -45,7 +45,7 @@ enum class Finish : unsigned {
 /// @return Repeating UV coordinates in tiles.
 glm::vec2 coordinates(Finish finish, Point p, Point n);
 
-namespace Texture {
+namespace detail {
 
     /// @brief Supply the machinery spaces with a below-deck reflection environment.
     /// @details Shares the ship's layer numbering through the plant room panorama.

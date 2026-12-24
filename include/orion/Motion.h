@@ -3,7 +3,7 @@
 #include <orion/World.h>
 #include <span>
 
-namespace Orion {
+namespace orion {
 /// @brief Coordinate timed actions in a fixed-step world system.
 /// @details Store one clock per playback. Pause by omitting advances.
 class Sequence {

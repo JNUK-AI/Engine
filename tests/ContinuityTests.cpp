@@ -3,7 +3,7 @@
 #include <orion/Continuity.h>
 #include <thread>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Enforce revision and clock agreement.
     /// @details Accept an equivalent reordered manifest.

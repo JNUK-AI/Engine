@@ -3,7 +3,7 @@
 #include <orion/Operation.h>
 #include <orion/Validation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Describe decoded project settings.
 /// @details Uses the native hydraulic and operation units and typed IDs.
 struct OperatingSettings {

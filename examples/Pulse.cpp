@@ -3,7 +3,7 @@
 #include <numbers>
 #include <orion/Simulation.h>
 
-namespace Orion {
+namespace orion {
 // Optional project module. Its key and fields appear in the editor automatically.
 void extendProject(Registry& registry)
 {

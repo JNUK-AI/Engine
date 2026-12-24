@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Potable.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Make a project-declared bounded import.
     /// @details Its location is never inferred from any neighbouring node.

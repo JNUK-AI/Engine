@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include <orion/Operation.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 namespace {
     /// @brief Construct a works with a small intermediate tank.

@@ -4,7 +4,7 @@
 #include <orion/Hydraulics.h>
 #include <orion/Sewer.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Define project-specific fluid keys for a synthetic sewer.
     /// @details None of the keys carries engine-specific geographic meaning.

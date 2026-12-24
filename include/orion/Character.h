@@ -2,7 +2,7 @@
 #include <array>
 #include <orion/Simulation.h>
 
-namespace Orion {
+namespace orion {
 struct StairFlight;
 
 /// @brief Convert look and movement into horizontal walking motion.

@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Validation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Schedule one batch of writes.
 /// @details Volume and weather units follow OperationInput.
 struct ReplayEvent {

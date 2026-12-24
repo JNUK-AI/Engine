@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/World.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Describe a right-handed perspective view.
 /// @details The default editor camera looks at the origin with positive Y up.
 struct View {

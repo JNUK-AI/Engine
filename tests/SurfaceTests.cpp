@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Surface.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Two sampled tiles with one further mask square.
     /// @details Rain on the left flows across a flat to the right inlet.

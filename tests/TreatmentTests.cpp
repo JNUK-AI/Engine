@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Treatment.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     const ProcessType sewage { ProcessKind::Wastewater, "foul", "effluent" }; ///< Fictional wastewater classes.
     const ProcessType drinking { ProcessKind::Potable, "raw", "water" }; ///< Separate potable process.

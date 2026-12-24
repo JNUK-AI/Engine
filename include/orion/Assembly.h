@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Generation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Specify one required input.
 /// @details Only authorised survey adapters may supply observations.
 struct StudyRule {

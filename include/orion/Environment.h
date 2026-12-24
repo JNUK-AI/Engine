@@ -4,7 +4,7 @@
 #include <orion/Navigation.h>
 #include <orion/World.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Supply a supporting height in metres at local XZ.
 /// @details Sample the same terrain used by navigation.
 using SiteHeight = std::function<float(glm::vec2)>;

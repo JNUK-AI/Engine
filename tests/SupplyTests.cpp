@@ -4,7 +4,7 @@
 #include <numbers>
 #include <orion/Supply.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Construct a two-source district.
     /// @details Sources 1 and 2 share a junction, 4 and 5 are consumers and 6 is isolated.

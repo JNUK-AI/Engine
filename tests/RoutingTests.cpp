@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 #include <orion/Routing.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     constexpr Microlitres maximum = std::numeric_limits<Microlitres>::max(); ///< Largest supported cycle budget in microlitres.
 

@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Assembly.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     const FieldKey west { "west", "position" }; ///< Direct point.
     const FieldKey east { "east", "position" }; ///< Second direct point.

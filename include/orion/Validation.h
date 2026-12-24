@@ -2,7 +2,7 @@
 #include <orion/Generation.h>
 #include <orion/Operation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Select free junctions and numerical limits.
 /// @details All other nodes are prescribed boundaries. Changes are per 60 Hz step.
 struct BalanceProfile {

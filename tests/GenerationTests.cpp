@@ -4,7 +4,7 @@
 #include <orion/Generation.h>
 #include <unistd.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 namespace {
     const FieldKey position { "west", "position" }; ///< Observed endpoint key.

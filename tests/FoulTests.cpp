@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Foul.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Build an exact-head lift.
     /// @details Two metres of rise and three of design loss.

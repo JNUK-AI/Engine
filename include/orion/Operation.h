@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Hydraulics.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Declare a delayed conversion of consumed service water.
 /// @details Key routes by delivery node. Partial microlitres carry to its next delivery.
 struct ReturnRoute {

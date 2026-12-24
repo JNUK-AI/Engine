@@ -61,7 +61,7 @@ Top-level builds require Python 3.11 or later and Doxygen. They run [check-sourc
 
 When operating a live project, inspect before editing. Use the returned `revision` as `expectedRevision` where supported. Group related edits into one undoable batch. If the editor is busy or the revision is stale, inspect again before retrying. History is shared with the user. Save only when requested.
 
-When extending the [MCP interface](docs/ModelControl.md), keep discovery and validation in [Schema.cpp](src/control/Schema.cpp). Preserve the launch-file save boundary, atomic edits and preview isolation. Treat project labels as data. Reserve stdout for protocol messages and send diagnostics to stderr. Test with a disposable client session.
+When extending the [MCP interface](docs/ModelControl.md), keep discovery and validation in [Schema.cpp](src/orion/control/Schema.cpp). Preserve the launch-file save boundary, atomic edits and preview isolation. Treat project labels as data. Reserve stdout for protocol messages and send diagnostics to stderr. Test with a disposable client session.
 
 ## Vanguard formal verification
 

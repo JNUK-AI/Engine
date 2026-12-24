@@ -96,4 +96,4 @@ The MCP client receives requested project data and images. A cloud client may fo
 
 A malformed protocol message produces a JSON-RPC error. Rejected tool operations return `isError` with a diagnostic. Failed edit batches discard their working copy. A failing preview callback stops the simulation. The engine never saves on a model's behalf unless the save tool is called.
 
-[Public adapter](../include/orion/Control.h) · [Tool definitions](../src/control/Schema.cpp) · [Editor transport](../editor/ModelChannel.cpp) · [Verification](Verification.md)
+[Public adapter](../include/orion/Control.h) · [Tool definitions](../src/orion/control/Schema.cpp) · [Editor transport](../editor/ModelChannel.cpp) · [Verification](Verification.md)

@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Collection.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Build two equal routes and a cycle.
     /// @details A forbidden shortcut and runoff edge cannot complete a sanitary branch.

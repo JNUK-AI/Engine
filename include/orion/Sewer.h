@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Generation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Constrain a point on an ordered gravity route.
 /// @details All heights are metres on the terrain datum, positive Y up.
 struct InvertSample {

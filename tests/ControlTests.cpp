@@ -8,7 +8,7 @@
 /// @file
 /// @brief Exercises public wire requests against live engine state, without a driver.
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 /// @brief Represent protocol fixtures as JSON.
 /// @details Tests serialize requests and parse replies at the same string boundary as a real client.

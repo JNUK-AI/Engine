@@ -18,16 +18,16 @@ find_package(OpenGL REQUIRED)
 add_library(orion_options INTERFACE)
 target_compile_options(orion_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor)
 add_library(orion_core STATIC
-    src/core/World.cpp src/core/Simulation.cpp src/core/Utility.cpp src/core/UtilityView.cpp src/core/Hydraulics.cpp src/core/Mesh.cpp
-    src/core/Project.cpp src/core/Frame.cpp src/core/Generation.cpp src/core/GenerationFile.cpp src/core/Routing.cpp src/core/Supply.cpp src/core/Sewer.cpp src/core/Drainage.cpp src/core/Operation.cpp src/core/Works.cpp src/core/OperatingBundle.cpp src/core/Acceptance.cpp src/core/Demand.cpp src/core/Potable.cpp src/core/Foul.cpp src/core/Surface.cpp src/core/Treatment.cpp src/core/Transfer.cpp src/core/Continuity.cpp src/core/WaterInterval.cpp src/core/Commissioning.cpp src/core/Validation.cpp src/core/Assembly.cpp src/core/Distribution.cpp src/core/Collection.cpp src/core/Storm.cpp
-    src/core/Lettering.cpp src/core/Materials.cpp
-    src/core/Environment.cpp src/core/Transmission.cpp src/core/Terrain.cpp src/core/Character.cpp src/core/Motion.cpp src/core/MeshBuilder.cpp src/core/Navigation.cpp src/core/Vehicle.cpp)
+    src/orion/World.cpp src/orion/Simulation.cpp src/orion/Utility.cpp src/orion/UtilityView.cpp src/orion/Hydraulics.cpp src/orion/Mesh.cpp
+    src/orion/Project.cpp src/orion/Frame.cpp src/orion/Generation.cpp src/orion/GenerationFile.cpp src/orion/Routing.cpp src/orion/Supply.cpp src/orion/Sewer.cpp src/orion/Drainage.cpp src/orion/Operation.cpp src/orion/Works.cpp src/orion/OperatingBundle.cpp src/orion/Acceptance.cpp src/orion/Demand.cpp src/orion/Potable.cpp src/orion/Foul.cpp src/orion/Surface.cpp src/orion/Treatment.cpp src/orion/Transfer.cpp src/orion/Continuity.cpp src/orion/WaterInterval.cpp src/orion/Commissioning.cpp src/orion/Validation.cpp src/orion/Assembly.cpp src/orion/Distribution.cpp src/orion/Collection.cpp src/orion/Storm.cpp
+    src/orion/lettering/Glyph.cpp src/orion/Materials.cpp src/orion/texture/Sample.cpp
+    src/orion/Environment.cpp src/orion/Transmission.cpp src/orion/Terrain.cpp src/orion/Character.cpp src/orion/Motion.cpp src/orion/MeshBuilder.cpp src/orion/Navigation.cpp src/orion/Vehicle.cpp)
 target_compile_features(orion_core PUBLIC cxx_std_23)
 target_include_directories(orion_core PUBLIC include)
 target_link_libraries(orion_core PUBLIC orion_math PRIVATE yaml-cpp::yaml-cpp OpenSSL::Crypto orion_options)
 add_library(Orion::Core ALIAS orion_core)
 
-add_library(orion_graphics STATIC src/graphics/Renderer.cpp src/graphics/Shaders.cpp)
+add_library(orion_graphics STATIC src/orion/graphics/Renderer.cpp src/orion/graphics/Shaders.cpp)
 target_link_libraries(orion_graphics PUBLIC orion_core PRIVATE OpenGL::GL orion_options)
 add_library(Orion::Graphics ALIAS orion_graphics)
 
@@ -39,7 +39,7 @@ if(ORION_BUILD_HOSTS)
         4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187)
     add_library(orion_json INTERFACE)
     target_include_directories(orion_json SYSTEM INTERFACE "${json_DIR}/include")
-    add_library(orion_control STATIC src/control/Control.cpp src/control/Schema.cpp src/control/Tools.cpp)
+    add_library(orion_control STATIC src/orion/control/Control.cpp src/orion/control/Schema.cpp src/orion/control/Tools.cpp)
     target_link_libraries(orion_control PUBLIC orion_core PRIVATE orion_json orion_options)
     add_library(Orion::Control ALIAS orion_control)
     add_library(project_module STATIC extensions/Project.cpp)
@@ -54,7 +54,7 @@ if(ORION_BUILD_HOSTS)
         target_compile_definitions(project_module PRIVATE ORION_HAS_EXTENSION)
     endif()
     target_link_libraries(project_module PUBLIC orion_core PRIVATE orion_options)
-    add_library(orion_desktop STATIC src/desktop/Desktop.cpp)
+    add_library(orion_desktop STATIC src/orion/desktop/Desktop.cpp)
     target_link_libraries(orion_desktop PUBLIC orion_graphics SDL2::SDL2 PRIVATE orion_options OpenGL::GL)
     add_executable(player player/Main.cpp)
     target_link_libraries(player PRIVATE orion_desktop project_module orion_options)

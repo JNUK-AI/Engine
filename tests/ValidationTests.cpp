@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include <orion/Validation.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Make a triangle with a prescribed source and sink.
     /// @details Six metres of head produce two equal branch flows at junction two.

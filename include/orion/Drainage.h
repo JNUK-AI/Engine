@@ -4,7 +4,7 @@
 #include <orion/Utility.h>
 #include <set>
 
-namespace Orion {
+namespace orion {
 /// @brief Declare the role of a terrain sample.
 /// @details Only an explicit exit removes mobile runoff from the field.
 enum class DrainTarget {

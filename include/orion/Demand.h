@@ -2,7 +2,7 @@
 #include <orion/Assembly.h>
 #include <orion/Routing.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Bound a daily service volume.
 /// @details All three scenarios use whole microlitres per day.
 struct DemandBand {

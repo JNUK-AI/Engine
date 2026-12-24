@@ -2,7 +2,7 @@
 #include <orion/Drainage.h>
 #include <orion/Sewer.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Describe one layer of a disjoint horizontal footprint.
 /// @details Split partial overlaps into atomic footprints before constructing the plan.
 struct StormPatch {

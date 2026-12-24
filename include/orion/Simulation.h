@@ -3,7 +3,7 @@
 #include <orion/World.h>
 #include <set>
 
-namespace Orion {
+namespace orion {
 /// @brief Collect optional first-person input.
 /// @details Behaviours consume angular displacement and a speed modifier independently of movement axes.
 struct Controls {

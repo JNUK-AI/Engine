@@ -1,6 +1,6 @@
 # Procedural facilities and amenities
 
-Orion R61–R63 cover the offline [layout](../tools/orion_environment.py), the [runtime contract](../include/orion/Environment.h) and [models](../src/core/Environment.cpp). Projects provide survey inputs, local vocabulary, supported ground, material choices and a GeometryAudit. No location identifiers take part in placement.
+Orion R61–R63 cover the offline [layout](../tools/orion_environment.py), the [runtime contract](../include/orion/Environment.h) and [models](../src/orion/Environment.cpp). Projects provide survey inputs, local vocabulary, supported ground, material choices and a GeometryAudit. No location identifiers take part in placement.
 
 ## Input and references
 

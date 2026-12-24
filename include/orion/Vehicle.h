@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Orion {
+namespace orion {
 class LaneNetwork;
 class FourWheelCar;
 /// @brief Measured chassis pose.

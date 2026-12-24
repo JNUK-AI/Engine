@@ -2,7 +2,7 @@
 #include <orion/Acceptance.h>
 #include <orion/Continuity.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Name the actual intervention.
 /// @details Each case modifies only the selected target and interval.
 enum class IncidentKind {

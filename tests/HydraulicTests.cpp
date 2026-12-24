@@ -3,7 +3,7 @@
 #include <limits>
 #include <orion/Hydraulics.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 namespace {
     /// @brief Supply a pair of ports at elevations three and four metres.

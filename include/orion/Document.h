@@ -2,7 +2,7 @@
 #include <deque>
 #include <orion/World.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Track undoable edits to an authored world.
 /// @details A gesture can span several frames before commit() records its result.
 class Document {

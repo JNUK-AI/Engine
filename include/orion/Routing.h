@@ -2,7 +2,7 @@
 #include <memory>
 #include <orion/Generation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Bind a project alias to one canonical request.
 /// @details Each row repeats the entire cycle volume. An empty access key means disconnected.
 struct ConsumerLoad {

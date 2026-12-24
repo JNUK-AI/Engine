@@ -2,7 +2,7 @@
 #include <numbers>
 #include <orion/Simulation.h>
 
-namespace Orion {
+namespace orion {
 // Example project code. The editor discovers these behaviours at startup.
 void registerProject(Registry& registry)
 {

@@ -2,7 +2,7 @@
 #include <orion/Supply.h>
 #include <orion/Validation.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Describe one district use of a main.
 /// @details Only equal physical keys refer to the same pipe.
 struct MainShare {

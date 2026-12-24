@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Orion {
+namespace orion {
 /// @brief Sloped cover section.
 /// @details Dimensions are measured in local elevation coordinates.
 struct CoverProfile {

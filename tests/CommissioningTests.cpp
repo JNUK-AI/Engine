@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Commissioning.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Define a second isolated district and a real booster.
     /// @details The control service has an independent reservoir.

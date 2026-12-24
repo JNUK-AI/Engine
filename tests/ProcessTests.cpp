@@ -2,7 +2,7 @@
 #include <limits>
 #include <orion/Hydraulics.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 namespace {
     /// @brief Construct one raw store and one product store.

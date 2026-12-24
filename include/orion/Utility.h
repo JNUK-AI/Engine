@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Orion {
+namespace orion {
 /// @brief Store exact fluid quantities.
 /// @details One litre equals one million units. Only reversible transfers may be negative.
 using Microlitres = std::int64_t;

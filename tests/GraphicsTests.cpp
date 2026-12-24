@@ -14,7 +14,7 @@
 /// @file
 /// @brief Checks real OpenGL buffers. Run hidden with the desktop or SDL offscreen.
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 /// @brief Check multisample identity.
 /// @details Reverse draw order while checking nearest sample selection.

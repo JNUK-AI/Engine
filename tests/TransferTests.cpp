@@ -4,7 +4,7 @@
 #include <orion/Commissioning.h>
 #include <orion/Transfer.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Create two stations on a common trunk.
     /// @details Only one well receives local discharges.

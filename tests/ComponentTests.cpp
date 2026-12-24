@@ -8,7 +8,7 @@
 /// @file
 /// @brief Exercise reusable project components without a host or project module.
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 /// @brief Fit a fascia above existing openings without masking trim.
 /// @details Overlapping obstacles may be supplied in any order.

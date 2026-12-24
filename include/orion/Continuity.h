@@ -6,7 +6,7 @@
 #include <orion/Surface.h>
 #include <orion/Transfer.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Pin a local source or derived product.
 /// @details Permission to publish instructions is independent of byte redistribution.
 struct RebuildPin {

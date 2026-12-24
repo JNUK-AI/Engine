@@ -5,12 +5,13 @@
 #include <glm/glm.hpp>
 #include <map>
 #include <optional>
+#include <orion/Namespace.h>
 #include <set>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
 
-namespace Orion {
+namespace orion {
 /// @brief Retain the surface road over pedestrian passages.
 /// @details X records replace metre cells. F and T are open and covered
 /// walking surfaces, G restores uncut terrain, C is the soffit and W, R

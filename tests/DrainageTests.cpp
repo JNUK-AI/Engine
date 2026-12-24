@@ -2,7 +2,7 @@
 #include <orion/Drainage.h>
 #include <orion/Hydraulics.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 namespace {
     /// @brief Make a one-square-metre inlet with an optional surcharge ceiling.

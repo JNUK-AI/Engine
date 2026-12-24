@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Hydraulics.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Declare one directed corridor alternative.
 /// @details Costs share a project-defined unit.
 struct CollectorArc {

@@ -2,10 +2,11 @@
 #include <glm/glm.hpp>
 #include <limits>
 #include <optional>
+#include <orion/Namespace.h>
 #include <span>
 #include <vector>
 
-namespace Orion {
+namespace orion {
 /// @brief Dimensions and angular travel.
 /// @details Values are supplied together for one navigation operation.
 struct DoorLeaf {

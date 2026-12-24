@@ -2,7 +2,7 @@
 #include <orion/Generation.h>
 #include <orion/Hydraulics.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Size a full store for one interval and for repetition.
 /// @details Both capacities include protected stock. No repeating capacity means insufficient refill.
 struct StorageDesign {

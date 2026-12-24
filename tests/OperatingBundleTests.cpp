@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include <orion/OperatingBundle.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     /// @brief Assemble measured endpoints and an inferred treatment path.
     /// @details A binary fixture profile is independently pinned for offline replay.

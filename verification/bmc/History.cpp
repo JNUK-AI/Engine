@@ -1,4 +1,4 @@
-#include "../../src/core/History.h"
+#include "../../src/orion/History.h"
 #include <cassert>
 
 /// @brief Check every reachable history depth after one commit.
@@ -8,7 +8,7 @@ int main()
 {
     for (unsigned depth = 0; depth <= 64; ++depth) {
         unsigned size = depth + 1;
-        if (Orion::evictOldest(size))
+        if (orion::evictOldest(size))
             --size;
         assert(size == (depth == 64 ? 64 : depth + 1));
 #ifdef BMC_VACUITY_PROBE

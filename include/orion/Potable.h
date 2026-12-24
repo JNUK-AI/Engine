@@ -1,7 +1,7 @@
 #pragma once
 #include <orion/Distribution.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Bind a finite boundary to a declared source.
 /// @details Evidence describes the port only. The offer carries independent simulation permissions.
 struct PotableFeed {

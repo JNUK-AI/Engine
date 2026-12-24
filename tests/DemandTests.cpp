@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <orion/Demand.h>
 
-namespace Orion::Tests {
+namespace orion::Tests {
 namespace {
     const ServiceKey a { "a", "water" }; ///< Metered consumer or estimate candidate.
     const ServiceKey b { "b", "water" }; ///< Explicit zero demand.

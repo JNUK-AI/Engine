@@ -9,7 +9,7 @@
 /// @file
 /// @brief Exercises the data contracts shared by the player and editor.
 
-namespace Orion::Tests {
+namespace orion::Tests {
 
 /// @brief Import a convex OBJ face.
 /// @details Checks triangulation and relative vertex indexing in memory.

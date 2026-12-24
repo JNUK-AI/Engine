@@ -3,9 +3,10 @@
 #include <glm/glm.hpp>
 #include <memory>
 #include <optional>
+#include <orion/Namespace.h>
 #include <span>
 
-namespace Orion {
+namespace orion {
 /// @brief Page a north-first, regularly sampled terrain file.
 /// @details The immutable file must remain unchanged during use. Each vertex
 /// stores little-endian signed centimetres followed by one cover byte.

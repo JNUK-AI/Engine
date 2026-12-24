@@ -2,7 +2,7 @@
 #include <orion/Frame.h>
 #include <orion/Utility.h>
 
-namespace Orion {
+namespace orion {
 /// @brief Style one inspected link.
 /// @details Diameter is measured perpendicular to each three-dimensional segment.
 struct PipeView {
