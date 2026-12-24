@@ -70,8 +70,8 @@ void Editor::row(Orion::Id id, const std::multimap<Orion::Id, Orion::Id>& childr
     }
     if (expanded) {
         auto [first, last] = children.equal_range(id);
-        for (auto it = first; it != last; ++it)
-            row(it->second, children);
+        for (; first != last; ++first)
+            row(first->second, children);
         UI::TreePop();
     }
     UI::PopID();
@@ -92,8 +92,8 @@ void Editor::hierarchy()
         for (auto& [id, entity] : world().entities())
             children.emplace(world().parent(id), id);
         auto [first, last] = children.equal_range(0);
-        for (auto it = first; it != last; ++it)
-            row(it->second, children);
+        for (; first != last; ++first)
+            row(first->second, children);
         if (children.empty())
             UI::TextDisabled("No entities");
     }

@@ -101,7 +101,7 @@ void Editor::markers(const Orion::Frame& frame, ImVec2 origin, ImVec2 size)
             continue;
         glm::vec2 p = glm::vec2(clip) / clip.w;
         ImVec2 center(origin.x + (.5f + .5f * p.x) * size.x, origin.y + (.5f - .5f * p.y) * size.y);
-        ImU32 color = entity.light ? IM_COL32(255, 210, 108, 255) : IM_COL32(129, 214, 248, 255);
+        ImU32 color = entity.light ? ImColor(255, 210, 108, 255) : ImColor(129, 214, 248, 255);
         draw->AddCircle(center, 6, color, 16, 2);
         draw->AddText({ center.x + 11, center.y - 9 }, color, entity.name.c_str());
     }

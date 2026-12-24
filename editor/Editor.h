@@ -242,7 +242,7 @@ private:
     /// @brief Edit behaviour attachments.
     /// @details Presents named numeric fields for each slot and supports removing attachments.
     /// @param entity Selected entity whose ordered scripts are shown.
-    void scripts(Orion::Entity& entity);
+    static void scripts(Orion::Entity& entity);
 
     /// @brief Draw the scene viewport.
     /// @details Chooses the editing or runtime view and handles interaction with the rendered scene.
