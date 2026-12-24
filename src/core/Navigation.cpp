@@ -5,6 +5,26 @@
 #include <stdexcept>
 
 namespace Orion {
+
+/// @brief Join deck.
+/// @details Fill only the wedge between spans with matching endpoints.
+/// @param i Current index.
+/// @param spans Input spans.
+/// @param position Input position.
+/// @param radius Updated radius.
+/// @param inset Input inset.
+/// @return Whether the two spans admit a common support radius.
+static bool joinDeck(size_t i, const std::span<const DeckSpan>& spans, glm::vec2 position, float& radius, float inset)
+{
+    if (i + 1 == spans.size())
+        return false;
+    const DeckSpan& next = spans[i + 1];
+    if (next.a != spans[i].b || next.startHeight != spans[i].endHeight || glm::dot(position - next.a, next.b - next.a) >= 0)
+        return false;
+    radius = std::min(radius, next.width * .5f - inset);
+    return true;
+}
+
 std::optional<float> deckSupport(std::span<const DeckSpan> spans, glm::vec2 position, float current, float tolerance, float inset)
 {
     std::optional<float> result;
@@ -20,12 +40,8 @@ std::optional<float> deckSupport(std::span<const DeckSpan> spans, glm::vec2 posi
         if (along > lengthSquared) {
             // A rounded cap would lift tyres before reaching the deck.
             // Only fill the wedge between two adjoining end planes.
-            if (i + 1 == spans.size())
+            if (!joinDeck(i, spans, position, radius, inset))
                 continue;
-            const DeckSpan& next = spans[i + 1];
-            if (next.a != span.b || next.startHeight != span.endHeight || glm::dot(position - next.a, next.b - next.a) >= 0)
-                continue;
-            radius = std::min(radius, next.width * .5f - inset);
             along = lengthSquared;
         }
         float t = along / lengthSquared;
@@ -40,8 +56,9 @@ std::optional<float> deckSupport(std::span<const DeckSpan> spans, glm::vec2 posi
     return result;
 }
 
-glm::vec2 VehicleMotion::advance(float& yaw, float throttle, float turn, bool brake, float grip, float grade)
+glm::vec2 VehicleMotion::advance(float& yaw, float throttle, float turn, bool brake, RoadSurface surface)
 {
+    auto [grip, grade] = surface;
     constexpr float dt = float(Step::seconds);
     grip = std::clamp(grip, 0.f, 1.f);
     throttle = std::clamp(throttle, -1.f, 1.f);
@@ -110,6 +127,73 @@ bool walkerBlocked(std::span<const WalkerBarrier> barriers, WalkerShape body, gl
     return false;
 }
 
+/// @brief Sweep segment.
+/// @details Clip travel against the straight portion of the expanded wall.
+/// @param wall Input wall.
+/// @param direction Input direction.
+/// @param position Input position.
+/// @param radius Input radius.
+/// @tparam HitFn Callable for hit.
+/// @param hit Input hit.
+template <typename HitFn>
+static void sweepSegment(const WalkerBarrier& wall, glm::vec2 direction, glm::vec2 position, float radius, const HitFn& hit)
+{
+    // Intersect the expanded segment's straight faces.
+    glm::vec2 edge = wall.b - wall.a;
+    float span = glm::length(edge);
+    if (span > 0) {
+        glm::vec2 axis = edge / span;
+        glm::vec2 side(-axis.y, axis.x);
+        if (glm::dot(direction, side) > 0)
+            side = -side;
+        float closing = -glm::dot(direction, side);
+        if (closing > 0) {
+            glm::vec2 start = position - wall.a;
+            float t = (glm::dot(start, side) - radius) / closing;
+            float along = glm::dot(start + t * direction, axis);
+            if (along >= 0 && along <= span)
+                hit(t, side);
+        }
+    }
+}
+
+/// @brief Sweep caps.
+/// @details Check entry times against the two rounded segment ends.
+/// @param wall Input wall.
+/// @param position Input position.
+/// @param direction Input direction.
+/// @param radius Input radius.
+/// @tparam HitFn Callable for hit.
+/// @param hit Input hit.
+template <typename HitFn>
+static void sweepCaps(const WalkerBarrier& wall, glm::vec2 position, glm::vec2 direction, float radius, const HitFn& hit)
+{
+    // The remaining boundary consists of the two round caps.
+    for (glm::vec2 centre : { wall.a, wall.b }) {
+        glm::vec2 start = position - centre;
+        float ahead = -glm::dot(start, direction);
+        if (ahead <= 0)
+            continue;
+        float lateral = start.x * direction.y - start.y * direction.x;
+        float disc = radius * radius - lateral * lateral;
+        if (disc <= 0)
+            continue;
+        float t = ahead - std::sqrt(disc);
+        hit(t, glm::normalize(start + t * direction));
+    }
+}
+
+/// @brief Outside height.
+/// @details Skip barriers above or below the walking volume.
+/// @param wall Input wall.
+/// @param floor Input floor.
+/// @param body Input body.
+/// @return Whether the barrier misses the walker's vertical extent.
+static bool outsideHeight(const WalkerBarrier& wall, float floor, const WalkerShape& body)
+{
+    return (wall.top <= floor || wall.bottom >= floor + body.clearance);
+}
+
 glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor, glm::vec2 travel)
 {
     for (int pass = 0; pass < 4; ++pass) {
@@ -126,7 +210,7 @@ glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body,
             }
         };
         for (const WalkerBarrier& wall : barriers) {
-            if (wall.top <= floor || wall.bottom >= floor + body.clearance)
+            if (outsideHeight(wall, floor, body))
                 continue;
             // Include a millimetre of rounding clearance even if contact
             // falls exactly at the end of a tick at kilometre offsets.
@@ -140,36 +224,8 @@ glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body,
                     hit(0, gap / near);
                 continue;
             }
-            // Intersect the expanded segment's straight faces.
-            glm::vec2 edge = wall.b - wall.a;
-            float span = glm::length(edge);
-            if (span > 0) {
-                glm::vec2 axis = edge / span;
-                glm::vec2 side(-axis.y, axis.x);
-                if (glm::dot(direction, side) > 0)
-                    side = -side;
-                float closing = -glm::dot(direction, side);
-                if (closing > 0) {
-                    glm::vec2 start = position - wall.a;
-                    float t = (glm::dot(start, side) - radius) / closing;
-                    float along = glm::dot(start + t * direction, axis);
-                    if (along >= 0 && along <= span)
-                        hit(t, side);
-                }
-            }
-            // The remaining boundary consists of the two round caps.
-            for (glm::vec2 centre : { wall.a, wall.b }) {
-                glm::vec2 start = position - centre;
-                float ahead = -glm::dot(start, direction);
-                if (ahead <= 0)
-                    continue;
-                float lateral = start.x * direction.y - start.y * direction.x;
-                float disc = radius * radius - lateral * lateral;
-                if (disc <= 0)
-                    continue;
-                float t = ahead - std::sqrt(disc);
-                hit(t, glm::normalize(start + t * direction));
-            }
+            sweepSegment(wall, direction, position, radius, hit);
+            sweepCaps(wall, position, direction, radius, hit);
         }
         if (first == length)
             return position + travel;
@@ -289,6 +345,17 @@ bool StairFlight::supports(glm::vec3 floor, float approach) const
 
 float StairFlight::height(float fraction) const { return std::lerp(start.y, end.y, fraction); }
 
+/// @brief Within landing.
+/// @details Check longitudinal rail clearance.
+/// @param along Input along.
+/// @param clearance Input clearance.
+/// @param length Input length.
+/// @return Whether the rail extends to the proposed station.
+static bool withinLanding(float along, float clearance, float length)
+{
+    return along >= -clearance && along <= length + clearance;
+}
+
 std::optional<glm::vec3> StairFlight::step(glm::vec3 from, float x, float z, WalkerShape shape) const
 {
     float feet = from.y - shape.eyes;
@@ -307,7 +374,7 @@ std::optional<glm::vec3> StairFlight::step(glm::vec3 from, float x, float z, Wal
         return { };
     if (along < 0 || along > length) {
         // Only the rail ends extend onto the landing. Leave the centre open.
-        if (railRadius > 0 && along >= -clearance && along <= length + clearance && across > halfWidth - clearance)
+        if (railRadius > 0 && withinLanding(along, clearance, length) && across > halfWidth - clearance)
             return from;
         return { };
     }
@@ -399,6 +466,16 @@ void Lift::advance(TravelDrive& drive, glm::vec3* eye, WalkerShape shape) const
     drive.advance();
 }
 
+/// @brief Invalid lift.
+/// @details Reject nonfinite poses and empty travel ranges.
+/// @param leg Input leg.
+/// @return Whether the lift has invalid geometry or no sections.
+static bool invalidLift(const Lift& leg)
+{
+    return !std::isfinite(glm::length(leg.top)) || !std::isfinite(leg.bottom) || !std::isfinite(leg.offset)
+        || leg.bottom + leg.offset >= leg.top.y || leg.offset < 0 || leg.sections.empty();
+}
+
 LiftRoute::LiftRoute(std::span<const Lift> legs, int ticks, size_t start)
     : m_legs(legs)
     , m_ticks(ticks)
@@ -409,8 +486,7 @@ LiftRoute::LiftRoute(std::span<const Lift> legs, int ticks, size_t start)
         throw std::invalid_argument("Invalid lift landing");
     for (size_t i = 0; i < legs.size(); ++i) {
         const Lift& leg = legs[i];
-        if (!std::isfinite(glm::length(leg.top)) || !std::isfinite(leg.bottom) || !std::isfinite(leg.offset)
-            || leg.bottom + leg.offset >= leg.top.y || leg.offset < 0 || leg.sections.empty()
+        if (invalidLift(leg)
             || leg.sections.data() != legs.front().sections.data() || leg.sections.size() != legs.front().sections.size()
             || (i && (legs[i - 1].offset != 0 || leg.top.y != legs[i - 1].bottom || leg.top.x != legs.front().top.x || leg.top.z != legs.front().top.z)))
             throw std::invalid_argument("Expected connected downward legs sharing a platform");
@@ -463,18 +539,18 @@ bool LiftRoute::blocks(glm::vec3 eye, WalkerShape shape) const
     return m_legs.back().blocks(eye, fraction(m_legs.size() - 1), shape);
 }
 
-HingedDoor::HingedDoor(glm::vec3 pivot, float width, float clearance, float closed, float swing, float enter, float leave, int ticks)
+HingedDoor::HingedDoor(glm::vec3 pivot, DoorLeaf leaf, float enter, float leave, int ticks)
     : hinge(pivot)
-    , m_width(width)
-    , m_clearance(clearance)
-    , m_closed(closed)
-    , m_swing(swing)
+    , m_width(leaf.width)
+    , m_clearance(leaf.clearance)
+    , m_closed(leaf.closed)
+    , m_swing(leaf.swing)
     , m_enter(enter)
     , m_leave(leave)
     , m_drive(ticks)
 {
-    if (!(width > 0 && clearance >= 0 && enter > 0 && leave >= enter)
-        || !std::isfinite(width + clearance + leave) || !std::isfinite(closed + swing) || !std::isfinite(glm::length(pivot)))
+    if (!(leaf.width > 0 && leaf.clearance >= 0 && enter > 0 && leave >= enter)
+        || !std::isfinite(leaf.width + leaf.clearance + leave) || !std::isfinite(leaf.closed + leaf.swing) || !std::isfinite(glm::length(pivot)))
         throw std::invalid_argument("Invalid hinged door");
 }
 

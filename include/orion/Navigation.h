@@ -6,6 +6,22 @@
 #include <vector>
 
 namespace Orion {
+/// @brief Dimensions and angular travel.
+/// @details Values are supplied together for one navigation operation.
+struct DoorLeaf {
+    float width { }; ///< Leaf length in metres.
+    float clearance { }; ///< Extra radius around the leaf in metres.
+    float closed { }; ///< Closed yaw in degrees.
+    float swing { }; ///< Signed rotation to fully open in degrees.
+};
+
+/// @brief Traction and longitudinal slope.
+/// @details Values are supplied together for one navigation operation.
+struct RoadSurface {
+    float grip { }; ///< Surface traction fraction from zero to one.
+    float grade { }; ///< Sine of the slope, positive uphill along the nose.
+};
+
 /// @brief Integrate a compact vehicle with a kinematic bicycle model.
 /// @details One state per car, with a 2.5 m wheelbase. Reset on teleport.
 /// The caller resolves swept contact and clears speed on impact.
@@ -20,10 +36,9 @@ struct VehicleMotion {
     /// @param throttle Signed drive request from -1 to 1.
     /// @param turn Signed steering request from -1 to 1, positive right.
     /// @param brake Override drive and stop without reversing.
-    /// @param grip Surface traction fraction from zero to one.
-    /// @param grade Sine of the slope, positive uphill along the nose.
+    /// @param surface Traction and longitudinal slope.
     /// @return World XZ displacement in metres before contact resolution.
-    glm::vec2 advance(float& yaw, float throttle, float turn, bool brake, float grip, float grade);
+    glm::vec2 advance(float& yaw, float throttle, float turn, bool brake, RoadSurface surface);
 };
 
 /// @brief Describe a walker for local clearance queries.
@@ -429,14 +444,11 @@ public:
     /// @details Throws invalid_argument for invalid dimensions, nonfinite poses,
     /// reversed sensor distances or nonpositive duration.
     /// @param pivot Floor-level hinge in metres.
-    /// @param width Leaf length in metres.
-    /// @param clearance Extra radius around the leaf in metres.
-    /// @param closed Closed yaw in degrees.
-    /// @param swing Signed rotation to fully open in degrees.
+    /// @param leaf Dimensions and angular travel.
     /// @param enter Opening distance in metres.
     /// @param leave Closing distance in metres, at least enter.
     /// @param ticks Duration of a full swing in fixed updates.
-    HingedDoor(glm::vec3 pivot, float width, float clearance, float closed, float swing, float enter, float leave, int ticks);
+    HingedDoor(glm::vec3 pivot, DoorLeaf leaf, float enter, float leave, int ticks);
 
     glm::vec3 hinge; ///< Current floor-level pivot in metres.
 

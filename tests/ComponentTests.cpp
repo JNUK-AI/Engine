@@ -7,7 +7,8 @@
 
 /// @file
 /// @brief Exercise reusable project components without a host or project module.
-using namespace Orion;
+
+namespace Orion::Tests {
 
 /// @brief Fit a fascia above existing openings without masking trim.
 /// @details Overlapping obstacles may be supplied in any order.
@@ -26,9 +27,9 @@ TEST(Modules, Elevations)
     const glm::vec3 foot(20, 3, 11), right(0, 0, 1), frame(.1f), glass(.45f);
     EXPECT_THROW(Elevation(foot, glm::vec3(0, 1, 0)), std::invalid_argument);
     Elevation wall(foot, right);
-    EXPECT_THROW(wall.grid(frame, glass, 0, 1, 2, 2, 0, 4), std::invalid_argument);
+    EXPECT_THROW(wall.grid(frame, glass, { 0, 1, 2, 2 }, { 0, 4 }), std::invalid_argument);
     EXPECT_TRUE(wall.release()->empty());
-    wall.grid(frame, glass, 0, 1, 2, 2, 3, 4);
+    wall.grid(frame, glass, { 0, 1, 2, 2 }, { 3, 4 });
     const Mesh mesh = wall.release();
     int lights = 0;
     for (const Vertex& vertex : *mesh) {
@@ -42,12 +43,12 @@ TEST(Modules, Elevations)
         }
     }
     EXPECT_EQ(lights, 6 * 3 * 4);
-    EXPECT_THROW(wall.bow(frame, 0, 0, 2, 3, -1, 0), std::invalid_argument);
-    EXPECT_THROW(wall.cover(frame, 0, 4, 3, 4, 0, .1f), std::invalid_argument);
-    EXPECT_THROW(wall.panel(frame, 0, 0, 1, 1, .1f, .2f), std::invalid_argument);
+    EXPECT_THROW(wall.bow(frame, { 0, 0, 2, 3 }, -1, 0), std::invalid_argument);
+    EXPECT_THROW(wall.cover(frame, 0, 4, { 3, 4, 0, .1f }), std::invalid_argument);
+    EXPECT_THROW(wall.panel(frame, { 0, 0, 1, 1 }, .1f, .2f), std::invalid_argument);
     EXPECT_TRUE(wall.release()->empty());
-    wall.bow(frame, 0, 0, 2, 3, 1, 0);
-    wall.cover(glass, 0, 4, 3, 4, 3, .1f);
+    wall.bow(frame, { 0, 0, 2, 3 }, 1, 0);
+    wall.cover(glass, 0, 4, { 3, 4, 3, .1f });
     const Mesh projection = wall.release();
     bool crown = false, edge = false;
     for (const Vertex& vertex : *projection) {
@@ -58,7 +59,7 @@ TEST(Modules, Elevations)
             edge = true;
     }
     EXPECT_TRUE(crown && edge);
-    wall.bow(frame, 0, 0, 4, 3, 2, 0, "ARTS", glass);
+    wall.bow(frame, { 0, 0, 4, 3 }, 2, 0, { "ARTS", glass });
     const Mesh labelled = wall.release();
     int letters = 0;
     for (const Vertex& vertex : *labelled) {
@@ -78,8 +79,8 @@ TEST(Modules, Storefront)
 {
     const StorefrontStyle style { { .1f, .2f, .3f }, { .8f, .6f, .3f }, .5f, 1.4f, true };
     const glm::vec3 foot(40, 6, 90), right(0, 0, 1);
-    EXPECT_THROW(storefront(foot, right, 1, style, "Books"), std::invalid_argument);
-    const Mesh mesh = storefront(foot, right, 6, style, "Books & Art");
+    EXPECT_THROW(storefront({ foot, right, 1 }, style, "Books"), std::invalid_argument);
+    const Mesh mesh = storefront({ foot, right, 6 }, style, "Books & Art");
     int ink = 0, glass = 0;
     for (const Vertex& vertex : *mesh) {
         EXPECT_LE(std::abs(vertex.position.z - foot.z), 3.001f);
@@ -96,9 +97,9 @@ TEST(Modules, Storefront)
     StorefrontStyle display = style;
     for (StorefrontDisplay treatment : { StorefrontDisplay::shelves, StorefrontDisplay::bars, StorefrontDisplay::pendants }) {
         display.display = treatment;
-        const Mesh detailed = storefront(foot, right, 6, display, "Books & Art");
+        const Mesh detailed = storefront({ foot, right, 6 }, display, "Books & Art");
         EXPECT_GT(detailed->size(), mesh->size());
-        const Mesh preserved = storefront(foot, right, 6, display, "Books & Art", true);
+        const Mesh preserved = storefront({ foot, right, 6 }, display, "Books & Art", true);
         for (const Vertex& vertex : *preserved)
             EXPECT_GT(vertex.position.y, foot.y + 2.3f);
     }
@@ -121,10 +122,10 @@ TEST(Modules, TradeDisplays)
     };
     for (float width : { 3.f, 9.f }) {
         StorefrontStyle style { { .1f, .2f, .3f }, { 1, 1, 1 }, 1.2f, 1.5f, false };
-        const Mesh sign = storefront(foot, right, width, style, "Unit", true);
+        const Mesh sign = storefront({ foot, right, width }, style, "Unit", true);
         for (const auto& [display, tint] : finishes) {
             style.display = display;
-            const Mesh front = storefront(foot, right, width, style, "Unit");
+            const Mesh front = storefront({ foot, right, width }, style, "Unit");
             bool left = false, rightSide = false;
             for (const Vertex& vertex : *front) {
                 if (vertex.tint != tint)
@@ -142,7 +143,7 @@ TEST(Modules, TradeDisplays)
                 rightSide |= offset.z > 0;
             }
             EXPECT_TRUE(left && rightSide);
-            EXPECT_EQ(storefront(foot, right, width, style, "Unit", true)->size(), sign->size());
+            EXPECT_EQ(storefront({ foot, right, width }, style, "Unit", true)->size(), sign->size());
         }
     }
 }
@@ -258,7 +259,7 @@ TEST(Modules, InteriorBake)
 TEST(DoorAndLift, HingedEntrance)
 {
     WalkerShape shape { 1.5f, .2f, .1f, 2 };
-    HingedDoor door { { 0, 4, 0 }, 2, .1f, 0, 90, 2, 3, 4 };
+    HingedDoor door { { 0, 4, 0 }, { 2, .1f, 0, 90 }, 2, 3, 4 };
     glm::vec3 eye(-1, 5.5f, 1);
     for (int i = 0; i < 4; ++i)
         door.advance(&eye, shape);
@@ -274,7 +275,7 @@ TEST(DoorAndLift, HingedEntrance)
     eye = { 0, 5.5f, 0 };
     door.advance(&eye, shape);
     EXPECT_FLOAT_EQ(door.yaw(), closing);
-    EXPECT_THROW((HingedDoor { { }, 2, .1f, 0, 90, 3, 2, 4 }), std::invalid_argument);
+    EXPECT_THROW((HingedDoor { { }, { 2, .1f, 0, 90 }, 3, 2, 4 }), std::invalid_argument);
 }
 
 /// @brief Move through unequal storeys without skipping intermediate stops.
@@ -316,4 +317,6 @@ TEST(DoorAndLift, LiftRoute)
     EXPECT_THROW(LiftRoute(legs, 4, 4), std::invalid_argument);
     legs[1].bottom = 1;
     EXPECT_THROW(LiftRoute(legs, 4), std::invalid_argument);
+}
+
 }

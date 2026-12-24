@@ -52,21 +52,13 @@ void Glyph::contour(std::initializer_list<Knot> path)
     line(start);
 }
 
-Glyph capital(char letter)
+/// @brief Construct a decimal digit.
+/// @details Use the same hundred-unit cap height as the punctuation outlines.
+/// @param letter Requested character.
+/// @return Glyph contours and advance width.
+static Glyph digitGlyph(char letter)
 {
     switch (letter) {
-    case '\'':
-        return { 18, { { 0, 100 }, { 18, 100 }, { 11, 72 }, { 0, 72 } } };
-    case '&':
-        return { 85, { { 82, 0 }, { 61, 0 }, { 55, 8 }, { 42, 0, 27, 0 }, { 0, 0, 0, 26 }, { 0, 41, 20, 54 }, { 9, 68, 9, 79 }, { 9, 100, 33, 100 }, { 57, 100, 57, 79 }, { 57, 64, 40, 52 }, { 55, 32 }, { 62, 45 }, { 80, 45 }, { 66, 19 } },
-            { { 32, 63 }, { 43, 72, 43, 79 }, { 43, 87, 33, 87 }, { 24, 87, 24, 79 }, { 24, 73, 32, 63 } },
-            { { 29, 41 }, { 15, 32, 16, 25 }, { 16, 13, 29, 14 }, { 38, 14, 46, 20 } } };
-    case '.':
-        return { 16, { { 0, 0 }, { 16, 0 }, { 16, 16 }, { 0, 16 } } };
-    case '-':
-        return { 42, { { 0, 42 }, { 42, 42 }, { 42, 56 }, { 0, 56 } } };
-    case '^':
-        return { 80, { { 0, 61 }, { 40, 100 }, { 80, 61 }, { 68, 49 }, { 49, 68 }, { 49, 0 }, { 31, 0 }, { 31, 68 }, { 12, 49 } } };
     case '0':
         return capital('O');
     case '1':
@@ -87,6 +79,18 @@ Glyph capital(char letter)
         return { 70, { { 0, 29 }, { 0, 46, 14, 53 }, { 3, 60, 3, 74 }, { 3, 100, 35, 100 }, { 67, 100, 67, 74 }, { 67, 60, 56, 53 }, { 70, 46, 70, 29 }, { 70, 0, 35, 0 }, { 0, 0, 0, 29 } }, { { 18, 30 }, { 18, 45, 35, 45 }, { 52, 45, 52, 30 }, { 52, 15, 35, 15 }, { 18, 15, 18, 30 } }, { { 21, 73 }, { 21, 85, 35, 85 }, { 49, 85, 49, 73 }, { 49, 60, 35, 60 }, { 21, 60, 21, 73 } } };
     case '9':
         return { 70, { { 1, 24 }, { 18, 27 }, { 21, 16, 33, 16 }, { 49, 16, 51, 42 }, { 43, 33, 29, 33 }, { 0, 33, 0, 66 }, { 0, 100, 34, 100 }, { 69, 100, 69, 52 }, { 69, 0, 33, 0 }, { 6, 0, 1, 24 } }, { { 18, 66 }, { 18, 84, 34, 84 }, { 50, 84, 50, 66 }, { 50, 49, 34, 49 }, { 18, 49, 18, 66 } } };
+    default:
+        return { 28 };
+    }
+}
+
+/// @brief Construct a capital from A through H.
+/// @details Use the same hundred-unit cap height as the punctuation outlines.
+/// @param letter Requested character.
+/// @return Glyph contours and advance width.
+static Glyph earlyCapital(char letter)
+{
+    switch (letter) {
     case 'A':
         return { 78, { { 0, 0 }, { 29, 100 }, { 49, 100 }, { 78, 0 }, { 59, 0 }, { 53, 23 }, { 25, 23 }, { 19, 0 } },
             { { 29, 39 }, { 39, 79 }, { 49, 39 } } };
@@ -107,6 +111,18 @@ Glyph capital(char letter)
         return { 71, { { 70, 73 }, { 65, 100, 37, 100 }, { 0, 100, 0, 50 }, { 0, 0, 38, 0 }, { 57, 0, 71, 12 }, { 71, 55 }, { 37, 55 }, { 37, 40 }, { 54, 40 }, { 54, 21 }, { 48, 16, 38, 16 }, { 19, 16, 19, 50 }, { 19, 84, 37, 84 }, { 49, 84, 52, 69 } } };
     case 'H':
         return { 68, { { 0, 0 }, { 0, 100 }, { 18, 100 }, { 18, 60 }, { 50, 60 }, { 50, 100 }, { 68, 100 }, { 68, 0 }, { 50, 0 }, { 50, 43 }, { 18, 43 }, { 18, 0 } } };
+    default:
+        return { 28 };
+    }
+}
+
+/// @brief Construct a capital from I through R.
+/// @details Use the same hundred-unit cap height as the punctuation outlines.
+/// @param letter Requested character.
+/// @return Glyph contours and advance width.
+static Glyph middleCapital(char letter)
+{
+    switch (letter) {
     case 'I':
         return { 18, { { 0, 0 }, { 0, 100 }, { 18, 100 }, { 18, 0 } } };
     case 'J':
@@ -131,6 +147,18 @@ Glyph capital(char letter)
     case 'R':
         return { 69, { { 0, 0 }, { 0, 100 }, { 34, 100 }, { 65, 100, 65, 69 }, { 65, 48, 48, 42 }, { 69, 0 }, { 48, 0 }, { 30, 39 }, { 18, 39 }, { 18, 0 } },
             { { 18, 54 }, { 32, 54 }, { 47, 54, 47, 69 }, { 47, 84, 32, 84 }, { 18, 84 } } };
+    default:
+        return { 28 };
+    }
+}
+
+/// @brief Construct a capital from S through Z.
+/// @details Use the same hundred-unit cap height as the punctuation outlines.
+/// @param letter Requested character.
+/// @return Glyph contours and advance width.
+static Glyph lateCapital(char letter)
+{
+    switch (letter) {
     case 'S':
         return { 66, { { 65, 75 }, { 61, 100, 33, 100 }, { 2, 100, 2, 72 }, { 2, 52, 27, 43 }, { 48, 36, 48, 28 }, { 48, 15, 33, 15 }, { 19, 15, 17, 31 }, { 0, 27 }, { 4, 0, 33, 0 }, { 66, 0, 66, 30 }, { 66, 50, 40, 59 }, { 20, 66, 20, 74 }, { 20, 85, 33, 85 }, { 45, 85, 48, 71 } } };
     case 'T':
@@ -147,6 +175,31 @@ Glyph capital(char letter)
         return { 74, { { 0, 100 }, { 20, 100 }, { 37, 60 }, { 54, 100 }, { 74, 100 }, { 46, 42 }, { 46, 0 }, { 28, 0 }, { 28, 42 } } };
     case 'Z':
         return { 65, { { 0, 0 }, { 0, 15 }, { 43, 84 }, { 2, 84 }, { 2, 100 }, { 65, 100 }, { 65, 85 }, { 22, 16 }, { 65, 16 }, { 65, 0 } } };
+    default:
+        return { 28 };
+    }
+}
+
+/// @brief Punctuation glyph.
+/// @details Use the blank advance for unsupported characters.
+/// @param letter Input letter.
+/// @return Punctuation outline or a space.
+static Glyph punctuationGlyph(char letter)
+{
+    switch (letter) {
+    case '\'':
+        return { 18, { { 0, 100 }, { 18, 100 }, { 11, 72 }, { 0, 72 } } };
+    case '&':
+        return { 85, { { 82, 0 }, { 61, 0 }, { 55, 8 }, { 42, 0, 27, 0 }, { 0, 0, 0, 26 }, { 0, 41, 20, 54 }, { 9, 68, 9, 79 }, { 9, 100, 33, 100 }, { 57, 100, 57, 79 }, { 57, 64, 40, 52 }, { 55, 32 }, { 62, 45 }, { 80, 45 }, { 66, 19 } },
+            { { 32, 63 }, { 43, 72, 43, 79 }, { 43, 87, 33, 87 }, { 24, 87, 24, 79 }, { 24, 73, 32, 63 } },
+            { { 29, 41 }, { 15, 32, 16, 25 }, { 16, 13, 29, 14 }, { 38, 14, 46, 20 } } };
+    case '.':
+        return { 16, { { 0, 0 }, { 16, 0 }, { 16, 16 }, { 0, 16 } } };
+    case '-':
+        return { 42, { { 0, 42 }, { 42, 42 }, { 42, 56 }, { 0, 56 } } };
+    case '^':
+        return { 80, { { 0, 61 }, { 40, 100 }, { 80, 61 }, { 68, 49 }, { 49, 68 }, { 49, 0 }, { 31, 0 }, { 31, 68 }, { 12, 49 } } };
+
     case '<':
         return { 75, { { 0, 50 }, { 39, 90 }, { 51, 78 }, { 31, 58 }, { 75, 58 }, { 75, 42 }, { 31, 42 }, { 51, 22 }, { 39, 10 } } };
     case '>':
@@ -156,10 +209,33 @@ Glyph capital(char letter)
     }
 }
 
-std::vector<std::array<glm::vec2, 3>> fitLine(std::string_view text, float width, float height)
+Glyph capital(char letter)
+{
+    if (letter >= '0' && letter <= '9')
+        return digitGlyph(letter);
+    if (letter >= 'A' && letter <= 'Z') {
+        if (letter <= 'H')
+            return earlyCapital(letter);
+        if (letter <= 'R')
+            return middleCapital(letter);
+        return lateCapital(letter);
+    }
+    return punctuationGlyph(letter);
+}
+
+/// @brief Validate letter size.
+/// @details Require finite positive dimensions before scaling.
+/// @param width Width in metres.
+/// @param height Height in metres.
+static void validateLetterSize(float width, float height)
 {
     if (!(width > 0 && height > 0 && std::isfinite(width) && std::isfinite(height)))
         throw std::invalid_argument("Invalid lettering dimensions");
+}
+
+std::vector<std::array<glm::vec2, 3>> fitLine(std::string_view text, float width, float height)
+{
+    validateLetterSize(width, height);
     if (text.empty())
         return { };
     std::vector<Glyph> glyphs;

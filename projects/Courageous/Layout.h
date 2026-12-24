@@ -192,7 +192,7 @@ struct Passage : Orion::CollisionMap {
         { routes[0], liftTicks, size_t(arrangement() == Arrangement::Lifts) },
         { routes[1], liftTicks, size_t(arrangement() == Arrangement::Lifts) }
     }; ///< Forward and aft platforms and their current travel.
-    Orion::HingedDoor door { { }, leafWidth, .15f, 0, 90, 2.7f, 3.f, 40 }; ///< Island entrance.
+    Orion::HingedDoor door { { }, { leafWidth, .15f, 0, 90 }, 2.7f, 3.f, 40 }; ///< Island entrance.
     bool entranceActive = false; ///< True while the authored door is visible.
     std::vector<WingPair> wings; ///< Current aircraft poses shared by walking and camera probes.
 
