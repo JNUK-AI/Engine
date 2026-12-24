@@ -16,30 +16,14 @@
 
 namespace Orion::Tests {
 
-/// @brief Resolve partial colour coverage and the nearest integer ID independently.
-/// @details A red triangle ends at the centre of a pixel above a blue triangle.
-/// Reversing the submission order and removing the backing must preserve the edge hit.
-TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
+/// @brief Check multisample identity.
+/// @details Reverse draw order while checking nearest sample selection.
+/// @param renderer Renderer for the active graphics context.
+/// @param frame Frame for the current operation.
+/// @param front Input front.
+/// @param back Input back.
+static void checkMultisampleIdentity(Renderer& renderer, Frame& frame, const Id& front, const Id& back)
 {
-    Desktop desktop("Multisample edges", true);
-    Renderer renderer;
-    EXPECT_EQ(renderer.samples(), std::min(4, renderer.maxSamples()));
-    Frame frame;
-    frame.view.eye = { 0, 0, 2 };
-    frame.view.verticalFov = 90;
-    constexpr Id front = 0xf0012345u;
-    constexpr Id back = 0x80000003u;
-    auto triangle = [](std::initializer_list<glm::vec3> points, glm::vec3 colour) {
-        auto vertices = std::make_shared<std::vector<Vertex>>();
-        for (glm::vec3 p : points)
-            vertices->push_back({ p, { 0, 0, 1 }, colour, 1 });
-        Surface surface;
-        surface.mesh = vertices;
-        surface.color = glm::vec3(1);
-        return surface;
-    };
-    frame.draws.push_back({ front, glm::mat4(1), triangle({ { -3, -3, 0 }, { 0, -3, 0 }, { 0, 3, 0 } }, { 1, 0, 0 }) });
-    frame.draws.push_back({ back, glm::mat4(1), triangle({ { -6, -6, -1 }, { 6, -6, -1 }, { 0, 6, -1 } }, { 0, 0, 1 }) });
     for (int size : { 65, 93 }) {
         int c = size / 2;
         renderer.render(frame, size, size);
@@ -53,6 +37,16 @@ TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
         EXPECT_EQ(renderer.pick(c + 1, c), back);
         std::swap(frame.draws[0], frame.draws[1]);
     }
+}
+
+/// @brief Check edge fractions.
+/// @details Compare the resolved colour with actual sample coverage.
+/// @param frame Frame for the current operation.
+/// @param renderer Renderer for the active graphics context.
+/// @param front Input front.
+/// @param back Input back.
+static void checkEdgeFractions(Frame& frame, Renderer& renderer, const Id& front, const Id& back)
+{
     // Move a straight edge through one pixel. Its red fraction must be an
     // integral number of samples, even when the driver rounds storage up.
     Mesh unlit = frame.draws.front().surface.mesh;
@@ -93,6 +87,34 @@ TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
             EXPECT_TRUE(partial);
         }
     }
+}
+
+/// @brief Resolve partial colour coverage and the nearest integer ID independently.
+/// @details A red triangle ends at the centre of a pixel above a blue triangle.
+/// Reversing the submission order and removing the backing must preserve the edge hit.
+TEST(Raster, MultisampleEdgesPreserveNearestIdentity)
+{
+    Desktop desktop("Multisample edges", true);
+    Renderer renderer;
+    EXPECT_EQ(renderer.samples(), std::min(4, renderer.maxSamples()));
+    Frame frame;
+    frame.view.eye = { 0, 0, 2 };
+    frame.view.verticalFov = 90;
+    constexpr Id front = 0xf0012345u;
+    constexpr Id back = 0x80000003u;
+    auto triangle = [](std::initializer_list<glm::vec3> points, glm::vec3 colour) {
+        auto vertices = std::make_shared<std::vector<Vertex>>();
+        for (glm::vec3 p : points)
+            vertices->push_back({ p, { 0, 0, 1 }, colour, 1 });
+        Surface surface;
+        surface.mesh = vertices;
+        surface.color = glm::vec3(1);
+        return surface;
+    };
+    frame.draws.push_back({ front, glm::mat4(1), triangle({ { -3, -3, 0 }, { 0, -3, 0 }, { 0, 3, 0 } }, { 1, 0, 0 }) });
+    frame.draws.push_back({ back, glm::mat4(1), triangle({ { -6, -6, -1 }, { 6, -6, -1 }, { 0, 6, -1 } }, { 0, 0, 1 }) });
+    checkMultisampleIdentity(renderer, frame, front, back);
+    checkEdgeFractions(frame, renderer, front, back);
     frame.draws.front().model[3].x = 0;
     frame.draws.pop_back();
     renderer.render(frame, 65, 65, true);
@@ -304,6 +326,27 @@ TEST(Raster, DenseTranslucentSurface)
     EXPECT_EQ(renderer.translucentDraws(), 0u);
 }
 
+/// @brief Check layer ordering.
+/// @details Check blended colour and picking at both resolutions.
+/// @param renderer Renderer for the active graphics context.
+/// @param frame Frame for the current operation.
+/// @param pane Input pane.
+static void checkLayerOrdering(Renderer& renderer, Frame& frame, Id pane)
+{
+    for (int size : { 101, 151 }) {
+        int c = size / 2;
+        renderer.render(frame, size, size);
+        glm::u8vec4 pixel = renderer.pixel(c, c);
+        EXPECT_NEAR(pixel.r, 128, 1);
+        EXPECT_NEAR(pixel.g, 64, 1);
+        EXPECT_NEAR(pixel.b, 64, 1);
+        EXPECT_EQ(pixel.a, 255);
+        EXPECT_LT(renderer.pixel(c - 6, c).r, renderer.pixel(c + 6, c).r);
+        EXPECT_EQ(renderer.pick(c, c), pane);
+        std::swap(frame.draws[0], frame.draws[1]);
+    }
+}
+
 /// @brief Check transparent colour and identity.
 /// @details Draws overlapping layers and compares blended colour with the nearest visible picking result.
 TEST(Raster, TranslucentLayersBlendAndPickInDepthOrder)
@@ -340,18 +383,7 @@ TEST(Raster, TranslucentLayersBlendAndPickInDepthOrder)
     View view;
     view.eye = { 0, 0, 4 };
     Frame frame = extract(world, view);
-    for (int size : { 101, 151 }) {
-        int c = size / 2;
-        renderer.render(frame, size, size);
-        glm::u8vec4 pixel = renderer.pixel(c, c);
-        EXPECT_NEAR(pixel.r, 128, 1);
-        EXPECT_NEAR(pixel.g, 64, 1);
-        EXPECT_NEAR(pixel.b, 64, 1);
-        EXPECT_EQ(pixel.a, 255);
-        EXPECT_LT(renderer.pixel(c - 6, c).r, renderer.pixel(c + 6, c).r);
-        EXPECT_EQ(renderer.pick(c, c), pane);
-        std::swap(frame.draws[0], frame.draws[1]);
-    }
+    checkLayerOrdering(renderer, frame, pane);
     frame.view.eye.z = -4;
     renderer.render(frame, 101, 101);
     EXPECT_EQ(renderer.pixel(50, 50), glm::u8vec4(0, 0, 255, 255));
@@ -398,6 +430,34 @@ TEST(Raster, LitPaneReflectsTheSkyFromBothSides)
         float ground = sample(1);
         EXPECT_GT(sky, ground + 5);
     }
+}
+
+/// @brief Check shadow upload.
+/// @details Replace caster geometry and verify resource invalidation.
+/// @param frame Frame for the current operation.
+/// @tparam ShadowTrianglesFn Callable for shadow triangles.
+/// @param shadowTriangles Input shadow triangles.
+/// @param cube Input cube.
+/// @param registry Input registry.
+template <typename ShadowTrianglesFn>
+static void checkShadowUpload(Frame& frame, const ShadowTrianglesFn& shadowTriangles, const GLuint& cube, const Registry& registry)
+{
+    // Replace the upload at a fixed pose. Only its solid part at +200 m counts.
+    auto mixed = std::make_shared<std::vector<Vertex>>();
+    for (int part = 0; part < 3; ++part) {
+        for (Vertex vertex : *frame.draws.back().surface.mesh) {
+            vertex.position.x -= part ? 5200 : 4800;
+            vertex.opacity = part == 1 ? .5f : 1.f;
+            vertex.unlit = part == 2 ? 1.f : 0.f;
+            mixed->push_back(vertex);
+        }
+    }
+    frame.draws.back().surface.mesh = std::move(mixed);
+    EXPECT_EQ(shadowTriangles(), (7 + 8 * 2) * cube);
+    // Release the last reference. Its previous bounds must survive until invalidation.
+    frame.draws.back().surface = registry.surface("Cube");
+    EXPECT_EQ(shadowTriangles(), (6 + 8) * cube);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
 /// @brief Count shadow triangles independently of driver speed.
@@ -448,41 +508,18 @@ TEST(Raster, ShadowViewsCullAndReuseIndependentCasters)
     frame.draws.back().model[3].x = 5000;
     EXPECT_EQ(shadowTriangles(), 0u);
 
-    // Replace the upload at a fixed pose. Only its solid part at +200 m counts.
-    auto mixed = std::make_shared<std::vector<Vertex>>();
-    for (int part = 0; part < 3; ++part) {
-        for (Vertex vertex : *frame.draws.back().surface.mesh) {
-            vertex.position.x -= part ? 5200 : 4800;
-            vertex.opacity = part == 1 ? .5f : 1.f;
-            vertex.unlit = part == 2 ? 1.f : 0.f;
-            mixed->push_back(vertex);
-        }
-    }
-    frame.draws.back().surface.mesh = std::move(mixed);
-    EXPECT_EQ(shadowTriangles(), (7 + 8 * 2) * cube);
-    // Release the last reference. Its previous bounds must survive until invalidation.
-    frame.draws.back().surface = registry.surface("Cube");
-    EXPECT_EQ(shadowTriangles(), (6 + 8) * cube);
-    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+    checkShadowUpload(frame, shadowTriangles, cube, registry);
 }
 
-/// @brief Check sunlight visibility across the cascade range.
-/// @details Move an opaque caster along and away from the light ray at several view depths.
-/// The nearest view places the caster outside the camera frustum.
-/// Hold the central pixel's footprint fixed when comparing shadow intensity across resizes.
-TEST(Raster, CascadesTrackMovingCastersAcrossSplits)
+/// @brief Check split shading.
+/// @details Move the caster across cascade boundaries.
+/// @param world World borrowed for the duration of the call.
+/// @param box Input box.
+/// @param renderer Renderer for the active graphics context.
+/// @param floor Input floor.
+/// @param nearShade Updated near shade.
+static void checkSplitShading(World& world, Id box, Renderer& renderer, Id floor, int& nearShade)
 {
-    Desktop desktop("Shadow test", true);
-    Renderer renderer;
-    Registry registry;
-    World world;
-    Id floor = world.create("Receiver");
-    world.at(floor).surface = registry.surface("Plane");
-    world.at(floor).transform.scale = { 240, 1, 40 };
-    Id box = world.create("Caster");
-    world.at(box).surface = registry.surface("Cube");
-    world.at(box).transform.scale = { 2.6f, 2.6f, 2.6f };
-    int nearShade = 0;
     for (float distance : { 3.f, 9.9f, 10.1f, 34.9f, 35.1f, 104.9f, 105.1f, 220.f }) {
         SCOPED_TRACE(distance);
         View view;
@@ -502,6 +539,26 @@ TEST(Raster, CascadesTrackMovingCastersAcrossSplits)
             EXPECT_NEAR(shade, nearShade, 3);
         EXPECT_NEAR(sample(-9), sunlight, 1);
     }
+}
+
+/// @brief Check sunlight visibility across the cascade range.
+/// @details Move an opaque caster along and away from the light ray at several view depths.
+/// The nearest view places the caster outside the camera frustum.
+/// Hold the central pixel's footprint fixed when comparing shadow intensity across resizes.
+TEST(Raster, CascadesTrackMovingCastersAcrossSplits)
+{
+    Desktop desktop("Shadow test", true);
+    Renderer renderer;
+    Registry registry;
+    World world;
+    Id floor = world.create("Receiver");
+    world.at(floor).surface = registry.surface("Plane");
+    world.at(floor).transform.scale = { 240, 1, 40 };
+    Id box = world.create("Caster");
+    world.at(box).surface = registry.surface("Cube");
+    world.at(box).transform.scale = { 2.6f, 2.6f, 2.6f };
+    int nearShade = 0;
+    checkSplitShading(world, box, renderer, floor, nearShade);
 
     // Keep the world fixed. Only camera motion can bring this caster into the near map.
     world.at(box).transform.position.x = 82;
@@ -889,6 +946,41 @@ TEST(Raster, RegisteredTintsInterpolateAndUnlitIgnoresLight)
     EXPECT_EQ(renderer.pixel(50, 50), middle);
 }
 
+/// @brief Check mouse release.
+/// @details Verify pause, focus loss and stop release relative motion.
+/// @param session Updated session.
+/// @tparam SampleFn Callable for sample.
+/// @param sample Input sample.
+/// @param desktop Updated desktop.
+/// @tparam MoveFn Callable for move.
+/// @param move Input move.
+/// @tparam FocusFn Callable for focus.
+/// @param focus Input focus.
+template <typename SampleFn, typename MoveFn, typename FocusFn>
+static void checkMouseRelease(Simulation& session, const SampleFn& sample, Desktop& desktop, const MoveFn& move, const FocusFn& focus)
+{
+    session.pause(true);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_FALSE(desktop.mouseLook());
+    EXPECT_FALSE(SDL_GetRelativeMouseMode());
+    move();
+    session.pause(false);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_TRUE(desktop.mouseLook());
+    move();
+    focus(false);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_FALSE(desktop.mouseLook());
+    move();
+    focus(true);
+    EXPECT_EQ(sample().look, glm::vec2(0));
+    EXPECT_TRUE(desktop.mouseLook());
+    session.stop();
+    sample();
+    EXPECT_FALSE(desktop.mouseLook());
+    EXPECT_FALSE(SDL_GetRelativeMouseMode());
+}
+
 /// @brief Exercise automatic mouse capture.
 /// @details Sends motion without a button and checks release on pause, focus loss and stop.
 TEST(MouseLook, CapturesMotionWithoutButtonsAndReleasesOnPauseStopAndFocusLoss)
@@ -933,26 +1025,7 @@ TEST(MouseLook, CapturesMotionWithoutButtonsAndReleasesOnPauseStopAndFocusLoss)
     EXPECT_EQ(sample().look, glm::vec2(0));
 
     move();
-    session.pause(true);
-    EXPECT_EQ(sample().look, glm::vec2(0));
-    EXPECT_FALSE(desktop.mouseLook());
-    EXPECT_FALSE(SDL_GetRelativeMouseMode());
-    move();
-    session.pause(false);
-    EXPECT_EQ(sample().look, glm::vec2(0));
-    EXPECT_TRUE(desktop.mouseLook());
-    move();
-    focus(false);
-    EXPECT_EQ(sample().look, glm::vec2(0));
-    EXPECT_FALSE(desktop.mouseLook());
-    move();
-    focus(true);
-    EXPECT_EQ(sample().look, glm::vec2(0));
-    EXPECT_TRUE(desktop.mouseLook());
-    session.stop();
-    sample();
-    EXPECT_FALSE(desktop.mouseLook());
-    EXPECT_FALSE(SDL_GetRelativeMouseMode());
+    checkMouseRelease(session, sample, desktop, move, focus);
 }
 
 /// @brief Check camera priority for mouse look.
@@ -1165,35 +1238,13 @@ TEST(Standalone, MovementDoesNotStartTextEntry)
     EXPECT_FALSE(SDL_IsTextInputActive());
 }
 
-/// @brief Bound baked illumination to its registered volume.
-/// @details Compare a neutral triangle inside and outside a red room and reject inverted bounds.
-TEST(Raster, InteriorLighting)
+/// @brief Check aperture response.
+/// @details Compare partial and full illumination with the closed reference.
+/// @param renderer Renderer for the active graphics context.
+/// @param frame Frame for the current operation.
+/// @param reference Input reference.
+static void checkApertureResponse(Renderer& renderer, Frame& frame, const glm::u8vec4& reference)
 {
-    Desktop desktop("Interior", true);
-    Renderer renderer;
-    Frame frame;
-    frame.view.eye = { 0, 0, 2 };
-    Surface surface;
-    surface.color = glm::vec3(1);
-    auto vertices = std::make_shared<std::vector<Vertex>>();
-    for (glm::vec3 p : { glm::vec3(-3, -3, 0), glm::vec3(3, -3, 0), glm::vec3(0, 3, 0) })
-        vertices->push_back({ p, { 0, 0, 1 } });
-    surface.mesh = vertices;
-    frame.draws.push_back({ 7, glm::mat4(1), surface });
-    renderer.render(frame, 65, 65);
-    glm::u8vec4 reference = renderer.pixel(32, 32);
-    auto maps = std::make_shared<DetailMaps>();
-    maps->size = 1;
-    maps->layers.push_back({ { glm::u8vec4(128) }, { glm::u8vec4(128) } });
-    Interior& room = maps->interiors.emplace_back();
-    room.low = glm::vec3(-3);
-    room.high = glm::vec3(3);
-    room.faces.assign(6, glm::vec3(1, 0, 0));
-    room.daylight.assign(6, glm::vec3(0, 1, 0));
-    frame.draws.front().surface.details = maps;
-    renderer.render(frame, 65, 65);
-    EXPECT_GT(renderer.pixel(32, 32).r, reference.r);
-    EXPECT_EQ(renderer.pick(32, 32), 7u);
     int dark = renderer.pixel(32, 32).b;
     frame.apertures.y = .5f;
     renderer.render(frame, 65, 65);
@@ -1208,6 +1259,15 @@ TEST(Raster, InteriorLighting)
     frame.draws.front().model[3].z = -4;
     renderer.render(frame, 65, 65);
     EXPECT_EQ(renderer.pixel(32, 32), reference);
+}
+
+/// @brief Check projected daylight.
+/// @details Separate mirrored daylight transfer from diffuse and haze contributions.
+/// @param maps Surface texture and lighting data.
+/// @param frame Frame for the current operation.
+/// @param renderer Renderer for the active graphics context.
+static void checkProjectedDaylight(const std::shared_ptr<DetailMaps>& maps, Frame& frame, Renderer& renderer)
+{
     // With only +Z illuminated a front-facing mirror can receive the
     // transfer through box projection, but neither diffuse nor haze can.
     auto mirror = std::make_shared<DetailMaps>(*maps);
@@ -1237,6 +1297,39 @@ TEST(Raster, InteriorLighting)
     renderer.render(frame, 65, 65);
     EXPECT_EQ(renderer.pixel(32, 32).b, clear);
     EXPECT_EQ(renderer.pick(32, 32), 7u);
+}
+
+/// @brief Bound baked illumination to its registered volume.
+/// @details Compare a neutral triangle inside and outside a red room and reject inverted bounds.
+TEST(Raster, InteriorLighting)
+{
+    Desktop desktop("Interior", true);
+    Renderer renderer;
+    Frame frame;
+    frame.view.eye = { 0, 0, 2 };
+    Surface surface;
+    surface.color = glm::vec3(1);
+    auto vertices = std::make_shared<std::vector<Vertex>>();
+    for (glm::vec3 p : { glm::vec3(-3, -3, 0), glm::vec3(3, -3, 0), glm::vec3(0, 3, 0) })
+        vertices->push_back({ p, { 0, 0, 1 } });
+    surface.mesh = vertices;
+    frame.draws.push_back({ 7, glm::mat4(1), surface });
+    renderer.render(frame, 65, 65);
+    glm::u8vec4 reference = renderer.pixel(32, 32);
+    auto maps = std::make_shared<DetailMaps>();
+    maps->size = 1;
+    maps->layers.push_back({ { glm::u8vec4(128) }, { glm::u8vec4(128) } });
+    Interior& room = maps->interiors.emplace_back();
+    room.low = glm::vec3(-3);
+    room.high = glm::vec3(3);
+    room.faces.assign(6, glm::vec3(1, 0, 0));
+    room.daylight.assign(6, glm::vec3(0, 1, 0));
+    frame.draws.front().surface.details = maps;
+    renderer.render(frame, 65, 65);
+    EXPECT_GT(renderer.pixel(32, 32).r, reference.r);
+    EXPECT_EQ(renderer.pick(32, 32), 7u);
+    checkApertureResponse(renderer, frame, reference);
+    checkProjectedDaylight(maps, frame, renderer);
     Interior invalid = room;
     invalid.high.x = -4;
     DetailMaps broken = *maps;
@@ -1365,6 +1458,24 @@ TEST(Raster, WalkPastDaylightOpening)
     EXPECT_LE(largest, 6);
 }
 
+/// @brief Check ceiling mask.
+/// @details Reject invalid depth samples before validating the split mask.
+/// @param room Updated room.
+/// @param maps Surface texture and lighting data.
+static void checkCeilingMask(Interior& room, const std::shared_ptr<DetailMaps>& maps)
+{
+    room.ceilingBlend.assign(31, .5f);
+    EXPECT_THROW(maps->validate(), std::invalid_argument);
+    room.ceilingBlend.assign(32 * 32, .5f);
+    for (float bad : { -.1f, 1.1f, std::numeric_limits<float>::quiet_NaN() }) {
+        room.ceilingBlend.front() = bad;
+        EXPECT_THROW(maps->validate(), std::invalid_argument);
+    }
+    for (int i = 0; i < 32 * 32; ++i)
+        room.ceilingBlend[i] = i % 32 < 16 ? .5f : 0.f;
+    maps->validate();
+}
+
 /// @brief Track a painted surface crossing the top of an interior.
 /// @details Compare an opening to the adjacent solid ceiling. Reject missing
 /// texels and nonfinite or out-of-range depths before GPU upload.
@@ -1388,16 +1499,7 @@ TEST(Raster, CeilingTransition)
     room.high = { 2, 0, 2 };
     room.resolution = 32;
     room.faces.assign(6 * 32 * 32, glm::vec3(.02f));
-    room.ceilingBlend.assign(31, .5f);
-    EXPECT_THROW(maps->validate(), std::invalid_argument);
-    room.ceilingBlend.assign(32 * 32, .5f);
-    for (float bad : { -.1f, 1.1f, std::numeric_limits<float>::quiet_NaN() }) {
-        room.ceilingBlend.front() = bad;
-        EXPECT_THROW(maps->validate(), std::invalid_argument);
-    }
-    for (int i = 0; i < 32 * 32; ++i)
-        room.ceilingBlend[i] = i % 32 < 16 ? .5f : 0.f;
-    maps->validate();
+    checkCeilingMask(room, maps);
     surface.details = maps;
     frame.draws.push_back({ 9, glm::mat4(1), surface });
     auto read = [&](float y, float x) {
@@ -1470,6 +1572,135 @@ TEST(Raster, StackedInteriors)
     EXPECT_THROW(maps->validate(), std::invalid_argument);
 }
 
+/// @brief Check sky directions.
+/// @details Compare directional lighting at night and under cloud.
+/// @param frame Frame for the current operation.
+/// @param renderer Renderer for the active graphics context.
+static void checkSkyDirections(Frame& frame, Renderer& renderer)
+{
+    for (float x : { -.1f, .1f }) {
+        frame.view.eye = { x, -.2f, 0 };
+        frame.view.target = frame.view.eye + glm::vec3(.5f, .9f, .4f);
+        renderer.render(frame, 201, 201);
+        EXPECT_GT(renderer.pixel(100, 100).r, 245);
+        EXPECT_LT(renderer.pixel(155, 100).r, 120);
+        EXPECT_EQ(renderer.pick(100, 100), 42u);
+    }
+    frame.draws.front().surface.weather = Weather { .night = 1 };
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, 45);
+    EXPECT_LT(renderer.pixel(155, 100).b, 80);
+    frame.draws.front().surface.weather.reset();
+}
+
+/// @brief Check sky fill.
+/// @details Compare plain and shaded receivers with reduced diffuse fill.
+/// @param maps Surface texture and lighting data.
+/// @param frame Frame for the current operation.
+/// @param renderer Renderer for the active graphics context.
+/// @param mesh Geometry used for this operation.
+static void checkSkyFill(const std::shared_ptr<DetailMaps>& maps, Frame& frame, Renderer& renderer, const std::shared_ptr<std::vector<Vertex>>& mesh)
+{
+    auto covered = std::make_shared<DetailMaps>(*maps);
+    covered->cloudCover = 1;
+    frame.draws.front().surface.details = covered;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, 245);
+    EXPECT_GT(renderer.pixel(155, 100).r, 120);
+    EXPECT_EQ(renderer.pick(100, 100), 42u);
+    frame.draws.front().surface.details = maps;
+    auto plain = std::make_shared<std::vector<Vertex>>(*mesh);
+    for (Vertex& vertex : *plain)
+        vertex.detail = 2;
+    frame.draws.front().surface.mesh = plain;
+    renderer.render(frame, 201, 201);
+    EXPECT_NEAR(renderer.pixel(100, 100).r, 102, 1);
+
+    auto shaded = std::make_shared<std::vector<Vertex>>(*plain);
+    for (Vertex& vertex : *shaded)
+        vertex.unlit = 0;
+    frame.draws.front().surface.mesh = shaded;
+    renderer.render(frame, 201, 201);
+    int studio = renderer.pixel(100, 100).r;
+    auto dim = std::make_shared<DetailMaps>(*maps);
+    frame.draws.front().surface.details = covered;
+    renderer.render(frame, 201, 201);
+    EXPECT_GT(renderer.pixel(100, 100).r, studio);
+    dim->diffuseFill = .55f;
+    frame.draws.front().surface.details = dim;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, studio - 5);
+}
+
+/// @brief Check shadow reassignment.
+/// @details Follow a receiver past successive groups of lamps.
+/// @param frame Frame for the current operation.
+/// @param renderer Renderer for the active graphics context.
+static void checkShadowReassignment(Frame& frame, Renderer& renderer)
+{
+    auto group = std::make_shared<Downlights>();
+    group->energy = { 30, 5, 0 };
+    for (int i = 1; i <= 12; ++i)
+        group->positions.push_back({ 0, 3, i * 4 });
+    group->positions.push_back({ 0, 3, 0 });
+    frame.draws.front().surface.downlights = group;
+    frame.draws.front().surface.weather = Weather { .night = 1 };
+    renderer.render(frame, 201, 201);
+    int dark = renderer.pixel(100, 100).r;
+    frame.draws.front().surface.weather->lampPower = 1;
+    renderer.render(frame, 201, 201);
+    int nearby = renderer.pixel(100, 100).r;
+    EXPECT_GT(nearby, dark + 60);
+    // Track the same receiver through repeated shadow-slot reassignments.
+    int previous = nearby;
+    for (int z = 0; z <= 50; z += 2) {
+        frame.view.eye = { 0, 12, z };
+        renderer.render(frame, 201, 201);
+        int current = renderer.pixel(100, 100).r;
+        EXPECT_GT(current, dark + 60);
+        EXPECT_NEAR(current, previous, 5);
+        previous = current;
+    }
+}
+
+/// @brief Check sky haze.
+/// @details Track a receiver from direct light into distant haze.
+/// @param frame Frame for the current operation.
+/// @param maps Surface texture and lighting data.
+/// @param renderer Renderer for the active graphics context.
+static void checkSkyHaze(Frame& frame, const std::shared_ptr<DetailMaps>& maps, Renderer& renderer)
+{
+    // Isolate direct light, then move the same surface into the haze.
+    frame.view.eye = { 0, 1, 0 };
+    frame.view.target = { 0, 0, 0 };
+    frame.view.up = { 0, 0, -1 };
+    auto direct = std::make_shared<DetailMaps>(*maps);
+    direct->diffuseFill = 0;
+    frame.draws.front().surface.details = direct;
+    renderer.render(frame, 201, 201);
+    int sunny = renderer.pixel(100, 100).r;
+    checkShadowReassignment(frame, renderer);
+    frame.view.eye = { 0, 1, 0 };
+    frame.draws.front().surface.downlights.reset();
+    frame.draws.front().surface.weather.reset();
+    auto muted = std::make_shared<DetailMaps>(*direct);
+    muted->cloudCover = 1;
+    frame.draws.front().surface.details = muted;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, sunny - 5);
+    frame.view.eye.y = 1000;
+    frame.draws.front().model[0][0] = frame.draws.front().model[2][2] = 1000;
+    renderer.render(frame, 201, 201);
+    EXPECT_GT(renderer.pixel(100, 100).r, 150);
+    EXPECT_EQ(renderer.pick(100, 100), 42u);
+    muted->hazeDistance = 2400;
+    renderer.render(frame, 201, 201);
+    EXPECT_LT(renderer.pixel(100, 100).r, 120);
+    EXPECT_EQ(renderer.pick(100, 100), 42u);
+    muted->hazeDistance = 0;
+    EXPECT_THROW(muted->validate(), std::invalid_argument);
+}
+
 /// @brief Keep the sky disc aligned with directional shadows.
 /// @details Translate the eye under a plane and check the sky layer, ordinary paint and shaded fill.
 TEST(Raster, DirectionalSky)
@@ -1511,100 +1742,10 @@ TEST(Raster, DirectionalSky)
     surface.color = glm::vec3(.4f);
     frame.draws.push_back({ 42, glm::mat4(1), surface });
     frame.view.verticalFov = 30;
-    for (float x : { -.1f, .1f }) {
-        frame.view.eye = { x, -.2f, 0 };
-        frame.view.target = frame.view.eye + glm::vec3(.5f, .9f, .4f);
-        renderer.render(frame, 201, 201);
-        EXPECT_GT(renderer.pixel(100, 100).r, 245);
-        EXPECT_LT(renderer.pixel(155, 100).r, 120);
-        EXPECT_EQ(renderer.pick(100, 100), 42u);
-    }
-    frame.draws.front().surface.weather = Weather { .night = 1 };
-    renderer.render(frame, 201, 201);
-    EXPECT_LT(renderer.pixel(100, 100).r, 45);
-    EXPECT_LT(renderer.pixel(155, 100).b, 80);
-    frame.draws.front().surface.weather.reset();
-    auto covered = std::make_shared<DetailMaps>(*maps);
-    covered->cloudCover = 1;
-    frame.draws.front().surface.details = covered;
-    renderer.render(frame, 201, 201);
-    EXPECT_LT(renderer.pixel(100, 100).r, 245);
-    EXPECT_GT(renderer.pixel(155, 100).r, 120);
-    EXPECT_EQ(renderer.pick(100, 100), 42u);
-    frame.draws.front().surface.details = maps;
-    auto plain = std::make_shared<std::vector<Vertex>>(*mesh);
-    for (Vertex& vertex : *plain)
-        vertex.detail = 2;
-    frame.draws.front().surface.mesh = plain;
-    renderer.render(frame, 201, 201);
-    EXPECT_NEAR(renderer.pixel(100, 100).r, 102, 1);
+    checkSkyDirections(frame, renderer);
+    checkSkyFill(maps, frame, renderer, mesh);
 
-    auto shaded = std::make_shared<std::vector<Vertex>>(*plain);
-    for (Vertex& vertex : *shaded)
-        vertex.unlit = 0;
-    frame.draws.front().surface.mesh = shaded;
-    renderer.render(frame, 201, 201);
-    int studio = renderer.pixel(100, 100).r;
-    auto dim = std::make_shared<DetailMaps>(*maps);
-    frame.draws.front().surface.details = covered;
-    renderer.render(frame, 201, 201);
-    EXPECT_GT(renderer.pixel(100, 100).r, studio);
-    dim->diffuseFill = .55f;
-    frame.draws.front().surface.details = dim;
-    renderer.render(frame, 201, 201);
-    EXPECT_LT(renderer.pixel(100, 100).r, studio - 5);
-
-    // Isolate direct light, then move the same surface into the haze.
-    frame.view.eye = { 0, 1, 0 };
-    frame.view.target = { 0, 0, 0 };
-    frame.view.up = { 0, 0, -1 };
-    auto direct = std::make_shared<DetailMaps>(*maps);
-    direct->diffuseFill = 0;
-    frame.draws.front().surface.details = direct;
-    renderer.render(frame, 201, 201);
-    int sunny = renderer.pixel(100, 100).r;
-    auto group = std::make_shared<Downlights>();
-    group->energy = { 30, 5, 0 };
-    for (int i = 1; i <= 12; ++i)
-        group->positions.push_back({ 0, 3, i * 4 });
-    group->positions.push_back({ 0, 3, 0 });
-    frame.draws.front().surface.downlights = group;
-    frame.draws.front().surface.weather = Weather { .night = 1 };
-    renderer.render(frame, 201, 201);
-    int dark = renderer.pixel(100, 100).r;
-    frame.draws.front().surface.weather->lampPower = 1;
-    renderer.render(frame, 201, 201);
-    int nearby = renderer.pixel(100, 100).r;
-    EXPECT_GT(nearby, dark + 60);
-    // Track the same receiver through repeated shadow-slot reassignments.
-    int previous = nearby;
-    for (int z = 0; z <= 50; z += 2) {
-        frame.view.eye = { 0, 12, z };
-        renderer.render(frame, 201, 201);
-        int current = renderer.pixel(100, 100).r;
-        EXPECT_GT(current, dark + 60);
-        EXPECT_NEAR(current, previous, 5);
-        previous = current;
-    }
-    frame.view.eye = { 0, 1, 0 };
-    frame.draws.front().surface.downlights.reset();
-    frame.draws.front().surface.weather.reset();
-    auto muted = std::make_shared<DetailMaps>(*direct);
-    muted->cloudCover = 1;
-    frame.draws.front().surface.details = muted;
-    renderer.render(frame, 201, 201);
-    EXPECT_LT(renderer.pixel(100, 100).r, sunny - 5);
-    frame.view.eye.y = 1000;
-    frame.draws.front().model[0][0] = frame.draws.front().model[2][2] = 1000;
-    renderer.render(frame, 201, 201);
-    EXPECT_GT(renderer.pixel(100, 100).r, 150);
-    EXPECT_EQ(renderer.pick(100, 100), 42u);
-    muted->hazeDistance = 2400;
-    renderer.render(frame, 201, 201);
-    EXPECT_LT(renderer.pixel(100, 100).r, 120);
-    EXPECT_EQ(renderer.pick(100, 100), 42u);
-    muted->hazeDistance = 0;
-    EXPECT_THROW(muted->validate(), std::invalid_argument);
+    checkSkyHaze(frame, maps, renderer);
 }
 
 /// @brief Check local drainage and overhead cover.
@@ -1673,6 +1814,100 @@ TEST(Raster, Canopy)
     EXPECT_NEAR(cell.storage, 0, 1e-5f);
 }
 
+/// @brief Check wet ground.
+/// @details Compare reflections and shelter on the same ground patch.
+/// @param maps Surface texture and lighting data.
+/// @param frame Frame for the current operation.
+/// @param item Updated item.
+/// @param renderer Renderer for the active graphics context.
+/// @param excluded Input excluded.
+static void checkWetGround(const std::shared_ptr<DetailMaps>& maps, Frame& frame, Surface& item, Renderer& renderer, const std::shared_ptr<DetailMaps>& excluded)
+{
+    // Keep the patch between the airborne rain planes at X and Z = ±2 m.
+    auto pooled = std::make_shared<DetailMaps>(*maps);
+    pooled->puddleLayers = 2;
+    frame.draws.front().model[0][0] = frame.draws.front().model[2][2] = 4;
+    frame.view.eye.y = .85f;
+    frame.view.verticalFov = 94;
+    auto ground = [&](float rain, float water, float phase) {
+        item.weather = Weather { 1, rain, water, phase };
+        renderer.render(frame, 101, 101);
+        EXPECT_EQ(renderer.pick(50, 50), 42u);
+        std::vector<int> pixels;
+        for (int y = 6; y < 96; y += 3)
+            for (int x = 6; x < 96; x += 3)
+                pixels.push_back(renderer.pixel(x, y).r);
+        return pixels;
+    };
+    item.details = maps;
+    std::vector<int> film = ground(0, 1, 0);
+    std::vector<int> bare = ground(0, 0, 0);
+    EXPECT_EQ(ground(1, 1, 0), ground(1, 1, .23f));
+    item.details = pooled;
+    EXPECT_EQ(bare, ground(0, 0, 0));
+    EXPECT_NE(film, ground(0, 1, 0));
+    EXPECT_EQ(ground(0, 1, 0), ground(0, 1, .23f));
+    EXPECT_NE(ground(1, 1, 0), ground(1, 1, .23f));
+    auto field = std::make_shared<RainField>();
+    field->origin = { -32, -32 };
+    for (RainCell& cell : field->cells) {
+        cell.cover = 15; // Cover the full rain sampling distance even on upward rays.
+        cell.water = 2;
+    }
+    item.rainField = field;
+    EXPECT_EQ(bare, ground(0, 1, .23f));
+    EXPECT_EQ(ground(1, 1, 0), ground(1, 1, .23f));
+    frame.draws.front().model = glm::mat4(1);
+    item.details = excluded;
+}
+
+/// @brief Check rain sky.
+/// @details Compare rain visibility with different cover and foreground depth.
+/// @param mesh Geometry used for this operation.
+/// @param item Updated item.
+/// @param frame Frame for the current operation.
+/// @param renderer Renderer for the active graphics context.
+static void checkRainSky(const std::shared_ptr<std::vector<Vertex>>& mesh, Surface& item, Frame& frame, Renderer& renderer)
+{
+    auto sky = std::make_shared<std::vector<Vertex>>(*mesh);
+    for (Vertex& vertex : *sky) {
+        vertex.detail = 1;
+        vertex.unlit = 1;
+        vertex.position = { vertex.position.x * 60, vertex.position.z * 60, -20 };
+    }
+    item.mesh = sky;
+    item.color = glm::vec3(.15f);
+    frame.view = { { 0, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 }, 60 };
+    auto sample = [&](float phase) {
+        item.weather = Weather { 0, 1, 0, phase };
+        renderer.render(frame, 101, 101);
+        EXPECT_EQ(renderer.pick(50, 50), 42u);
+        std::vector<int> pixels;
+        for (int y = 5; y < 96; y += 3)
+            for (int x = 5; x < 96; x += 3)
+                pixels.push_back(renderer.pixel(x, y).r);
+        return pixels;
+    };
+    EXPECT_EQ(sample(0), sample(.17f));
+    item.rainField.reset();
+    std::vector<int> first = sample(0);
+    auto canopy = std::make_shared<RainField>();
+    canopy->origin = { -32, -32 };
+    for (RainCell& cell : canopy->cells)
+        cell.canopy = 15;
+    item.rainField = canopy;
+    std::vector<int> partial = sample(0);
+    EXPECT_NE(partial, first);
+    EXPECT_NE(partial, sample(.17f));
+    item.rainField.reset();
+    EXPECT_NE(first, sample(.17f));
+    EXPECT_EQ(first, sample(0));
+    // A surface closer than the near rain fade must occlude every streak.
+    frame.view.eye.z = -19.8f;
+    frame.view.target.z = -20;
+    EXPECT_EQ(sample(0), sample(.17f));
+}
+
 /// @brief Check opt-in wet shading and animated precipitation.
 /// @details Compare the same material in dry and wet weather, then sample falling rain on an unlit sky.
 TEST(Raster, RainAndWetness)
@@ -1721,80 +1956,9 @@ TEST(Raster, RainAndWetness)
     renderer.render(frame, 101, 101);
     EXPECT_EQ(renderer.pixel(50, 50).r, dry);
 
-    // Keep the patch between the airborne rain planes at X and Z = ±2 m.
-    auto pooled = std::make_shared<DetailMaps>(*maps);
-    pooled->puddleLayers = 2;
-    frame.draws.front().model[0][0] = frame.draws.front().model[2][2] = 4;
-    frame.view.eye.y = .85f;
-    frame.view.verticalFov = 94;
-    auto ground = [&](float rain, float water, float phase) {
-        item.weather = Weather { 1, rain, water, phase };
-        renderer.render(frame, 101, 101);
-        EXPECT_EQ(renderer.pick(50, 50), 42u);
-        std::vector<int> pixels;
-        for (int y = 6; y < 96; y += 3)
-            for (int x = 6; x < 96; x += 3)
-                pixels.push_back(renderer.pixel(x, y).r);
-        return pixels;
-    };
-    item.details = maps;
-    std::vector<int> film = ground(0, 1, 0);
-    std::vector<int> bare = ground(0, 0, 0);
-    EXPECT_EQ(ground(1, 1, 0), ground(1, 1, .23f));
-    item.details = pooled;
-    EXPECT_EQ(bare, ground(0, 0, 0));
-    EXPECT_NE(film, ground(0, 1, 0));
-    EXPECT_EQ(ground(0, 1, 0), ground(0, 1, .23f));
-    EXPECT_NE(ground(1, 1, 0), ground(1, 1, .23f));
-    auto field = std::make_shared<RainField>();
-    field->origin = { -32, -32 };
-    for (RainCell& cell : field->cells) {
-        cell.cover = 15; // Cover the full rain sampling distance even on upward rays.
-        cell.water = 2;
-    }
-    item.rainField = field;
-    EXPECT_EQ(bare, ground(0, 1, .23f));
-    EXPECT_EQ(ground(1, 1, 0), ground(1, 1, .23f));
-    frame.draws.front().model = glm::mat4(1);
-    item.details = excluded;
+    checkWetGround(maps, frame, item, renderer, excluded);
 
-    auto sky = std::make_shared<std::vector<Vertex>>(*mesh);
-    for (Vertex& vertex : *sky) {
-        vertex.detail = 1;
-        vertex.unlit = 1;
-        vertex.position = { vertex.position.x * 60, vertex.position.z * 60, -20 };
-    }
-    item.mesh = sky;
-    item.color = glm::vec3(.15f);
-    frame.view = { { 0, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 }, 60 };
-    auto sample = [&](float phase) {
-        item.weather = Weather { 0, 1, 0, phase };
-        renderer.render(frame, 101, 101);
-        EXPECT_EQ(renderer.pick(50, 50), 42u);
-        std::vector<int> pixels;
-        for (int y = 5; y < 96; y += 3)
-            for (int x = 5; x < 96; x += 3)
-                pixels.push_back(renderer.pixel(x, y).r);
-        return pixels;
-    };
-    EXPECT_EQ(sample(0), sample(.17f));
-    item.rainField.reset();
-    std::vector<int> first = sample(0);
-    auto canopy = std::make_shared<RainField>();
-    canopy->origin = { -32, -32 };
-    for (RainCell& cell : canopy->cells)
-        cell.canopy = 15;
-    item.rainField = canopy;
-    std::vector<int> partial = sample(0);
-    EXPECT_NE(partial, first);
-    EXPECT_NE(partial, sample(.17f));
-    item.rainField.reset();
-    EXPECT_NE(first, sample(.17f));
-    EXPECT_EQ(first, sample(0));
-    // A surface closer than the near rain fade must occlude every streak.
-    frame.view.eye.z = -19.8f;
-    frame.view.target.z = -20;
-    EXPECT_EQ(sample(0), sample(.17f));
+    checkRainSky(mesh, item, frame, renderer);
 }
 
 /// @brief Fade water detail without tinting the distant haze.
@@ -1867,6 +2031,47 @@ TEST(Raster, DistantDepth)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+/// @brief Check foliage coverage.
+/// @details Measure leaf coverage over distance and wind changes.
+/// @param leaf Updated leaf.
+/// @param renderer Renderer for the active graphics context.
+/// @param frame Frame for the current operation.
+/// @tparam PickFn Callable for pick.
+/// @param pick Input pick.
+/// @param maps Surface texture and lighting data.
+template <typename PickFn>
+static void checkFoliageCoverage(Surface& leaf, Renderer& renderer, Frame& frame, const PickFn& pick, std::shared_ptr<DetailMaps>& maps)
+{
+    // Measure the same opaque leaf across a horizontal distance ramp.
+    auto covered = [&](float range) {
+        leaf.foliageFade = { 0, range, 2, 6 };
+        renderer.render(frame, 65, 65);
+        int count = 0;
+        for (int y = 30; y < 46; ++y)
+            for (int x = 29; x < 35; ++x)
+                count += renderer.pick(x, y) == 7;
+        return count;
+    };
+    int nearCount = covered(1);
+    ASSERT_GT(nearCount, 75);
+    EXPECT_NEAR(covered(4), nearCount * .5, 8);
+    EXPECT_EQ(covered(7), 0);
+    EXPECT_EQ(covered(1), nearCount);
+    leaf.foliageFade = { 0, 7, 2, 6 };
+    leaf.wind = { 1, 0, 1.57f };
+    EXPECT_EQ(pick(), 0u);
+    leaf.wind = { };
+    leaf.foliageFade = { };
+    EXPECT_EQ(pick(), 7u);
+    leaf.foliageFade = { 0, 7, 2, 6 };
+    maps = std::make_shared<DetailMaps>(*maps);
+    maps->foliageLayers = 0;
+    maps->layers.front().colour.front().a = 0;
+    leaf.details = maps;
+    leaf.wind = { 1, 0, 1.57f };
+    EXPECT_EQ(pick(), 7u);
+}
+
 /// @brief Exercise cutout leaves and wind in the shared renderer.
 /// @details A hole must expose the background and bending must change the picked silhouette.
 TEST(Raster, Foliage)
@@ -1899,34 +2104,7 @@ TEST(Raster, Foliage)
     Surface& leaf = frame.draws.front().surface;
     leaf.details = maps;
     EXPECT_EQ(pick(), 7u);
-    // Measure the same opaque leaf across a horizontal distance ramp.
-    auto covered = [&](float range) {
-        leaf.foliageFade = { 0, range, 2, 6 };
-        renderer.render(frame, 65, 65);
-        int count = 0;
-        for (int y = 30; y < 46; ++y)
-            for (int x = 29; x < 35; ++x)
-                count += renderer.pick(x, y) == 7;
-        return count;
-    };
-    int nearCount = covered(1);
-    ASSERT_GT(nearCount, 75);
-    EXPECT_NEAR(covered(4), nearCount * .5, 8);
-    EXPECT_EQ(covered(7), 0);
-    EXPECT_EQ(covered(1), nearCount);
-    leaf.foliageFade = { 0, 7, 2, 6 };
-    leaf.wind = { 1, 0, 1.57f };
-    EXPECT_EQ(pick(), 0u);
-    leaf.wind = { };
-    leaf.foliageFade = { };
-    EXPECT_EQ(pick(), 7u);
-    leaf.foliageFade = { 0, 7, 2, 6 };
-    maps = std::make_shared<DetailMaps>(*maps);
-    maps->foliageLayers = 0;
-    maps->layers.front().colour.front().a = 0;
-    leaf.details = maps;
-    leaf.wind = { 1, 0, 1.57f };
-    EXPECT_EQ(pick(), 7u);
+    ASSERT_NO_FATAL_FAILURE(checkFoliageCoverage(leaf, renderer, frame, pick, maps));
 }
 
 /// @brief Test cutout shadow depth and wind invalidation independently of picking.
@@ -1974,6 +2152,36 @@ TEST(Raster, LeafShadow)
     EXPECT_LT(sample(), clear - 35);
 }
 
+/// @brief Check shore foam.
+/// @details Check whitewater response to shore depth and velocity.
+/// @param frame Frame for the current operation.
+/// @param maps Surface texture and lighting data.
+/// @tparam SampleFn Callable for sample.
+/// @param sample Input sample.
+/// @param renderer Renderer for the active graphics context.
+template <typename SampleFn>
+static void checkShoreFoam(Frame& frame, const std::shared_ptr<DetailMaps>& maps, const SampleFn& sample, Renderer& renderer)
+{
+    Surface& water = frame.draws[1].surface;
+    water.details = maps;
+    auto green = [&](float gap) {
+        sample(gap);
+        return renderer.pixel(32, 32).g;
+    };
+    int still = green(.55f);
+    Whitewater& flow = water.whitewater.emplace();
+    flow.velocity = { 1, 0 };
+    EXPECT_GT(green(.55f), still + 4);
+    EXPECT_LT(green(2), 5);
+    flow.obstacles[0] = { -4, 0, 2 };
+    int wake = green(2);
+    EXPECT_GT(wake, 6);
+    flow.velocity.x = -1;
+    EXPECT_LT(green(2), wake);
+    flow.velocity.x = 0;
+    EXPECT_LT(green(2), 5);
+}
+
 /// @brief Test shallow contact against a solid bed in camera depth.
 /// @details Red water fades into a blue bed. Deep and disabled cases retain the original coverage.
 TEST(Raster, ShoreDepth)
@@ -2018,24 +2226,7 @@ TEST(Raster, ShoreDepth)
     EXPECT_EQ(sample(.04f), deep);
     maps = std::make_shared<DetailMaps>(*maps);
     maps->shoreDepth = 1;
-    Surface& water = frame.draws[1].surface;
-    water.details = maps;
-    auto green = [&](float gap) {
-        sample(gap);
-        return renderer.pixel(32, 32).g;
-    };
-    int still = green(.55f);
-    Whitewater& flow = water.whitewater.emplace();
-    flow.velocity = { 1, 0 };
-    EXPECT_GT(green(.55f), still + 4);
-    EXPECT_LT(green(2), 5);
-    flow.obstacles[0] = { -4, 0, 2 };
-    int wake = green(2);
-    EXPECT_GT(wake, 6);
-    flow.velocity.x = -1;
-    EXPECT_LT(green(2), wake);
-    flow.velocity.x = 0;
-    EXPECT_LT(green(2), 5);
+    checkShoreFoam(frame, maps, sample, renderer);
 }
 
 /// @brief Inspect buried crossings independently of the ordinary depth buffer.

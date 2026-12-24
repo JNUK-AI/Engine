@@ -13,6 +13,23 @@
 
 namespace Orion {
 namespace {
+    /// @brief Compare an OpenGL extension name with an ASCII identifier.
+    /// @details Compare bytes up to the first terminator and reject partial matches.
+    /// @param name Null-terminated bytes borrowed from the active context, or null on error.
+    /// @param expected Exact extension identifier.
+    /// @return Whether both names match in full.
+    bool matchesExtension(const GLubyte* name, std::string_view expected)
+    {
+        if (!name)
+            return false;
+        for (const char character : expected) {
+            if (!*name || *name != static_cast<GLubyte>(character))
+                return false;
+            ++name;
+        }
+        return *name == 0;
+    }
+
     /// @brief Detect native zero-to-one clip depth for this context.
     /// @details Available in OpenGL 4.5 or through ARB_clip_control.
     /// @return Whether camera passes can retain fixed-function depth writes.
@@ -25,7 +42,7 @@ namespace {
             return true;
         glGetIntegerv(GL_NUM_EXTENSIONS, &count);
         for (int i = 0; i < count; ++i) {
-            if (std::string_view(reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, i))) == "GL_ARB_clip_control")
+            if (matchesExtension(glGetStringi(GL_EXTENSIONS, i), "GL_ARB_clip_control"))
                 return true;
         }
         return false;
@@ -184,27 +201,11 @@ namespace {
         GLuint name { 0 }; ///< Array texture owned by this upload.
         GLuint probes { 0 }; ///< Six rectangular projections per lighting box.
 
-        /// @brief Upload all layers once and generate their mipmaps.
-        /// @details Reject dimensions beyond the device limits before allocating storage.
-        /// @param maps Validated images borrowed for the upload.
-        explicit DetailTexture(const DetailMaps& maps)
+        /// @brief Upload interiors.
+        /// @details Upload ceiling blends before the optional daylight layers.
+        /// @param maps Surface texture and lighting data.
+        void uploadInteriors(const DetailMaps& maps)
         {
-            maps.validate();
-            GLint limit, depth;
-            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
-            glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &depth);
-            if (maps.size > limit || maps.layers.size() > size_t(depth / 2))
-                throw std::runtime_error("Detail maps exceed the device texture limits");
-            glGenTextures(1, &name);
-            glBindTexture(GL_TEXTURE_2D_ARRAY, name);
-            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, maps.size, maps.size, 2 * maps.layers.size(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            int slice = 0;
-            for (const DetailLayer& layer : maps.layers) {
-                for (const std::vector<glm::u8vec4>* image : { &layer.colour, &layer.response })
-                    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, slice++, maps.size, maps.size, 1, GL_RGBA, GL_UNSIGNED_BYTE, image->data());
-            }
-            glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             if (!maps.interiors.empty()) {
                 int edge = maps.interiors.front().resolution;
                 glGenTextures(1, &probes);
@@ -239,12 +240,36 @@ namespace {
                 glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
                 glBindTexture(GL_TEXTURE_2D_ARRAY, name);
             }
+        }
+
+        /// @brief Upload all layers once and generate their mipmaps.
+        /// @details Reject dimensions beyond the device limits before allocating storage.
+        /// @param maps Validated images borrowed for the upload.
+        explicit DetailTexture(const DetailMaps& maps)
+        {
+            maps.validate();
+            GLint limit, depth;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+            glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &depth);
+            if (maps.size > limit || maps.layers.size() > size_t(depth / 2))
+                throw std::runtime_error("Detail maps exceed the device texture limits");
+            glGenTextures(1, &name);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, name);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, maps.size, maps.size, 2 * maps.layers.size(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            int slice = 0;
+            for (const DetailLayer& layer : maps.layers) {
+                for (const std::vector<glm::u8vec4>* image : { &layer.colour, &layer.response })
+                    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, slice++, maps.size, maps.size, 1, GL_RGBA, GL_UNSIGNED_BYTE, image->data());
+            }
+            glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            uploadInteriors(maps);
             // Preserve cross-grain detail at shallow viewing angles when supported.
             GLint extensions;
             glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
             for (int i = 0; i < extensions; ++i) {
-                std::string_view extension(reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, i)));
-                if (extension == "GL_EXT_texture_filter_anisotropic" || extension == "GL_ARB_texture_filter_anisotropic") {
+                const GLubyte* extension = glGetStringi(GL_EXTENSIONS, i);
+                if (matchesExtension(extension, "GL_EXT_texture_filter_anisotropic") || matchesExtension(extension, "GL_ARB_texture_filter_anisotropic")) {
                     GLfloat maximum;
                     glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
                     glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY, std::min(4.f, maximum));
@@ -284,44 +309,35 @@ namespace {
             glm::vec3 centre; ///< Average object-space position of the three corners.
         };
 
-        /// @brief Upload and classify a mesh.
-        /// @details Partitions fully opaque runs, records partly visible triangles and skips fully
-        /// transparent faces.
-        /// @param mesh Non-null CPU mesh borrowed for upload.
-        explicit Geometry(const Mesh& mesh)
+        /// @brief Include caster.
+        /// @details Extend bounds for contiguous batches of lit triangles.
+        /// @param a First operand.
+        /// @param b Second operand.
+        /// @param c Input c.
+        /// @param i Current index.
+        void includeCaster(const Vertex& a, const Vertex& b, const Vertex& c, const GLint& i)
         {
-            // Partition once on upload. An all-opaque mesh keeps its single draw.
-            GLsizei count = static_cast<GLsizei>(mesh->size());
-            GLint begin = 0;
-            for (GLint i = 0; i + 2 < count; i += 3) {
-                const Vertex& a = (*mesh)[i];
-                const Vertex& b = (*mesh)[i + 1];
-                const Vertex& c = (*mesh)[i + 2];
-                if (a.opacity == 1 && b.opacity == 1 && c.opacity == 1) {
-                    // Fully unlit triangles can form a sky enclosure around the whole scene.
-                    if (a.unlit < 1 || b.unlit < 1 || c.unlit < 1) {
-                        m_low = glm::min(m_low, glm::min(a.position, glm::min(b.position, c.position)));
-                        m_high = glm::max(m_high, glm::max(a.position, glm::max(b.position, c.position)));
-                        // Bound contiguous batches separately so one nearby fitting
-                        // does not submit the entire building to every shadow face.
-                        if (m_solid.empty() || m_solid.back().first + m_solid.back().count != i || m_solid.back().count >= 768)
-                            m_solid.push_back({ i, 0, a.position, a.position });
-                        Batch& batch = m_solid.back();
-                        batch.count += 3;
-                        batch.low = glm::min(batch.low, glm::min(a.position, glm::min(b.position, c.position)));
-                        batch.high = glm::max(batch.high, glm::max(a.position, glm::max(b.position, c.position)));
-                    }
-                    continue;
-                }
-                if (i > begin)
-                    m_opaque.emplace_back(begin, i - begin);
-                begin = i + 3;
-                if (a.opacity > 0 || b.opacity > 0 || c.opacity > 0)
-                    m_translucent.push_back({ i, (a.position + b.position + c.position) / 3.f });
+            // Fully unlit triangles can form a sky enclosure around the whole scene.
+            if (a.unlit < 1 || b.unlit < 1 || c.unlit < 1) {
+                m_low = glm::min(m_low, glm::min(a.position, glm::min(b.position, c.position)));
+                m_high = glm::max(m_high, glm::max(a.position, glm::max(b.position, c.position)));
+                // Bound contiguous batches separately so one nearby fitting
+                // does not submit the entire building to every shadow face.
+                if (m_solid.empty() || m_solid.back().first + m_solid.back().count != i || m_solid.back().count >= 768)
+                    m_solid.push_back({ i, 0, a.position, a.position });
+                Batch& batch = m_solid.back();
+                batch.count += 3;
+                batch.low = glm::min(batch.low, glm::min(a.position, glm::min(b.position, c.position)));
+                batch.high = glm::max(batch.high, glm::max(a.position, glm::max(b.position, c.position)));
             }
-            if (count > begin)
-                m_opaque.emplace_back(begin, count - begin);
+        }
 
+        /// @brief Upload vertices.
+        /// @details Allocate GPU storage and configure the vertex layout.
+        /// @param mesh Geometry used for this operation.
+        /// @param count Input count.
+        void uploadVertices(const Mesh& mesh, const GLsizei& count)
+        {
             glGenVertexArrays(1, &m_array);
             glGenBuffers(1, &m_buffer);
             glBindVertexArray(m_array);
@@ -346,6 +362,35 @@ namespace {
             glEnableVertexAttribArray(8);
             glVertexAttribPointer(8, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, switched)));
             glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+
+        /// @brief Upload and classify a mesh.
+        /// @details Partitions fully opaque runs, records partly visible triangles and skips fully
+        /// transparent faces.
+        /// @param mesh Non-null CPU mesh borrowed for upload.
+        explicit Geometry(const Mesh& mesh)
+        {
+            // Partition once on upload. An all-opaque mesh keeps its single draw.
+            GLsizei count = static_cast<GLsizei>(mesh->size());
+            GLint begin = 0;
+            for (GLint i = 0; i + 2 < count; i += 3) {
+                const Vertex& a = (*mesh)[i];
+                const Vertex& b = (*mesh)[i + 1];
+                const Vertex& c = (*mesh)[i + 2];
+                if (a.opacity == 1 && b.opacity == 1 && c.opacity == 1) {
+                    includeCaster(a, b, c, i);
+                    continue;
+                }
+                if (i > begin)
+                    m_opaque.emplace_back(begin, i - begin);
+                begin = i + 3;
+                if (a.opacity > 0 || b.opacity > 0 || c.opacity > 0)
+                    m_translucent.push_back({ i, (a.position + b.position + c.position) / 3.f });
+            }
+            if (count > begin)
+                m_opaque.emplace_back(begin, count - begin);
+
+            uploadVertices(mesh, count);
         }
 
         /// @brief Disallow geometry copying.
@@ -644,6 +689,16 @@ namespace {
     /// @details A frame may contain multiple instances of the same geometry.
     using Casters = std::vector<Caster>;
 
+    /// @brief Same caster.
+    /// @details Compare every attribute that affects shadow coverage.
+    /// @param prior Previous state used for comparison.
+    /// @param caster Current shadow caster.
+    /// @return Whether the cached geometry and shadow parameters still match.
+    static bool sameCaster(const Caster& prior, const Caster& caster)
+    {
+        return (prior.geometry == caster.geometry && prior.model == caster.model && prior.wind == caster.wind && prior.leaves == caster.leaves && prior.texture == caster.texture && prior.foliageFade == caster.foliageFade && prior.coverageBand == caster.coverageBand);
+    }
+
     /// @brief Collect the old and new locations that can change shadow depth.
     /// @details Merge in ID order so inserting or removing one instance leaves unrelated
     /// instances untouched. A mesh replacement at a fixed pose changes both bounds.
@@ -659,7 +714,7 @@ namespace {
                 changes.push_back(*old++);
             if (old != previous.end() && old->id == caster.id) {
                 const Caster& prior = *old++;
-                if (prior.geometry == caster.geometry && prior.model == caster.model && prior.wind == caster.wind && prior.leaves == caster.leaves && prior.texture == caster.texture && prior.foliageFade == caster.foliageFade && prior.coverageBand == caster.coverageBand)
+                if (sameCaster(prior, caster))
                     continue;
                 changes.push_back(prior);
             }
@@ -771,18 +826,12 @@ namespace {
             }
         }
 
-        /// @brief Refresh all faces for moved lamps and individual faces for changed casters.
-        /// @details Orient the six 90-degree views in OpenGL cube lookup order. Colour, intensity
-        /// and camera motion leave the stored depths valid. Dropped slots are invalidated.
-        /// @param lights Visible lamps in the material shader's order.
-        /// @param count Number of active slots, bounded by maxLights.
-        /// @param casters Opaque lighting geometry for all faces.
-        /// @param changes Old and new instances that may affect stationary lamps.
-        void updateLamps(const std::vector<PointLight>& lights, int count, const Casters& casters, const Casters& changes)
+        /// @brief Reorder lamps.
+        /// @details Preserve cached shadow depths by light position.
+        /// @param lights Ordered lights for this frame.
+        /// @param count Input count.
+        void reorderLamps(const std::vector<PointLight>& lights, int count)
         {
-            constexpr glm::vec3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
-            constexpr glm::vec3 directions[] { x, -x, y, -y, z, -z };
-            constexpr glm::vec3 up[] { -y, -y, z, -z, -y, -y };
             // Reuse depth by position when lamp distance order changes.
             // Complete the permutation before overwriting any departed light.
             for (int i = 0; i < std::min(count, cachedLights); ++i) {
@@ -796,6 +845,21 @@ namespace {
                     }
                 }
             }
+        }
+
+        /// @brief Refresh all faces for moved lamps and individual faces for changed casters.
+        /// @details Orient the six 90-degree views in OpenGL cube lookup order. Colour, intensity
+        /// and camera motion leave the stored depths valid. Dropped slots are invalidated.
+        /// @param lights Visible lamps in the material shader's order.
+        /// @param count Number of active slots, bounded by maxLights.
+        /// @param casters Opaque lighting geometry for all faces.
+        /// @param changes Old and new instances that may affect stationary lamps.
+        void updateLamps(const std::vector<PointLight>& lights, int count, const Casters& casters, const Casters& changes)
+        {
+            constexpr glm::vec3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
+            constexpr glm::vec3 directions[] { x, -x, y, -y, z, -z };
+            constexpr glm::vec3 up[] { -y, -y, z, -z, -y, -y };
+            reorderLamps(lights, count);
             glViewport(0, 0, lampResolution, lampResolution);
             for (int i = 0; i < count; ++i) {
                 glm::vec3 origin = lights[i].position;
@@ -977,35 +1041,14 @@ struct Renderer::Impl {
         glDeleteTextures(1, &rainTexture);
     }
 
-    /// @brief Prepare the viewport and ambient visibility buffers.
-    /// @details Selects texture unit zero and reallocates attachments only on resize. Rejects empty
-    /// dimensions and throws on incomplete framebuffer allocation. Each pass binds its own target.
-    /// @param w Requested width in device pixels.
-    /// @param h Requested height in device pixels.
-    void bind(int w, int h)
+    /// @brief Resize visibility.
+    /// @details Allocate depth and colour attachments for ambient passes.
+    /// @param w Viewport width in pixels.
+    /// @param h Viewport height in pixels.
+    void resizeVisibility(int w, int h)
     {
-        if (w <= 0 || h <= 0)
-            throw std::invalid_argument("Empty viewport");
-        glActiveTexture(GL_TEXTURE0);
-        if (msaa.samples > 1 && (w != width || h != height || msaa.samples != msaa.allocated))
-            msaa.allocate(w, h);
-        if (w == width && h == height)
-            return;
-        glBindFramebuffer(GL_FRAMEBUFFER, target);
         GLenum buffers[] { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
-        for (int i = 0; i < 2; ++i) {
-            glBindTexture(GL_TEXTURE_2D, colors[i]);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, i ? GL_NEAREST : GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, i ? GL_NEAREST : GL_LINEAR);
-            glTexImage2D(GL_TEXTURE_2D, 0, i ? GL_R32UI : GL_RGBA8, w, h, 0, i ? GL_RED_INTEGER : GL_RGBA, i ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE, nullptr);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, buffers[i], GL_TEXTURE_2D, colors[i], 0);
-        }
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, w, h);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-        glDrawBuffers(2, buffers);
-        checkTarget("viewport");
+
         for (int i = 0; i < 2; ++i) {
             glBindFramebuffer(GL_FRAMEBUFFER, visibilityTargets[i]);
             glBindTexture(GL_TEXTURE_2D, visibilityTextures[i]);
@@ -1023,6 +1066,47 @@ struct Renderer::Impl {
             }
             checkTarget("ambient");
         }
+    }
+
+    /// @brief Resize viewport.
+    /// @details Allocate scene colour and depth attachments.
+    /// @param w Viewport width in pixels.
+    /// @param h Viewport height in pixels.
+    void resizeViewport(int w, int h)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        GLenum buffers[] { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+        for (int i = 0; i < 2; ++i) {
+            glBindTexture(GL_TEXTURE_2D, colors[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, i ? GL_NEAREST : GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, i ? GL_NEAREST : GL_LINEAR);
+            glTexImage2D(GL_TEXTURE_2D, 0, i ? GL_R32UI : GL_RGBA8, w, h, 0, i ? GL_RED_INTEGER : GL_RGBA, i ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE, nullptr);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, buffers[i], GL_TEXTURE_2D, colors[i], 0);
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, w, h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        glDrawBuffers(2, buffers);
+        checkTarget("viewport");
+    }
+
+    /// @brief Prepare the viewport and ambient visibility buffers.
+    /// @details Selects texture unit zero and reallocates attachments only on resize. Rejects empty
+    /// dimensions and throws on incomplete framebuffer allocation. Each pass binds its own target.
+    /// @param w Requested width in device pixels.
+    /// @param h Requested height in device pixels.
+    void bind(int w, int h)
+    {
+        if (w <= 0 || h <= 0)
+            throw std::invalid_argument("Empty viewport");
+        glActiveTexture(GL_TEXTURE0);
+        if (msaa.samples > 1 && (w != width || h != height || msaa.samples != msaa.allocated))
+            msaa.allocate(w, h);
+        if (w == width && h == height)
+            return;
+        resizeViewport(w, h);
+        resizeVisibility(w, h);
         glBindTexture(GL_TEXTURE_2D, 0);
         width = w;
         height = h;
@@ -1091,6 +1175,55 @@ struct Renderer::Impl {
 
     static constexpr int detailUnit = ShadowMaps::firstUnit + ShadowMaps::maxLights; ///< First material sampler.
 
+    /// @brief Bind rooms.
+    /// @details Bind the tile array and interior probe coordinates.
+    /// @param maps Surface texture and lighting data.
+    void bindRooms(const std::shared_ptr<const DetailMaps>& maps)
+    {
+        if (maps) {
+            const DetailTexture& texture = tiles.try_emplace(maps, *maps).first->second;
+            glBindTexture(GL_TEXTURE_2D_ARRAY, texture.name);
+            if (texture.probes) {
+                glActiveTexture(GL_TEXTURE0 + detailUnit + 1);
+                glBindTexture(GL_TEXTURE_2D_ARRAY, texture.probes);
+                glActiveTexture(GL_TEXTURE0 + detailUnit);
+                int i = 0;
+                int transfer = 6 * maps->interiors.size();
+                for (const Interior& room : maps->interiors) {
+                    std::string index = "[" + std::to_string(i++) + "]";
+                    glUniform1i(material.location("blendBelow" + index), int(room.blendBelow) - 1);
+                    glUniform1i(material.location("transferBase" + index), room.daylight.empty() ? -1 : transfer);
+                    if (!room.daylight.empty())
+                        transfer += 6;
+                    material.set("roomLow" + index, room.low);
+                    material.set("roomHigh" + index, room.high);
+                    glUniform1f(material.location("fogDensity" + index), room.extinction);
+                }
+            }
+        }
+    }
+
+    /// @brief Bind detail layers.
+    /// @details Select per-layer material effects and environment slices.
+    /// @param item Input item.
+    void bindDetailLayers(const Draw& item)
+    {
+        const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
+        glUniform1i(material.location("hasDetails"), maps != nullptr);
+        glUniform1ui(material.location("reflectiveLayers"), maps ? maps->reflectiveLayers : 0);
+        material.set("wind", item.surface.wind);
+        glUniform1ui(material.location("foliageLayers"), maps ? maps->foliageLayers : 0);
+        glUniform1ui(material.location("wetLayers"), maps ? maps->wetLayers : 0);
+        glUniform1ui(material.location("puddleLayers"), maps ? maps->puddleLayers : 0);
+        glUniform1f(material.location("shoreDepth"), maps ? maps->shoreDepth : 0.f);
+        glUniform1ui(material.location("waterLayer"), maps ? maps->waterLayer : 0);
+        glUniform1ui(material.location("skyLayer"), maps ? maps->skyLayer : 0);
+        glUniform1f(material.location("diffuseFill"), maps ? maps->diffuseFill : 1.f);
+        glUniform1f(material.location("panoramaSlice"), maps && maps->environment ? float(2 * (maps->environment - 1)) : 0.f);
+        glUniform1i(material.location("roomCount"), maps ? maps->interiors.size() : 0);
+        bindRooms(maps);
+    }
+
     /// @brief Prepare one surface for drawing.
     /// @details Binds the instance transform, material, picking ID and vertex array.
     /// @param item Material and transformation snapshot.
@@ -1115,41 +1248,49 @@ struct Renderer::Impl {
         glUniform1f(material.location("metallic"), item.surface.metallic);
         glUniform1f(material.location("roughness"), item.surface.roughness);
         glUniform1ui(material.location("id"), item.id);
-        const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
-        glUniform1i(material.location("hasDetails"), maps != nullptr);
-        glUniform1ui(material.location("reflectiveLayers"), maps ? maps->reflectiveLayers : 0);
-        material.set("wind", item.surface.wind);
-        glUniform1ui(material.location("foliageLayers"), maps ? maps->foliageLayers : 0);
-        glUniform1ui(material.location("wetLayers"), maps ? maps->wetLayers : 0);
-        glUniform1ui(material.location("puddleLayers"), maps ? maps->puddleLayers : 0);
-        glUniform1f(material.location("shoreDepth"), maps ? maps->shoreDepth : 0.f);
-        glUniform1ui(material.location("waterLayer"), maps ? maps->waterLayer : 0);
-        glUniform1ui(material.location("skyLayer"), maps ? maps->skyLayer : 0);
-        glUniform1f(material.location("diffuseFill"), maps ? maps->diffuseFill : 1.f);
-        glUniform1f(material.location("panoramaSlice"), maps && maps->environment ? float(2 * (maps->environment - 1)) : 0.f);
-        glUniform1i(material.location("roomCount"), maps ? maps->interiors.size() : 0);
-        if (maps) {
-            const DetailTexture& texture = tiles.try_emplace(maps, *maps).first->second;
-            glBindTexture(GL_TEXTURE_2D_ARRAY, texture.name);
-            if (texture.probes) {
-                glActiveTexture(GL_TEXTURE0 + detailUnit + 1);
-                glBindTexture(GL_TEXTURE_2D_ARRAY, texture.probes);
-                glActiveTexture(GL_TEXTURE0 + detailUnit);
-                int i = 0;
-                int transfer = 6 * maps->interiors.size();
-                for (const Interior& room : maps->interiors) {
-                    std::string index = "[" + std::to_string(i++) + "]";
-                    glUniform1i(material.location("blendBelow" + index), int(room.blendBelow) - 1);
-                    glUniform1i(material.location("transferBase" + index), room.daylight.empty() ? -1 : transfer);
-                    if (!room.daylight.empty())
-                        transfer += 6;
-                    material.set("roomLow" + index, room.low);
-                    material.set("roomHigh" + index, room.high);
-                    glUniform1f(material.location("fogDensity" + index), room.extinction);
-                }
-            }
-        }
+        bindDetailLayers(item);
+
         geometry.bind();
+    }
+
+    /// @brief Schedule a single translucent triangle.
+    /// @details Stores the instance and GPU geometry alongside the eye-space depth for a stable
+    /// back-to-front sort.
+    struct Layer {
+        float z; ///< Eye-space depth in metres.
+        const Draw* item; ///< Instance borrowed from the current frame.
+        const Geometry* geometry; ///< Cached geometry retained through submission.
+        GLint first; ///< First vertex of the triangle.
+    };
+
+    /// @brief Submit layers.
+    /// @details Upload sorted triangle indices and group consecutive draws.
+    /// @param layers Input layers.
+    void submitLayers(const std::vector<Layer>& layers)
+    {
+        // Multi-draw can expand to a hardware command per triangle. Stream
+        // the sorted order once so dense surfaces need only one draw per run.
+        std::vector<GLuint> indices;
+        indices.reserve(layers.size() * 3);
+        for (const Layer& layer : layers) {
+            GLuint first = static_cast<GLuint>(layer.first);
+            indices.insert(indices.end(), { first, first + 1, first + 2 });
+        }
+        glBindBuffer(GL_COPY_WRITE_BUFFER, layerBuffer);
+        glBufferData(GL_COPY_WRITE_BUFFER, GLsizeiptr(indices.size() * sizeof(GLuint)), indices.data(), GL_STREAM_DRAW);
+        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+        for (size_t i = 0; i < layers.size();) {
+            const Layer& first = layers[i];
+            size_t begin = i++;
+            while (i < layers.size() && layers[i].item == first.item)
+                ++i;
+            bindSurface(*first.item, *first.geometry);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, layerBuffer);
+            size_t offset = begin * 3 * sizeof(GLuint);
+            glDrawElements(GL_TRIANGLES, GLsizei((i - begin) * 3), GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset));
+            ++translucentDraws;
+        }
+        glDisablei(GL_BLEND, 0);
     }
 
     /// @brief Draw opaque and blended surfaces.
@@ -1159,15 +1300,7 @@ struct Renderer::Impl {
     /// @param view World-to-eye transform for depth ordering.
     void drawSurfaces(const std::vector<Draw>& draws, const glm::mat4& view)
     {
-        /// @brief Schedule a single translucent triangle.
-        /// @details Stores the instance and GPU geometry alongside the eye-space depth for a stable
-        /// back-to-front sort.
-        struct Layer {
-            float z;
-            const Draw* item;
-            const Geometry* geometry;
-            GLint first;
-        };
+
         std::vector<Layer> layers;
         glUniform1i(material.location("translucent"), GL_FALSE);
         for (const Draw& item : draws) {
@@ -1195,29 +1328,25 @@ struct Renderer::Impl {
         glEnablei(GL_BLEND, 0);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        // Multi-draw can expand to a hardware command per triangle. Stream
-        // the sorted order once so dense surfaces need only one draw per run.
-        std::vector<GLuint> indices;
-        indices.reserve(layers.size() * 3);
-        for (const Layer& layer : layers) {
-            GLuint first = static_cast<GLuint>(layer.first);
-            indices.insert(indices.end(), { first, first + 1, first + 2 });
+        submitLayers(layers);
+    }
+
+    /// @brief Light cells.
+    /// @details Index each light into its neighbourhood of wrapped cells.
+    /// @param group Input group.
+    /// @return Nearby fixtures indexed by wrapped grid cell.
+    std::vector<std::vector<glm::vec4>> lightCells(const std::shared_ptr<const Downlights>& group)
+    {
+        std::vector<std::vector<glm::vec4>> cells(64 * 64);
+        for (glm::vec3 position : group->positions) {
+            glm::vec2 cell = glm::floor(glm::vec2(position.x, position.z) / group->range);
+            if (!(glm::abs(cell.x) < 1e7f && glm::abs(cell.y) < 1e7f && std::isfinite(position.y)))
+                throw std::invalid_argument("Invalid fixed light position");
+            for (int z = int(cell.y) - 1; z <= int(cell.y) + 1; ++z)
+                for (int x = int(cell.x) - 1; x <= int(cell.x) + 1; ++x)
+                    cells[(z & 63) * 64 + (x & 63)].emplace_back(position, 0);
         }
-        glBindBuffer(GL_COPY_WRITE_BUFFER, layerBuffer);
-        glBufferData(GL_COPY_WRITE_BUFFER, GLsizeiptr(indices.size() * sizeof(GLuint)), indices.data(), GL_STREAM_DRAW);
-        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
-        for (size_t i = 0; i < layers.size();) {
-            const Layer& first = layers[i];
-            size_t begin = i++;
-            while (i < layers.size() && layers[i].item == first.item)
-                ++i;
-            bindSurface(*first.item, *first.geometry);
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, layerBuffer);
-            size_t offset = begin * 3 * sizeof(GLuint);
-            glDrawElements(GL_TRIANGLES, GLsizei((i - begin) * 3), GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset));
-            ++translucentDraws;
-        }
-        glDisablei(GL_BLEND, 0);
+        return cells;
     }
 
     /// @brief Index fixed emitters by receiver cell, independent of camera motion.
@@ -1235,15 +1364,7 @@ struct Renderer::Impl {
         if (uploadedLights.lock() != group) {
             if (!(group->range > 0 && std::isfinite(group->range) && group->halfAngle >= 1 && group->halfAngle <= 89))
                 throw std::invalid_argument("Invalid fixed light profile");
-            std::vector<std::vector<glm::vec4>> cells(64 * 64);
-            for (glm::vec3 position : group->positions) {
-                glm::vec2 cell = glm::floor(glm::vec2(position.x, position.z) / group->range);
-                if (!(glm::abs(cell.x) < 1e7f && glm::abs(cell.y) < 1e7f && std::isfinite(position.y)))
-                    throw std::invalid_argument("Invalid fixed light position");
-                for (int z = int(cell.y) - 1; z <= int(cell.y) + 1; ++z)
-                    for (int x = int(cell.x) - 1; x <= int(cell.x) + 1; ++x)
-                        cells[(z & 63) * 64 + (x & 63)].emplace_back(position, 0);
-            }
+            std::vector<std::vector<glm::vec4>> cells = lightCells(group);
             std::vector<glm::vec4> data(cells.size());
             for (size_t i = 0; i < cells.size(); ++i) {
                 data[i] = { float(data.size()), float(cells[i].size()), 0, 0 };
@@ -1264,20 +1385,15 @@ struct Renderer::Impl {
         glUniform1f(material.location("fixedLimit"), glm::cos(glm::radians(group->halfAngle)));
     }
 
-    /// @brief Render the scene into the offscreen viewport.
-    /// @details Updates shadow maps and ambient visibility before drawing the background and lighting
-    /// the scene. Only the final pass writes picking IDs.
-    /// @param frame Snapshot supplying camera, lights and surfaces.
-    /// @param grid Draw the editor grid behind geometry.
-    /// @param selected Entity to highlight, or zero for none.
-    void draw(const Frame& frame, bool grid, Id selected)
+    /// @brief Select sky.
+    /// @details Use weather and overlays from the densest cloud layer.
+    /// @param frame Frame for the current operation.
+    /// @param weather Updated weather.
+    /// @param hazeDistance Updated haze distance.
+    /// @param fixed Updated fixed.
+    /// @param field Updated field.
+    void selectSky(const Frame& frame, Weather& weather, float& hazeDistance, std::shared_ptr<const Downlights>& fixed, std::shared_ptr<const RainField>& field)
     {
-        Casters casters = prepareGeometry(frame);
-        int count = static_cast<int>(std::min<size_t>(ShadowMaps::maxLights, frame.lights.size()));
-        Weather weather;
-        float hazeDistance = 680;
-        std::shared_ptr<const Downlights> fixed;
-        std::shared_ptr<const RainField> field;
         for (const Draw& item : frame.draws) {
             const Surface& surface = item.surface;
             if (!surface.mesh || !surface.details || !surface.details->skyLayer)
@@ -1290,6 +1406,16 @@ struct Renderer::Impl {
                 field = surface.rainField;
             }
         }
+    }
+
+    /// @brief Shadow lights.
+    /// @details Fill spare shadow slots with nearby fixed lamps.
+    /// @param frame Frame for the current operation.
+    /// @param count Input count.
+    /// @param fixed Input fixed.
+    /// @return Lights ordered by shadow slot.
+    std::vector<PointLight> shadowLights(const Frame& frame, int count, const std::shared_ptr<const Downlights>& fixed)
+    {
         std::vector<PointLight> lights(frame.lights.begin(), frame.lights.begin() + count);
         // Only occlusion uses the limited shadow pool. Fade shadows before
         // reassignment without fading the fixture's direct illumination.
@@ -1311,16 +1437,17 @@ struct Renderer::Impl {
                 }
             }
         }
-        glm::mat4 view = frame.view.view();
-        glm::mat4 projection = frame.view.projection(float(width) / height);
-        // Grid unprojection and shadow fitting use the public projection.
-        glm::mat4 camera = projection;
-        if (nativeDepth) {
-            // Form the reverse coefficients directly. Subtracting conventional
-            // projected Z from W would already have lost distant detail.
-            camera[2][2] = View::nearPlane / (frame.view.clipDistance - View::nearPlane);
-            camera[3][2] = frame.view.clipDistance * camera[2][2];
-        }
+        return lights;
+    }
+
+    /// @brief Update depth.
+    /// @details Establish depth state and refresh shadows before camera drawing.
+    /// @param frame Frame for the current operation.
+    /// @param lights Ordered lights for this frame.
+    /// @param projection Input projection.
+    /// @param casters Objects contributing to the shadow pass.
+    void updateDepth(const Frame& frame, const std::vector<PointLight>& lights, const glm::mat4& projection, const Casters& casters)
+    {
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
@@ -1330,10 +1457,15 @@ struct Renderer::Impl {
             glEnable(GL_DEPTH_TEST);
             shadows.update(frame, lights, projection, casters, previous);
         }
-        CameraDepth depthState(nativeDepth);
-        if (!casters.empty())
-            drawAmbient(frame.view, view, camera, casters);
+    }
 
+    /// @brief Draw background.
+    /// @details Clear depth and draw the background before opaque surfaces.
+    /// @param projection Input projection.
+    /// @param view Current camera view.
+    /// @param grid Input grid.
+    void drawBackground(const glm::mat4& projection, const glm::mat4& view, bool grid)
+    {
         msaa.begin(target);
         glViewport(0, 0, width, height);
         glDisable(GL_DEPTH_TEST);
@@ -1346,10 +1478,13 @@ struct Renderer::Impl {
 
         glEnable(GL_DEPTH_TEST);
         material.use();
-        shadows.bind(material, !casters.empty());
-        glUniform1i(material.location("hasSolids"), !casters.empty());
-        bindDownlights(fixed);
-        glUniform1f(material.location("lampPower"), std::clamp(weather.lampPower, 0.f, 1.f));
+    }
+
+    /// @brief Bind rain.
+    /// @details Upload changed rain cells and bind the surface grid.
+    /// @param field Input field.
+    void bindRain(const std::shared_ptr<const RainField>& field)
+    {
         glUniform1i(material.location("rainGrid"), detailUnit + 4);
         glUniform1i(material.location("hasRainGrid"), field != nullptr);
         if (field) {
@@ -1370,14 +1505,21 @@ struct Renderer::Impl {
             }
             material.set("rainOrigin", glm::vec3(field->origin, 1.f / RainField::spacing));
         }
-        glUniform1f(material.location("hazeDistance"), hazeDistance);
-        glUniform1f(material.location("cloudCover"), std::min(weather.cloudCover, 1.f));
-        glUniform1f(material.location("night"), std::clamp(weather.night, 0.f, 1.f));
-        material.set("precipitation", glm::clamp(glm::vec3(weather.rain, weather.wetness, weather.phase), 0.f, 1.f));
+    }
+
+    /// @brief Bind scene.
+    /// @details Bind camera, lights and visibility textures for the material pass.
+    /// @param frame Frame for the current operation.
+    /// @param selected Input selected.
+    /// @param count Input count.
+    /// @param lights Ordered lights for this frame.
+    /// @param vp Combined view and projection matrix.
+    void bindScene(const Frame& frame, Id selected, int count, const std::vector<PointLight>& lights, const glm::mat4& vp)
+    {
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, visibilityTextures[1]);
         glUniform1i(material.location("occlusion"), 1);
-        material.set("vp", camera * view);
+        material.set("vp", vp);
         material.set("eye", frame.view.eye);
         material.set("apertures", glm::clamp(frame.apertures, 0.f, 1.f));
         glUniform1ui(material.location("selected"), selected);
@@ -1400,6 +1542,14 @@ struct Renderer::Impl {
         glUniform1i(material.location("hitColour"), detailUnit + 3);
         glActiveTexture(GL_TEXTURE0 + detailUnit);
         glUniform1i(material.location("detailMaps"), detailUnit);
+    }
+
+    /// @brief Draw inspection layers.
+    /// @details Reserve a separate depth range when inspection is enabled.
+    /// @param frame Frame for the current operation.
+    /// @param view Current camera view.
+    void drawInspectionLayers(const Frame& frame, const glm::mat4& view)
+    {
         translucentDraws = 0;
         // Keep scene sample depths for the identity resolve. Reserve the upper
         // range for inspection so crossing pipes still occlude one another.
@@ -1417,6 +1567,13 @@ struct Renderer::Impl {
             drawSurfaces(*frame.inspection, view);
             glDepthRange(0, 1);
         }
+    }
+
+    /// @brief Finish scene.
+    /// @details Release texture bindings and resolve multisample targets.
+    /// @param lights Ordered lights for this frame.
+    void finishScene(const std::vector<PointLight>& lights)
+    {
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glActiveTexture(GL_TEXTURE0 + detailUnit + 5);
         glBindTexture(GL_TEXTURE_BUFFER, 0);
@@ -1442,6 +1599,52 @@ struct Renderer::Impl {
         glBindVertexArray(0);
         glUseProgram(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    /// @brief Render the scene into the offscreen viewport.
+    /// @details Updates shadow maps and ambient visibility before drawing the background and lighting
+    /// the scene. Only the final pass writes picking IDs.
+    /// @param frame Snapshot supplying camera, lights and surfaces.
+    /// @param grid Draw the editor grid behind geometry.
+    /// @param selected Entity to highlight, or zero for none.
+    void draw(const Frame& frame, bool grid, Id selected)
+    {
+        Casters casters = prepareGeometry(frame);
+        int count = static_cast<int>(std::min<size_t>(ShadowMaps::maxLights, frame.lights.size()));
+        Weather weather;
+        float hazeDistance = 680;
+        std::shared_ptr<const Downlights> fixed;
+        std::shared_ptr<const RainField> field;
+        selectSky(frame, weather, hazeDistance, fixed, field);
+        std::vector<PointLight> lights = shadowLights(frame, count, fixed);
+        glm::mat4 view = frame.view.view();
+        glm::mat4 projection = frame.view.projection(float(width) / height);
+        // Grid unprojection and shadow fitting use the public projection.
+        glm::mat4 camera = projection;
+        if (nativeDepth) {
+            // Form the reverse coefficients directly. Subtracting conventional
+            // projected Z from W would already have lost distant detail.
+            camera[2][2] = View::nearPlane / (frame.view.clipDistance - View::nearPlane);
+            camera[3][2] = frame.view.clipDistance * camera[2][2];
+        }
+        updateDepth(frame, lights, projection, casters);
+        CameraDepth depthState(nativeDepth);
+        if (!casters.empty())
+            drawAmbient(frame.view, view, camera, casters);
+
+        drawBackground(projection, view, grid);
+        shadows.bind(material, !casters.empty());
+        glUniform1i(material.location("hasSolids"), !casters.empty());
+        bindDownlights(fixed);
+        glUniform1f(material.location("lampPower"), std::clamp(weather.lampPower, 0.f, 1.f));
+        bindRain(field);
+        glUniform1f(material.location("hazeDistance"), hazeDistance);
+        glUniform1f(material.location("cloudCover"), std::min(weather.cloudCover, 1.f));
+        glUniform1f(material.location("night"), std::clamp(weather.night, 0.f, 1.f));
+        material.set("precipitation", glm::clamp(glm::vec3(weather.rain, weather.wetness, weather.phase), 0.f, 1.f));
+        bindScene(frame, selected, count, lights, camera * view);
+        drawInspectionLayers(frame, view);
+        finishScene(lights);
         // Keep removed meshes alive through the comparison of old and new bounds.
         previous = std::move(casters);
         std::erase_if(cache, [](const decltype(cache)::value_type& entry) { return entry.first.expired(); });
