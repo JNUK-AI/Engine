@@ -82,7 +82,7 @@ public:
 private:
     /// @brief Flatten and close an outline.
     /// @details Subdivides each quadratic into eight chords and records nonhorizontal edges for the sweep.
-    /// @param path Nonempty path beginning with the starting point.
+    /// @param path Outline beginning at its first knot. Empty contours are ignored.
     void contour(std::initializer_list<Knot> path);
 
     std::vector<Edge> m_edges; ///< Nonhorizontal edges used for intersections.

@@ -14,15 +14,16 @@ Glyph::Glyph(float extent, std::initializer_list<Knot> outside, std::initializer
 {
     if (!(extent > 0 && std::isfinite(extent)))
         throw std::invalid_argument("Expected a positive glyph width");
-    for (std::initializer_list<lettering::Knot> path : { outside, inside, second }) {
-        if (path.size())
-            contour(path);
-    }
+    contour(outside);
+    contour(inside);
+    contour(second);
     std::ranges::sort(m_levels);
 }
 
 void Glyph::contour(std::initializer_list<Knot> path)
 {
+    if (!path.size())
+        return;
     for (Knot knot : path) {
         if (!std::isfinite(knot.x) || !std::isfinite(knot.y) || !std::isfinite(knot.endX) || !std::isfinite(knot.endY))
             throw std::invalid_argument("Nonfinite outline coordinate");
