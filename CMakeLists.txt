@@ -70,6 +70,30 @@ if(NOT PROJECT_IS_TOP_LEVEL)
     return()
 endif()
 
+# Give standalone diagnostics and the optional extension their own compile commands.
+if(ORION_BUILD_HOSTS)
+    add_executable(orion_sdl_control EXCLUDE_FROM_ALL tools/SdlControl.cpp)
+    target_link_libraries(orion_sdl_control PRIVATE SDL2::SDL2 OpenGL::GL orion_options)
+    add_library(orion_pulse OBJECT EXCLUDE_FROM_ALL examples/Pulse.cpp)
+    target_link_libraries(orion_pulse PRIVATE orion_core orion_options)
+
+    # Compile host headers in isolation with their own dependency sets. This also
+    # records exact include paths for tools reading compile_commands.json.
+    add_custom_target(check-host-headers)
+    function(orion_check_headers target)
+        set_source_files_properties(${ARGN} PROPERTIES LANGUAGE CXX)
+        add_library(${target} OBJECT EXCLUDE_FROM_ALL ${ARGN})
+        add_dependencies(check-host-headers ${target})
+    endfunction()
+    orion_check_headers(orion_control_headers src/orion/control/Tools.h)
+    target_link_libraries(orion_control_headers PRIVATE orion_control orion_json)
+    orion_check_headers(orion_desktop_headers include/orion/Desktop.h include/orion/desktop/Desktop.h tests/FrameProbe.h)
+    target_link_libraries(orion_desktop_headers PRIVATE orion_desktop OpenGL::GL)
+    set_property(TARGET orion_desktop_headers PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
+    orion_check_headers(orion_editor_headers editor/Editor.h editor/ModelChannel.h)
+    target_link_libraries(orion_editor_headers PRIVATE orion_desktop orion_control orion_ui)
+endif()
+
 include(cmake/SourceChecks.cmake)
 set(VANGUARD_DIR "${PROJECT_SOURCE_DIR}/../Vanguard" CACHE PATH "Vanguard checkout")
 add_dependencies(orion_core check-source)
