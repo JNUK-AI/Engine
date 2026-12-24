@@ -16,16 +16,12 @@ def text(node):
     return "".join(node.itertext()).strip() if node is not None else ""
 
 
-## @brief Identify missing or empty documentation sections.
-# @details Match parameter names against Doxygen's signature and exclude parameter and
-# return descriptions when testing for a separate explanation.
-# @param node Declaration in the disposable XML tree, modified when checking details.
-# @param tags Documentation commands found at the declaration.
-# @return Iterator of missing commands with argument names where applicable.
-def missing_tags(node, tags):
-    if "brief" not in tags or not text(node.find("briefdescription")):
-        yield "@brief"
-    details = node.find("detaileddescription")
+## @brief Find undocumented function and template arguments.
+# @details Match each declaration against non-empty descriptions of the same parameter kind.
+# @param node Declaration from the Doxygen index.
+# @param details Detailed description element for this declaration.
+# @return Missing parameter commands and names.
+def missing_parameters(node, details):
     for kind, path, tag in (("param", "param", "@param"),
                             ("templateparam", "templateparamlist/param", "@tparam")):
         documented = set()
@@ -42,6 +38,19 @@ def missing_tags(node, tags):
             if name not in documented:
                 yield f"{tag} {name or '(unnamed argument)'}"
 
+
+## @brief Identify missing or empty documentation sections.
+# @details Match parameter names against Doxygen's signature and exclude parameter and
+# return descriptions when testing for a separate explanation.
+# @param node Declaration in the disposable XML tree, modified when checking details.
+# @param tags Documentation commands found at the declaration.
+# @return Iterator of missing commands with argument names where applicable.
+def missing_tags(node, tags):
+    if "brief" not in tags or not text(node.find("briefdescription")):
+        yield "@brief"
+    details = node.find("detaileddescription")
+    yield from missing_parameters(node, details)
+
     if node.get("kind") == "function":
         result = text(node.find("type"))
         if result and result != "void" and not text(details.find(".//simplesect[@kind='return']")):
@@ -53,6 +62,18 @@ def missing_tags(node, tags):
                 paragraph.remove(child)
     if "details" not in tags or not text(details):
         yield "@details"
+
+
+## @brief Iterate declarations with documentation requirements.
+# @details Read each compound XML file as the index refers to it.
+# @param index Path to Doxygen's XML index.
+# @return Declaration elements in index order.
+def declarations(index):
+    for entry in ET.parse(index).iter("compound"):
+        compound = ET.parse(index.with_name(entry.get("refid") + ".xml")).find("compounddef")
+        for node in (compound, *compound.iter("memberdef")):
+            if node.get("kind") in ("class", "struct", "union", "enum", "typedef", "function"):
+                yield node
 
 
 ## @brief Check declaration contracts against a temporary Doxygen index.
@@ -79,24 +100,20 @@ EXTRACT_ALL = YES
     index = output / "xml" / "index.xml"
     if not index.exists():
         sys.exit("Doxygen did not produce a source index")
-    for entry in ET.parse(index).iter("compound"):
-        compound = ET.parse(index.with_name(entry.get("refid") + ".xml")).find("compounddef")
-        for node in (compound, *compound.iter("memberdef")):
-            if node.get("kind") not in ("class", "struct", "union", "enum", "typedef", "function"):
-                continue
-            location = node.find("location")
-            file = Path(location.get("declfile", location.get("file")))
-            line = int(location.get("declline", location.get("line")))
-            name = node.findtext("compoundname") or node.findtext("name")
-            types.pop((file, line), None)
-            tags = comments.get((file, line))
-            if not tags and "bodyfile" in location.attrib:
-                # A using declaration may refer to the documented alias in another file.
-                tags = comments.get((Path(location.get("bodyfile")), int(location.get("bodystart"))))
-            missing = list(missing_tags(node, tags or set()))
-            if missing:
-                print(f"{file}:{line}: error: {name} needs " + ", ".join(missing), file=sys.stderr)
-                errors = True
+    for node in declarations(index):
+        location = node.find("location")
+        file = Path(location.get("declfile", location.get("file")))
+        line = int(location.get("declline", location.get("line")))
+        name = node.findtext("compoundname") or node.findtext("name")
+        types.pop((file, line), None)
+        tags = comments.get((file, line))
+        if not tags and "bodyfile" in location.attrib:
+            # A using declaration may refer to the documented alias in another file.
+            tags = comments.get((Path(location.get("bodyfile")), int(location.get("bodystart"))))
+        missing = list(missing_tags(node, tags or set()))
+        if missing:
+            print(f"{file}:{line}: error: {name} needs " + ", ".join(missing), file=sys.stderr)
+            errors = True
     # Doxygen omits types declared inside function bodies.
     for (file, line), name in types.items():
         for tag in ("brief", "details"):
@@ -118,13 +135,23 @@ TYPED = {"get", "make_unique", "make_shared", "make_optional", "static_cast",
          "dynamic_cast", "reinterpret_cast", "const_cast", "bit_cast", "any_cast"}
 
 
+## @brief Recognise opening delimiters in an initializer.
+# @details Treat a less-than inside a non-template group as a comparison.
+# @param token Current source token.
+# @param stack Pending closing delimiters.
+# @return Matching closing delimiter or None for an ordinary token.
+def closing_delimiter(token, stack):
+    if token == "<" and stack and stack[-1] != ">":
+        return None
+    return {"(": ")", "[": "]", "{": "}", "<": ">"}.get(token)
+
+
 ## @brief Collect the outer operations in one initializer.
 # @details Collapse nested arguments, template arguments and lambda bodies to delimiter pairs.
 # @param tokens C++ source tokens without comments.
 # @param start Index immediately after the initializer's equals sign.
 # @return Tokens up to the end of the initializer, with nested groups collapsed.
 def initializer_shape(tokens, start):
-    pairs = {"(": ")", "[": "]", "{": "}", "<": ">"}
     stack = []
     parts = []
     for i in range(start, len(tokens)):
@@ -135,13 +162,48 @@ def initializer_shape(tokens, start):
             stack.pop()
             if not stack:
                 parts[-1] += token
-        elif token in pairs and (token != "<" or not stack or stack[-1] == ">"):
+        elif closing := closing_delimiter(token, stack):
             if not stack:
                 parts.append(token)
-            stack.append(pairs[token])
+            stack.append(closing)
         elif not stack:
             parts.append(token)
     return parts
+
+
+## @brief Classify a direct initializer for type deduction.
+# @details Remember iterator results and reject compound expressions with uncertain types.
+# @param rhs Outer tokens of the initializer.
+# @param name Name being declared.
+# @param iterators Visible iterator names, updated for iterator results.
+# @return Whether the expression makes its type clear.
+def allows_initializer(rhs, name, iterators):
+    if not rhs:
+        return False
+    if rhs[0] == "[]":
+        return rhs[-1] == "{}"
+    if len(rhs) == 1 and rhs[0] in iterators:
+        iterators.add(name)
+        return True
+    # A typed call inside a larger expression does not establish its result type.
+    if any(op in rhs for op in "+-*/%?!:|&^=,<>"):
+        return False
+    if rhs[0] == "new":
+        return True
+    if len(rhs) >= 2 and rhs[-1] == "()" and rhs[-2] in ITERATORS:
+        iterators.add(name)
+        return True
+    return explicitly_typed(rhs)
+
+
+## @brief Recognise typed calls and braced construction.
+# @details A call result followed by braces does not name an explicit type.
+# @param rhs Outer tokens of a direct initializer.
+# @return Whether the expression explicitly identifies its type.
+def explicitly_typed(rhs):
+    if len(rhs) >= 3 and rhs[-2:] == ["<>", "()"] and rhs[-3] in TYPED:
+        return True
+    return len(rhs) >= 2 and rhs[-1] == "{}" and rhs[-2] != "()"
 
 
 ## @brief Classify one use of type deduction.
@@ -165,34 +227,16 @@ def allows_auto(tokens, index, iterators):
     if tokens[i + 1] != "=":
         return False
     rhs = initializer_shape(tokens, i + 2)
-    if not rhs:
-        return False
-    if rhs[0] == "[]":
-        return rhs[-1] == "{}"
-    if len(rhs) == 1 and rhs[0] in iterators:
-        iterators.add(name)
-        return True
-    # A typed call inside a larger expression does not establish its result type.
-    if any(op in rhs for op in "+-*/%?!:|&^=,<>"):
-        return False
-    if rhs[0] == "new":
-        return True
-    if len(rhs) >= 2 and rhs[-1] == "()" and rhs[-2] in ITERATORS:
-        iterators.add(name)
-        return True
-    if len(rhs) >= 3 and rhs[-2:] == ["<>", "()"] and rhs[-3] in TYPED:
-        return True
-    return len(rhs) >= 2 and rhs[-1] == "{}" and rhs[-2] != "()"
+    return allows_initializer(rhs, name, iterators)
 
 
-## @brief Check type deduction and index source documentation.
-# @details Keep comments and literals out of the declaration scan while retaining original line numbers.
-# @param path Source file to read.
-# @param comments Destination for documentation commands keyed by file and line.
-# @param types Destination for names of type declarations, including local types.
-# @return True if any ambiguous use of auto was found.
-def check_source(path, comments, types):
-    source = path.read_text()
+## @brief Index documentation while tokenising a C++ file.
+# @details Append sentinel tokens for lookahead without adding artificial source lines.
+# @param source Source text.
+# @param path File key for documentation.
+# @param comments Destination for documentation commands.
+# @return Tokens and their original line numbers.
+def source_tokens(source, path, comments):
     tokens, lines = [], []
     line, pos = 1, 0
     tags = set()
@@ -213,6 +257,18 @@ def check_source(path, comments, types):
 
     # Terminate lookahead even on incomplete input during an edit.
     tokens.extend([";"] * 3)
+    return tokens, lines
+
+
+## @brief Check type deduction and index source documentation.
+# @details Keep comments and literals out of the declaration scan while retaining original line numbers.
+# @param path Source file to read.
+# @param comments Destination for documentation commands keyed by file and line.
+# @param types Destination for names of type declarations, including local types.
+# @return True if any ambiguous use of auto was found.
+def check_source(path, comments, types):
+    source = path.read_text()
+    tokens, lines = source_tokens(source, path, comments)
     iterator_scopes = [set()]
     errors = False
     for index, line in enumerate(lines):

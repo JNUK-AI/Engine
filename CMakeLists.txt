@@ -71,6 +71,7 @@ if(NOT PROJECT_IS_TOP_LEVEL)
 endif()
 
 include(cmake/SourceChecks.cmake)
+set(VANGUARD_DIR "${PROJECT_SOURCE_DIR}/../Vanguard" CACHE PATH "Vanguard checkout")
 add_dependencies(orion_core check-source)
 
 if(BUILD_TESTING)
@@ -97,6 +98,7 @@ if(BUILD_TESTING)
             VALIDATION_FIXTURE="${PROJECT_SOURCE_DIR}/tests/test_geometry.py"
             FEATURE_FIXTURE="${PROJECT_SOURCE_DIR}/tests/test_features.py"
             PYTHON_PATH="${Python3_EXECUTABLE}" TERRAIN_FIXTURE="${PROJECT_SOURCE_DIR}/tests/test_terrain.py"
+            VANGUARD_PATH="${VANGUARD_DIR}/vanguard.py" ORION_ROOT="${PROJECT_SOURCE_DIR}"
             CMAKE_PATH="${CMAKE_COMMAND}" SOURCE_FIXTURE="${PROJECT_SOURCE_DIR}/tests/SourceChecks.cmake")
         add_dependencies(host_tests editor player orion-codex)
         gtest_discover_tests(host_tests DISCOVERY_MODE PRE_TEST)
@@ -111,6 +113,5 @@ endif()
 
 add_custom_target(api COMMAND "${DOXYGEN}" Doxyfile WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 add_dependencies(api check-source)
-set(VANGUARD_DIR "${PROJECT_SOURCE_DIR}/../Vanguard" CACHE PATH "Vanguard checkout")
 include("${VANGUARD_DIR}/cmake/VanguardGates.cmake")
 vanguard_register_gtest(FORMAL SOURCE_LIST "${manifest}" TARGETS ${trace_targets} DEMO ${demo_target})

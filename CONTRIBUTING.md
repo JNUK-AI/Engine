@@ -12,6 +12,8 @@ Vanguard reads the [project profile](vanguard.toml) and lists active suites from
 
 ### Formal verification
 
+Use [Vanguard](https://github.com/JNUK-AI/Vanguard.git) with the code-standards command and clang++ on PATH. Run `python3 ../Vanguard/vanguard.py code-standards . build/dev --json-out build/dev/standards.json` for file and line diagnostics. The same rules apply during sysml-verify. Check both file counts against the first-party source inventory. A successful trace alone establishes only the model links.
+
 Run `cmake --build --preset dev --target verify_all` after configuration to check compiled links and run Vanguard’s formal pipeline. CTest also runs `sysml_verify`. The [verification boundary](verification/TCB.md) describes the proved transitions and assumptions. Every requirement needs a distinct `verification/smt/Rnn.py` module. Put the precise model property in both its docstring and the corresponding SysML `proofScope`. Keep the GoogleTest objective in the same verification definition.
 
 Define four Z3 Boolean expressions. The `domain` contains input assumptions, `claim` states the invariant, `witness` exercises a valid case and `mutant` checks a weakened or faulty rule against the same property. Vanguard requires no counterexample, a valid witness and a counterexample to the mutant. Missing evidence, unknown solver results and timeouts fail the gate. The JSON report includes both concrete models and all three SMT-LIB queries in each `smt2` record. Pipe a query to `z3 -in -smt2` for independent replay.

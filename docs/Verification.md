@@ -188,7 +188,9 @@ All 86 checks passed in [dev headless](../build/lighting/headless.xml), [Courage
 
 ## Build-time source checks
 
-Both R19 tests first reproduced a successful build with invalid sources. The [fixtures](../tests/SourceChecks.cmake) now check rejection by the default build, file and line diagnostics, permitted deductions and successful rebuilds after repairs. An unchanged dev build skipped the scan. A separate CMake consumer built and ran with Python discovery disabled.
+`SourceChecks.VerificationPythonMeetsVanguardLimits` checks all first-party Python roots, including every offline importer with [Vanguard’s focused profile](../tests/VerificationTools.toml). Run `ctest --preset headless -R '^SourceChecks[.]'` for this check and the disposable build fixtures. The [full profile](../vanguard.toml) checks all import tools and C++ sources during `sysml_verify`.
+
+The original two R19 tests first reproduced a successful build with invalid sources. The [fixtures](../tests/SourceChecks.cmake) now check rejection by the default build, file and line diagnostics, permitted deductions and successful rebuilds after repairs. An unchanged dev build skipped the scan. A separate CMake consumer built and ran with Python discovery disabled.
 
 All 82 tests passed in [dev headless](../build/enforcement/headless.xml), [Courageous release](../build/enforcement/release.xml) and [Clang sanitizer](../build/enforcement/sanitize.xml) runs. The Courageous smoke run, format check and Doxygen build also passed. Graphics used Mesa llvmpipe. ASan, LSan and UBSan ran outside the process tracer with the Gallium preload described below. No physical GPU run was made.
 

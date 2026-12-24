@@ -7,35 +7,36 @@
 
 /// @file
 /// @brief Run both executables against a disposable project.
-using namespace Orion;
+
+namespace Orion::Tests {
 
 namespace {
-/// @brief Launch a program for integration checks.
-/// @details Passes literal arguments to the executable and waits for the child without shell expansion.
-/// @param binary Executable path.
-/// @param flag Command-line mode.
-/// @param path Project or test argument.
-/// @param samples Optional MSAA argument placed before the mode flag.
-/// @param suite Optional Python test class to select after the script path.
-/// @return Child exit code or negative one on launch, wait or abnormal exit failure.
-int run(std::string binary, std::string flag, std::string path, std::string samples = { }, std::string suite = { })
-{
-    std::string option = "--msaa";
-    std::vector<char*> args { binary.data() };
-    if (!samples.empty())
-        args.insert(args.end(), { option.data(), samples.data() });
-    args.insert(args.end(), { flag.data(), path.data() });
-    if (!suite.empty())
-        args.push_back(suite.data());
-    args.push_back(nullptr);
-    pid_t pid;
-    if (posix_spawn(&pid, binary.c_str(), nullptr, nullptr, args.data(), environ))
+    /// @brief Launch a program for integration checks.
+    /// @details Passes literal arguments to the executable and waits for the child without shell expansion.
+    /// @param binary Executable path.
+    /// @param flag Command-line mode.
+    /// @param path Project or test argument.
+    /// @param samples Optional MSAA argument placed before the mode flag.
+    /// @param suite Optional Python test class to select after the script path.
+    /// @return Child exit code or negative one on launch, wait or abnormal exit failure.
+    int run(std::string binary, std::string flag, std::string path, std::string samples = { }, std::string suite = { })
+    {
+        std::string option = "--msaa";
+        std::vector<char*> args { binary.data() };
+        if (!samples.empty())
+            args.insert(args.end(), { option.data(), samples.data() });
+        args.insert(args.end(), { flag.data(), path.data() });
+        if (!suite.empty())
+            args.push_back(suite.data());
+        args.push_back(nullptr);
+        pid_t pid;
+        if (posix_spawn(&pid, binary.c_str(), nullptr, nullptr, args.data(), environ))
+            return -1;
+        int status;
+        if (waitpid(pid, &status, 0) == pid && WIFEXITED(status))
+            return WEXITSTATUS(status);
         return -1;
-    int status;
-    if (waitpid(pid, &status, 0) == pid && WIFEXITED(status))
-        return WEXITSTATUS(status);
-    return -1;
-}
+    }
 }
 
 /// @brief Exercise editor-to-player handoff.
@@ -88,6 +89,13 @@ TEST(ModelLaunch, RejectsMultipleProjectsBeforeStartingTheClient)
     EXPECT_EQ(run(LAUNCHER_PATH, "first.world", "second.world"), 2);
 }
 
+/// @brief Check all first-party Python roots against the Vanguard limits.
+/// @details Run Vanguard independently of C++ analysis so failures identify the Python gate.
+TEST(SourceChecks, VerificationPythonMeetsVanguardLimits)
+{
+    EXPECT_EQ(run(VANGUARD_PATH, "code-standards", ORION_ROOT, { }, "--config=" ORION_ROOT "/tests/VerificationTools.toml"), 0);
+}
+
 /// @brief Require complete contracts in the default build.
 /// @details Rebuilds a disposable project after removing type, parameter and return documentation.
 TEST(SourceChecks, RejectsIncompleteDocumentation)
@@ -125,17 +133,17 @@ TEST(FeatureImport, BuildingsAndVegetation)
 }
 
 namespace {
-/// @brief Run the matching Python class for a geometry verification suite.
-/// @details An unknown class fails the test. Exit code 77 indicates missing
-/// optional geographic packages.
-void checkGeometry()
-{
-    const testing::TestInfo* test = testing::UnitTest::GetInstance()->current_test_info();
-    int status = run(PYTHON_PATH, "-B", VALIDATION_FIXTURE, { }, test->test_suite_name());
-    if (status == 77)
-        GTEST_SKIP() << "Install the optional geometry dependencies";
-    EXPECT_EQ(status, 0);
-}
+    /// @brief Run the matching Python class for a geometry verification suite.
+    /// @details An unknown class fails the test. Exit code 77 indicates missing
+    /// optional geographic packages.
+    void checkGeometry()
+    {
+        const testing::TestInfo* test = testing::UnitTest::GetInstance()->current_test_info();
+        int status = run(PYTHON_PATH, "-B", VALIDATION_FIXTURE, { }, test->test_suite_name());
+        if (status == 77)
+            GTEST_SKIP() << "Install the optional geometry dependencies";
+        EXPECT_EQ(status, 0);
+    }
 }
 
 /// @brief Exercise TrafficCalming outside a project map.
@@ -353,4 +361,6 @@ TEST(PowerDistribution, Survey)
 TEST(TransmissionScenery, Survey)
 {
     checkGeometry();
+}
+
 }

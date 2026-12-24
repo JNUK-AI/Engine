@@ -61,3 +61,11 @@ per_requirement = true
 smt_dirs = ["verification/smt"]
 tla_dirs = ["verification/tla"]
 bmc_dirs = ["verification/bmc"]
+
+[code_standards]
+python_roots = ["cmake", "tools", "tests", "verification", "projects", "examples", "extensions", "src", "include", "editor", "player"]
+cpp_roots = ["cmake", "tools", "tests", "verification", "projects", "examples", "extensions", "src", "include", "editor", "player"]
+exclude_globs = ["**/build/**", "**/__pycache__/**", "**/.cache/**"]
+cpp_standard = "c++23"
+use_clang_ast = true
+enforce_in_sysml_verify = true

@@ -65,4 +65,6 @@ When extending the [MCP interface](docs/ModelControl.md), keep discovery and val
 
 ## Vanguard formal verification
 
+Apply [Vanguard’s shared coding standards](../Vanguard/rules/CODING_STANDARDS.md) to all first-party code, including tests, tools, examples and proofs. Keep both source lists in vanguard.toml current. Require a passing standards scan with non-zero Python and C++ coverage before claiming compliance. Never relax limits or exclude failing files to obtain a pass.
+
 Keep the project model’s `@NormativeRef` and `@VerificationTrace` entries aligned with the architecture, implementation and tests. Keep a distinct Z3 obligation for every requirement. Match the `proofScope` and module docstring and retain the behavioural tests. Describe formal proof scope and assumptions in [the verification boundary](verification/TCB.md). Run `cmake --build --preset dev --target verify_all` and `ctest --preset headless -R '^(Design[.]|sysml_verify$)'`. See [tool setup](CONTRIBUTING.md#formal-verification).

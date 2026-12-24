@@ -1,0 +1,6 @@
+# Focused SourceChecks regression. The full gate uses ../vanguard.toml.
+[project]
+name = "Orion verification tools"
+
+[code_standards]
+python_roots = ["cmake", "tools", "tests", "verification", "projects", "examples", "extensions", "src", "include", "editor", "player"]
