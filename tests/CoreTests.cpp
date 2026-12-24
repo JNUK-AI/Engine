@@ -15,7 +15,8 @@
 
 /// @file
 /// @brief Verifies graph identity, edit transactions and extension dispatch.
-using namespace Orion;
+
+namespace Orion::Tests {
 
 /// @brief Check the initial world and hierarchy.
 /// @details Builds parent links and exercises transform composition from an empty world.
@@ -690,6 +691,40 @@ TEST(BipedMotion, Footfall)
     EXPECT_FALSE(figure.footfall);
 }
 
+/// @brief Check running contacts.
+/// @details Measure airborne frames and bound drift while a foot is planted.
+/// @param world World borrowed for the duration of the call.
+/// @param figure Input figure.
+/// @param tick Current simulation tick.
+/// @param previous State at the preceding step.
+/// @param airborne Updated airborne.
+static void checkRunningContacts(const World& world, const Biped& figure, int tick, std::array<glm::vec3, 2>& previous, int& airborne)
+{
+    for (int i = 0; i < 2; ++i) {
+        glm::vec3 ankle(world.matrix(figure.feet[i])[3]);
+        if (tick > 60 && ankle.y < figure.ankleHeight + .001f && previous[i].y < figure.ankleHeight + .001f) {
+            EXPECT_LT(glm::distance(ankle, previous[i]), .001f);
+        }
+        previous[i] = ankle;
+    }
+    if (std::min(previous[0].y, previous[1].y) > figure.ankleHeight + .01f)
+        ++airborne;
+}
+
+/// @brief Check rest pose.
+/// @details Allow the running pose to settle before measuring foot height.
+/// @param figure Updated figure.
+/// @param world World borrowed for the duration of the call.
+/// @param eye Input eye.
+static void checkRestPose(Biped& figure, World& world, const Transform& eye)
+{
+    for (int tick = 0; tick < 30; ++tick)
+        figure.pose(world, eye, 1.65f, glm::vec3(0));
+    EXPECT_NEAR(world.at(figure.body).transform.rotation.x, 0, .001f);
+    for (Id foot : figure.feet)
+        EXPECT_NEAR(world.matrix(foot)[3].y, figure.ankleHeight, .001f);
+}
+
 /// @brief Measure running and stair motion relative to the walking plane.
 /// @details Count contacts and airborne frames, then verify recovery after stopping.
 TEST(BipedMotion, RunningAndStairBounce)
@@ -719,15 +754,7 @@ TEST(BipedMotion, RunningAndStairBounce)
             high = std::max(high, offset);
             contacts += figure.footfall.has_value();
             if (!slope) {
-                for (int i = 0; i < 2; ++i) {
-                    glm::vec3 ankle(world.matrix(figure.feet[i])[3]);
-                    if (tick > 60 && ankle.y < figure.ankleHeight + .001f && previous[i].y < figure.ankleHeight + .001f) {
-                        EXPECT_LT(glm::distance(ankle, previous[i]), .001f);
-                    }
-                    previous[i] = ankle;
-                }
-                if (std::min(previous[0].y, previous[1].y) > figure.ankleHeight + .01f)
-                    ++airborne;
+                checkRunningContacts(world, figure, tick, previous, airborne);
             }
         }
         EXPECT_LT(high - low, .045f) << slope;
@@ -737,13 +764,26 @@ TEST(BipedMotion, RunningAndStairBounce)
             EXPECT_GT(airborne, 5);
             EXPECT_LT(world.at(figure.body).transform.rotation.x, -5);
             EXPECT_GT(world.at(figure.elbows[0]).transform.rotation.x, 50);
-            for (int tick = 0; tick < 30; ++tick)
-                figure.pose(world, eye, 1.65f, glm::vec3(0));
-            EXPECT_NEAR(world.at(figure.body).transform.rotation.x, 0, .001f);
-            for (Id foot : figure.feet)
-                EXPECT_NEAR(world.matrix(foot)[3].y, figure.ankleHeight, .001f);
+            checkRestPose(figure, world, eye);
         }
     }
+}
+
+/// @brief Check limb hierarchy.
+/// @details Check joint parents and record initial ankle positions.
+/// @param world World borrowed for the duration of the call.
+/// @param figure Input figure.
+/// @return Ankle positions in world metres.
+static std::array<glm::vec3, 2> checkLimbHierarchy(const World& world, const Biped& figure)
+{
+    std::array<glm::vec3, 2> previous;
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(world.parent(figure.elbows[i]), figure.arms[i]);
+        EXPECT_EQ(world.parent(figure.knees[i]), figure.legs[i]);
+        EXPECT_EQ(world.parent(figure.feet[i]), figure.knees[i]);
+        previous[i] = world.matrix(figure.feet[i])[3];
+    }
+    return previous;
 }
 
 /// @brief Check joint hierarchy and direction-dependent foot placement.
@@ -764,13 +804,7 @@ TEST(BipedMotion, BipedFootPlacement)
         eye.position = { 0, 1.65f, 0 };
         glm::vec3 delta = glm::mat3(eye.matrix()) * direction * .025f;
         figure.pose(world, eye, 1.65f, glm::vec3(0));
-        std::array<glm::vec3, 2> previous;
-        for (int i = 0; i < 2; ++i) {
-            EXPECT_EQ(world.parent(figure.elbows[i]), figure.arms[i]);
-            EXPECT_EQ(world.parent(figure.knees[i]), figure.legs[i]);
-            EXPECT_EQ(world.parent(figure.feet[i]), figure.knees[i]);
-            previous[i] = world.matrix(figure.feet[i])[3];
-        }
+        std::array<glm::vec3, 2> previous = checkLimbHierarchy(world, figure);
         float flex = 0, bend = 0;
         for (int step = 0; step < 80; ++step) {
             eye.position += delta;
@@ -841,6 +875,22 @@ TEST(BipedMotion, BipedSteering)
     }
 }
 
+/// @brief Count stair contacts.
+/// @details Count grounded and stationary soles independently.
+/// @param grounded Updated grounded.
+/// @param planted Updated planted.
+/// @param ankle Input ankle.
+/// @param last Input last.
+/// @param clearance Input clearance.
+static void countStairContacts(int& grounded, int& planted, glm::vec3 ankle, glm::vec3 last, float clearance)
+{
+    if (std::abs(clearance) < .001f) {
+        ++grounded;
+        if (glm::distance(last, ankle) < .0002f)
+            ++planted;
+    }
+}
+
 /// @brief Follow discrete steps along a flight oriented across the world X axis.
 /// @details Verify stationary support through both directions and at rest between landings.
 TEST(BipedMotion, BipedStairContacts)
@@ -875,11 +925,7 @@ TEST(BipedMotion, BipedStairContacts)
                 float sole = ankle.y - figure.ankleHeight;
                 ASSERT_GE(sole, level - .001f) << tick;
                 EXPECT_NEAR(shoe[1].y, 1, .0001f);
-                if (std::abs(sole - level) < .001f) {
-                    ++grounded;
-                    if (glm::distance(previous[i], ankle) < .0002f)
-                        ++planted;
-                }
+                countStairContacts(grounded, planted, ankle, previous[i], sole - level);
                 previous[i] = ankle;
             }
             ASSERT_GE(planted, tick == 109 ? 2 : 1) << tick;
@@ -891,6 +937,38 @@ TEST(BipedMotion, BipedStairContacts)
         }
         EXPECT_NEAR(firstDeckStep, figure.stepLength, std::abs(travel));
     }
+}
+
+/// @brief Check double stride.
+/// @details Expect two treads per stride before deceleration.
+/// @param previous State at the preceding step.
+/// @param eye Input eye.
+/// @param index Zero-based position.
+/// @param rise Input rise.
+/// @param doubles Updated doubles.
+static void checkDoubleStride(int previous, const Transform& eye, int index, float rise, int& doubles)
+{
+    if (previous >= 0 && eye.position.z > -3.5f) {
+        EXPECT_EQ(index - previous, 2) << rise;
+        ++doubles;
+    }
+}
+
+/// @brief Check stair cadence.
+/// @details Compare heel lift and stride counts on stairs and level ground.
+/// @param rise Input rise.
+/// @param heelLift Input heel lift.
+/// @param doubles Input doubles.
+/// @param singles Input singles.
+static void checkStairCadence(float rise, float heelLift, int doubles, int singles)
+{
+    if (rise > 0) {
+        EXPECT_GT(heelLift, .5f);
+    } else {
+        EXPECT_LT(heelLift, .01f);
+    }
+    EXPECT_GE(doubles, 2);
+    EXPECT_GE(singles, 2);
 }
 
 /// @brief Check fast stair contacts and the return to walking.
@@ -924,10 +1002,7 @@ TEST(BipedMotion, FastStairContacts)
             if (!figure.footfall)
                 continue;
             int index = int(std::floor(-figure.footfall->z * stairs.treadCount() / 6));
-            if (previous >= 0 && eye.position.z > -3.5f) {
-                EXPECT_EQ(index - previous, 2) << rise;
-                ++doubles;
-            }
+            checkDoubleStride(previous, eye, index, rise, doubles);
             if (eye.position.z <= -3.5f && index < stairs.treadCount()) {
                 // An airborne shoe completes the stride planned at toe-off.
                 if (!slowing || index - previous != 2) {
@@ -938,13 +1013,7 @@ TEST(BipedMotion, FastStairContacts)
             }
             previous = index;
         }
-        if (rise > 0) {
-            EXPECT_GT(heelLift, .5f);
-        } else {
-            EXPECT_LT(heelLift, .01f);
-        }
-        EXPECT_GE(doubles, 2);
-        EXPECT_GE(singles, 2);
+        checkStairCadence(rise, heelLift, doubles, singles);
     }
 }
 
@@ -1185,6 +1254,18 @@ TEST(BipedMotion, BipedDiagonalTransitions)
     EXPECT_LT(drop, .1f);
 }
 
+/// @brief Fixed shoe.
+/// @details Require both toe and heel to stay planted.
+/// @param shoe Input shoe.
+/// @param toe Input toe.
+/// @param heel Input heel.
+/// @param last Input last.
+/// @return True when both contacts are stationary.
+static bool fixedShoe(const glm::mat4& shoe, glm::vec4 toe, glm::vec4 heel, const glm::mat4& last)
+{
+    return (shoe * toe).y < .0001f && glm::distance(shoe * toe, last * toe) < .0001f && glm::distance(shoe * heel, last * heel) < .0001f;
+}
+
 /// @brief Keep one foot planted while stepping around a stationary pivot.
 /// @details Check tiny adjustments, yaw wrap, reversal and the final stance using toe and heel positions.
 TEST(BipedMotion, BipedPivot)
@@ -1218,7 +1299,7 @@ TEST(BipedMotion, BipedPivot)
             float lift = (shoe * toe).y;
             ASSERT_GE(lift, -.0001f);
             ASSERT_LT(lift, .05f);
-            if (lift < .0001f && glm::distance(shoe * toe, before[i] * toe) < .0001f && glm::distance(shoe * heel, before[i] * heel) < .0001f)
+            if (fixedShoe(shoe, toe, heel, before[i]))
                 ++fixed;
             if (lift > .01f && last != i) {
                 ++steps[i];
@@ -1445,7 +1526,7 @@ TEST(VehicleMotion, Bicycle)
     VehicleMotion car;
     float yaw = 0;
     auto step = [&](float throttle, float steer = 0, bool brake = false) {
-        return car.advance(yaw, throttle, steer, brake, 1, 0);
+        return car.advance(yaw, throttle, steer, brake, { 1, 0 });
     };
     EXPECT_EQ(step(0, 1), glm::vec2(0));
     EXPECT_EQ(yaw, 0);
@@ -1480,7 +1561,7 @@ TEST(VehicleMotion, Bicycle)
     for (glm::vec2 terrain : { glm::vec2(.4, 0), glm::vec2(1, .12) }) {
         car = { };
         for (int i = 0; i < 60; ++i)
-            car.advance(yaw, 1, 0, false, terrain.x, terrain.y);
+            car.advance(yaw, 1, 0, false, { terrain.x, terrain.y });
         EXPECT_LT(car.speed, speed);
         EXPECT_GT(car.speed, 0);
     }
@@ -1654,7 +1735,7 @@ TEST(VehicleImpact, Pair)
 {
     FourWheelCar a, b;
     a.speed = 12;
-    a.impact(0, { .5, -2 }, { 0, 1 }, &b, 90, { -.5, 2 });
+    a.impact(0, { .5, -2 }, { 0, 1 }, { &b, 90, { -.5, 2 } });
     EXPECT_LT(a.speed, 12);
     EXPECT_GT(b.lateral, 3);
     EXPECT_NEAR(a.speed + b.lateral, 12, .001);
@@ -1858,10 +1939,10 @@ TEST(LaneFollowing, Pursuit)
     float yaw = -4;
     LanePosition at { };
     EXPECT_THROW(route.project(at, position, -1), std::invalid_argument);
-    EXPECT_THROW(car.pursue(route, at, position, yaw, -1, { }), std::invalid_argument);
+    EXPECT_THROW(car.pursue(route, at, { position, yaw }, -1, { }), std::invalid_argument);
     for (int i = 0; i < 840; ++i) {
         float target = route.speed(at, std::max(0.f, car.speed), std::max(0.f, 70 - at.offset));
-        CarControls controls = car.pursue(route, at, position, yaw, target, { });
+        CarControls controls = car.pursue(route, at, { position, yaw }, target, { });
         glm::vec2 travel = car.advance(yaw, controls.throttle, controls.turn, controls.brake, { });
         position += travel;
         at = route.project(at, position, glm::length(travel) * 2);
@@ -1872,7 +1953,7 @@ TEST(LaneFollowing, Pursuit)
     }
     EXPECT_NEAR(position.y, -70, .3);
     EXPECT_NEAR(car.speed, 0, .04);
-    EXPECT_GT(car.pursue(route, at, position, yaw, .04f, { }).throttle, 0);
+    EXPECT_GT(car.pursue(route, at, { position, yaw }, .04f, { }).throttle, 0);
 }
 
 /// @brief Settle onto a motorway lane from a sideways disturbance.
@@ -1888,7 +1969,7 @@ TEST(LaneFollowing, MotorwayRecovery)
     LanePosition at { };
     for (int i = 0; i < 360; ++i) {
         float target = route.speed(at, car.speed, 150);
-        CarControls controls = car.pursue(route, at, position, yaw, target, { });
+        CarControls controls = car.pursue(route, at, { position, yaw }, target, { });
         glm::vec2 travel = car.advance(yaw, controls.throttle, controls.turn, controls.brake, { });
         position += travel;
         at = route.project(at, position, glm::length(travel) * 2);
@@ -1923,7 +2004,7 @@ TEST(LaneFollowing, WetBends)
         int laps = 0;
         for (int i = 0; i < 2400; ++i) {
             float target = route.speed(at, car.speed, 80);
-            CarControls controls = car.pursue(route, at, position, yaw, target, road);
+            CarControls controls = car.pursue(route, at, { position, yaw }, target, road);
             glm::vec2 travel = car.advance(yaw, controls.throttle, controls.turn, controls.brake, road);
             position += travel;
             LanePosition next = route.project(at, position, glm::length(travel) * 2);
@@ -1976,7 +2057,7 @@ TEST(LaneFollowing, CirculatingPriority)
     ASSERT_TRUE(route);
     std::array<LaneTraffic, 1> seen { LaneTraffic { { }, 9, { -23, 14 }, { 1, 0 } } };
     std::optional<glm::vec2> conflict;
-    EXPECT_FLOAT_EQ(route->giveWay({ }, 8, 50, seen, &conflict, &roads), 9);
+    EXPECT_FLOAT_EQ(route->giveWay({ }, 8, 50, seen, { &conflict, &roads }), 9);
     ASSERT_TRUE(conflict);
     EXPECT_EQ(*conflict, seen[0].origin);
     seen[0].speed = 2;
@@ -1987,7 +2068,7 @@ TEST(LaneFollowing, CirculatingPriority)
     seen[0].direction.x = 1;
     seen[0].origin.y += 4;
     EXPECT_FLOAT_EQ(roads.giveWay({ }, 8, 50, seen), 50);
-    EXPECT_FLOAT_EQ(roads.giveWay({ }, 8, 50, { }, &conflict), 50);
+    EXPECT_FLOAT_EQ(roads.giveWay({ }, 8, 50, { }, { &conflict }), 50);
     EXPECT_FALSE(conflict);
 }
 
@@ -2001,10 +2082,10 @@ TEST(LaneFollowing, GiveWay)
         { { -50, 2 }, 2, 10 }, { { 0, 12 }, 8, 10 }, { { 50, 12 }, 8, 10 } });
     std::array<LaneTraffic, 1> others { LaneTraffic { { 4, 26 }, 10 } };
     std::optional<glm::vec2> conflict;
-    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others, &conflict), 9);
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, others, { &conflict }), 9);
     ASSERT_TRUE(conflict);
     EXPECT_EQ(*conflict, glm::vec2(24, 0));
-    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, { }, &conflict), 50);
+    EXPECT_FLOAT_EQ(lanes.giveWay({ }, 8, 50, { }, { &conflict }), 50);
     EXPECT_FALSE(conflict);
     EXPECT_FLOAT_EQ(lanes.giveWay({ 0, 9 }, 0, 50, others), 0);
     EXPECT_FLOAT_EQ(lanes.giveWay({ 4, 26 }, 10, 50, others), 50);
@@ -2409,4 +2490,6 @@ TEST(SimulationChecks, ManualTick)
     session.advance(Step::seconds, { });
     EXPECT_EQ(flags, (std::vector<bool> { false, true, false }));
     EXPECT_EQ(entityFlags, flags);
+}
+
 }

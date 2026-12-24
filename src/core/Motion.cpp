@@ -41,17 +41,26 @@ Transform FlightSample::pose() const
     return { position, angles(glm::yawPitchRoll(glm::radians(heading), glm::radians(pitch), glm::radians(bank))) };
 }
 
+/// @brief Validate flight leg.
+/// @details Check durations and finite flight parameters before integration.
+/// @param leg Input leg.
+/// @param length Input length.
+static void validateFlightLeg(const FlightLeg& leg, float length)
+{
+    if (!(leg.duration > 0 && leg.speed >= 0 && leg.ease >= 0)
+        || !std::isfinite(length) || !std::isfinite(leg.turn) || !std::isfinite(leg.bank)
+        || !std::isfinite(leg.shift) || !std::isfinite(leg.ease))
+        throw std::invalid_argument("Invalid flight leg");
+}
+
 FlightSample sampleFlight(glm::vec3 origin, std::span<const FlightLeg> legs, float seconds)
 {
     FlightSample sample { origin };
     float speed = 0;
     for (const FlightLeg& leg : legs) {
         float length = (speed + leg.speed) * .5f * leg.duration;
-        if (!(leg.duration > 0 && leg.speed >= 0 && leg.ease >= 0)
-            || !std::isfinite(length) || !std::isfinite(leg.turn) || !std::isfinite(leg.bank)
-            || !std::isfinite(leg.shift) || !std::isfinite(leg.ease)
-            || (leg.turn && (speed != leg.speed || leg.shift))
-            || (leg.shift && !(leg.distance > 0 && leg.distance <= length)))
+        validateFlightLeg(leg, length);
+        if ((leg.turn && (speed != leg.speed || leg.shift)) || (leg.shift && !(leg.distance > 0 && leg.distance <= length)))
             throw std::invalid_argument("Invalid flight leg");
         float t = std::clamp(seconds, 0.f, leg.duration);
         float u = t / leg.duration;

@@ -144,15 +144,129 @@ struct Biped {
     void resetStride();
 
 private:
-    /// @brief Advance the free shoe and maintain the other contact.
-    /// @details When turning in place or stopping, reposition the shoes one at a time.
-    /// @param neutral World XZ positions under each hip with zero relative height.
-    /// @param displacement Resolved horizontal displacement in metres per tick.
-    /// @param right World unit vector to the walker's right.
-    /// @param yaw Current body heading in degrees.
-    /// @param floor Current walking plane elevation in metres.
-    /// @param stairs Optional supporting flight for this tick.
-    void stepFeet(const std::array<glm::vec3, 2>& neutral, glm::vec3 displacement, glm::vec3 right, float yaw, float floor, const StairFlight* stairs);
+    /// @brief Per-tick walking geometry.
+    /// @details Stored on the stack for the duration of a pose update.
+    struct Gait;
+
+    /// @brief Contact.
+    /// @details Fit a requested foot position to the supporting tread.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @param point Input point.
+    /// @return Contact relative to the current floor.
+    glm::vec3 contact(const Gait& gait, glm::vec3 point) const;
+
+    /// @brief Align floor.
+    /// @details Keep planted anchors fixed when changing stair elevation.
+    /// @param gait Walking geometry and swing state for this tick.
+    void alignFloor(Gait& gait);
+
+    /// @brief Initialise shoes.
+    /// @details Place both feet before the first displacement.
+    /// @param gait Walking geometry and swing state for this tick.
+    void initialiseShoes(const Gait& gait);
+
+    /// @brief Begin motion.
+    /// @details Release a shoe when pivoting and reset progress for a reversal.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @return Whether to advance the swing.
+    bool beginMotion(const Gait& gait);
+
+    /// @brief Plan approach.
+    /// @details Select a tread length only for travel along the flight.
+    /// @param gait Walking geometry and swing state for this tick.
+    void planApproach(Gait& gait);
+
+    /// @brief Plan stride.
+    /// @details Limit level steps by heading change and switch running cadence.
+    /// @param gait Walking geometry and swing state for this tick.
+    void planStride(Gait& gait);
+
+    /// @brief Choose tread.
+    /// @details Count from the planted shoe and allow two-tread steps at speed.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @param fast Whether the stride can span two treads.
+    /// @param along Input along.
+    /// @param travel Input travel.
+    void chooseTread(const Gait& gait, bool fast, float along, float& travel);
+
+    /// @brief Snap travel.
+    /// @details Align touchdown to a riser or to the landing.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @param previousDouble Input previous double.
+    /// @param travel Input travel.
+    void snapTravel(const Gait& gait, bool previousDouble, float& travel);
+
+    /// @brief Launch shoe.
+    /// @details Set the launch pose and quantise travel to fixed updates.
+    /// @param gait Walking geometry and swing state for this tick.
+    void launchShoe(const Gait& gait);
+
+    /// @brief Limit reach.
+    /// @details Keep the planted foot inside the supporting leg reach.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @param levelStep Input level step.
+    void limitReach(const Gait& gait, bool levelStep);
+
+    /// @brief Swing arms.
+    /// @details Match elbow bend and arm spread to foot separation.
+    /// @param i Current index.
+    /// @param targets Input targets.
+    /// @param world World borrowed for the duration of the call.
+    void swingArms(int i, const std::array<glm::vec3, 2>& targets, World& world);
+
+    /// @brief Fit pelvis.
+    /// @details Lower the pelvis to respect both leg lengths.
+    /// @param basis Local coordinate basis.
+    /// @param neutral Input neutral.
+    /// @param targets Input targets.
+    /// @param stairs Input stairs.
+    /// @param distance Input distance.
+    /// @return Pelvis height above the ankle plane.
+    float fitPelvis(const glm::mat3& basis, const std::array<glm::vec3, 2>& neutral, std::array<glm::vec3, 2>& targets, const StairFlight* stairs, float distance);
+
+    /// @brief Neutral feet.
+    /// @details Project both hip pivots onto the walking plane.
+    /// @param world World borrowed for the duration of the call.
+    /// @param basis Local coordinate basis.
+    /// @param root Input root.
+    /// @return Projected hip positions.
+    std::array<glm::vec3, 2> neutralFeet(World& world, const glm::mat3& basis, const Transform& root);
+    /// @brief Advance swing.
+    /// @details Set lift on release and advance the swing fraction.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @param levelStep Input level step.
+    void advanceSwing(const Gait& gait, bool levelStep);
+
+    /// @brief Landing point.
+    /// @details Project touchdown from the remaining stride and tread spacing.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @return Projected shoe position in metres.
+    glm::vec3 landingPoint(const Gait& gait);
+
+    /// @brief Recover support.
+    /// @details Limit heel lag while running and settle the heel after slowing.
+    /// @param gait Walking geometry and swing state for this tick.
+    void recoverSupport(const Gait& gait);
+
+    /// @brief Constrain swing.
+    /// @details Maintain clearance and limit horizontal swing speed.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @param rise Input rise.
+    /// @param landing Target foot position in metres.
+    /// @param foot Position of the swinging shoe.
+    /// @param before Input before.
+    void constrainSwing(const Gait& gait, float rise, glm::vec3 landing, glm::vec3& foot, glm::vec3 before);
+
+    /// @brief Finish swing.
+    /// @details Publish foot contact and switch support at touchdown.
+    /// @param gait Walking geometry and swing state for this tick.
+    /// @param foot Position of the swinging shoe.
+    /// @param landing Target foot position in metres.
+    void finishSwing(const Gait& gait, glm::vec3& foot, glm::vec3 landing);
+    /// @brief Advance swing and support contacts.
+    /// @details Update one shoe at a time while pivoting or stopping.
+    /// @param gait Body pose and supporting flight.
+    void stepFeet(Gait gait);
 
     glm::vec3 m_shoeBounds { }; ///< Half-width, toe reach and heel reach from the ankle in metres.
     float m_drop = 0; ///< Previous pelvis lowering below the walking plane in metres.
