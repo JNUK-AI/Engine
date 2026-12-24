@@ -2,35 +2,35 @@
 #include <orion/Drainage.h>
 #include <orion/Hydraulics.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Make a one-square-metre inlet with an optional surcharge ceiling.
-/// @details All cells in this fixture collect stormwater.
-/// @param limit Maximum surface volume for returns in microlitres.
-/// @return Dry session.
-FloodField basin(Microlitres limit = 1000000)
-{
-    return FloodField({ { 7, { 0, DrainTarget::Inlet, 1000000, 0, 0, limit } } }, { }, "storm");
-}
+    /// @brief Make a one-square-metre inlet with an optional surcharge ceiling.
+    /// @details All cells in this fixture collect stormwater.
+    /// @param limit Maximum surface volume for returns in microlitres.
+    /// @return Dry session.
+    FloodField basin(Microlitres limit = 1000000)
+    {
+        return FloodField({ { 7, { 0, DrainTarget::Inlet, 1000000, 0, 0, limit } } }, { }, "storm");
+    }
 
-/// @brief Bind two inlets and two spill points to one cell.
-/// @details Both inlets share a receiver and each permits half a litre per tick.
-/// @param initial Opening microlitres in the first node.
-/// @param capacity First node capacity in microlitres.
-/// @return Independent session with no pipes.
-HydraulicNetwork drains(Microlitres initial = 0, Microlitres capacity = 2000000)
-{
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "storm", initial, capacity },
-                             { 2, { 0, 1, 0 }, "combined", 500000, 500000 } },
-        { } };
-    WaterProcesses devices;
-    devices.inlets[9] = { { 0, 0 }, 1, "storm", 30, true, { }, 7 };
-    devices.inlets[3] = devices.inlets[9];
-    devices.returns[4] = { 1, 7, "storm" };
-    devices.returns[5] = { 2, 7, "combined" };
-    return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, devices);
-}
+    /// @brief Bind two inlets and two spill points to one cell.
+    /// @details Both inlets share a receiver and each permits half a litre per tick.
+    /// @param initial Opening microlitres in the first node.
+    /// @param capacity First node capacity in microlitres.
+    /// @return Independent session with no pipes.
+    HydraulicNetwork drains(Microlitres initial = 0, Microlitres capacity = 2000000)
+    {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, "storm", initial, capacity },
+                                 { 2, { 0, 1, 0 }, "combined", 500000, 500000 } },
+            { } };
+        WaterProcesses devices;
+        devices.inlets[9] = { { 0, 0 }, 1, "storm", 30, true, { }, 7 };
+        devices.inlets[3] = devices.inlets[9];
+        devices.returns[4] = { 1, 7, "storm" };
+        devices.returns[5] = { 2, 7, "combined" };
+        return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, devices);
+    }
 }
 
 /// @brief Check hydraulic barriers and slopes.
@@ -278,4 +278,6 @@ TEST(SurchargeExchange, Reservation)
     EXPECT_EQ(field.stock(7, "storm"), 10);
     EXPECT_EQ(field.retained(7), 80);
     EXPECT_EQ(water.stock(1), 0);
+}
+
 }

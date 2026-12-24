@@ -4,27 +4,27 @@
 #include <numbers>
 #include <orion/Supply.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 namespace {
-/// @brief Construct a two-source district.
-/// @details Sources 1 and 2 share a junction, 4 and 5 are consumers and 6 is isolated.
-/// @return A session with a closed backup valve and a half-full storage source.
-HydraulicNetwork district()
-{
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 1000000000, 2000000000 }, { 2, { 0, 0, 2 }, "water" }, { 3, { 1, 0, 0 }, "water" }, { 4, { 2, 0, 0 }, "water" }, { 5, { 2, 0, 1 }, "water" }, { 6, { 3, 0, 1 }, "water" } },
-        { { 10, 1, 3, { } }, { 11, 2, 3, { } }, { 12, 3, 4, { } }, { 13, 3, 5, { } } } };
-    return HydraulicNetwork(graph, { { 1, { 29, 0, 1, true } }, { 2, { 30, 0, { }, true } }, { 3, { 30 } }, { 4, { 30, 0, { }, { }, true } }, { 5, { 30, 0, { }, { }, true } }, { 6, { 30, 0, { }, { }, true } } },
-        { { 10, { 1, 1 } }, { 11, { 1, 1, 0 } }, { 12, { 1, 1 } }, { 13, { 1, 1 } } });
-}
+    /// @brief Construct a two-source district.
+    /// @details Sources 1 and 2 share a junction, 4 and 5 are consumers and 6 is isolated.
+    /// @return A session with a closed backup valve and a half-full storage source.
+    HydraulicNetwork district()
+    {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 1000000000, 2000000000 }, { 2, { 0, 0, 2 }, "water" }, { 3, { 1, 0, 0 }, "water" }, { 4, { 2, 0, 0 }, "water" }, { 5, { 2, 0, 1 }, "water" }, { 6, { 3, 0, 1 }, "water" } },
+            { { 10, 1, 3, { } }, { 11, 2, 3, { } }, { 12, 3, 4, { } }, { 13, 3, 5, { } } } };
+        return HydraulicNetwork(graph, { { 1, { 29, 0, 1, true } }, { 2, { 30, 0, { }, true } }, { 3, { 30 } }, { 4, { 30, 0, { }, { }, true } }, { 5, { 30, 0, { }, { }, true } }, { 6, { 30, 0, { }, { }, true } } },
+            { { 10, { 1, 1 } }, { 11, { 1, 1, 0 } }, { 12, { 1, 1 } }, { 13, { 1, 1 } } });
+    }
 
-/// @brief Obtain one downstream branch reading.
-/// @details The storage source supplies thirty metres with no design loss.
-/// @param elevation Ground elevation in metres.
-/// @return Residual with limits ten to twenty metres.
-DistrictReading branch(double elevation)
-{
-    return district().districts({ { 4, { elevation, 10, 20, { { 1, 0 } } } } }).at(4);
-}
+    /// @brief Obtain one downstream branch reading.
+    /// @details The storage source supplies thirty metres with no design loss.
+    /// @param elevation Ground elevation in metres.
+    /// @return Residual with limits ten to twenty metres.
+    DistrictReading branch(double elevation)
+    {
+        return district().districts({ { 4, { elevation, 10, 20, { { 1, 0 } } } } }).at(4);
+    }
 }
 
 /// @brief Reject mixed identities and invalid typed input.
@@ -341,4 +341,6 @@ TEST(CatalogueSizing, SeparateBounds)
     EXPECT_TRUE(sizeBore({ 2, 1, 2 }, options).option);
     EXPECT_THROW(sizeBore({ -1, 1, 1 }, options), std::invalid_argument);
     EXPECT_TRUE(sizeBore({ 0, 0, 0 }, options).adequate);
+}
+
 }

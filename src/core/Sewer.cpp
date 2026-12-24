@@ -38,14 +38,39 @@ namespace {
     };
 }
 
-GravityDesign fitGravity(const std::vector<InvertSample>& samples, double diameter, double minimumCover, double maximumCover, double minimumGrade)
+/// @brief Validate gravity limits.
+/// @details Require a complete profile and physically ordered cover and grade limits.
+/// @param samples Input samples.
+/// @param diameter Input diameter.
+/// @param minimumCover Input minimum cover.
+/// @param maximumCover Input maximum cover.
+/// @param minimumGrade Input minimum grade.
+static void validateGravityLimits(const std::vector<InvertSample>& samples, double diameter, double minimumCover, double maximumCover, double minimumGrade)
 {
     requireSewer(samples.size() >= 2 && std::isfinite(diameter) && diameter > 0 && minimumCover >= 0 && maximumCover >= minimumCover && std::isfinite(maximumCover) && minimumGrade >= 0 && std::isfinite(minimumGrade), "Invalid gravity profile limits");
+}
+
+/// @brief Check invert sample.
+/// @details Check finite coordinates and the ordering of surveyed bounds.
+/// @param point Input point.
+/// @param sample Input sample.
+static void checkInvertSample(const glm::dvec3& point, const InvertSample& sample)
+{
+    requireSewer(std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z) && std::isfinite(sample.observed.value_or(0)) && std::isfinite(sample.minimum.value_or(0)) && std::isfinite(sample.maximum.value_or(0)) && (!sample.minimum || !sample.maximum || *sample.minimum <= *sample.maximum), "Invalid invert sample");
+}
+
+/// @brief Minimum falls.
+/// @details Validate terrain samples before computing required invert differences.
+/// @param samples Input samples.
+/// @param minimumGrade Input minimum grade.
+/// @return Minimum fall in metres at each sample.
+static std::vector<double> minimumFalls(const std::vector<InvertSample>& samples, double minimumGrade)
+{
     std::vector<double> falls(samples.size());
     for (size_t i = 0; i < samples.size(); ++i) {
         const InvertSample& sample = samples[i];
         const glm::dvec3& point = sample.terrain;
-        requireSewer(std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z) && std::isfinite(sample.observed.value_or(0)) && std::isfinite(sample.minimum.value_or(0)) && std::isfinite(sample.maximum.value_or(0)) && (!sample.minimum || !sample.maximum || *sample.minimum <= *sample.maximum), "Invalid invert sample");
+        checkInvertSample(point, sample);
         if (i) {
             const glm::dvec3& previous = samples[i - 1].terrain;
             double run = std::hypot(point.x - previous.x, point.z - previous.z);
@@ -53,6 +78,13 @@ GravityDesign fitGravity(const std::vector<InvertSample>& samples, double diamet
             falls[i] = checked(run * minimumGrade);
         }
     }
+    return falls;
+}
+
+GravityDesign fitGravity(const std::vector<InvertSample>& samples, double diameter, double minimumCover, double maximumCover, double minimumGrade)
+{
+    validateGravityLimits(samples, diameter, minimumCover, maximumCover, minimumGrade);
+    std::vector<double> falls = minimumFalls(samples, minimumGrade);
     GravityDesign result;
     for (size_t i = 0; i < samples.size(); ++i) {
         const InvertSample& sample = samples[i];
@@ -93,14 +125,14 @@ GravityDesign fitGravity(const std::vector<InvertSample>& samples, double diamet
     return result;
 }
 
-CollectorStudy collectLoads(const std::vector<CollectorService>& services, const std::vector<CollectorLink>& pipes, const std::set<std::string>& destinations)
+/// @brief Index collector pipes.
+/// @details Reject ambiguous downstream links and count upstream dependencies.
+/// @param pipes Pipe profiles indexed by link.
+/// @param destinations Input destinations.
+/// @param nodes Updated nodes.
+/// @param result Accumulated results for the current operation.
+static void indexCollectorPipes(const std::vector<CollectorLink>& pipes, const std::set<std::string>& destinations, std::map<std::string, Junction>& nodes, CollectorStudy& result)
 {
-    CollectorStudy result;
-    std::map<std::string, Junction> nodes;
-    for (const std::string& key : destinations) {
-        requireSewer(!key.empty(), "Empty collector destination");
-        result.received[key] = 0;
-    }
     for (const CollectorLink& pipe : pipes) {
         requireSewer(!pipe.key.empty() && !pipe.from.empty() && !pipe.to.empty() && !destinations.contains(pipe.from) && std::isfinite(pipe.capacity) && pipe.capacity >= 0, "Invalid collector");
         Junction& node = nodes[pipe.from];
@@ -108,6 +140,15 @@ CollectorStudy collectLoads(const std::vector<CollectorService>& services, const
         node.outlet = &pipe;
         ++nodes[pipe.to].pending;
     }
+}
+
+/// @brief Aggregate services.
+/// @details Count matching service records once at the access node.
+/// @param services Input services.
+/// @param result Accumulated results for the current operation.
+/// @param nodes Updated nodes.
+static void aggregateServices(const std::vector<CollectorService>& services, CollectorStudy& result, std::map<std::string, Junction>& nodes)
+{
     std::map<std::string, CollectorService> unique;
     for (const CollectorService& service : services) {
         requireSewer(!service.key.empty() && std::isfinite(service.flow) && service.flow >= 0, "Invalid collector load");
@@ -120,6 +161,18 @@ CollectorStudy collectLoads(const std::vector<CollectorService>& services, const
         node.peak = checked(node.peak + service.flow);
         node.flow = node.peak;
     }
+}
+
+CollectorStudy collectLoads(const std::vector<CollectorService>& services, const std::vector<CollectorLink>& pipes, const std::set<std::string>& destinations)
+{
+    CollectorStudy result;
+    std::map<std::string, Junction> nodes;
+    for (const std::string& key : destinations) {
+        requireSewer(!key.empty(), "Empty collector destination");
+        result.received[key] = 0;
+    }
+    indexCollectorPipes(pipes, destinations, nodes, result);
+    aggregateServices(services, result, nodes);
     std::set<std::string> ready;
     for (const auto& [key, node] : nodes) {
         if (!node.pending)
@@ -275,17 +328,24 @@ std::vector<ClearanceConflict> sewerConflicts(const UtilityGraph& graph, const S
 }
 
 namespace {
+
+    /// @brief Describe a pipe wall for clearance checks.
+    /// @details The centreline must remain alive through the sweep input call.
+    struct WallGeometry {
+        Id id; ///< Physical reach.
+        const GeometryPath& path; ///< World positions in metres.
+        std::optional<double> outside; ///< Outside diameter in metres.
+        std::optional<Id> from { }; ///< Start junction when connected.
+        std::optional<Id> to { }; ///< End junction when connected.
+    };
     /// @brief Add a fitted centreline or independent trace to a common sweep.
     /// @details Missing data remains unresolved. Only actual terminal spans share joints.
     /// @param spans Sweep input.
     /// @param unknown Identities with incomplete geometry.
-    /// @param id Physical reach.
-    /// @param path Three-dimensional centreline in metres.
-    /// @param outside Optional positive outside diameter in metres.
-    /// @param from Optional start junction.
-    /// @param to Optional end junction.
-    void addWall(std::vector<Span>& spans, std::set<Id>& unknown, Id id, const GeometryPath& path, std::optional<double> outside, std::optional<Id> from = { }, std::optional<Id> to = { })
+    /// @param wall Borrowed centreline and optional terminal connections.
+    void addWall(std::vector<Span>& spans, std::set<Id>& unknown, const WallGeometry& wall)
     {
+        const auto& [id, path, outside, from, to] = wall;
         requireSewer(!outside || (std::isfinite(*outside) && *outside > 0), "Invalid outside diameter");
         requireSewer(path.empty() || path.size() >= 2, "Incomplete centreline");
         for (const glm::dvec3& point : path)
@@ -316,18 +376,101 @@ namespace {
     }
 }
 
-GravityReview reviewGravity(const std::vector<GravityReach>& reaches, const GravityLimits& limits, const std::vector<WallTrace>& nearby)
+/// @brief Validate chain limits.
+/// @details Check that cover, bore, clearance and grade admit a physical solution.
+/// @param reaches Input reaches.
+/// @param limits Bounds applied during validation.
+static void validateChainLimits(const std::vector<GravityReach>& reaches, const GravityLimits& limits)
 {
     requireSewer(!reaches.empty() && limits.grade > 0 && std::isfinite(limits.grade) && limits.minimumBore > 0 && std::isfinite(limits.minimumBore) && limits.minimumCover >= 0 && limits.minimumCover <= limits.maximumCover && std::isfinite(limits.maximumCover) && limits.clearance >= 0 && std::isfinite(limits.clearance), "Invalid chain limits");
+}
+
+/// @brief Validate gravity reach.
+/// @details Reject repeated junctions, discontinuities and invalid wall dimensions.
+/// @param ids Updated ids.
+/// @param reach Input reach.
+/// @param visited Updated visited.
+/// @param i Current index.
+/// @param chain Input chain.
+static void validateGravityReach(std::set<Id>& ids, const GravityReach& reach, std::set<Id>& visited, size_t i, const std::vector<GravityReach>& chain)
+{
+    requireSewer(ids.insert(reach.id).second && visited.insert(reach.to).second && (!i || chain[i - 1].to == reach.from) && reach.samples.size() >= 2, "Invalid gravity chain");
+    requireSewer(!reach.outside || (std::isfinite(*reach.outside) && *reach.outside > 0 && (!reach.bore || *reach.outside >= *reach.bore)), "Invalid gravity wall");
+}
+
+/// @brief Fit gravity joint.
+/// @details Refit neighbouring profiles at their common admissible invert.
+/// @param chain Updated chain.
+/// @param i Current index.
+/// @param result Accumulated results for the current operation.
+/// @tparam FitFn Callable for fit.
+/// @param fit Input fit.
+template <typename FitFn>
+static void fitGravityJoint(std::vector<GravityReach>& chain, size_t i, GravityReview& result, const FitFn& fit)
+{
+    GravityReach& reach = chain[i];
+    GravityDesign& current = result.profiles.at(reach.id);
+    GravityReach& prior = chain[i - 1];
+    if (!prior.bore)
+        return;
+    GravityDesign& previous = result.profiles.at(prior.id);
+    if (previous.inverts.empty())
+        return;
+    const glm::dvec3& a = prior.samples.back().terrain;
+    const glm::dvec3& b = reach.samples.front().terrain;
+    // Both independent fits use the highest possible invert. Lowering the
+    // upstream end preserves its fall. Refit downstream with the joint fixed.
+    double joint = std::min(previous.inverts.back(), current.inverts.front());
+    if (a.x != b.x || a.z != b.z || !constrain(prior.samples.back(), joint) || !constrain(reach.samples.front(), joint)) {
+        result.joints.insert(reach.from);
+        return;
+    }
+    GravityDesign left = fit(prior), right = fit(reach);
+    if (left.inverts.empty() || right.inverts.empty()) {
+        result.joints.insert(reach.from);
+        return;
+    }
+    previous = std::move(left);
+    current = std::move(right);
+}
+
+/// @brief Check gravity clearance.
+/// @details Compare fitted centreline envelopes with nearby independent traces.
+/// @param chain Input chain.
+/// @param result Accumulated results for the current operation.
+/// @param nearby Input nearby.
+/// @param ids Updated ids.
+/// @param limits Bounds applied during validation.
+static void checkGravityClearance(const std::vector<GravityReach>& chain, GravityReview& result, const std::vector<WallTrace>& nearby, std::set<Id>& ids, const GravityLimits& limits)
+{
+    std::set<Id> independent;
+    std::vector<Span> spans;
+    for (const GravityReach& reach : chain) {
+        if (!reach.bore)
+            continue;
+        const GravityDesign& profile = result.profiles.at(reach.id);
+        if (!profile.centreline.empty())
+            addWall(spans, result.unknown, { reach.id, profile.centreline, reach.outside, reach.from, reach.to });
+    }
+    for (const WallTrace& wall : nearby) {
+        requireSewer(ids.insert(wall.id).second, "Duplicate wall reference");
+        independent.insert(wall.id);
+        addWall(spans, result.unknown, { wall.id, wall.centreline, wall.outside });
+    }
+    result.crossings = wallConflicts(spans, limits.clearance, independent);
+}
+
+GravityReview reviewGravity(const std::vector<GravityReach>& reaches, const GravityLimits& limits, const std::vector<WallTrace>& nearby)
+{
+    validateChainLimits(reaches, limits);
     GravityReview result;
     std::vector<GravityReach> chain = reaches;
-    std::set<Id> ids, visited { chain.front().from }, independent;
+    std::set<Id> ids, visited { chain.front().from };
     auto fit = [&](const GravityReach& reach) { return fitGravity(reach.samples, *reach.bore, limits.minimumCover, limits.maximumCover, limits.grade); };
     bool failed = false;
     for (size_t i = 0; i < chain.size(); ++i) {
         GravityReach& reach = chain[i];
-        requireSewer(ids.insert(reach.id).second && visited.insert(reach.to).second && (!i || chain[i - 1].to == reach.from) && reach.samples.size() >= 2, "Invalid gravity chain");
-        requireSewer(!reach.outside || (std::isfinite(*reach.outside) && *reach.outside > 0 && (!reach.bore || *reach.outside >= *reach.bore)), "Invalid gravity wall");
+        validateGravityReach(ids, reach, visited, i, chain);
         if (!reach.bore) {
             result.unknown.insert(reach.id);
             continue;
@@ -342,43 +485,9 @@ GravityReview reviewGravity(const std::vector<GravityReach>& reaches, const Grav
         }
         if (!i)
             continue;
-        GravityReach& prior = chain[i - 1];
-        if (!prior.bore)
-            continue;
-        GravityDesign& previous = result.profiles.at(prior.id);
-        if (previous.inverts.empty())
-            continue;
-        const glm::dvec3& a = prior.samples.back().terrain;
-        const glm::dvec3& b = reach.samples.front().terrain;
-        // Both independent fits use the highest possible invert. Lowering the
-        // upstream end preserves its fall. Refit downstream with the joint fixed.
-        double joint = std::min(previous.inverts.back(), current.inverts.front());
-        if (a.x != b.x || a.z != b.z || !constrain(prior.samples.back(), joint) || !constrain(reach.samples.front(), joint)) {
-            result.joints.insert(reach.from);
-            continue;
-        }
-        GravityDesign left = fit(prior), right = fit(reach);
-        if (left.inverts.empty() || right.inverts.empty()) {
-            result.joints.insert(reach.from);
-            continue;
-        }
-        previous = std::move(left);
-        current = std::move(right);
+        fitGravityJoint(chain, i, result, fit);
     }
-    std::vector<Span> spans;
-    for (const GravityReach& reach : chain) {
-        if (!reach.bore)
-            continue;
-        const GravityDesign& profile = result.profiles.at(reach.id);
-        if (!profile.centreline.empty())
-            addWall(spans, result.unknown, reach.id, profile.centreline, reach.outside, reach.from, reach.to);
-    }
-    for (const WallTrace& wall : nearby) {
-        requireSewer(ids.insert(wall.id).second, "Duplicate wall reference");
-        independent.insert(wall.id);
-        addWall(spans, result.unknown, wall.id, wall.centreline, wall.outside);
-    }
-    result.crossings = wallConflicts(spans, limits.clearance, independent);
+    checkGravityClearance(chain, result, nearby, ids, limits);
     result.accepted = !failed && result.unknown.empty() && result.joints.empty() && result.undersized.empty() && result.crossings.empty();
     return result;
 }

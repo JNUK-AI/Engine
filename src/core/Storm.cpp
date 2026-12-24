@@ -17,6 +17,26 @@ namespace {
         return a + b;
     }
 
+    /// @brief Storm links.
+    /// @details Connect unblocked seams at equal levels and reject contradictory entries.
+    /// @param plan Configuration and topology for this operation.
+    /// @return Links between compatible runoff patches.
+    static std::vector<std::pair<Id, Id>> stormLinks(const StormPlan& plan)
+    {
+        std::map<std::pair<Id, Id>, bool> seams;
+        std::vector<std::pair<Id, Id>> edges;
+        for (const StormEdge& edge : plan.edges) {
+            const StormPatch& a = plan.patches.at(edge.first);
+            const StormPatch& b = plan.patches.at(edge.second);
+            auto [it, added] = seams.emplace(std::minmax(edge.first, edge.second), edge.blocked);
+            if (edge.first == edge.second || it->second != edge.blocked)
+                throw std::invalid_argument("Invalid storm seam");
+            if (added && !edge.blocked && a.level == b.level)
+                edges.push_back(it->first);
+        }
+        return edges;
+    }
+
     /// @brief Compile exposed patch identities and admissible flow paths.
     /// @details Projected pieces must already be disjoint. Reject ambiguous ownership,
     /// mismatched areas and contradictory barrier declarations.
@@ -53,17 +73,7 @@ namespace {
             throw std::invalid_argument("Ambiguous rain ownership or exit mask");
         for (const auto& [footprint, id] : highest)
             owners.insert(id);
-        std::map<std::pair<Id, Id>, bool> seams;
-        std::vector<std::pair<Id, Id>> edges;
-        for (const StormEdge& edge : plan.edges) {
-            const StormPatch& a = plan.patches.at(edge.first);
-            const StormPatch& b = plan.patches.at(edge.second);
-            auto [it, added] = seams.emplace(std::minmax(edge.first, edge.second), edge.blocked);
-            if (edge.first == edge.second || it->second != edge.blocked)
-                throw std::invalid_argument("Invalid storm seam");
-            if (added && !edge.blocked && a.level == b.level)
-                edges.push_back(it->first);
-        }
+        std::vector<std::pair<Id, Id>> edges = stormLinks(plan);
         return FloodField(std::move(cells), edges, plan.classes.surface);
     }
 }
@@ -147,12 +157,8 @@ const StormLedger& StormSession::step(const StormInput& input)
     return dispatch(input, false);
 }
 
-const StormLedger& StormSession::dispatch(const StormInput& input, bool recession)
+std::map<Id, std::int64_t> StormSession::rainDepths(const StormInput& input)
 {
-    if (m_ledger.ticks == std::numeric_limits<std::uint64_t>::max())
-        throw std::overflow_error("Storm tick overflow");
-    for (Id id : input.closed)
-        m_inlets.at(id);
     std::map<Id, std::int64_t> depths;
     size_t expected = 0;
     for (Id id : m_field.m_active) {
@@ -170,43 +176,37 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
     if (expected != input.live.size() + input.scenario.size())
         throw std::invalid_argument("Inactive or covered rain source");
 
-    StormLedger next = m_ledger;
-    ++next.ticks;
-    std::map<Id, FloodField::Balance> pending;
-    RunoffReport rain = m_field.stageRain(depths, pending);
-    next.precipitation = sumWater(next.precipitation, rain.precipitation);
-    next.infiltrated = sumWater(next.infiltrated, rain.infiltrated);
-    next.retained = sumWater(next.retained, rain.retained);
-    for (const auto& [id, amount] : rain.exports)
-        next.exports[id] = sumWater(next.exports[id], amount);
+    return depths;
+}
 
-    bool quiet = recession && depths.empty() && input.returns.empty();
-    if (recession) {
-        for (Id id : m_field.m_active) {
-            std::optional<Id> sink = m_field.destination(id);
-            if (!sink)
-                continue;
-            bool exporting = m_field.m_cells.at(*sink).target == DrainTarget::Exit;
-            if (!exporting && id == *sink)
-                continue;
-            Microlitres amount = m_field.stock(id, m_classes.surface);
-            if (!amount)
-                continue;
-            quiet = false;
-            FloodField::Balance& source = m_field.stage(pending, id);
-            source.mobile.at(m_classes.surface) -= amount;
-            source.total -= amount;
-            if (exporting)
-                next.exports[*sink] = sumWater(next.exports[*sink], amount);
-            else {
-                FloodField::Balance& target = m_field.stage(pending, *sink);
-                target.total = sumWater(target.total, amount);
-                target.mobile[m_classes.surface] += amount;
-            }
+void StormSession::routeRecession(std::map<Id, FloodField::Balance>& pending, StormLedger& next, bool& quiet)
+{
+    for (Id id : m_field.m_active) {
+        std::optional<Id> sink = m_field.destination(id);
+        if (!sink)
+            continue;
+        bool exporting = m_field.m_cells.at(*sink).target == DrainTarget::Exit;
+        if (!exporting && id == *sink)
+            continue;
+        Microlitres amount = m_field.stock(id, m_classes.surface);
+        if (!amount)
+            continue;
+        quiet = false;
+        FloodField::Balance& source = m_field.stage(pending, id);
+        source.mobile.at(m_classes.surface) -= amount;
+        source.total -= amount;
+        if (exporting)
+            next.exports[*sink] = sumWater(next.exports[*sink], amount);
+        else {
+            FloodField::Balance& target = m_field.stage(pending, *sink);
+            target.total = sumWater(target.total, amount);
+            target.mobile[m_classes.surface] += amount;
         }
     }
+}
 
-    UtilityBatch batch;
+void StormSession::captureRunoff(const StormInput& input, UtilityBatch& batch, std::map<Id, FloodField::Balance>& pending, StormLedger& next, bool& quiet)
+{
     for (const auto& [id, inlet] : m_inlets) {
         if (input.closed.contains(id) || !m_field.m_active.contains(inlet.cell))
             continue;
@@ -230,7 +230,10 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
         exchange.inputClass = port.fluidClass();
         next.captures[id] = sumWater(next.captures[id], amount);
     }
+}
 
+void StormSession::returnSurcharge(const StormInput& input, UtilityBatch& batch, std::map<Id, FloodField::Balance>& pending, StormLedger& next)
+{
     // Restrict returns to opening stock. Pending captures cannot fund a return.
     for (const auto& [id, request] : input.returns) {
         const StormReturn& route = m_returns.at(id);
@@ -248,6 +251,34 @@ const StormLedger& StormSession::dispatch(const StormInput& input, bool recessio
         exchange.discharge += amount;
         accepted = sumWater(accepted, amount);
     }
+}
+
+const StormLedger& StormSession::dispatch(const StormInput& input, bool recession)
+{
+    if (m_ledger.ticks == std::numeric_limits<std::uint64_t>::max())
+        throw std::overflow_error("Storm tick overflow");
+    for (Id id : input.closed)
+        m_inlets.at(id);
+    std::map<Id, std::int64_t> depths = rainDepths(input);
+
+    StormLedger next = m_ledger;
+    ++next.ticks;
+    std::map<Id, FloodField::Balance> pending;
+    RunoffReport rain = m_field.stageRain(depths, pending);
+    next.precipitation = sumWater(next.precipitation, rain.precipitation);
+    next.infiltrated = sumWater(next.infiltrated, rain.infiltrated);
+    next.retained = sumWater(next.retained, rain.retained);
+    for (const auto& [id, amount] : rain.exports)
+        next.exports[id] = sumWater(next.exports[id], amount);
+
+    bool quiet = recession && depths.empty() && input.returns.empty();
+    if (recession)
+        routeRecession(pending, next, quiet);
+
+    UtilityBatch batch;
+    captureRunoff(input, batch, pending, next, quiet);
+
+    returnSurcharge(input, batch, pending, next);
 
     // Reconcile changes to actual cell balances, including previously unloaded sinks.
     for (const auto& [id, cell] : pending) {

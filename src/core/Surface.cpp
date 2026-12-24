@@ -15,11 +15,11 @@ namespace {
         if (!valid)
             throw std::invalid_argument(message);
     }
-    /// @brief Check registration, topology and capture authority.
-    /// @details Missing mask samples remain eligible for later surveys but never route water.
-    /// @param plan Immutable declarations.
-    /// @return Initial storm field before mounting the declared seams.
-    StormSession initialise(const SurfacePlan& plan)
+
+    /// @brief Validate sample grid.
+    /// @details Check square identities and pitch before computing area.
+    /// @param plan Configuration and topology for this operation.
+    static void validateSampleGrid(const SurfacePlan& plan)
     {
         uint64_t pitch = plan.grid.pitch;
         require(pitch && pitch <= 65535 && !plan.mask.empty(), "Invalid grid or mask");
@@ -33,6 +33,13 @@ namespace {
         std::set<Id> footprints;
         for (const auto& [id, patch] : plan.storm.patches)
             require(plan.mask.contains(id) && patch.terrain.area == static_cast<int64_t>(pitch * pitch) && footprints.insert(patch.footprint).second, "Invalid sampled square");
+    }
+
+    /// @brief Validate seams.
+    /// @details Require shared edges between adjacent squares with consistent barrier flags.
+    /// @param plan Configuration and topology for this operation.
+    static void validateSeams(const SurfacePlan& plan)
+    {
         std::map<std::pair<Id, Id>, bool> edges;
         for (const StormEdge& edge : plan.storm.edges) {
             require(plan.mask.contains(edge.first) && plan.mask.contains(edge.second), "Unknown seam endpoint");
@@ -41,6 +48,16 @@ namespace {
             auto [it, added] = edges.emplace(std::minmax(edge.first, edge.second), edge.blocked);
             require((added || it->second == edge.blocked) && std::abs(int64_t(a.column) - b.column) + std::abs(int64_t(a.row) - b.row) == 1, "Contradictory or non-adjacent seam");
         }
+    }
+
+    /// @brief Check registration, topology and capture authority.
+    /// @details Missing mask samples remain eligible for later surveys but never route water.
+    /// @param plan Immutable declarations.
+    /// @return Initial storm field before mounting the declared seams.
+    StormSession initialise(const SurfacePlan& plan)
+    {
+        validateSampleGrid(plan);
+        validateSeams(plan);
         std::set<Id> combined, ports, targets;
         for (const UtilityNode& port : plan.storm.ports) {
             ports.insert(port.id);
@@ -96,6 +113,24 @@ namespace {
                 }
             }
     }
+
+    /// @brief Order claims.
+    /// @details Validate claim geometry and put roofs first in deterministic key order.
+    /// @param plan Configuration and topology for this operation.
+    /// @param report Observations collected during this operation.
+    /// @return Ordered pointers into the supplied plan.
+    static std::vector<const CoverClaim*> orderClaims(const SurfacePlan& plan, SurfaceReport& report)
+    {
+        std::vector<const CoverClaim*> order;
+        for (const CoverClaim& claim : plan.claims) {
+            require(!claim.key.empty() && report.owned.emplace(claim.key, 0).second && claim.x0 < claim.x1 && claim.z0 < claim.z1, "Invalid surface claim");
+            require(claim.kind == CoverKind::Roof || claim.kind == CoverKind::Hard || claim.kind == CoverKind::Permeable, "Unknown surface class");
+            order.push_back(&claim);
+        }
+        std::ranges::sort(order, [](const CoverClaim* a, const CoverClaim* b) { return std::tie(a->kind, a->key) < std::tie(b->kind, b->key); });
+        return order;
+    }
+
     /// @brief Partition active samples and report excluded area.
     /// @details A row index limits clipping to squares intersecting each supplied rectangle.
     /// @param plan Common grid and claims.
@@ -113,13 +148,7 @@ namespace {
             const SurfaceSquare& square = plan.mask.at(id);
             rows[square.row * pitch][square.column * pitch] = id;
         }
-        std::vector<const CoverClaim*> order;
-        for (const CoverClaim& claim : plan.claims) {
-            require(!claim.key.empty() && report.owned.emplace(claim.key, 0).second && claim.x0 < claim.x1 && claim.z0 < claim.z1, "Invalid surface claim");
-            require(claim.kind == CoverKind::Roof || claim.kind == CoverKind::Hard || claim.kind == CoverKind::Permeable, "Unknown surface class");
-            order.push_back(&claim);
-        }
-        std::ranges::sort(order, [](const CoverClaim* a, const CoverClaim* b) { return std::tie(a->kind, a->key) < std::tie(b->kind, b->key); });
+        std::vector<const CoverClaim*> order = orderClaims(plan, report);
         std::map<Id, std::vector<const CoverClaim*>> hits;
         auto start = [pitch](int64_t low) { return std::max(low, std::numeric_limits<int64_t>::min() + pitch) - pitch; };
         for (const CoverClaim* claim : order) {
@@ -148,6 +177,27 @@ SurfaceSession::SurfaceSession(SurfacePlan plan, uint64_t elapsed)
     mount(tiles);
 }
 
+/// @brief Active seams.
+/// @details Separate missing and blocked edges from links between active cells.
+/// @param storm Input storm.
+/// @param active Input active.
+/// @param report Observations collected during this operation.
+/// @return Unique active links.
+static std::set<std::pair<Id, Id>> activeSeams(const StormPlan& storm, const std::vector<Id>& active, SurfaceReport& report)
+{
+    std::set<std::pair<Id, Id>> links;
+    for (const StormEdge& edge : storm.edges) {
+        std::pair<Id, Id> key = std::minmax(edge.first, edge.second);
+        if (!std::ranges::binary_search(active, edge.first) || !std::ranges::binary_search(active, edge.second))
+            report.missing.insert(key);
+        else if (edge.blocked || storm.patches.at(edge.first).level != storm.patches.at(edge.second).level)
+            report.blocked.insert(key);
+        else
+            links.insert(key);
+    }
+    return links;
+}
+
 void SurfaceSession::mount(const std::set<Id>& tiles, const std::set<Id>& closedExits)
 {
     const StormPlan& storm = m_plan.storm;
@@ -169,16 +219,7 @@ void SurfaceSession::mount(const std::set<Id>& tiles, const std::set<Id>& closed
             cell.target = DrainTarget::None;
     }
     SurfaceReport report = partition(m_plan, active);
-    std::set<std::pair<Id, Id>> links;
-    for (const StormEdge& edge : storm.edges) {
-        std::pair<Id, Id> key = std::minmax(edge.first, edge.second);
-        if (!std::ranges::binary_search(active, edge.first) || !std::ranges::binary_search(active, edge.second))
-            report.missing.insert(key);
-        else if (edge.blocked || storm.patches.at(edge.first).level != storm.patches.at(edge.second).level)
-            report.blocked.insert(key);
-        else
-            links.insert(key);
-    }
+    std::set<std::pair<Id, Id>> links = activeSeams(storm, active, report);
     FloodField field(std::move(cells), { links.begin(), links.end() }, storm.classes.surface);
     field.remap(active);
     std::map<Id, Id> devices;
@@ -202,11 +243,21 @@ void SurfaceSession::mount(const std::set<Id>& tiles, const std::set<Id>& closed
     m_sources = std::move(sources);
 }
 
+/// @brief Check weather sequence.
+/// @details Require one complete weather frame with a declared source.
+/// @param pulse Input pulse.
+/// @param elapsed Input elapsed.
+/// @param sources Input sources.
+static void checkWeatherSequence(const WeatherPulse& pulse, uint64_t elapsed, const std::map<Id, std::vector<Id>>& sources)
+{
+    require(pulse.tick && pulse.tick - 1 == elapsed && !pulse.source.empty() && !pulse.revision.empty(), "Invalid weather sequence or source");
+    require(pulse.basis == EvidenceClass::Surveyed || pulse.basis == EvidenceClass::Assumed, "Invalid weather basis");
+    require(pulse.depths.size() == sources.size(), "Incomplete tile weather");
+}
+
 const WeatherFrame& SurfaceSession::step(const WeatherPulse& pulse)
 {
-    require(pulse.tick && pulse.tick - 1 == m_elapsed && !pulse.source.empty() && !pulse.revision.empty(), "Invalid weather sequence or source");
-    require(pulse.basis == EvidenceClass::Surveyed || pulse.basis == EvidenceClass::Assumed, "Invalid weather basis");
-    require(pulse.depths.size() == m_sources.size(), "Incomplete tile weather");
+    checkWeatherSequence(pulse, m_elapsed, m_sources);
     bool quiet = m_storm.m_quiet && pulse.closed == m_last.weather.closed && pulse.returns.empty();
     for (const auto& [tile, depth] : pulse.depths) {
         require(m_sources.contains(tile) && depth >= 0 && depth <= UINT32_MAX, "Invalid tile rain");

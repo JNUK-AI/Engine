@@ -4,60 +4,60 @@
 #include <orion/Hydraulics.h>
 #include <orion/Sewer.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 namespace {
-/// @brief Define project-specific fluid keys for a synthetic sewer.
-/// @details None of the keys carries engine-specific geographic meaning.
-/// @return Independent fluid declarations.
-SewerClasses classes() { return { "waste", "mixed", "rain" }; }
+    /// @brief Define project-specific fluid keys for a synthetic sewer.
+    /// @details None of the keys carries engine-specific geographic meaning.
+    /// @return Independent fluid declarations.
+    SewerClasses classes() { return { "waste", "mixed", "rain" }; }
 
-/// @brief Create a five-metre directed lift with hysteresis.
-/// @details The design rate is 0.0002 litres per second, requiring two metres of resistance loss.
-/// @return Profile requiring signal 42.
-PipeProfile lift()
-{
-    PipeProfile pipe { 10000, 0.0003, 1, 7 };
-    pipe.power = 42;
-    pipe.rising = RisingMain { classes(), 2, 8, 0.0002, 8 };
-    return pipe;
-}
+    /// @brief Create a five-metre directed lift with hysteresis.
+    /// @details The design rate is 0.0002 litres per second, requiring two metres of resistance loss.
+    /// @return Profile requiring signal 42.
+    PipeProfile lift()
+    {
+        PipeProfile pipe { 10000, 0.0003, 1, 7 };
+        pipe.power = 42;
+        pipe.rising = RisingMain { classes(), 2, 8, 0.0002, 8 };
+        return pipe;
+    }
 
-/// @brief Build a wet well beside an independent gravity branch.
-/// @details The receiver has an overflow to expose any unintended diversion.
-/// @param pipe Lift settings.
-/// @param stock Initial wet-well microlitres.
-/// @param space Receiver space in microlitres.
-/// @param reversible Test invalid reverse permission.
-/// @param fluid Project fluid key.
-/// @return A fresh network.
-HydraulicNetwork well(PipeProfile pipe, Microlitres stock = 8, Microlitres space = 100, bool reversible = false, std::string fluid = "waste")
-{
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, fluid, stock, 20 }, { 2, { 1, 5, 0 }, fluid, 0, space }, { 3, { 4, 2, 0 }, "mixed", 100, 100 }, { 4, { 4, 1, 0 }, "mixed", 0, 100 } },
-        { { 10, 1, 2, { }, reversible }, { 11, 3, 4, { } } } };
-    WaterProcesses devices;
-    devices.outlets[8] = { 2, fluid, 1, true };
-    return HydraulicNetwork(graph, { { 1, { 0 } }, { 2, { 5 } }, { 3, { 2 } }, { 4, { 1 } } }, { { 10, pipe }, { 11, { 10000, 1 } } }, devices);
-}
+    /// @brief Build a wet well beside an independent gravity branch.
+    /// @details The receiver has an overflow to expose any unintended diversion.
+    /// @param pipe Lift settings.
+    /// @param stock Initial wet-well microlitres.
+    /// @param space Receiver space in microlitres.
+    /// @param reversible Test invalid reverse permission.
+    /// @param fluid Project fluid key.
+    /// @return A fresh network.
+    HydraulicNetwork well(PipeProfile pipe, Microlitres stock = 8, Microlitres space = 100, bool reversible = false, std::string fluid = "waste")
+    {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, fluid, stock, 20 }, { 2, { 1, 5, 0 }, fluid, 0, space }, { 3, { 4, 2, 0 }, "mixed", 100, 100 }, { 4, { 4, 1, 0 }, "mixed", 0, 100 } },
+            { { 10, 1, 2, { }, reversible }, { 11, 3, 4, { } } } };
+        WaterProcesses devices;
+        devices.outlets[8] = { 2, fluid, 1, true };
+        return HydraulicNetwork(graph, { { 1, { 0 } }, { 2, { 5 } }, { 3, { 2 } }, { 4, { 1 } } }, { { 10, pipe }, { 11, { 10000, 1 } } }, devices);
+    }
 
-/// @brief Declare a powered step.
-/// @details No other device state changes.
-/// @return Commands for one tick.
-HydraulicCommands powered()
-{
-    HydraulicCommands commands;
-    commands.power[42] = true;
-    return commands;
-}
+    /// @brief Declare a powered step.
+    /// @details No other device state changes.
+    /// @return Commands for one tick.
+    HydraulicCommands powered()
+    {
+        HydraulicCommands commands;
+        commands.power[42] = true;
+        return commands;
+    }
 
-/// @brief Cross two separate pipes at a specified elevation difference.
-/// @details Both have the same service but explicitly distinct fluids.
-/// @param height Second centreline elevation in metres.
-/// @return Foul and surface paths without a shared node.
-UtilityGraph crossing(double height)
-{
-    return { { { 1, { -2, 0, 0 }, "sewer", 10, 10, "waste" }, { 2, { 2, 0, 0 }, "sewer", 0, 10, "waste" }, { 3, { 0, height, -2 }, "sewer", 0, 10, "rain" }, { 4, { 0, height, 2 }, "sewer", 0, 10, "rain" } },
-        { { 10, 1, 2, { } }, { 20, 3, 4, { } } } };
-}
+    /// @brief Cross two separate pipes at a specified elevation difference.
+    /// @details Both have the same service but explicitly distinct fluids.
+    /// @param height Second centreline elevation in metres.
+    /// @return Foul and surface paths without a shared node.
+    UtilityGraph crossing(double height)
+    {
+        return { { { 1, { -2, 0, 0 }, "sewer", 10, 10, "waste" }, { 2, { 2, 0, 0 }, "sewer", 0, 10, "waste" }, { 3, { 0, height, -2 }, "sewer", 0, 10, "rain" }, { 4, { 0, height, 2 }, "sewer", 0, 10, "rain" } },
+            { { 10, 1, 2, { } }, { 20, 3, 4, { } } } };
+    }
 }
 
 /// @brief Preserve surveyed inverts and label fitted values.
@@ -322,4 +322,6 @@ TEST(CollectorBalance, InputLimits)
     CollectorStudy result = collectLoads({ { "a", "x", 2 }, { "b", "y", 4 } }, { }, { "x" });
     EXPECT_EQ(result.received.at("x"), 2);
     EXPECT_EQ(result.unmatched, 4);
+}
+
 }

@@ -41,13 +41,25 @@ namespace {
     }
 }
 
-CollectorExtension extendCollector(const CollectorMap& network, Id start, const std::string& fluid, size_t limit, const std::set<Id>& upstream)
+/// @brief Eligible arcs.
+/// @details Keep permitted downstream links of the requested class.
+/// @param network Network under evaluation.
+/// @param fluid Input fluid.
+/// @param upstream Input upstream.
+/// @return Outgoing arcs borrowing the collector network.
+static std::map<Id, std::vector<const CollectorArc*>> eligibleArcs(const CollectorMap& network, const std::string& fluid, const std::set<Id>& upstream)
 {
-    require(limit && sanitary(network.classes, fluid) && !upstream.contains(start), "Invalid collector search");
     std::map<Id, std::vector<const CollectorArc*>> outgoing;
     for (const auto& [id, arc] : indexArcs(network))
         if (arc->permitted && arc->fluid == fluid && !upstream.contains(arc->to))
             outgoing[arc->from].push_back(arc);
+    return outgoing;
+}
+
+CollectorExtension extendCollector(const CollectorMap& network, Id start, const std::string& fluid, size_t limit, const std::set<Id>& upstream)
+{
+    require(limit && sanitary(network.classes, fluid) && !upstream.contains(start), "Invalid collector search");
+    std::map<Id, std::vector<const CollectorArc*>> outgoing = eligibleArcs(network, fluid, upstream);
     CollectorExtension result;
     std::set<std::pair<double, Id>> frontier { { 0, start } };
     std::map<Id, double> best { { start, 0 } };
@@ -114,6 +126,23 @@ namespace {
         pipe.pump.enabled = pipe.pump.enabled && duty;
         return HydraulicNetwork({ { well, sink }, { { link, well.id, receiver, { } } } }, { { well.id, { well.position.y } }, { receiver, { sink.position.y } } }, { { link, pipe } });
     }
+
+    /// @brief Validate collector lift.
+    /// @details Exercise the configured station against the receiving network.
+    /// @param origin Reference origin.
+    /// @param network Network under evaluation.
+    /// @param arcs Input arcs.
+    static void validateCollectorLift(const CollectionOrigin& origin, const CollectorMap& network, const std::map<Id, const CollectorArc*>& arcs)
+    {
+        if (origin.lift) {
+            const TransferStation& lift = *origin.lift;
+            require(lift.site && lift.receiver && !origin.path.empty() && lift.pipe.rising && lift.pipe.condition.leakRate == 0, "Ineligible transfer station");
+            const SewerClasses& classes = lift.pipe.rising->classes;
+            require(classes.foul == network.classes.foul && classes.combined == network.classes.combined && classes.surface == network.classes.surface, "Inconsistent transfer classes");
+            static_cast<void>(liftTrial(origin, arcs.at(origin.path.front())->to, origin.store.initial, { }, true));
+        }
+    }
+
     /// @brief Resolve a complete path in the declared class.
     /// @details Intermediate terminals, cycles and unpermitted links are invalid.
     /// @param plan Shared graph and equipment.
@@ -137,13 +166,7 @@ namespace {
         require(network.terminals.contains(node) && network.terminals.at(node) == fluid, "Ineligible collector terminal");
         if (origin.relief)
             require(plan.outlets.contains(*origin.relief) && plan.outlets.at(*origin.relief).fluid == fluid, "Incompatible sewer surcharge");
-        if (origin.lift) {
-            const TransferStation& lift = *origin.lift;
-            require(lift.site && lift.receiver && !origin.path.empty() && lift.pipe.rising && lift.pipe.condition.leakRate == 0, "Ineligible transfer station");
-            const SewerClasses& classes = lift.pipe.rising->classes;
-            require(classes.foul == network.classes.foul && classes.combined == network.classes.combined && classes.surface == network.classes.surface, "Inconsistent transfer classes");
-            static_cast<void>(liftTrial(origin, arcs.at(origin.path.front())->to, origin.store.initial, { }, true));
-        }
+        validateCollectorLift(origin, network, arcs);
         return node;
     }
 }
@@ -170,6 +193,64 @@ CollectionSession::CollectionSession(CollectionPlan plan)
         m_links.insert(id);
 }
 
+/// @brief Check collection budgets.
+/// @details Reject unknown or negative allowances and initialise receiver totals.
+/// @param input Values supplied for the current operation.
+/// @param links Input links.
+/// @param plan Configuration and topology for this operation.
+/// @param next Updated next.
+static void checkCollectionBudgets(const CollectionInput& input, const std::set<Id>& links, const CollectionPlan& plan, CollectionSlot& next)
+{
+    for (const auto& [id, amount] : input.links)
+        require(links.contains(id) && amount >= 0, "Invalid collector link budget");
+    for (const auto& [id, amount] : input.terminals) {
+        require(plan.network.terminals.contains(id) && amount >= 0, "Invalid collection receiver budget");
+        next.received[id] = 0;
+    }
+}
+
+/// @brief Check collection inflows.
+/// @details Validate fluid classes, overflow space and duty identifiers.
+/// @param input Values supplied for the current operation.
+/// @param plan Configuration and topology for this operation.
+/// @param receivers Input receivers.
+/// @param next Updated next.
+static void checkCollectionInflows(const CollectionInput& input, const CollectionPlan& plan, const std::map<Id, Id>& receivers, CollectionSlot& next)
+{
+    for (const auto& [id, volume] : input.incoming)
+        require(plan.origins.contains(id) && volume.amount >= 0 && volume.fluid == plan.origins.at(id).store.fluidClass(), "Invalid incoming sewage");
+    for (const auto& [id, room] : input.outletRoom)
+        require(plan.outlets.contains(id) && room >= 0, "Invalid relief room");
+    for (Id id : input.offDuty)
+        require(receivers.contains(id), "Unknown transfer duty");
+    for (const auto& [id, outlet] : plan.outlets)
+        next.surcharge[id] = 0;
+}
+
+/// @brief Reserve collection path.
+/// @details Only deduct the volume admitted at every link and terminal.
+/// @param input Values supplied for the current operation.
+/// @param b Second operand.
+/// @param next Updated next.
+/// @param offer Input offer.
+/// @param origin Reference origin.
+static void reserveCollectionPath(const CollectionInput& input, CollectionBalance& b, CollectionSlot& next, const Microlitres& offer, const CollectionOrigin& origin)
+{
+    require(input.terminals.contains(b.terminal), "Missing receiver limit");
+    Microlitres& remaining = next.remainingTerminals.at(b.terminal);
+    b.admitted = std::min(offer, remaining);
+    for (Id link : origin.path) {
+        require(input.links.contains(link), "Missing collector limit");
+        b.admitted = std::min(b.admitted, next.remainingLinks.at(link));
+    }
+    // Reserve only the end-to-end grant. A later bottleneck cannot consume earlier capacity.
+    for (Id link : origin.path)
+        next.remainingLinks.at(link) -= b.admitted;
+    remaining -= b.admitted;
+    next.received.at(b.terminal) += b.admitted;
+    b.excess = offer - b.admitted;
+}
+
 const CollectionSlot& CollectionSession::step(const CollectionInput& input)
 {
     if (m_last.tick == std::numeric_limits<std::uint64_t>::max())
@@ -178,20 +259,8 @@ const CollectionSlot& CollectionSession::step(const CollectionInput& input)
     next.tick = m_last.tick + 1;
     next.remainingLinks = input.links;
     next.remainingTerminals = input.terminals;
-    for (const auto& [id, amount] : input.links)
-        require(m_links.contains(id) && amount >= 0, "Invalid collector link budget");
-    for (const auto& [id, amount] : input.terminals) {
-        require(m_plan.network.terminals.contains(id) && amount >= 0, "Invalid collection receiver budget");
-        next.received[id] = 0;
-    }
-    for (const auto& [id, volume] : input.incoming)
-        require(m_plan.origins.contains(id) && volume.amount >= 0 && volume.fluid == m_plan.origins.at(id).store.fluidClass(), "Invalid incoming sewage");
-    for (const auto& [id, room] : input.outletRoom)
-        require(m_plan.outlets.contains(id) && room >= 0, "Invalid relief room");
-    for (Id id : input.offDuty)
-        require(m_receivers.contains(id), "Unknown transfer duty");
-    for (const auto& [id, outlet] : m_plan.outlets)
-        next.surcharge[id] = 0;
+    checkCollectionBudgets(input, m_links, m_plan, next);
+    checkCollectionInflows(input, m_plan, m_receivers, next);
     for (const auto& [id, origin] : m_plan.origins) {
         CollectionBalance& b = next.balances[id];
         b.fluid = origin.store.fluidClass();
@@ -209,19 +278,7 @@ const CollectionSlot& CollectionSession::step(const CollectionInput& input)
             offer = result.flow.at(link).accepted;
         }
         b.blocked = b.opening - offer;
-        require(input.terminals.contains(b.terminal), "Missing receiver limit");
-        Microlitres& remaining = next.remainingTerminals.at(b.terminal);
-        b.admitted = std::min(offer, remaining);
-        for (Id link : origin.path) {
-            require(input.links.contains(link), "Missing collector limit");
-            b.admitted = std::min(b.admitted, next.remainingLinks.at(link));
-        }
-        // Reserve only the end-to-end grant. A later bottleneck cannot consume earlier capacity.
-        for (Id link : origin.path)
-            next.remainingLinks.at(link) -= b.admitted;
-        remaining -= b.admitted;
-        next.received.at(b.terminal) += b.admitted;
-        b.excess = offer - b.admitted;
+        reserveCollectionPath(input, b, next, offer, origin);
         b.closing = b.opening - b.admitted;
         if (input.incoming.contains(id))
             b.incoming = input.incoming.at(id).amount;

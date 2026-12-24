@@ -32,6 +32,85 @@ namespace {
                 return reach.id;
         return { };
     }
+
+    /// @brief Check foul equipment.
+    /// @details Check permission, power and the proposed collection network.
+    /// @param review Updated review.
+    /// @param option Input option.
+    /// @param origin Reference origin.
+    /// @param study Study inputs and evaluation criteria.
+    /// @return Whether the proposed lift can serve this route.
+    static bool checkFoulEquipment(FoulReview& review, const FoulAlternative& option, CollectionOrigin& origin, const FoulStudy& study)
+    {
+        if (option.rising || option.lift) {
+            review.failedReach = option.rising;
+            review.status = FoulStatus::Equipment;
+            if (!option.rising || !option.lift || !option.authorised || !option.lift->pipe.power || !*option.lift->pipe.power)
+                return false;
+            origin.lift = option.lift;
+            try {
+                CollectionPlan plan;
+                plan.network = study.network;
+                plan.origins.emplace(origin.store.id, origin);
+                static_cast<void>(CollectionSession(std::move(plan)));
+            } catch (const std::invalid_argument&) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @brief Check gravity reaches.
+    /// @details Record the first obstruction when the gravity profile fails.
+    /// @param option Input option.
+    /// @param review Updated review.
+    /// @param study Study inputs and evaluation criteria.
+    /// @return Whether the gravity section is feasible.
+    static bool checkGravityReaches(const FoulAlternative& option, FoulReview& review, const FoulStudy& study)
+    {
+        if (!option.gravity.empty()) {
+            review.geometry = reviewGravity(option.gravity, study.limits, study.walls);
+            if (!review.geometry->accepted) {
+                review.status = FoulStatus::Geometry;
+                review.failedReach = obstruction(option.gravity, *review.geometry);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @brief Append foul reaches.
+    /// @details Follow the selected rising and gravity reaches in order.
+    /// @tparam AppendFn Callable for append.
+    /// @param append Input append.
+    /// @param option Input option.
+    /// @param arcs Input arcs.
+    /// @param node Input node.
+    /// @return Whether every reach matches its endpoints.
+    template <typename AppendFn>
+    static bool appendFoulReaches(const AppendFn& append, const FoulAlternative& option, const std::map<Id, const CollectorArc*>& arcs, const Id& node)
+    {
+        if (option.rising && !append(*option.rising))
+            return false;
+        for (const GravityReach& reach : option.gravity) {
+            if (!append(reach.id) || reach.from != arcs.at(reach.id)->from || reach.to != node)
+                return false;
+        }
+        return true;
+    }
+
+    /// @brief Reaches foul terminal.
+    /// @details Match the endpoint of a nonempty route to the required fluid.
+    /// @param origin Reference origin.
+    /// @param study Study inputs and evaluation criteria.
+    /// @param node Input node.
+    /// @param fluid Input fluid.
+    /// @return Whether the route terminates in a compatible receiver.
+    static bool reachesFoulTerminal(const CollectionOrigin& origin, const FoulStudy& study, Id node, const std::string& fluid)
+    {
+        return !origin.path.empty() && study.network.terminals.contains(node) && study.network.terminals.at(node) == fluid;
+    }
+
     /// @brief Evaluate one candidate against the common corridor register.
     /// @details Compose existing gravity and lift validation without mutating fixed observations.
     /// @param study Operating frontier.
@@ -62,37 +141,14 @@ namespace {
             node = arc.to;
             return true;
         };
-        if (option.rising && !append(*option.rising))
+        if (!appendFoulReaches(append, option, arcs, node))
             return { };
-        for (const GravityReach& reach : option.gravity) {
-            if (!append(reach.id) || reach.from != arcs.at(reach.id)->from || reach.to != node)
-                return { };
-        }
-        if (origin.path.empty() || !study.network.terminals.contains(node) || study.network.terminals.at(node) != fluid)
+        if (!reachesFoulTerminal(origin, study, node, fluid))
             return { };
-        if (option.rising || option.lift) {
-            review.failedReach = option.rising;
-            review.status = FoulStatus::Equipment;
-            if (!option.rising || !option.lift || !option.authorised || !option.lift->pipe.power || !*option.lift->pipe.power)
-                return { };
-            origin.lift = option.lift;
-            try {
-                CollectionPlan plan;
-                plan.network = study.network;
-                plan.origins.emplace(origin.store.id, origin);
-                static_cast<void>(CollectionSession(std::move(plan)));
-            } catch (const std::invalid_argument&) {
-                return { };
-            }
-        }
-        if (!option.gravity.empty()) {
-            review.geometry = reviewGravity(option.gravity, study.limits, study.walls);
-            if (!review.geometry->accepted) {
-                review.status = FoulStatus::Geometry;
-                review.failedReach = obstruction(option.gravity, *review.geometry);
-                return { };
-            }
-        }
+        if (!checkFoulEquipment(review, option, origin, study))
+            return { };
+        if (!checkGravityReaches(option, review, study))
+            return { };
         review.failedReach.reset();
         review.status = FoulStatus::Feasible;
         return cost;
@@ -113,7 +169,11 @@ namespace {
         row.amount += amount;
     }
 }
-FoulDecision completeFoul(const FoulStudy& study)
+
+/// @brief Validate foul frontier.
+/// @details Validate the collection topology and origin class before comparing alternatives.
+/// @param study Study inputs and evaluation criteria.
+static void validateFoulFrontier(const FoulStudy& study)
 {
     CollectionPlan topology;
     topology.network = study.network;
@@ -121,12 +181,26 @@ FoulDecision completeFoul(const FoulStudy& study)
     static_cast<void>(UtilityNetwork({ { study.store }, { } }));
     const SewerClasses& classes = study.network.classes;
     require(study.store.fluidClass() == classes.foul || study.store.fluidClass() == classes.combined, "Invalid foul frontier");
+}
+
+/// @brief Register foul alternatives.
+/// @details Require distinct nonempty alternative keys.
+/// @param study Study inputs and evaluation criteria.
+/// @param decision Updated decision.
+static void registerFoulAlternatives(const FoulStudy& study, FoulDecision& decision)
+{
+    for (const FoulAlternative& option : study.alternatives)
+        require(!option.key.empty() && decision.reviews.try_emplace(option.key).second, "Invalid alternative identity");
+}
+
+FoulDecision completeFoul(const FoulStudy& study)
+{
+    validateFoulFrontier(study);
     std::map<Id, const CollectorArc*> arcs;
     for (const CollectorArc& arc : study.network.arcs)
         arcs.emplace(arc.id, &arc);
     FoulDecision decision;
-    for (const FoulAlternative& option : study.alternatives)
-        require(!option.key.empty() && decision.reviews.try_emplace(option.key).second, "Invalid alternative identity");
+    registerFoulAlternatives(study, decision);
     for (bool pumped : { false, true }) {
         double best = 0;
         for (const FoulAlternative& option : study.alternatives) {
@@ -146,6 +220,19 @@ FoulDecision completeFoul(const FoulStudy& study)
     return decision;
 }
 
+/// @brief Validate return route.
+/// @details Check the return fraction and match connected receivers to the declared class.
+/// @param id Identity of the item being processed.
+/// @param route Input route.
+/// @param classes Input classes.
+/// @param c Input c.
+static void validateReturnRoute(Id id, const ReturnRoute& route, const SewerClasses& classes, const CollectionPlan& c)
+{
+    require(id && route.fraction >= 0 && route.fraction <= 10000 && (route.fluid == classes.foul || route.fluid == classes.combined), "Invalid foul share");
+    if (route.receiver)
+        require(c.origins.contains(route.receiver) && c.origins.at(route.receiver).store.fluidClass() == route.fluid, "Invalid return binding");
+}
+
 FoulSession::FoulSession(FoulPlan plan)
     : m_collection(plan.collection)
     , m_routes(std::move(plan.routes))
@@ -161,9 +248,7 @@ FoulSession::FoulSession(FoulPlan plan)
     }
     require(plan.authorisedLifts.empty(), "Unknown lift permission");
     for (const auto& [id, route] : m_routes) {
-        require(id && route.fraction >= 0 && route.fraction <= 10000 && (route.fluid == classes.foul || route.fluid == classes.combined), "Invalid foul share");
-        if (route.receiver)
-            require(c.origins.contains(route.receiver) && c.origins.at(route.receiver).store.fluidClass() == route.fluid, "Invalid return binding");
+        validateReturnRoute(id, route, classes, c);
         m_last.services[id] = { };
     }
     require(m_surfaces.size() == c.outlets.size(), "Missing receiving store");
@@ -172,6 +257,36 @@ FoulSession::FoulSession(FoulPlan plan)
         static_cast<void>(UtilityNetwork({ { node }, { } }));
         m_last.surfaceStock[id] = node.initial;
     }
+}
+
+/// @brief Validate registered grants.
+/// @details Require a registered service reading for every delivery.
+/// @param water Input water.
+/// @param routes Input routes.
+static void validateRegisteredGrants(const PotableFrame& water, const std::map<Id, ReturnRoute>& routes)
+{
+    for (const auto& [id, delivery] : water.hydraulics.delivery)
+        require(routes.contains(id) && water.readings.contains(id) && water.readings.at(id).requested, "Unregistered delivery");
+}
+
+/// @brief Committed delivery.
+/// @details Reconcile the demand reading with the committed hydraulic grant.
+/// @param water Input water.
+/// @param id Identity of the item being processed.
+/// @return Delivered volume in microlitres.
+static Microlitres committedDelivery(const PotableFrame& water, Id id)
+{
+    require(water.readings.contains(id), "Missing potable observation");
+    const DistributionReading& reading = water.readings.at(id);
+    Microlitres delivered = 0;
+    if (reading.requested) {
+        require(water.hydraulics.delivery.contains(id), "Missing committed grant");
+        const VolumeGrant& grant = water.hydraulics.delivery.at(id);
+        require(grant.accepted >= 0 && grant.accepted <= grant.requested && grant.requested == *reading.requested && reading.delivered == grant.accepted && reading.shortfall == grant.requested - grant.accepted && (!grant.accepted || reading.reachable), "Invalid potable grant");
+        delivered = grant.accepted;
+    } else
+        require(!reading.delivered && !reading.shortfall, "Unknown demand with delivery");
+    return delivered;
 }
 
 FoulFrame FoulSession::reserve(CollectionSession& trial, const PotableFrame& water, CollectionInput input) const
@@ -183,19 +298,9 @@ FoulFrame FoulSession::reserve(CollectionSession& trial, const PotableFrame& wat
     for (const auto& [id, amount] : m_last.held)
         if (amount)
             credit(input.incoming, id, m_last.collection.balances.at(id).fluid, amount);
-    for (const auto& [id, delivery] : water.hydraulics.delivery)
-        require(m_routes.contains(id) && water.readings.contains(id) && water.readings.at(id).requested, "Unregistered delivery");
+    validateRegisteredGrants(water, m_routes);
     for (const auto& [id, route] : m_routes) {
-        require(water.readings.contains(id), "Missing potable observation");
-        const DistributionReading& reading = water.readings.at(id);
-        Microlitres delivered = 0;
-        if (reading.requested) {
-            require(water.hydraulics.delivery.contains(id), "Missing committed grant");
-            const VolumeGrant& grant = water.hydraulics.delivery.at(id);
-            require(grant.accepted >= 0 && grant.accepted <= grant.requested && grant.requested == *reading.requested && reading.delivered == grant.accepted && reading.shortfall == grant.requested - grant.accepted && (!grant.accepted || reading.reachable), "Invalid potable grant");
-            delivered = grant.accepted;
-        } else
-            require(!reading.delivered && !reading.shortfall, "Unknown demand with delivery");
+        Microlitres delivered = committedDelivery(water, id);
         const ServiceSettlement& prior = m_last.services.at(id);
         ServiceSettlement& row = frame.services[id] = settleDelivery(delivered, route.fraction, prior.fractionCarry, route.receiver != 0);
         row.offered = prior.queued;

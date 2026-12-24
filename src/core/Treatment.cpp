@@ -90,6 +90,17 @@ namespace {
     }
 }
 
+/// @brief Validate facility evidence.
+/// @details Check reference versions and process interfaces.
+/// @param site Input site.
+static void validateFacilityEvidence(const FacilitySite& site)
+{
+    size_t slash = site.reference.rfind('/');
+    require(site.basis == EvidenceClass::Surveyed ? !site.reference.empty() : site.basis == EvidenceClass::Inferred && slash != std::string::npos && slash > 0 && slash + 1 < site.reference.size(), "Invalid site evidence");
+    for (const ProcessType& available : site.interfaces)
+        validate(available);
+}
+
 FacilityReview screenFacilities(const ProcessType& type, double minimumArea, const std::vector<FacilitySite>& sites)
 {
     validate(type);
@@ -97,10 +108,7 @@ FacilityReview screenFacilities(const ProcessType& type, double minimumArea, con
     FacilityReview result;
     for (const FacilitySite& site : sites) {
         require(!site.key.empty() && result.sites.emplace(site.key, site).second && std::isfinite(site.area) && site.area >= 0, "Invalid treatment site");
-        size_t slash = site.reference.rfind('/');
-        require(site.basis == EvidenceClass::Surveyed ? !site.reference.empty() : site.basis == EvidenceClass::Inferred && slash != std::string::npos && slash > 0 && slash + 1 < site.reference.size(), "Invalid site evidence");
-        for (const ProcessType& available : site.interfaces)
-            validate(available);
+        validateFacilityEvidence(site);
         std::set<FacilityHold>& holds = result.holds[site.key];
         if (!site.access)
             holds.insert(FacilityHold::Access);
@@ -117,14 +125,14 @@ FacilityReview screenFacilities(const ProcessType& type, double minimumArea, con
     return result;
 }
 
-ProcessRating sizeTreatment(const DutyStudy& study)
+/// @brief Sum treatment loads.
+/// @details Combine terminal loads with reserve and count usable duty slots.
+/// @param study Study inputs and evaluation criteria.
+/// @param count Input count.
+/// @param result Accumulated results for the current operation.
+/// @return Required volume in microlitres.
+static Microlitres sumTreatmentLoads(const DutyStudy& study, size_t count, ProcessRating& result)
 {
-    validate(study.type);
-    size_t count = study.duty.size();
-    require(count && count == study.outages.size() && study.reserve >= 0, "Invalid process schedule");
-    ProcessRating result;
-    result.type = study.type;
-    result.loads.resize(count);
     std::set<Id> terminals;
     for (const TerminalProfile& branch : study.branches) {
         require(branch.terminal && terminals.insert(branch.terminal).second && branch.loads.size() == count, "Invalid treatment branch");
@@ -137,6 +145,31 @@ ProcessRating sizeTreatment(const DutyStudy& study)
         if (study.duty[i] && !study.outages[i])
             ++result.dutySlots;
     }
+    return total;
+}
+
+/// @brief Select treatment option.
+/// @details Choose the lowest permitted rating that meets the requirement.
+/// @param result Accumulated results for the current operation.
+/// @param study Study inputs and evaluation criteria.
+static void selectTreatmentOption(ProcessRating& result, const DutyStudy& study)
+{
+    for (const auto& [key, option] : result.catalogue) {
+        if (option.permitted && option.type == study.type && option.rating >= *result.required && (!result.selected || option.rating < result.catalogue.at(*result.selected).rating))
+            result.selected = key;
+    }
+    result.status = result.selected ? RatingStatus::Sized : RatingStatus::Exhausted;
+}
+
+ProcessRating sizeTreatment(const DutyStudy& study)
+{
+    validate(study.type);
+    size_t count = study.duty.size();
+    require(count && count == study.outages.size() && study.reserve >= 0, "Invalid process schedule");
+    ProcessRating result;
+    result.type = study.type;
+    result.loads.resize(count);
+    Microlitres total = sumTreatmentLoads(study, count, result);
     for (const ProcessOption& option : study.catalogue) {
         validate(option.type);
         require(!option.key.empty() && option.rating > 0 && result.catalogue.emplace(option.key, option).second, "Invalid treatment option");
@@ -151,11 +184,7 @@ ProcessRating sizeTreatment(const DutyStudy& study)
     }
     Microlitres slots = static_cast<Microlitres>(result.dutySlots);
     result.required = total / slots + (total % slots != 0);
-    for (const auto& [key, option] : result.catalogue) {
-        if (option.permitted && option.type == study.type && option.rating >= *result.required && (!result.selected || option.rating < result.catalogue.at(*result.selected).rating))
-            result.selected = key;
-    }
-    result.status = result.selected ? RatingStatus::Sized : RatingStatus::Exhausted;
+    selectTreatmentOption(result, study);
     return result;
 }
 
@@ -210,6 +239,34 @@ std::vector<TreatmentReceipt> terminalReceipts(const CollectionSlot& slot)
     return result;
 }
 
+/// @brief Check release bindings.
+/// @details Match each permitted outlet to its declared fluid class.
+/// @param plan Configuration and topology for this operation.
+/// @param outputs Input outputs.
+/// @param classes Input classes.
+static void checkReleaseBindings(const TreatmentPlan& plan, const std::set<Id>& outputs, const std::map<Id, std::string>& classes)
+{
+    for (const auto& [store, receiver] : plan.outlets)
+        require(outputs.contains(store) && plan.receivers.contains(receiver) && plan.receivers.at(receiver).fluid == classes.at(store), "Invalid release binding");
+}
+
+/// @brief Initialise release windows.
+/// @details Check receiver identities and successive nonoverlapping budget windows.
+/// @param plan Configuration and topology for this operation.
+/// @param last Updated last.
+static void initialiseReleaseWindows(const TreatmentPlan& plan, TreatmentFrame& last)
+{
+    for (const auto& [id, receiver] : plan.receivers) {
+        require(id && !receiver.fluid.empty() && !receiver.revision.empty() && !receiver.windows.empty(), "Invalid release receiver");
+        uint64_t previous = 0;
+        for (const ReleaseWindow& window : receiver.windows) {
+            require(window.first > previous && window.last >= window.first && window.budget >= 0, "Invalid release window");
+            previous = window.last;
+        }
+        last.remaining[id] = 0;
+    }
+}
+
 TreatmentSession::TreatmentSession(TreatmentPlan plan)
     : m_plan(std::move(plan))
 {
@@ -239,17 +296,70 @@ TreatmentSession::TreatmentSession(TreatmentPlan plan)
     }
     for (Id feed : m_feeds)
         require(!m_outputs.contains(feed), "Treatment feed must be independent of outputs");
-    for (const auto& [id, receiver] : m_plan.receivers) {
-        require(id && !receiver.fluid.empty() && !receiver.revision.empty() && !receiver.windows.empty(), "Invalid release receiver");
-        uint64_t previous = 0;
+    initialiseReleaseWindows(m_plan, m_last);
+    checkReleaseBindings(m_plan, m_outputs, m_classes);
+}
+
+/// @brief Open release windows.
+/// @details Carry forward only budgets still in the same release window.
+/// @param plan Configuration and topology for this operation.
+/// @param frame Frame for the current operation.
+/// @param input Values supplied for the current operation.
+/// @param last Input last.
+static void openReleaseWindows(const TreatmentPlan& plan, TreatmentFrame& frame, const TreatmentInput& input, const TreatmentFrame& last)
+{
+    for (const auto& [id, receiver] : plan.receivers) {
+        Microlitres& remaining = frame.remaining[id];
         for (const ReleaseWindow& window : receiver.windows) {
-            require(window.first > previous && window.last >= window.first && window.budget >= 0, "Invalid release window");
-            previous = window.last;
+            if (input.tick >= window.first && input.tick <= window.last) {
+                remaining = input.tick == window.first ? window.budget : last.remaining.at(id);
+                break;
+            }
         }
-        m_last.remaining[id] = 0;
     }
-    for (const auto& [store, receiver] : m_plan.outlets)
-        require(m_outputs.contains(store) && m_plan.receivers.contains(receiver) && m_plan.receivers.at(receiver).fluid == m_classes.at(store), "Invalid release binding");
+}
+
+/// @brief Grant releases.
+/// @details Limit permitted releases by available stock and remaining budget.
+/// @param input Values supplied for the current operation.
+/// @param outputs Input outputs.
+/// @param frame Frame for the current operation.
+/// @param plan Configuration and topology for this operation.
+static void grantReleases(const TreatmentInput& input, const std::set<Id>& outputs, TreatmentFrame& frame, const TreatmentPlan& plan)
+{
+    for (const auto& [store, request] : input.releases) {
+        require(outputs.contains(store) && request >= 0, "Invalid release request");
+        Microlitres& grant = frame.released[store];
+        if (!plan.outlets.contains(store))
+            continue;
+        Id receiver = plan.outlets.at(store);
+        if (input.suspended.contains(receiver))
+            continue;
+        Microlitres& stock = frame.stock.at(store);
+        Microlitres& remaining = frame.remaining.at(receiver);
+        grant = std::min({ request, stock, remaining });
+        stock -= grant;
+        remaining -= grant;
+    }
+}
+
+/// @brief Accept treatment receipts.
+/// @details Require exactly one in-capacity receipt for every feed after conversion.
+/// @param feeds Input feeds.
+/// @param input Values supplied for the current operation.
+/// @param classes Input classes.
+/// @param limits Bounds applied during validation.
+/// @param frame Frame for the current operation.
+static void acceptTreatmentReceipts(const std::set<Id>& feeds, const TreatmentInput& input, const std::map<Id, std::string>& classes, const std::map<Id, Microlitres>& limits, TreatmentFrame& frame)
+{
+    std::set<Id> pending = feeds;
+    for (const TreatmentReceipt& receipt : input.receipts) {
+        Id id = receipt.terminal;
+        require(pending.erase(id) && receipt.tick == input.tick && receipt.fluid == classes.at(id) && receipt.volume >= 0 && receipt.volume <= limits.at(id) - frame.stock.at(id), "Invalid treatment receipt");
+        frame.stock.at(id) += receipt.volume;
+    }
+    require(pending.empty(), "Incomplete treatment receipts");
+    frame.receipts = input.receipts;
 }
 
 TreatmentFrame TreatmentSession::step(const TreatmentInput& input)
@@ -262,29 +372,8 @@ TreatmentFrame TreatmentSession::step(const TreatmentInput& input)
     TreatmentFrame frame;
     frame.tick = input.tick;
     frame.stock = m_last.stock;
-    for (const auto& [id, receiver] : m_plan.receivers) {
-        Microlitres& remaining = frame.remaining[id];
-        for (const ReleaseWindow& window : receiver.windows) {
-            if (input.tick >= window.first && input.tick <= window.last) {
-                remaining = input.tick == window.first ? window.budget : m_last.remaining.at(id);
-                break;
-            }
-        }
-    }
-    for (const auto& [store, request] : input.releases) {
-        require(m_outputs.contains(store) && request >= 0, "Invalid release request");
-        Microlitres& grant = frame.released[store];
-        if (!m_plan.outlets.contains(store))
-            continue;
-        Id receiver = m_plan.outlets.at(store);
-        if (input.suspended.contains(receiver))
-            continue;
-        Microlitres& stock = frame.stock.at(store);
-        Microlitres& remaining = frame.remaining.at(receiver);
-        grant = std::min({ request, stock, remaining });
-        stock -= grant;
-        remaining -= grant;
-    }
+    openReleaseWindows(m_plan, frame, input, m_last);
+    grantReleases(input, m_outputs, frame, m_plan);
     for (const auto& [id, stage] : m_plan.stages) {
         const bool active = stage.enabled && !input.offline.contains(id) && stage.duty[(input.tick - 1) % stage.duty.size()];
         Microlitres& feed = frame.stock.at(stage.feed);
@@ -301,14 +390,7 @@ TreatmentFrame TreatmentSession::step(const TreatmentInput& input)
             add(frame.produced[stage.recipe.secondary], grant.secondary);
         }
     }
-    std::set<Id> pending = m_feeds;
-    for (const TreatmentReceipt& receipt : input.receipts) {
-        Id id = receipt.terminal;
-        require(pending.erase(id) && receipt.tick == input.tick && receipt.fluid == m_classes.at(id) && receipt.volume >= 0 && receipt.volume <= m_limits.at(id) - frame.stock.at(id), "Invalid treatment receipt");
-        frame.stock.at(id) += receipt.volume;
-    }
-    require(pending.empty(), "Incomplete treatment receipts");
-    frame.receipts = input.receipts;
+    acceptTreatmentReceipts(m_feeds, input, m_classes, m_limits, frame);
     TreatmentFrame result = frame;
     m_last = std::move(frame);
     return result;

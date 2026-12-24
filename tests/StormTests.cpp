@@ -1,35 +1,35 @@
 #include <gtest/gtest.h>
 #include <orion/Storm.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Build a single square metre with two possible inlets.
-/// @details The observed feature is indicative. Only the inferred gully is commissioned.
-/// @param opening Initial runoff in microlitres.
-/// @return Independent storm configuration.
-StormPlan yard(Microlitres opening = 0)
-{
-    StormPlan plan;
-    plan.classes = { "foul", "mixed", "rain" };
-    plan.patches[1] = { 10, 1, { 1, DrainTarget::Inlet, 1000000, 0, 0, 10 } };
-    plan.ports = { { 7, { 0, 0, 0 }, "rain", opening, 10 } };
-    plan.inlets[2] = { 1, 7, EvidenceClass::Surveyed, false, 0 };
-    plan.inlets[3] = { 1, 7, EvidenceClass::Inferred, true, 6 };
-    plan.returns[8] = { 7, 1 };
-    return plan;
-}
+    /// @brief Build a single square metre with two possible inlets.
+    /// @details The observed feature is indicative. Only the inferred gully is commissioned.
+    /// @param opening Initial runoff in microlitres.
+    /// @return Independent storm configuration.
+    StormPlan yard(Microlitres opening = 0)
+    {
+        StormPlan plan;
+        plan.classes = { "foul", "mixed", "rain" };
+        plan.patches[1] = { 10, 1, { 1, DrainTarget::Inlet, 1000000, 0, 0, 10 } };
+        plan.ports = { { 7, { 0, 0, 0 }, "rain", opening, 10 } };
+        plan.inlets[2] = { 1, 7, EvidenceClass::Surveyed, false, 0 };
+        plan.inlets[3] = { 1, 7, EvidenceClass::Inferred, true, 6 };
+        plan.returns[8] = { 7, 1 };
+        return plan;
+    }
 
-/// @brief Supply one scenario depth to the yard.
-/// @details Zero explicitly represents a dry tick.
-/// @param depth Nanometres.
-/// @return Mutable tick commands.
-StormInput pulse(std::int64_t depth)
-{
-    StormInput input;
-    input.scenario[1] = depth;
-    return input;
-}
+    /// @brief Supply one scenario depth to the yard.
+    /// @details Zero explicitly represents a dry tick.
+    /// @param depth Nanometres.
+    /// @return Mutable tick commands.
+    StormInput pulse(std::int64_t depth)
+    {
+        StormInput input;
+        input.scenario[1] = depth;
+        return input;
+    }
 }
 
 /// @brief Count only top surfaces even with covered ground mounted alone.
@@ -299,4 +299,6 @@ TEST(StormSources, Rollback)
     storm.remap({ 1 });
     EXPECT_EQ(storm.step(pulse(1)).precipitation, 1);
     EXPECT_EQ(storm.stock(7), 1);
+}
+
 }

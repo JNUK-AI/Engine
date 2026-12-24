@@ -120,6 +120,22 @@ public:
     PotableFrame step(const SupplyInterval& input = { });
 
 private:
+    /// @brief Record interval.
+    /// @details Compute remaining allowances and pressure readings from the solved network.
+    /// @param d Distribution network configuration.
+    /// @param next Input next.
+    /// @param frame Frame for the current operation.
+    void recordInterval(const DistributionPlan& d, const HydraulicNetwork& next, PotableFrame& frame) const;
+
+    /// @brief Prepare sources.
+    /// @details Apply remaining budgets and track unavailable supply ports.
+    /// @param d Distribution network configuration.
+    /// @param input Values supplied for the current operation.
+    /// @param outage Unavailable network components.
+    /// @param commands Control requests for this tick.
+    /// @return Isolated supply ports.
+    std::set<Id> prepareSources(const DistributionPlan& d, const SupplyInterval& input, const DistributionOutage& outage, HydraulicCommands& commands) const;
+
     friend class WaterWorkers;
     /// @brief Validate bindings and register internal sources.
     /// @details Initializes the remaining budgets once during construction.

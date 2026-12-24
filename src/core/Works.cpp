@@ -2,17 +2,28 @@
 #include <stdexcept>
 
 namespace Orion {
-void WaterOperation::validateWorks()
+
+/// @brief Validate stage recipes.
+/// @details Require exactly one compatible recipe per stage.
+/// @param policy Rules governing the current study.
+/// @param devices Input devices.
+/// @param plan Configuration and topology for this operation.
+static void validateStageRecipes(const WorksPolicy& policy, const WaterProcesses& devices, const OperationPlan& plan)
 {
-    const WorksPolicy& policy = *m_plan.works;
-    const WaterProcesses& devices = m_network.m_processes;
     if (policy.recipes.size() != devices.stages.size())
         throw std::invalid_argument("Expected one recipe per treatment stage");
     for (const auto& [id, stage] : devices.stages) {
         auto recipe = policy.recipes.find(id);
-        if (recipe == policy.recipes.end() || recipe->second.feed != stage.feed || recipe->second.product != stage.product || !m_plan.stages.contains(id) || stage.rated <= 0)
+        if (recipe == policy.recipes.end() || recipe->second.feed != stage.feed || recipe->second.product != stage.product || !plan.stages.contains(id) || stage.rated <= 0)
             throw std::invalid_argument("Invalid treatment recipe, rating or duty");
     }
+}
+
+void WaterOperation::validateWorks()
+{
+    const WorksPolicy& policy = *m_plan.works;
+    const WaterProcesses& devices = m_network.m_processes;
+    validateStageRecipes(policy, devices, m_plan);
     for (Id id : policy.authorised)
         if (!devices.outlets.contains(id))
             throw std::invalid_argument("Unknown simulated release route");

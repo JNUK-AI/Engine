@@ -35,12 +35,12 @@ namespace {
         return static_cast<Microlitres>(*amount);
     }
 
-    /// @brief Verify source contexts and inferred choices.
-    /// @details The generation store already checks field ancestry and versioned rules.
-    /// @param census Original records and independent metadata.
-    void checkEvidence(const DemandRegister& census)
+    /// @brief Check demand sources.
+    /// @details Require survey context and valid daily units on each observation.
+    /// @param census Input census.
+    /// @param plan Configuration and topology for this operation.
+    static void checkDemandSources(const DemandRegister& census, const GenerationPlan& plan)
     {
-        const GenerationPlan& plan = census.evidence->plan;
         for (const auto& [dataset, context] : census.sources)
             requireDemand(plan.manifest.inputDigests.contains(dataset) && !context.datum.empty() && !context.scope.empty(), "Invalid source context");
         for (const SourceObservation& observation : plan.observations) {
@@ -48,6 +48,15 @@ namespace {
             if (observation.key.field.starts_with("demand/"))
                 dailyVolume(observation.value, observation.units);
         }
+    }
+
+    /// @brief Verify source contexts and inferred choices.
+    /// @details The generation store already checks field ancestry and versioned rules.
+    /// @param census Original records and independent metadata.
+    void checkEvidence(const DemandRegister& census)
+    {
+        const GenerationPlan& plan = census.evidence->plan;
+        checkDemandSources(census, plan);
         for (const auto& [key, choices] : census.alternatives)
             requireDemand(plan.fields.contains(key) && !choices.contains(""), "Invalid inferred choices");
         for (const auto& [key, field] : plan.fields) {
@@ -57,6 +66,18 @@ namespace {
             if (key.field.starts_with("demand/"))
                 requireDemand(key.field.size() > 7 && (!field.basis || field.basis == EvidenceClass::Surveyed), "Demand field requires a direct observation");
         }
+    }
+
+    /// @brief Validate demand profile.
+    /// @details Check revision format and ordered volume limits.
+    /// @param result Accumulated results for the current operation.
+    static void validateDemandProfile(const ServiceDemand& result)
+    {
+        const DemandProfile& profile = *result.profile;
+        size_t separator = profile.revision.rfind('/');
+        const DemandBand& amounts = profile.volume;
+        requireDemand(separator != std::string::npos && separator > 0 && separator + 1 < profile.revision.size() && !profile.category.empty() && profile.units == "uL/day", "Invalid demand profile");
+        requireDemand(amounts.low >= 0 && amounts.low <= amounts.central && amounts.central <= amounts.high, "Invalid demand bounds");
     }
 
     /// @brief Select a measurement or eligible assumption.
@@ -69,11 +90,7 @@ namespace {
         ServiceDemand result;
         result.profile = request.profile;
         if (result.profile) {
-            const DemandProfile& profile = *result.profile;
-            size_t separator = profile.revision.rfind('/');
-            const DemandBand& amounts = profile.volume;
-            requireDemand(separator != std::string::npos && separator > 0 && separator + 1 < profile.revision.size() && !profile.category.empty() && profile.units == "uL/day", "Invalid demand profile");
-            requireDemand(amounts.low >= 0 && amounts.low <= amounts.central && amounts.central <= amounts.high, "Invalid demand bounds");
+            validateDemandProfile(result);
         }
         const FieldKey meter { request.key.consumer, "demand/" + request.key.service };
         if (run.review.contains(meter))

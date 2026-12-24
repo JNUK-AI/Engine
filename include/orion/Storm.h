@@ -131,6 +131,36 @@ public:
     StormLedger close();
 
 private:
+    /// @brief Return surcharge.
+    /// @details Limit returns to the opening stock of each port.
+    /// @param input Values supplied for the current operation.
+    /// @param batch Updated batch.
+    /// @param pending Updated pending.
+    /// @param next Updated next.
+    void returnSurcharge(const StormInput& input, UtilityBatch& batch, std::map<Id, FloodField::Balance>& pending, StormLedger& next);
+
+    /// @brief Capture runoff.
+    /// @details Capture surface water first and then combined flow within port capacity.
+    /// @param input Values supplied for the current operation.
+    /// @param batch Updated batch.
+    /// @param pending Updated pending.
+    /// @param next Updated next.
+    /// @param quiet Updated quiet.
+    void captureRunoff(const StormInput& input, UtilityBatch& batch, std::map<Id, FloodField::Balance>& pending, StormLedger& next, bool& quiet);
+
+    /// @brief Route recession.
+    /// @details Move stored water towards its outlet or downstream patch.
+    /// @param pending Updated pending.
+    /// @param next Updated next.
+    /// @param quiet Updated quiet.
+    void routeRecession(std::map<Id, FloodField::Balance>& pending, StormLedger& next, bool& quiet);
+
+    /// @brief Rain depths.
+    /// @details Require exactly one provider per active exposed patch.
+    /// @param input Values supplied for the current operation.
+    /// @return Nonzero depths by patch.
+    std::map<Id, std::int64_t> rainDepths(const StormInput& input);
+
     friend class SurfaceSession;
     bool m_quiet = false; ///< Last dry recession moved no water.
     /// @brief Replace routing for an unchanged catalogue.

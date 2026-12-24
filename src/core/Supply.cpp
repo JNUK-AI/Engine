@@ -113,7 +113,13 @@ BoreDesign sizeBore(BoreLimits limits, const std::vector<PipeOption>& catalogue,
     return { };
 }
 
-BoostDesign selectBoost(const UtilityLink& candidate, const std::vector<DistrictReading>& branches, double minimum, double maximum)
+/// @brief Check boost proposal.
+/// @details Reject invalid pressure bounds and invalid candidate geometry.
+/// @param branches Input branches.
+/// @param minimum Input minimum.
+/// @param maximum Input maximum.
+/// @param candidate Input candidate.
+static void checkBoostProposal(const std::vector<DistrictReading>& branches, double minimum, double maximum, const UtilityLink& candidate)
 {
     if (branches.empty() || !nonnegative(minimum) || !nonnegative(maximum) || minimum > maximum || candidate.from == candidate.to)
         throw std::invalid_argument("Invalid booster proposal");
@@ -121,30 +127,64 @@ BoostDesign selectBoost(const UtilityLink& candidate, const std::vector<District
         if (!std::isfinite(bend.x) || !std::isfinite(bend.y) || !std::isfinite(bend.z))
             throw std::invalid_argument("Invalid booster geometry");
     }
+}
+
+/// @brief Check branch pressure.
+/// @details Validate downstream bounds before computing deficits.
+/// @param branch Input branch.
+static void checkBranchPressure(const DistrictReading& branch)
+{
+    if (!nonnegative(branch.minimum) || !nonnegative(branch.maximum) || branch.minimum > branch.maximum || (branch.residual && !std::isfinite(*branch.residual)))
+        throw std::invalid_argument("Invalid downstream pressure");
+}
+
+/// @brief Required boost.
+/// @details Avoid underestimating a pressure deficit by one rounding unit.
+/// @param branch Input branch.
+/// @return Minimum pressure gain for the branch.
+static double requiredBoost(const DistrictReading& branch)
+{
+    double deficit = branch.minimum - *branch.residual;
+    // Subtraction can round down. Advance by one representable gain
+    // before checking the resulting head against every branch.
+    if (deficit > 0 && *branch.residual + deficit < branch.minimum)
+        deficit = std::nextafter(deficit, std::numeric_limits<double>::infinity());
+    return deficit;
+}
+
+/// @brief Within pressure limits.
+/// @details Check each resulting pressure against the allowed range.
+/// @param branches Input branches.
+/// @param gain Input gain.
+/// @return Whether all downstream readings stay in band.
+static bool withinPressureLimits(const std::vector<DistrictReading>& branches, double gain)
+{
+    for (const DistrictReading& branch : branches) {
+        double pressure = *branch.residual + gain;
+        if (pressure < branch.minimum || pressure > branch.maximum)
+            return false;
+    }
+    return true;
+}
+
+BoostDesign selectBoost(const UtilityLink& candidate, const std::vector<DistrictReading>& branches, double minimum, double maximum)
+{
+    checkBoostProposal(branches, minimum, maximum, candidate);
     bool reachable = true;
     double required = 0;
     for (const DistrictReading& branch : branches) {
-        if (!nonnegative(branch.minimum) || !nonnegative(branch.maximum) || branch.minimum > branch.maximum || (branch.residual && !std::isfinite(*branch.residual)))
-            throw std::invalid_argument("Invalid downstream pressure");
+        checkBranchPressure(branch);
         if (!branch.source || !branch.residual || branch.band == PressureBand::Isolated || branch.band == PressureBand::UnknownElevation) {
             reachable = false;
             continue;
         }
-        double deficit = branch.minimum - *branch.residual;
-        // Subtraction can round down. Advance by one representable gain
-        // before checking the resulting head against every branch.
-        if (deficit > 0 && *branch.residual + deficit < branch.minimum)
-            deficit = std::nextafter(deficit, std::numeric_limits<double>::infinity());
-        required = std::max(required, deficit);
+        required = std::max(required, requiredBoost(branch));
     }
     double gain = required > 0 ? std::max(minimum, required) : 0;
     if (!reachable || gain > maximum)
         return { };
-    for (const DistrictReading& branch : branches) {
-        double pressure = *branch.residual + gain;
-        if (pressure < branch.minimum || pressure > branch.maximum)
-            return { };
-    }
+    if (!withinPressureLimits(branches, gain))
+        return { };
     if (!gain)
         return { true };
     UtilityLink directed = candidate;

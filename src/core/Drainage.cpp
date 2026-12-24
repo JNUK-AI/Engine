@@ -30,6 +30,15 @@ namespace {
     }
 }
 
+/// @brief Validate drainage cell.
+/// @details Check rates, storage and the permitted runoff targets.
+/// @param cell Input cell.
+static void validateDrainageCell(const DrainageCell& cell)
+{
+    if (!std::isfinite(cell.elevation) || cell.area <= 0 || cell.area > UINT32_MAX || cell.infiltration < 0 || cell.infiltration > 10000 || cell.retention < 0 || cell.retention > 10000 || cell.returnLimit < 0 || (cell.target != DrainTarget::None && cell.target != DrainTarget::Inlet && cell.target != DrainTarget::Exit))
+        throw std::invalid_argument("Invalid drainage cell");
+}
+
 FloodField::FloodField(std::map<Id, DrainageCell> cells, const std::vector<std::pair<Id, Id>>& edges, std::string fluid)
     : m_cells(std::move(cells))
     , m_fluid(std::move(fluid))
@@ -38,8 +47,7 @@ FloodField::FloodField(std::map<Id, DrainageCell> cells, const std::vector<std::
         throw std::invalid_argument("Missing rain class");
     std::queue<Id> frontier;
     for (const auto& [id, cell] : m_cells) {
-        if (!std::isfinite(cell.elevation) || cell.area <= 0 || cell.area > UINT32_MAX || cell.infiltration < 0 || cell.infiltration > 10000 || cell.retention < 0 || cell.retention > 10000 || cell.returnLimit < 0 || (cell.target != DrainTarget::None && cell.target != DrainTarget::Inlet && cell.target != DrainTarget::Exit))
-            throw std::invalid_argument("Invalid drainage cell");
+        validateDrainageCell(cell);
         m_balances.try_emplace(id);
         m_active.insert(id);
         if (cell.target != DrainTarget::None) {

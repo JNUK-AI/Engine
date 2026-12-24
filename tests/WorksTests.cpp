@@ -1,56 +1,56 @@
 #include <gtest/gtest.h>
 #include <orion/Operation.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Configure a typed three-store trial.
-/// @details Stock and capacity are in microlitres. Devices and permissions are independent.
-struct WorksTrial {
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw", 20, 20 }, { 2, { 1, 0, 0 }, "clean", 0, 10 }, { 3, { 2, 0, 0 }, "effluent", 0, 10 } }, { } }; ///< Separate feed, intermediate and final stores.
-    WaterProcesses devices; ///< Typed equipment bindings.
-    OperationPlan plan; ///< Independent simulated permissions and duty.
+    /// @brief Configure a typed three-store trial.
+    /// @details Stock and capacity are in microlitres. Devices and permissions are independent.
+    struct WorksTrial {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw", 20, 20 }, { 2, { 1, 0, 0 }, "clean", 0, 10 }, { 3, { 2, 0, 0 }, "effluent", 0, 10 } }, { } }; ///< Separate feed, intermediate and final stores.
+        WaterProcesses devices; ///< Typed equipment bindings.
+        OperationPlan plan; ///< Independent simulated permissions and duty.
 
-    /// @brief Supply two serial conversions.
-    /// @details The upstream stage has a five microlitre rating per tick.
-    WorksTrial()
-    {
-        devices.stages[4] = { 1, 2, "raw", "clean", 0.0003 };
-        devices.stages[5] = { 2, 3, "clean", "effluent", 1 };
-        plan.works.emplace();
-        plan.works->recipes[4] = { "raw", "clean", true };
-        plan.works->recipes[5] = { "clean", "effluent", true };
-        plan.stages = { { 4, { true } }, { 5, { true } } };
-    }
+        /// @brief Supply two serial conversions.
+        /// @details The upstream stage has a five microlitre rating per tick.
+        WorksTrial()
+        {
+            devices.stages[4] = { 1, 2, "raw", "clean", 0.0003 };
+            devices.stages[5] = { 2, 3, "clean", "effluent", 1 };
+            plan.works.emplace();
+            plan.works->recipes[4] = { "raw", "clean", true };
+            plan.works->recipes[5] = { "clean", "effluent", true };
+            plan.stages = { { 4, { true } }, { 5, { true } } };
+        }
 
-    /// @brief Compile an isolated session.
-    /// @details Optional field and controls are copied. Each node has one head profile.
-    /// @param field Persistent floodwater if present.
-    /// @return Fresh operation.
-    WaterOperation run(std::optional<FloodField> field = { }) const
-    {
-        std::map<Id, HeadProfile> heads;
-        for (const UtilityNode& node : graph.nodes)
-            heads[node.id] = { node.id == 1 ? 2. : 1. };
-        std::map<Id, PipeProfile> pipes;
-        for (const UtilityLink& link : graph.links)
-            pipes[link.id] = { 1, 0.00012 };
-        return WaterOperation(HydraulicNetwork(graph, heads, pipes, devices), plan, std::move(field));
-    }
+        /// @brief Compile an isolated session.
+        /// @details Optional field and controls are copied. Each node has one head profile.
+        /// @param field Persistent floodwater if present.
+        /// @return Fresh operation.
+        WaterOperation run(std::optional<FloodField> field = { }) const
+        {
+            std::map<Id, HeadProfile> heads;
+            for (const UtilityNode& node : graph.nodes)
+                heads[node.id] = { node.id == 1 ? 2. : 1. };
+            std::map<Id, PipeProfile> pipes;
+            for (const UtilityLink& link : graph.links)
+                pipes[link.id] = { 1, 0.00012 };
+            return WaterOperation(HydraulicNetwork(graph, heads, pipes, devices), plan, std::move(field));
+        }
 
-    /// @brief Add a shared fictional receiving boundary.
-    /// @details Disabled recipes preserve the two opening stores for outlet studies.
-    void outlets()
-    {
-        graph.nodes[1].initial = 10;
-        plan.works->recipes[4].enabled = false;
-        plan.works->recipes[5].enabled = false;
-        devices.outlets[6] = { 2, "clean", 1 };
-        devices.outlets[2] = { 1, "raw", 1, true };
-        plan.receivers = { { 6, 90 }, { 2, 90 } };
-        plan.limits[90] = 5;
-    }
-};
+        /// @brief Add a shared fictional receiving boundary.
+        /// @details Disabled recipes preserve the two opening stores for outlet studies.
+        void outlets()
+        {
+            graph.nodes[1].initial = 10;
+            plan.works->recipes[4].enabled = false;
+            plan.works->recipes[5].enabled = false;
+            devices.outlets[6] = { 2, "clean", 1 };
+            devices.outlets[2] = { 1, "raw", 1, true };
+            plan.receivers = { { 6, 90 }, { 2, 90 } };
+            plan.limits[90] = 5;
+        }
+    };
 }
 
 /// @brief Compile only fully bound stages.
@@ -368,4 +368,6 @@ TEST(WorksAuthority, Legacy)
     WaterOperation legacy = t.run();
     EXPECT_EQ(legacy.step(in).tick.released, 4);
     EXPECT_TRUE(legacy.last().works.releases.empty());
+}
+
 }
