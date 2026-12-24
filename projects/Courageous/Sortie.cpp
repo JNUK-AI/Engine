@@ -58,17 +58,31 @@ namespace {
     }
 }
 
+bool Handling::launchReady(const Orion::World& world, bool launch) const
+{
+    if (!launch || planes.empty() || towing >= 0 || world.apertures.y != 0 || world.apertures.z != 0 || !world.contains(ocean))
+        return false;
+    return true;
+}
+
+bool Handling::aircraftReady(const Orion::World& world) const
+{
+    const Aircraft& parked = planes.front();
+    if (parked.fold || parked.closing || parked.aboard >= 0 || world.at(parked.body).transform.position != aircraftPositions[0] || !world.visible(parked.body))
+        return false;
+    for (const Aircraft& other : planes)
+        if (other.body != parked.body && world.at(other.body).transform.position.y == flight)
+            return false;
+    return true;
+}
+
 bool Handling::sortie(Orion::World& world, Orion::Id camera, bool launch)
 {
     if (!sequence.seconds()) {
-        if (!launch || planes.empty() || towing >= 0 || world.apertures.y != 0 || world.apertures.z != 0 || !world.contains(ocean))
+        if (!launchReady(world, launch))
             return false;
-        const Aircraft& parked = planes.front();
-        if (parked.fold || parked.closing || parked.aboard >= 0 || world.at(parked.body).transform.position != aircraftPositions[0] || !world.visible(parked.body))
+        if (!aircraftReady(world))
             return false;
-        for (const Aircraft& other : planes)
-            if (other.body != parked.body && world.at(other.body).transform.position.y == flight)
-                return false;
         walking = world.at(camera).transform;
     }
     sequence.advance();

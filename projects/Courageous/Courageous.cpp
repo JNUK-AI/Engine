@@ -51,15 +51,13 @@ float incline(float height, float wavenumber, float phase, float span)
     return glm::degrees(std::atan2(rise, span));
 }
 
-/// @brief Sail forward in the deck's reference frame.
-/// @details Translate the water aft, adding the intrinsic phase speed of each
-/// wave train. Reduce phases before conversion to float on long voyages.
-/// @param origins Session-local rest poses indexed by Atlantic entity.
-/// @param world Disposable Play copy containing the Atlantic.
-/// @param tick Simulation time and controls.
-void sail(std::map<Orion::Id, Orion::Transform>& origins, Orion::World& world, const Orion::Step& tick)
+/// @brief Walking lens.
+/// @details Read sea state and reset the visible walking camera.
+/// @param world World borrowed for the duration of the call.
+/// @param state Updated state.
+/// @return Borrowed camera lens or null if the walking camera is inactive.
+static Orion::Lens* walkingLens(Orion::World& world, float& state)
 {
-    float state = 1;
     Orion::Lens* lens = nullptr;
     for (const auto& [id, entity] : world.entities()) {
         if (!entity.camera || !world.visible(id))
@@ -74,6 +72,19 @@ void sail(std::map<Orion::Id, Orion::Transform>& origins, Orion::World& world, c
         lens->viewRotation = glm::mat3(1);
         break;
     }
+    return lens;
+}
+
+/// @brief Sail forward in the deck's reference frame.
+/// @details Translate the water aft, adding the intrinsic phase speed of each
+/// wave train. Reduce phases before conversion to float on long voyages.
+/// @param origins Session-local rest poses indexed by Atlantic entity.
+/// @param world Disposable Play copy containing the Atlantic.
+/// @param tick Simulation time and controls.
+void sail(std::map<Orion::Id, Orion::Transform>& origins, Orion::World& world, const Orion::Step& tick)
+{
+    float state = 1;
+    Orion::Lens* lens = walkingLens(world, state);
     world.ambience.reset();
     for (const auto& [id, entity] : world.entities()) {
         if (!entity.surface || entity.surface->key != "North Atlantic" || !world.visible(id))
@@ -118,12 +129,14 @@ void sail(std::map<Orion::Id, Orion::Transform>& origins, Orion::World& world, c
 }
 }
 
-namespace Orion {
-void extendProject(Registry& registry)
+namespace Courageous {
+/// @brief Register the ship geometry and populate its walking routes.
+/// @details Publish each mesh before starting the next assembly.
+/// @param registry Project registry receiving the ship surfaces.
+/// @param mesh Reusable geometry builder, empty after publication.
+/// @param path Walking routes for the moving assemblies.
+static void registerShip(Orion::Registry& registry, Geometry& mesh, Passage& path)
 {
-    using namespace Courageous;
-    Geometry mesh;
-    Passage path;
     Portholes crewPorts = crewPortholes();
     hull(mesh, crewPorts);
     mesh.publishExterior(registry, "Courageous hull");
@@ -154,20 +167,27 @@ void extendProject(Registry& registry)
     aircraft(registry);
     atlantic(mesh);
     mesh.publish(registry, "North Atlantic");
-    mesh.box(enamel, { 0, 0, 0 }, { bowDoor.width, bowDoor.height, .14f });
+}
+}
+
+void Orion::extendProject(Registry& registry)
+{
+    Courageous::Geometry mesh;
+    Courageous::Passage path;
+    Courageous::registerShip(registry, mesh, path);
+    mesh.box(Courageous::enamel, { 0, 0, 0 }, { Courageous::bowDoor.width, Courageous::bowDoor.height, .14f });
     for (float x : { -1.95f, -1.f, 0.f, 1.f, 1.95f })
-        mesh.box(steel, { x, 0, 0 }, { .075f, bowDoor.height, .21f });
+        mesh.box(Courageous::steel, { x, 0, 0 }, { .075f, Courageous::bowDoor.height, .21f });
     mesh.publish(registry, "Bow shutter");
     Surface leaf = registry.surface("Bow shutter");
-    leaf.color = Point(1);
+    leaf.color = Courageous::Point(1);
     leaf.roughness = .83f;
-    Handling handling { { registry.surface("Swordfish body"), registry.surface("Swordfish port"), registry.surface("Swordfish starboard"), registry.surface("Swordfish crew"), registry.surface("Swordfish propeller"), registry.surface("Swordfish idle"), registry.surface("Swordfish run-up"), registry.surface("Swordfish torpedo"), registry.surface("Practice splash") } };
+    Courageous::Handling handling { { registry.surface("Swordfish body"), registry.surface("Swordfish port"), registry.surface("Swordfish starboard"), registry.surface("Swordfish crew"), registry.surface("Swordfish propeller"), registry.surface("Swordfish idle"), registry.surface("Swordfish run-up"), registry.surface("Swordfish torpedo"), registry.surface("Practice splash") } };
     registry.addSystem("Underway", [origins = std::map<Id, Transform> { }](World& world, const Step& tick) mutable {
         sail(origins, world, tick);
     });
-    registry.addSystem("Hangar machinery", Portals { leaf, std::move(handling), std::move(path), Sailor::build(registry) });
+    registry.addSystem("Hangar machinery", Courageous::Portals { leaf, std::move(handling), std::move(path), Courageous::Sailor::build(registry) });
     // The attachment selects the walker and requests mouse capture. The world
     // system integrates movement with the moving lift and aircraft footprints.
     registry.addBehaviour("Deck walk", { { "Sea state", 1.f } }, [](Entity&, const Parameters&, const Step&) { }, MouseMode::Relative);
-}
 }

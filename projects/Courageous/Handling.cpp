@@ -63,14 +63,33 @@ int Handling::nearest(const Orion::World& world, Point eye) const
     return best;
 }
 
+void Handling::selectLiftOccupant(int& selected, int lift) const
+{
+    for (int i = 0; i < int(planes.size()); ++i)
+        if (planes[i].aboard == lift)
+            selected = i;
+}
+
+bool Handling::clearTowPath(const Orion::World& world, int lift, const Point& p, const Aircraft& plane) const
+{
+    // Never take a shortcut across the other lift, which may move independently.
+    float otherStation = liftStations[1 - lift];
+    if (otherStation > std::min(p.z, target.z) && otherStation < std::max(p.z, target.z))
+        return false;
+    for (const Aircraft& other : planes) {
+        Point q = world.at(other.body).transform.position;
+        if (other.body != plane.body && std::abs(q.y - p.y) < .05f && q.z > std::min(p.z, target.z) - 11.3f && q.z < std::max(p.z, target.z) + 11.3f)
+            return false;
+    }
+    return true;
+}
+
 void Handling::request(const Orion::World& world, int selected, int lift)
 {
     float height = liftHeights[lift];
     if (towing >= 0)
         return;
-    for (int i = 0; i < int(planes.size()); ++i)
-        if (planes[i].aboard == lift)
-            selected = i;
+    selectLiftOccupant(selected, lift);
     if (selected < 0)
         return;
     const Aircraft& plane = planes[selected];
@@ -84,20 +103,13 @@ void Handling::request(const Orion::World& world, int selected, int lift)
             return;
         target = { 0, height, liftStations[lift] - 2.5f };
     }
-    // Never take a shortcut across the other lift, which may move independently.
-    float otherStation = liftStations[1 - lift];
-    if (otherStation > std::min(p.z, target.z) && otherStation < std::max(p.z, target.z))
+    if (!clearTowPath(world, lift, p, plane))
         return;
-    for (const Aircraft& other : planes) {
-        Point q = world.at(other.body).transform.position;
-        if (other.body != plane.body && std::abs(q.y - p.y) < .05f && q.z > std::min(p.z, target.z) - 11.3f && q.z < std::max(p.z, target.z) + 11.3f)
-            return;
-    }
     towing = selected;
     destination = lift;
 }
 
-void Handling::update(Orion::World& world, const Point* eye, unsigned actions)
+void Handling::requestHandling(Orion::World& world, const Point* eye, unsigned int actions)
 {
     int selected = eye && (actions & 56) ? nearest(world, *eye) : -1;
     if ((actions & 8) && selected >= 0 && selected != towing && planes[selected].aboard < 0)
@@ -105,6 +117,10 @@ void Handling::update(Orion::World& world, const Point* eye, unsigned actions)
     for (int i : { 0, 1 })
         if (actions & (16u << i))
             request(world, selected, i);
+}
+
+void Handling::updateAircraft(Orion::World& world, const Point* eye)
+{
     for (Aircraft& plane : planes) {
         Point& p = world.at(plane.body).transform.position;
         if (plane.aboard >= 0 && destination != plane.aboard)
@@ -122,6 +138,12 @@ void Handling::update(Orion::World& world, const Point* eye, unsigned actions)
         world.at(plane.panels[0]).transform.rotation.y = angle;
         world.at(plane.panels[1]).transform.rotation.y = -angle;
     }
+}
+
+void Handling::update(Orion::World& world, const Point* eye, unsigned actions)
+{
+    requestHandling(world, eye, actions);
+    updateAircraft(world, eye);
     if (towing < 0)
         return;
     Aircraft& plane = planes[towing];

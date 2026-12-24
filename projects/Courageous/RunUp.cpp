@@ -49,11 +49,14 @@ namespace {
     }
 }
 
-void Handling::runEngine(Orion::World& world, Aircraft& plane, const Point* eye, float throttle) const
+/// @brief Update engine rate.
+/// @details Limit throttle changes and coast down when parked below deck.
+/// @param throttle Input throttle.
+/// @param plane Aircraft under control.
+/// @param dt Duration in seconds.
+/// @param body Input body.
+static void updateEngineRate(float throttle, Aircraft& plane, float dt, const Orion::Entity& body)
 {
-    Orion::Entity& body = world.at(plane.body);
-    Orion::Entity& rotor = world.at(plane.propeller);
-    float dt = float(Orion::Step::seconds);
     if (throttle > 0) {
         plane.running = 0;
         plane.rate += std::clamp(throttle - plane.rate, -.56f * dt, .56f * dt);
@@ -68,6 +71,14 @@ void Handling::runEngine(Orion::World& world, Aircraft& plane, const Point* eye,
         plane.running = 0;
         plane.rate = std::max(0.f, plane.rate - .86f * dt);
     }
+}
+
+void Handling::runEngine(Orion::World& world, Aircraft& plane, const Point* eye, float throttle) const
+{
+    Orion::Entity& body = world.at(plane.body);
+    Orion::Entity& rotor = world.at(plane.propeller);
+    float dt = float(Orion::Step::seconds);
+    updateEngineRate(throttle, plane, dt, body);
 
     rotor.transform.rotation.z = std::fmod(rotor.transform.rotation.z + 360 * 15 * plane.rate * dt, 360.f);
     int rotorIndex = 4;

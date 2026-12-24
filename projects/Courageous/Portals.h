@@ -43,5 +43,62 @@ struct Portals {
     /// @param world Disposable ship state.
     /// @param tick Current input and simulation time.
     void operator()(Orion::World& world, const Orion::Step& tick);
+
+private:
+    /// @brief Locate fixtures.
+    /// @details Locate the hangar, aircraft and moving fixtures in the loaded world.
+    /// @param world World borrowed for the duration of the call.
+    /// @param hangar Updated hangar.
+    /// @param formation Updated formation.
+    void locateFixtures(Orion::World& world, Orion::Id& hangar, Orion::Id& formation);
+
+    /// @brief Sound motor.
+    /// @details Update the motor sources and find the nearest audible component.
+    /// @param world World borrowed for the duration of the call.
+    /// @param eye Walker position or null when the camera is inactive.
+    /// @param travel Input travel.
+    /// @param index Zero-based position.
+    /// @param arrived Input arrived.
+    /// @return Largest proximity gain.
+    float soundMotor(Orion::World& world, const Point*& eye, const Point& travel, int index, bool arrived) const;
+
+    /// @brief Update sortie.
+    /// @details Transfer control to the aircraft when a launch is active.
+    /// @param world World borrowed for the duration of the call.
+    /// @param camera Current camera.
+    /// @param launch Input launch.
+    /// @return Whether the sortie owns the camera.
+    bool updateSortie(Orion::World& world, const Orion::Id& camera, bool launch);
+
+    /// @brief Advance doors.
+    /// @details Update entrance, shutters and lift poses before resolving movement.
+    /// @param world World borrowed for the duration of the call.
+    /// @param tick Current simulation tick.
+    /// @param eye Walker position or null when the camera is inactive.
+    /// @param bound Input bound.
+    /// @return Signed travel fractions.
+    Point advanceDoors(Orion::World& world, const Orion::Step& tick, Point* eye, bool bound);
+
+    /// @brief Handle aircraft.
+    /// @details Interlock aircraft actions with the active lift and launch controls.
+    /// @param world World borrowed for the duration of the call.
+    /// @param tick Current simulation tick.
+    /// @param eye Walker position or null when the camera is inactive.
+    /// @param launch Input launch.
+    void handleAircraft(Orion::World& world, const Orion::Step& tick, Point* eye, bool launch);
+
+    /// @brief Move walker.
+    /// @details Resolve walking and sea exposure at the current apertures.
+    /// @param world World borrowed for the duration of the call.
+    /// @param tick Current simulation tick.
+    /// @param eye Walker position or null when the camera is inactive.
+    /// @param camera Current camera.
+    void moveWalker(Orion::World& world, const Orion::Step& tick, Point* eye, const Orion::Id& camera);
+
+    /// @brief Update plant.
+    /// @details Update engine ambience relative to the listener.
+    /// @param world World borrowed for the duration of the call.
+    /// @param eye Walker position or null when the camera is inactive.
+    void updatePlant(Orion::World& world, Point* eye);
 };
 }

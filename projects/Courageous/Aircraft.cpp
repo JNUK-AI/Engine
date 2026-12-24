@@ -122,57 +122,104 @@ static void rootFittings(Geometry& body, Geometry& wing, float side, Point centr
     wing.tube(graphite, pin, pin + out * .15f - Point(0, 0, .23f), .031f);
 }
 
+/// @brief Define one half of a wing or tailplane.
+/// @details The outboard geometry is borrowed for the duration of construction.
+struct WingPanel {
+    Point centre; ///< Centre of root chord in metres.
+    float span; ///< Half span in metres.
+    Finish finish; ///< Marking layout.
+    Geometry* outer = nullptr; ///< Optional folding section.
+};
+/// @brief Endpoints of a rib interval.
+/// @details Measured in metres from the wing root.
+struct RibLimits {
+    float inner; ///< Start.
+    float outerEdge; ///< End.
+};
+/// @brief Wing vertex.
+/// @details Sample camber and spanwise slope at a rib station.
+/// @param surface Input surface.
+/// @param side Side of the centreline.
+/// @param x Horizontal coordinate.
+/// @param index Zero-based position.
+/// @param skin Input skin.
+/// @return Surface position, normal and marking coordinates.
+static Orion::Vertex wingVertex(WingPanel surface, float side, float x, int index, Finish skin)
+{
+    const auto [centre, span, finish, outer] = surface;
+    bool tail = finish == Finish::Paint;
+    float a = (index % 24) * glm::two_pi<float>() / 24;
+    float c = std::cos(a), s = std::sin(a);
+    Section rib = sectionAt(x, span, finish);
+    float width = (rib.back - rib.front) * .5f;
+    float h = tail ? .065f : .113f;
+    float camber = tail ? 0 : .033f;
+    float height = h * s * (1 + .58f * c) + camber * s * s;
+    auto chord = [&](Section section) { return glm::mix(section.front, section.back, .5f - .5f * c); };
+    Point p = centre + Point(side * x, rib.rise + height * rib.scale, chord(rib));
+    float slope = h * (c + .58f * (c * c - s * s)) + 2 * camber * s * c;
+    Point n(0, width * s, -rib.scale * slope);
+    // Make the normal perpendicular to the span tangent including sweep and rise.
+    Section left = sectionAt(x - .0005f, span, finish), right = sectionAt(x + .0005f, span, finish);
+    n.x = -side * ((right.rise - left.rise + height * (right.scale - left.scale)) * n.y + (chord(right) - chord(left)) * n.z) / .001f;
+    float uv = chord(rib) - (finish == Finish::UpperWing ? upperSweep * std::max(0.f, x - wingRoot - ribGap) : 0);
+    return Orion::Vertex { p, glm::normalize(n), tail ? grey : Point(1), 0, 1, { x / 7, .5f + uv / 2.5f }, unsigned(skin) };
+}
+
+/// @brief Rib limits.
+/// @details Leave a gap on each side of a folding joint.
+/// @param start Input start.
+/// @param end Input end.
+/// @return Inboard and outboard rib stations in metres.
+static RibLimits ribLimits(float start, float end)
+{
+    float inner = start == wingRoot ? start + ribGap : start;
+    float outerEdge = end == wingRoot ? end - ribGap : end;
+    return { inner, outerEdge };
+}
+
+/// @brief Wing finish.
+/// @details Choose the correct paint for the upper or lower side.
+/// @param finish Input finish.
+/// @param tail Input tail.
+/// @param i Current index.
+/// @return Finish for the visible side of the wing.
+static Finish wingFinish(const Finish& finish, bool tail, int i)
+{
+    Finish skin = finish;
+    if (!tail && i >= 12 && finish == Finish::UpperWing)
+        skin = Finish::WingUnderside;
+    if (!tail && i < 12 && finish == Finish::LowerWing)
+        skin = Finish::WingCamouflage;
+    return skin;
+}
+
 /// @brief Loft one half of a flying surface.
 /// @details Cosine spacing resolves the leading edge. Reduce chord and thickness around the rounded tip.
 /// @param g Airframe receiving the skin.
 /// @param side Signed span direction, either -1 or 1.
-/// @param centre Centre of the root chord in metres.
-/// @param span Half span in metres.
-/// @param outer Optional destination for the folding section beyond the hinge.
-/// @param finish Marking layout or plain tail finish.
-static void flyingSurface(Geometry& g, float side, Point centre, float span, Finish finish, Geometry* outer = nullptr)
+/// @param surface Placement, finish and folding geometry.
+static void flyingSurface(Geometry& g, float side, WingPanel surface)
 {
+    const auto [centre, span, finish, outer] = surface;
     bool tail = finish == Finish::Paint;
 
-    auto vertex = [&](float x, int index, Finish skin) {
-        float a = (index % 24) * glm::two_pi<float>() / 24;
-        float c = std::cos(a), s = std::sin(a);
-        Section rib = sectionAt(x, span, finish);
-        float width = (rib.back - rib.front) * .5f;
-        float h = tail ? .065f : .113f;
-        float camber = tail ? 0 : .033f;
-        float height = h * s * (1 + .58f * c) + camber * s * s;
-        auto chord = [&](Section section) { return glm::mix(section.front, section.back, .5f - .5f * c); };
-        Point p = centre + Point(side * x, rib.rise + height * rib.scale, chord(rib));
-        float slope = h * (c + .58f * (c * c - s * s)) + 2 * camber * s * c;
-        Point n(0, width * s, -rib.scale * slope);
-        // Make the normal perpendicular to the span tangent including sweep and rise.
-        Section left = sectionAt(x - .0005f, span, finish), right = sectionAt(x + .0005f, span, finish);
-        n.x = -side * ((right.rise - left.rise + height * (right.scale - left.scale)) * n.y + (chord(right) - chord(left)) * n.z) / .001f;
-        float uv = chord(rib) - (finish == Finish::UpperWing ? upperSweep * std::max(0.f, x - wingRoot - ribGap) : 0);
-        return Orion::Vertex { p, glm::normalize(n), tail ? grey : Point(1), 0, 1, { x / 7, .5f + uv / 2.5f }, unsigned(skin) };
-    };
     if (outer)
         rootFittings(g, *outer, side, centre);
     float start = 0;
     for (float end : stations(span, outer != nullptr)) {
         Geometry& panel = outer && start >= wingRoot ? *outer : g;
-        float inner = start == wingRoot ? start + ribGap : start;
-        float outerEdge = end == wingRoot ? end - ribGap : end;
+        const auto [inner, outerEdge] = ribLimits(start, end);
         for (int i = 0; i < 24; ++i) {
-            Finish skin = finish;
-            if (!tail && i >= 12 && finish == Finish::UpperWing)
-                skin = Finish::WingUnderside;
-            if (!tail && i < 12 && finish == Finish::LowerWing)
-                skin = Finish::WingCamouflage;
-            panel.patch({ vertex(inner, i, skin), vertex(inner, i + 1, skin), vertex(outerEdge, i + 1, skin), vertex(outerEdge, i, skin) });
+            Finish skin = wingFinish(finish, tail, i);
+            panel.patch({ wingVertex(surface, side, inner, i, skin), wingVertex(surface, side, inner, i + 1, skin), wingVertex(surface, side, outerEdge, i + 1, skin), wingVertex(surface, side, outerEdge, i, skin) });
             // Close both mating faces at their respective skin edges.
             if (outer && (end == wingRoot || start == wingRoot)) {
                 float root = start == wingRoot ? inner : outerEdge;
-                panel.triangle(steel, centre + Point(side * root, 0, 0), vertex(root, i, skin).position, vertex(root, i + 1, skin).position);
+                panel.triangle(steel, centre + Point(side * root, 0, 0), wingVertex(surface, side, root, i, skin).position, wingVertex(surface, side, root, i + 1, skin).position);
             }
             if (end == span)
-                panel.triangle(tail ? grey : pale, (vertex(span, 0, skin).position + vertex(span, 12, skin).position) * .5f, vertex(end, i, skin).position, vertex(end, i + 1, skin).position);
+                panel.triangle(tail ? grey : pale, (wingVertex(surface, side, span, 0, skin).position + wingVertex(surface, side, span, 12, skin).position) * .5f, wingVertex(surface, side, end, i, skin).position, wingVertex(surface, side, end, i + 1, skin).position);
         }
         start = end;
     }
@@ -228,6 +275,31 @@ static void radialEngine(Geometry& g)
     }
 }
 
+/// @brief Blurred blade.
+/// @details Integrate the exposed arc over a rotating blade.
+/// @param a First operand.
+/// @param sweep Input sweep.
+/// @param axis Direction of the reference axis.
+/// @param g Destination geometry.
+static void blurredBlade(float a, float sweep, const Point& axis, Geometry& g)
+{
+    auto sample = [&](int step, float r, Colour tint) {
+        float t = step / 12.f;
+        float angle = a + sweep * (t - .5f) - .04f;
+        float coverage = glm::smoothstep(0.f, .24f, std::min(t, 1 - t));
+        float opacity = coverage * std::min(.97f, .28f / (sweep * r));
+        return Orion::Vertex { { r * std::sin(angle), r * std::cos(angle), 0 }, -axis, tint, 0, opacity };
+    };
+    for (int j = 0; j < 12; ++j) {
+        float inner = .15f;
+        for (float outer : { .36f, .88f, 1.52f, propellerRadius }) {
+            Colour tint = inner >= 1.52f ? rgb(0xf4bd36) : black;
+            g.patch({ sample(j, inner, tint), sample(j, outer, tint), sample(j + 1, outer, tint), sample(j + 1, inner, tint) });
+            inner = outer;
+        }
+    }
+}
+
 /// @brief Build a rotating three-blade assembly about its local Z axis.
 /// @details At speed, feather the edges of three swept sectors to approximate
 /// shutter exposure without drawing repeated opaque blades at aliased angles.
@@ -240,21 +312,7 @@ static void propeller(Geometry& g, float sweep)
     for (int i = 0; i < 3; ++i) {
         float a = i * glm::two_pi<float>() / 3 + .17f;
         if (sweep > 0) {
-            auto sample = [&](int step, float r, Colour tint) {
-                float t = step / 12.f;
-                float angle = a + sweep * (t - .5f) - .04f;
-                float coverage = glm::smoothstep(0.f, .24f, std::min(t, 1 - t));
-                float opacity = coverage * std::min(.97f, .28f / (sweep * r));
-                return Orion::Vertex { { r * std::sin(angle), r * std::cos(angle), 0 }, -axis, tint, 0, opacity };
-            };
-            for (int j = 0; j < 12; ++j) {
-                float inner = .15f;
-                for (float outer : { .36f, .88f, 1.52f, propellerRadius }) {
-                    Colour tint = inner >= 1.52f ? rgb(0xf4bd36) : black;
-                    g.patch({ sample(j, inner, tint), sample(j, outer, tint), sample(j + 1, outer, tint), sample(j + 1, inner, tint) });
-                    inner = outer;
-                }
-            }
+            blurredBlade(a, sweep, axis, g);
             continue;
         }
         Point ray(std::sin(a), std::cos(a), 0), tangent = glm::cross(axis, ray);
@@ -334,6 +392,62 @@ static void rearGun(Geometry& g)
     }
 }
 
+/// @brief Cockpit station.
+/// @details Identify open cockpit stations.
+/// @param k Input k.
+/// @return Whether the fuselage section has a cockpit opening.
+static bool cockpitStation(int k)
+{
+    bool open = k == 3 || k == 5;
+    return open;
+}
+
+/// @brief Airframe paint.
+/// @details Select the upper skin according to the station border.
+/// @param k Input k.
+/// @param i Current index.
+/// @param slate Input slate.
+/// @return Paint for the current station and angular segment.
+static Paint airframePaint(int k, int i, const Paint& slate)
+{
+    int border = k >= 6 ? 4 : 2;
+    Paint skin = k < 2 ? alloy : Paint(Point(1), Finish::Airframe);
+    if (i >= border && i < 16 - border)
+        skin = slate;
+    return skin;
+}
+
+/// @brief Frame rib.
+/// @details Add raised bands at reinforced airframe stations.
+/// @param k Input k.
+/// @param g Destination geometry.
+/// @param p Position in local coordinates.
+/// @param q Input q.
+static void frameRib(int k, Geometry& g, const Point& p, const Point& q)
+{
+    if (k == 1 || k == 2 || k == 6 || k == 8)
+        g.tube(steel, p, q, .008f, 4);
+}
+
+/// @brief Cockpit glazing.
+/// @details Add the windscreen, framing and adjacent fittings.
+/// @param g Destination geometry.
+static void cockpitGlazing(Geometry& g)
+{
+    rearGun(g);
+    auto glass = [](float x, float y, float z) {
+        return Orion::Vertex { { x, y, z }, glm::normalize(Point(0, .16f, -.41f)), rgb(0xaad4de), 0, .32f };
+    };
+    g.patch({ glass(-.41f, 2.55f, .29f), glass(.41f, 2.55f, .29f), glass(.26f, 2.96f, .45f), glass(-.26f, 2.96f, .45f) });
+    for (float side : { -1.f, 1.f }) {
+        g.tube(alloy, { side * .41f, 2.55f, .29f }, { side * .26f, 2.96f, .45f }, .022f);
+        g.tube(alloy, { side * .26f, 2.96f, .45f }, { 0, 2.96f, .45f }, .022f);
+        g.box(graphite, { side * .737f, 1.93f, -1.34f }, { .13f, .42f, .34f });
+        for (int j = 0; j < 9; ++j)
+            g.box(steel, { side * .808f, 1.75f + .045f * j, -1.34f }, { .03f, .014f, .34f });
+    }
+}
+
 /// @brief Loft the tapered hull around the open crew stations.
 /// @details Leave the crown open between cockpit frames and line the exposed cut edges.
 /// @param g Airframe receiving the shell and seats.
@@ -349,7 +463,7 @@ static void airframeSkin(Geometry& g)
     };
     for (int k = 0; k < 9; ++k) {
         glm::vec4 a = frames[k], b = frames[k + 1];
-        bool open = k == 3 || k == 5;
+        bool open = cockpitStation(k);
         for (int i = 0; i < 32; ++i) {
             Point p = section(a, i), q = section(a, i + 1), r = section(b, i + 1), s = section(b, i);
             if (open && i >= 5 && i < 11) {
@@ -358,31 +472,16 @@ static void airframeSkin(Geometry& g)
                 continue;
             }
             auto radial = [&](int j) { return glm::cross(section(a, j + 1) - section(a, j + 31), Point(0, 0, 1)); };
-            int border = k >= 6 ? 4 : 2;
-            Paint skin = k < 2 ? alloy : Paint(Point(1), Finish::Airframe);
-            if (i >= border && i < 16 - border)
-                skin = slate;
+            Paint skin = airframePaint(k, i, slate);
             if (k == 8)
                 g.triangle(grey, r, s, { 0, b.y, b.x });
             g.curved(skin, { p, q, r, s }, radial(i), radial(i + 1));
             if (open && (i == 4 || i == 11))
                 g.tube({ rgb(0x50372c), Finish::Cloth }, i == 4 ? q : p, i == 4 ? r : s, .033f);
-            if (k == 1 || k == 2 || k == 6 || k == 8)
-                g.tube(steel, p, q, .008f, 4);
+            frameRib(k, g, p, q);
         }
     }
-    rearGun(g);
-    auto glass = [](float x, float y, float z) {
-        return Orion::Vertex { { x, y, z }, glm::normalize(Point(0, .16f, -.41f)), rgb(0xaad4de), 0, .32f };
-    };
-    g.patch({ glass(-.41f, 2.55f, .29f), glass(.41f, 2.55f, .29f), glass(.26f, 2.96f, .45f), glass(-.26f, 2.96f, .45f) });
-    for (float side : { -1.f, 1.f }) {
-        g.tube(alloy, { side * .41f, 2.55f, .29f }, { side * .26f, 2.96f, .45f }, .022f);
-        g.tube(alloy, { side * .26f, 2.96f, .45f }, { 0, 2.96f, .45f }, .022f);
-        g.box(graphite, { side * .737f, 1.93f, -1.34f }, { .13f, .42f, .34f });
-        for (int j = 0; j < 9; ++j)
-            g.box(steel, { side * .808f, 1.75f + .045f * j, -1.34f }, { .03f, .014f, .34f });
-    }
+    cockpitGlazing(g);
 }
 
 /// @brief Brace a fixed wing centre section to the fuselage.
@@ -431,6 +530,43 @@ static void practiceStore(Geometry& g, Orion::Registry& registry)
     g.box(steel, store + axis * 2.84f, { .022f, .41f, .37f });
 }
 
+/// @brief Wing bracing.
+/// @details Connect successive struts and preserve folding clearance.
+/// @param side Side of the centreline.
+/// @param wing Destination for folding wing geometry.
+static void wingBracing(float side, Geometry& wing)
+{
+    Point hinge = hinges[side > 0];
+    for (float offset : { -.64f, .64f }) {
+        constexpr float rootPost = wingRoot + .12f;
+        Point previousBase { }, previousHead { };
+        for (float support : { rootPost, 3.35f, 5.78f }) {
+            float bay = support == rootPost ? 0 : support - wingRoot - ribGap;
+            Point strutBase(side * support, 1.44f + sectionAt(support, lowerSpan, Finish::LowerWing).rise, offset);
+            Point head(side * support, 3.63f + sectionAt(support, upperSpan, Finish::UpperWing).rise, offset - .57f + upperSweep * bay);
+            if (support == rootPost && offset > 0) {
+                strutBase = hinge + Point(0, 1.52f, 0);
+                head = hinge + Point(0, 3.54f, 0);
+            }
+            if (support == rootPost && offset < 0) {
+                // The forward post rakes ahead of the vertical hinge. Attach both
+                // wires inside the bay, clear of the skins and hinge barrels.
+                Point lowerEnd = glm::mix(strutBase, head, .18f / 2.19f);
+                Point upperEnd = glm::mix(strutBase, head, 2.02f / 2.19f);
+                wing.tube(dark, lowerEnd, hinge + Point(0, upperEnd.y, 0), .007f, 6);
+                wing.tube(dark, upperEnd, hinge + Point(0, lowerEnd.y, 0), .007f, 6);
+            }
+            wing.tube(pale, strutBase, head, .043f);
+            if (support != rootPost) {
+                wing.tube(dark, previousBase, head, .007f, 4);
+                wing.tube(dark, strutBase, previousHead, .007f, 4);
+            }
+            previousBase = strutBase;
+            previousHead = head;
+        }
+    }
+}
+
 /// @brief Build the parked Swordfish in local metres.
 /// @details Both main tyres and the tailwheel touch the deck. The rack stays between the legs.
 /// @param g Mesh receiving the airframe and fittings.
@@ -450,41 +586,13 @@ static void swordfish(Geometry& g, std::array<Geometry, 2>& wings)
             g.tube(pale, wheel, { side * .43f, 1.65f, z }, .066f);
         g.tube(pale, wheel, { side * .87f, 1.40f, -.60f }, .079f);
         Geometry& wing = wings[side > 0];
-        flyingSurface(g, side, { 0, 3.63f, -.57f }, upperSpan, Finish::UpperWing, &wing);
-        flyingSurface(g, side, { 0, 1.43f, 0 }, lowerSpan, Finish::LowerWing, &wing);
-        flyingSurface(g, side, { 0, .99f, 7.06f }, 2.38f, Finish::Paint);
+        flyingSurface(g, side, { { 0, 3.63f, -.57f }, upperSpan, Finish::UpperWing, &wing });
+        flyingSurface(g, side, { { 0, 1.43f, 0 }, lowerSpan, Finish::LowerWing, &wing });
+        flyingSurface(g, side, { { 0, .99f, 7.06f }, 2.38f, Finish::Paint });
         g.tube(steel, { side * .1f, .61f, 7.24f }, { side * 1.63f, .99f, 7.02f }, .029f);
         g.tube(dark, { side * .05f, 2.08f, 7.12f }, { side * 1.63f, .99f, 7.02f }, .009f, 4);
         centreSectionSupports(g, side);
-        Point hinge = hinges[side > 0];
-        for (float offset : { -.64f, .64f }) {
-            constexpr float rootPost = wingRoot + .12f;
-            Point previousBase { }, previousHead { };
-            for (float support : { rootPost, 3.35f, 5.78f }) {
-                float bay = support == rootPost ? 0 : support - wingRoot - ribGap;
-                Point strutBase(side * support, 1.44f + sectionAt(support, lowerSpan, Finish::LowerWing).rise, offset);
-                Point head(side * support, 3.63f + sectionAt(support, upperSpan, Finish::UpperWing).rise, offset - .57f + upperSweep * bay);
-                if (support == rootPost && offset > 0) {
-                    strutBase = hinge + Point(0, 1.52f, 0);
-                    head = hinge + Point(0, 3.54f, 0);
-                }
-                if (support == rootPost && offset < 0) {
-                    // The forward post rakes ahead of the vertical hinge. Attach both
-                    // wires inside the bay, clear of the skins and hinge barrels.
-                    Point lowerEnd = glm::mix(strutBase, head, .18f / 2.19f);
-                    Point upperEnd = glm::mix(strutBase, head, 2.02f / 2.19f);
-                    wing.tube(dark, lowerEnd, hinge + Point(0, upperEnd.y, 0), .007f, 6);
-                    wing.tube(dark, upperEnd, hinge + Point(0, lowerEnd.y, 0), .007f, 6);
-                }
-                wing.tube(pale, strutBase, head, .043f);
-                if (support != rootPost) {
-                    wing.tube(dark, previousBase, head, .007f, 4);
-                    wing.tube(dark, strutBase, previousHead, .007f, 4);
-                }
-                previousBase = strutBase;
-                previousHead = head;
-            }
-        }
+        wingBracing(side, wing);
     }
     // Rounded fin and inset rudder with a tricolour flash on both faces.
     Point last(0, .95f, 5.9f);

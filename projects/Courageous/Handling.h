@@ -84,5 +84,46 @@ struct Handling {
     /// @param eye Walker eye in metres, or null when absent.
     /// @param actions One-shot number key mask.
     void update(Orion::World& world, const Point* eye, unsigned actions);
+
+private:
+    /// @brief Select lift occupant.
+    /// @details Prefer an aircraft already aboard the lift.
+    /// @param selected Updated selected.
+    /// @param lift Lift index.
+    void selectLiftOccupant(int& selected, int lift) const;
+
+    /// @brief Clear tow path.
+    /// @details Reject paths crossing the other lift or an occupied stand.
+    /// @param world World borrowed for the duration of the call.
+    /// @param lift Lift index.
+    /// @param p Position in local coordinates.
+    /// @param plane Aircraft under control.
+    /// @return Whether the route is clear.
+    bool clearTowPath(const Orion::World& world, int lift, const Point& p, const Aircraft& plane) const;
+
+    /// @brief Request handling.
+    /// @details Route the folding and towing controls to the selected aircraft.
+    /// @param world World borrowed for the duration of the call.
+    /// @param eye Observer position in world metres.
+    /// @param actions Input actions.
+    void requestHandling(Orion::World& world, const Point* eye, unsigned int actions);
+
+    /// @brief Update aircraft.
+    /// @details Follow the lift and check proposed wing positions against the walker.
+    /// @param world World borrowed for the duration of the call.
+    /// @param eye Observer position in world metres.
+    void updateAircraft(Orion::World& world, const Point* eye);
+    /// @brief Launch ready.
+    /// @details Check deck and lift availability before taking control.
+    /// @param world World borrowed for the duration of the call.
+    /// @param launch Input launch.
+    /// @return Whether the deck is available.
+    bool launchReady(const Orion::World& world, bool launch) const;
+
+    /// @brief Aircraft ready.
+    /// @details Require a clear flight deck and an unfolded aircraft at the launch station.
+    /// @param world World borrowed for the duration of the call.
+    /// @return Whether the aircraft can depart.
+    bool aircraftReady(const Orion::World& world) const;
 };
 }

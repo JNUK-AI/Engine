@@ -42,68 +42,115 @@ namespace Texture {
     /// @param u Horizontal coordinate within one repeat.
     /// @param v Vertical coordinate within one repeat.
     /// @return Display tint multipliers, surface response and local height.
-    static Orion::Texture::Sample sample(Finish finish, float u, float v)
+    static Orion::Texture::Sample sample(Finish finish, float u, float v);
+
+    /// @brief Is exterior.
+    /// @details Identify substrates exposed to the weather.
+    /// @param finish Input finish.
+    /// @return Whether the substrate is exposed to weather.
+    static bool isExterior(const Finish& finish)
     {
-        if (finish == Finish::PlantRoom) {
-            // Off-screen reflections see dark deck plates, a painted dado,
-            // pale bulkheads and rows of warm overhead strip lights.
-            Point wall = glm::mix(Point(.045f, .06f, .065f), Point(.46f, .47f, .44f), glm::smoothstep(.48f, .5f, v));
-            Point room = glm::mix(wall, Point(.095f), glm::smoothstep(.61f, .64f, v));
-            float strip = 1 - glm::smoothstep(.012f, .022f, std::abs(v - .73f));
-            float lamp = strip * (1 - glm::smoothstep(.24f, .28f, std::abs(std::remainder(u * 8, 1.f))));
-            return { room + Point(1.88f, 1.65f, 1.24f) * lamp, 1, 0 };
+        return (finish == Finish::OutsidePaint || finish == Finish::OutsidePlate || finish == Finish::FlightBoards);
+    }
+
+    /// @brief Plant room sample.
+    /// @details Generate the reflected plant room colour.
+    /// @param v Vertical texture coordinate.
+    /// @param u Horizontal texture coordinate.
+    /// @return Tint, roughness and relief for the plant room finish.
+    static Orion::Texture::Sample plantRoomSample(float v, float u)
+    {
+        // Off-screen reflections see dark deck plates, a painted dado,
+        // pale bulkheads and rows of warm overhead strip lights.
+        Point wall = glm::mix(Point(.045f, .06f, .065f), Point(.46f, .47f, .44f), glm::smoothstep(.48f, .5f, v));
+        Point room = glm::mix(wall, Point(.095f), glm::smoothstep(.61f, .64f, v));
+        float strip = 1 - glm::smoothstep(.012f, .022f, std::abs(v - .73f));
+        float lamp = strip * (1 - glm::smoothstep(.24f, .28f, std::abs(std::remainder(u * 8, 1.f))));
+        return { room + Point(1.88f, 1.65f, 1.24f) * lamp, 1, 0 };
+    }
+
+    /// @brief Panorama sample.
+    /// @details Generate the reflected panorama colour.
+    /// @param v Vertical texture coordinate.
+    /// @param u Horizontal texture coordinate.
+    /// @return Tint, roughness and relief for the panorama finish.
+    static Orion::Texture::Sample panoramaSample(float v, float u)
+    {
+        // Match the Atlantic sky bands at their angular elevations.
+        float elevation = (v - .5f) * glm::pi<float>();
+        float low = glm::smoothstep(0.f, .32f, elevation);
+        float high = glm::smoothstep(.32f, 1.13f, elevation);
+        float skyV = std::clamp(elevation < .32f ? elevation * .55f / .32f : .55f + (elevation - .32f) * .45f / .81f, 0.f, 1.f);
+        Point clouds = sample(Finish::Sky, glm::fract(u + .5f), skyV).colour;
+        Point sky = glm::mix(glm::mix(Point(1.38f, 1.44f, 1.36f), Point(.52f, .84f, 1.14f), low), Point(.09f, .26f, .5f), high);
+        Point ocean = glm::mix(Point(.025f, .065f, .09f), Point(.22f, .35f, .42f), std::exp(5 * std::min(0.f, elevation)));
+        return { glm::mix(ocean, sky * clouds * clouds, glm::smoothstep(-.025f, .012f, elevation)), 1, 0 };
+    }
+
+    /// @brief Common noise and coordinates for one material sample.
+    /// @details Reuse the grain and wear values for each layer of a texel.
+    struct Texel {
+        Finish finish; ///< Selected material.
+        float u; ///< Horizontal repeat coordinate.
+        float v; ///< Vertical repeat coordinate.
+        float grit; ///< Fine grain.
+        float broad; ///< Broad variation.
+        float wear; ///< Combined surface wear.
+
+        /// @brief Flap seam.
+        /// @details Trace the flap edges on the wing.
+        /// @param wing Destination for folding wing geometry.
+        /// @param x Horizontal coordinate.
+        /// @param y Vertical coordinate.
+        /// @return Seam mask at the requested texel.
+        float flapSeam(bool wing, float x, float y)
+        {
+            float seam = wing && x > 3.4f && (std::abs(y - .54f) < .009f || (y > .54f && std::abs(x - 3.45f) < .014f)) ? 1 : 0;
+            return seam;
         }
-        if (finish == Finish::Panorama) {
-            // Match the Atlantic sky bands at their angular elevations.
-            float elevation = (v - .5f) * glm::pi<float>();
-            float low = glm::smoothstep(0.f, .32f, elevation);
-            float high = glm::smoothstep(.32f, 1.13f, elevation);
-            float skyV = std::clamp(elevation < .32f ? elevation * .55f / .32f : .55f + (elevation - .32f) * .45f / .81f, 0.f, 1.f);
-            Point clouds = sample(Finish::Sky, glm::fract(u + .5f), skyV).colour;
-            Point sky = glm::mix(glm::mix(Point(1.38f, 1.44f, 1.36f), Point(.52f, .84f, 1.14f), low), Point(.09f, .26f, .5f), high);
-            Point ocean = glm::mix(Point(.025f, .065f, .09f), Point(.22f, .35f, .42f), std::exp(5 * std::min(0.f, elevation)));
-            return { glm::mix(ocean, sky * clouds * clouds, glm::smoothstep(-.025f, .012f, elevation)), 1, 0 };
+
+        /// @brief Slat seam.
+        /// @details Trace the swept leading edge of the outer slat.
+        /// @param x Horizontal coordinate.
+        /// @param y Vertical coordinate.
+        /// @param seam Updated seam.
+        void slatSeam(float x, float y, float& seam)
+        {
+            // The outer slats sit along the upper wing's swept leading edge.
+            if ((finish == Finish::UpperWing || finish == Finish::WingUnderside) && x > 3.35f
+                && (std::abs(y + .91f) < .01f || (y < -.91f && x < 3.37f)))
+                seam = 1;
         }
-        if (finish == Finish::OutsidePaint || finish == Finish::OutsidePlate || finish == Finish::FlightBoards) {
-            bool boards = finish == Finish::FlightBoards;
-            Orion::Texture::Sample base = sample(boards ? Finish::Deck : finish == Finish::OutsidePlate ? Finish::Plate
-                                                                                                        : Finish::Paint,
-                u, v);
-            // Keep the existing seams and fasteners. Damp grain and rain tracks
-            // darken the substrate and smooth only the exposed high points.
-            float film = .65f * Orion::Texture::noise(u, v, boards ? 5 : 9, 4) + .35f * Orion::Texture::noise(u, v, boards ? 32 : 67, 9);
-            float wet = glm::smoothstep(-.36f, .34f, film) * base.visibility;
-            base.colour *= 1.f - (boards ? .31f : .095f) * wet;
-            base.roughness = std::lerp(boards ? .74f : .61f, boards ? .26f : .29f, wet);
-            base.height *= 1.f - .47f * wet;
-            base.metal = 0;
-            return base;
+
+        /// @brief Roundel.
+        /// @details Apply the appropriate national marking to visible faces.
+        /// @param roundelRadius Input roundel radius.
+        /// @param wing Destination for folding wing geometry.
+        /// @param paint Updated paint.
+        void roundel(float roundelRadius, bool wing, Point& paint)
+        {
+            if (roundelRadius < 1 && finish != Finish::WingCamouflage && finish != Finish::WingUnderside) {
+                bool top = finish == Finish::UpperWing;
+                paint = roundelRadius < (top ? .39f : .22f) ? Point(.72f, .11f, .09f)
+                    : !top && roundelRadius < .61f          ? Point(.96f)
+                    : !wing && roundelRadius > .88f         ? Point(.95f, .64f, .1f)
+                                                            : Point(.08f, .15f, .28f);
+            }
         }
-        float grit = Orion::Texture::grain(unsigned(u * size), unsigned(v * size));
-        float broad = Orion::Texture::noise(u, v, 5, 7);
-        float wear = .5f * broad + .3f * Orion::Texture::noise(u, v, 19, 23) + .2f * Orion::Texture::noise(u, v, 73, 71);
-        if (finish == Finish::MachineEnamel)
-            return { Point(1 + .08f * wear + .02f * grit), .37f + .1f * wear, .07f * wear + .02f * grit };
-        if (finish == Finish::MachinedSteel) {
-            float brush = Orion::Texture::noise(u, v, 8, 212);
-            return { Point(1 + .09f * brush + .06f * wear), .31f + .11f * brush, .055f * brush, .84f };
-        }
-        if (finish == Finish::PolishedBrass)
-            return { Point(1 + .06f * wear), .23f + .09f * wear, .025f * wear + .01f * grit, .95f };
-        if (finish == Finish::Alloy)
-            return { Point(.99f + .12f * wear + .04f * grit), .38f + .24f * wear, .12f * wear + .025f * grit, .48f };
-        if (finish >= Finish::WingUnderside && finish <= Finish::Airframe) {
+
+        /// @brief Aircraft sample.
+        /// @details Compute the aircraft finish from local texture coordinates.
+        /// @return Tint, roughness and relief for the aircraft finish.
+        Orion::Texture::Sample aircraftSample()
+        {
             // Paint into the skin so the markings follow the ribs and cannot float or cast shadows.
             bool wing = finish != Finish::Airframe;
             float x = wing ? 7 * u : 10 * u - 2;
             float y = wing ? 2.5f * (v - .5f) : 3 * v;
             float roundelRadius = wing ? std::hypot(x - 5.45f, y) / .72f : std::hypot(x - 3.9f, y - 1.37f) / .46f;
             float rib = wing ? glm::smoothstep(.87f, 1.f, std::cos(22 * glm::two_pi<float>() * u)) : 0;
-            float seam = wing && x > 3.4f && (std::abs(y - .54f) < .009f || (y > .54f && std::abs(x - 3.45f) < .014f)) ? 1 : 0;
-            // The outer slats sit along the upper wing's swept leading edge.
-            if ((finish == Finish::UpperWing || finish == Finish::WingUnderside) && x > 3.35f
-                && (std::abs(y + .91f) < .01f || (y < -.91f && x < 3.37f)))
-                seam = 1;
+            float seam = flapSeam(wing, x, y);
+            slatSeam(x, y, seam);
             if (!wing) {
                 float station = glm::fract(x * 1.25f);
                 float stringer = glm::fract((y + .15f * x) * 5);
@@ -113,17 +160,16 @@ namespace Texture {
             Point paint(.81f, .83f, .8f);
             if (finish == Finish::UpperWing || finish == Finish::WingCamouflage)
                 paint = glm::mix(Point(.29f, .34f, .38f), Point(.4f, .44f, .35f), glm::smoothstep(-.04f, .04f, Orion::Texture::noise(u, v, 6, 3) + .13f * broad));
-            if (roundelRadius < 1 && finish != Finish::WingCamouflage && finish != Finish::WingUnderside) {
-                bool top = finish == Finish::UpperWing;
-                paint = roundelRadius < (top ? .39f : .22f) ? Point(.72f, .11f, .09f)
-                    : !top && roundelRadius < .61f          ? Point(.96f)
-                    : !wing && roundelRadius > .88f         ? Point(.95f, .64f, .1f)
-                                                            : Point(.08f, .15f, .28f);
-            }
+            roundel(roundelRadius, wing, paint);
             return { paint * (1 + .095f * wear + .04f * grit + .04f * rib - .51f * seam),
                 .79f + .18f * wear - .09f * rib, .22f * wear + .04f * grit + .48f * rib - .74f * seam };
         }
-        if (finish == Finish::Sky) {
+
+        /// @brief Sky sample.
+        /// @details Compute the sky finish from local texture coordinates.
+        /// @return Tint, roughness and relief for the sky finish.
+        Orion::Texture::Sample skySample()
+        {
             // Shear the smaller clouds across the broad weather front. The low
             // cloud bank dissolves in haze and the top meets a plain zenith.
             float x = u + .021f * broad + .035f * v;
@@ -137,7 +183,12 @@ namespace Texture {
                 glm::smoothstep(-.22f, .52f, cloud + .35f * Orion::Texture::noise(x, y + .035f, 43, 13)));
             return { glm::mix(Point(1), glm::mix(base, light, cover), fade), 1, 0 };
         }
-        if (finish == Finish::Sea) {
+
+        /// @brief Sea sample.
+        /// @details Compute the sea finish from local texture coordinates.
+        /// @return Tint, roughness and relief for the sea finish.
+        Orion::Texture::Sample seaSample()
+        {
             // Cross two wind directions and break the crests into streaks.
             float x = u + .018f * Orion::Texture::noise(u, v, 12, 9);
             float y = v + .023f * broad + .006f * Orion::Texture::noise(u, v, 24, 15);
@@ -148,7 +199,12 @@ namespace Texture {
             return { Point(1 + .16f * swell + .09f * chop + .75f * crest), .29f + .5f * crest,
                 2.6f * swell + .78f * chop + .19f * ripples + .024f * grit };
         }
-        if (finish == Finish::Deck || finish == Finish::Timber) {
+
+        /// @brief Timber sample.
+        /// @details Compute the timber finish from local texture coordinates.
+        /// @return Tint, roughness and relief for the timber finish.
+        Orion::Texture::Sample timberSample()
+        {
             bool deck = finish == Finish::Deck;
             int count = deck ? 16 : 8;
             float board = std::floor(u * count);
@@ -165,13 +221,12 @@ namespace Texture {
             return { Point(tone) + Point(.03f, 0, -.035f) * age, (deck ? .91f : .65f) + .2f * wear,
                 .09f * fibre + .07f * grit - .65f * gap - .22f * plug, 0, 1 - .32f * gap };
         }
-        if (finish == Finish::Zinc)
-            return { Point(1 + .13f * wear + .08f * grit), .48f, .08f * grit, .9f };
-        if (finish == Finish::Oil)
-            return { Point(.86f + .25f * wear), .145f, .008f * grit, .18f };
-        if (finish == Finish::Stripe)
-            return { Point(.94f - .6f * glm::smoothstep(.16f, .45f, wear + .22f * grit)), .79f, .06f * grit };
-        if (finish == Finish::Chequer || finish == Finish::Worn) {
+
+        /// @brief Chequer sample.
+        /// @details Compute the chequer finish from local texture coordinates.
+        /// @return Tint, roughness and relief for the chequer finish.
+        Orion::Texture::Sample chequerSample()
+        {
             bool smooth = finish == Finish::Worn;
             float a = std::remainder(u * 32, 1.f), b = std::remainder(v * 32, 1.f);
             if ((int(std::round(u * 32)) + int(std::round(v * 32))) % 2)
@@ -182,7 +237,12 @@ namespace Texture {
             return { Point(.98f + .17f * wear + .055f * grit + .15f * relief - .5f * joint),
                 smooth ? .301f : .66f + .12f * wear, relief + .035f * grit - .55f * joint, .85f, 1 - .42f * joint };
         }
-        if (finish == Finish::Plate || finish == Finish::Enamel) {
+
+        /// @brief Plate sample.
+        /// @details Compute the plate finish from local texture coordinates.
+        /// @return Tint, roughness and relief for the plate finish.
+        Orion::Texture::Sample plateSample()
+        {
             // Butt joints with two rows of fasteners and streaks below the heads.
             float x = std::abs(glm::fract(u + .5f) - .5f) * size;
             float y = std::abs(glm::fract(2 * v + .5f) - .5f) * size / 2;
@@ -203,16 +263,100 @@ namespace Texture {
             return { Point(shade) - Point(.13f, .23f, .30f) * stain, .78f + .22f * wear + .18f * stain,
                 .4f * wear + .065f * grit - .56f * seam + .93f * head, .05f, 1 - .3f * seam };
         }
-        if (finish == Finish::Cloth) {
-            float weave = std::sin(u * glm::two_pi<float>() * 144) * std::sin(v * glm::two_pi<float>() * 144);
-            return { Point(1 + .17f * wear + .1f * weave + .06f * grit), 1, .16f * weave + .25f * wear };
+
+        /// @brief Hardware sample.
+        /// @details Select plating, fittings, textiles and painted finishes.
+        /// @return Tint, roughness and relief for the hardware finish.
+        Orion::Texture::Sample hardwareSample()
+        {
+            if (finish == Finish::Zinc)
+                return { Point(1 + .13f * wear + .08f * grit), .48f, .08f * grit, .9f };
+            if (finish == Finish::Oil)
+                return { Point(.86f + .25f * wear), .145f, .008f * grit, .18f };
+            if (finish == Finish::Stripe)
+                return { Point(.94f - .6f * glm::smoothstep(.16f, .45f, wear + .22f * grit)), .79f, .06f * grit };
+            if (finish == Finish::Chequer || finish == Finish::Worn) {
+                return chequerSample();
+            }
+            if (finish == Finish::Plate || finish == Finish::Enamel) {
+                return plateSample();
+            }
+            if (finish == Finish::Cloth) {
+                float weave = std::sin(u * glm::two_pi<float>() * 144) * std::sin(v * glm::two_pi<float>() * 144);
+                return { Point(1 + .17f * wear + .1f * weave + .06f * grit), 1, .16f * weave + .25f * wear };
+            }
+            if (finish == Finish::Brass) {
+                float tarnish = glm::smoothstep(.08f, .62f, wear);
+                return { Point(1 + .06f * grit) - Point(.34f, .23f, .1f) * tarnish,
+                    .32f + .5f * tarnish, .18f * wear + .035f * grit, .9f - .35f * tarnish };
+            }
+            return { Point(.99f + .17f * wear + .06f * grit), .68f + .28f * wear, .24f * wear + .055f * grit, .08f };
         }
-        if (finish == Finish::Brass) {
-            float tarnish = glm::smoothstep(.08f, .62f, wear);
-            return { Point(1 + .06f * grit) - Point(.34f, .23f, .1f) * tarnish,
-                .32f + .5f * tarnish, .18f * wear + .035f * grit, .9f - .35f * tarnish };
+
+        /// @brief Material sample.
+        /// @details Select airframe, environment and deck finishes.
+        /// @return Tint, roughness and relief for the material finish.
+        Orion::Texture::Sample materialSample()
+        {
+            if (finish == Finish::MachineEnamel)
+                return { Point(1 + .08f * wear + .02f * grit), .37f + .1f * wear, .07f * wear + .02f * grit };
+            if (finish == Finish::MachinedSteel) {
+                float brush = Orion::Texture::noise(u, v, 8, 212);
+                return { Point(1 + .09f * brush + .06f * wear), .31f + .11f * brush, .055f * brush, .84f };
+            }
+            if (finish == Finish::PolishedBrass)
+                return { Point(1 + .06f * wear), .23f + .09f * wear, .025f * wear + .01f * grit, .95f };
+            if (finish == Finish::Alloy)
+                return { Point(.99f + .12f * wear + .04f * grit), .38f + .24f * wear, .12f * wear + .025f * grit, .48f };
+            if (finish >= Finish::WingUnderside && finish <= Finish::Airframe) {
+                return aircraftSample();
+            }
+            if (finish == Finish::Sky) {
+                return skySample();
+            }
+            if (finish == Finish::Sea) {
+                return seaSample();
+            }
+            if (finish == Finish::Deck || finish == Finish::Timber) {
+                return timberSample();
+            }
+            return hardwareSample();
         }
-        return { Point(.99f + .17f * wear + .06f * grit), .68f + .28f * wear, .24f * wear + .055f * grit, .08f };
+    };
+    /// @brief Synthesize the material at one texel centre.
+    /// @details Combine broad weathering with fine grain. Joint depths and rivet heads
+    /// affect highlights as well as colour.
+    /// @param finish Type of surface being generated.
+    /// @param u Horizontal coordinate within one repeat.
+    /// @param v Vertical coordinate within one repeat.
+    /// @return Display tint multipliers, surface response and local height.
+    static Orion::Texture::Sample sample(Finish finish, float u, float v)
+    {
+        if (finish == Finish::PlantRoom) {
+            return plantRoomSample(v, u);
+        }
+        if (finish == Finish::Panorama) {
+            return panoramaSample(v, u);
+        }
+        if (isExterior(finish)) {
+            bool boards = finish == Finish::FlightBoards;
+            Orion::Texture::Sample base = sample(boards ? Finish::Deck : finish == Finish::OutsidePlate ? Finish::Plate
+                                                                                                        : Finish::Paint,
+                u, v);
+            // Keep the existing seams and fasteners. Damp grain and rain tracks
+            // darken the substrate and smooth only the exposed high points.
+            float film = .65f * Orion::Texture::noise(u, v, boards ? 5 : 9, 4) + .35f * Orion::Texture::noise(u, v, boards ? 32 : 67, 9);
+            float wet = glm::smoothstep(-.36f, .34f, film) * base.visibility;
+            base.colour *= 1.f - (boards ? .31f : .095f) * wet;
+            base.roughness = std::lerp(boards ? .74f : .61f, boards ? .26f : .29f, wet);
+            base.height *= 1.f - .47f * wet;
+            base.metal = 0;
+            return base;
+        }
+        float grit = Orion::Texture::grain(unsigned(u * size), unsigned(v * size));
+        float broad = Orion::Texture::noise(u, v, 5, 7);
+        float wear = .5f * broad + .3f * Orion::Texture::noise(u, v, 19, 23) + .2f * Orion::Texture::noise(u, v, 73, 71);
+        return Texel { finish, u, v, grit, broad, wear }.materialSample();
     }
 
     std::shared_ptr<const Orion::DetailMaps> machineryLibrary()

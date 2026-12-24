@@ -11,166 +11,316 @@
 
 /// @file
 /// @brief Check the carrier layout, sightlines and first-person walking routes.
-using namespace Orion;
+
+namespace Courageous {
 
 namespace {
-/// @brief Exercise the walkable carrier in a paused simulation.
-/// @details Each test receives its own loaded ship, registered meshes and deterministic step clock.
-class DeckWalk : public testing::Test {
-protected:
-    /// @brief Prepare a fresh carrier fixture.
-    /// @details Registers the extension, loads the authored project and pauses a new session before movement.
-    void SetUp() override
-    {
-        extendProject(registry);
-        draft = loadProject(COURAGEOUS_WORLD, registry);
-        session.play(draft, registry);
-        session.pause(true);
-    }
+    /// @brief Exercise the walkable carrier in a paused simulation.
+    /// @details Each test receives its own loaded ship, registered meshes and deterministic step clock.
+    class DeckWalk : public testing::Test {
+    protected:
+        /// @brief Prepare a fresh carrier fixture.
+        /// @details Registers the extension, loads the authored project and pauses a new session before movement.
+        void SetUp() override
+        {
+            extendProject(registry);
+            draft = loadProject(COURAGEOUS_WORLD, registry);
+            session.play(draft, registry);
+            session.pause(true);
+        }
 
-    /// @brief Trigger one action and wait in simulation time.
-    /// @details Apply the mask only on the first tick, keeping the walker stationary.
-    /// @param mask Number key bits or zero for no action.
-    /// @param ticks Positive number of fixed steps including the press.
-    /// @param shift Hold Shift on the action tick.
-    void press(unsigned mask, int ticks, bool shift = false)
-    {
-        session.step({ }, Controls { .fast = shift, .actions = mask });
-        for (int i = 1; i < ticks; ++i)
-            session.step({ });
-    }
+        /// @brief Trigger one action and wait in simulation time.
+        /// @details Apply the mask only on the first tick, keeping the walker stationary.
+        /// @param mask Number key bits or zero for no action.
+        /// @param ticks Positive number of fixed steps including the press.
+        /// @param shift Hold Shift on the action tick.
+        void press(unsigned mask, int ticks, bool shift = false)
+        {
+            session.step({ }, Orion::Controls { .fast = shift, .actions = mask });
+            for (int i = 1; i < ticks; ++i)
+                session.step({ });
+        }
 
-    /// @brief Walk for a fixed number of ticks.
-    /// @details Samples the active camera after applying the same movement vector at every step.
-    /// @param input Movement axes in the camera frame.
-    /// @param ticks Number of fixed updates to run.
-    /// @return Final eye position in metres.
-    glm::vec3 walk(glm::vec3 input, int ticks)
-    {
-        for (int i = 0; i < ticks; ++i)
-            session.step(input);
-        return extract(session.world(), { }).view.eye;
-    }
+        /// @brief Walk for a fixed number of ticks.
+        /// @details Samples the active camera after applying the same movement vector at every step.
+        /// @param input Movement axes in the camera frame.
+        /// @param ticks Number of fixed updates to run.
+        /// @return Final eye position in metres.
+        glm::vec3 walk(glm::vec3 input, int ticks)
+        {
+            for (int i = 0; i < ticks; ++i)
+                session.step(input);
+            return extract(session.world(), { }).view.eye;
+        }
 
-    /// @brief Enter the island and reach the shared landing.
-    /// @details Pass the parked aircraft before crossing to starboard.
-    void enterIsland()
-    {
-        walk(forward, 2600);
-        EXPECT_NEAR(walk(-port, 594).x, 10.85f, .03f);
-        EXPECT_NEAR(walk(-forward, 420).z, -14.5f, .03f);
-        walk(-port, 66);
-    }
+        /// @brief Enter the island and reach the shared landing.
+        /// @details Pass the parked aircraft before crossing to starboard.
+        void enterIsland()
+        {
+            walk(forward, 2600);
+            EXPECT_NEAR(walk(-port, 594).x, 10.85f, .03f);
+            EXPECT_NEAR(walk(-forward, 420).z, -14.5f, .03f);
+            walk(-port, 66);
+        }
 
-    /// @brief Reach the head of the hangar stairs.
-    /// @details Bypass the well on the outboard side and turn back towards the bow.
-    void approachIsland()
-    {
-        enterIsland();
-        walk(-forward, 460);
-        EXPECT_NEAR(walk(port, 66).x, 10.85f, .03f);
-    }
+        /// @brief Reach the head of the hangar stairs.
+        /// @details Bypass the well on the outboard side and turn back towards the bow.
+        void approachIsland()
+        {
+            enterIsland();
+            walk(-forward, 460);
+            EXPECT_NEAR(walk(port, 66).x, 10.85f, .03f);
+        }
 
-    /// @brief Start a below-decks check in the upper port gallery.
-    /// @details Restart on level plating just aft of the selected stairs.
-    /// @param z Longitudinal position in metres.
-    void portGallery(float z = 20)
-    {
-        session.stop();
-        draft.at(1).transform.position = { -10, -3.53f, z };
-        session.play(draft, registry);
-        session.pause(true);
-    }
+        /// @brief Start a below-decks check in the upper port gallery.
+        /// @details Restart on level plating just aft of the selected stairs.
+        /// @param z Longitudinal position in metres.
+        void portGallery(float z = 20)
+        {
+            session.stop();
+            draft.at(1).transform.position = { -10, -3.53f, z };
+            session.play(draft, registry);
+            session.pause(true);
+        }
 
-    /// @brief Measure the first matching assembly.
-    /// @details Transforms all corners to world coordinates and records a test failure if the mesh is absent.
-    /// @param name Registry mesh name.
-    /// @return Axis-aligned dimensions in metres, or a zero vector after failure.
-    glm::vec3 extent(std::string name) const
-    {
-        for (const Draw& draw : extract(draft, { }).draws) {
-            if (draw.surface.key != name)
-                continue;
-            glm::vec3 low(1e6);
-            glm::vec3 high = -low;
-            for (Vertex vertex : *draw.surface.mesh) {
-                glm::vec3 p(draw.model * glm::vec4(vertex.position, 1));
-                low = glm::min(low, p);
-                high = glm::max(high, p);
+        /// @brief Measure the first matching assembly.
+        /// @details Transforms all corners to world coordinates and records a test failure if the mesh is absent.
+        /// @param name Registry mesh name.
+        /// @return Axis-aligned dimensions in metres, or a zero vector after failure.
+        glm::vec3 extent(std::string name) const
+        {
+            for (const Orion::Draw& draw : extract(draft, { }).draws) {
+                if (draw.surface.key != name)
+                    continue;
+                glm::vec3 low(1e6);
+                glm::vec3 high = -low;
+                for (Orion::Vertex vertex : *draw.surface.mesh) {
+                    glm::vec3 p(draw.model * glm::vec4(vertex.position, 1));
+                    low = glm::min(low, p);
+                    high = glm::max(high, p);
+                }
+                return high - low;
             }
-            return high - low;
+            ADD_FAILURE() << "Missing mesh " << name;
+            return { };
         }
-        ADD_FAILURE() << "Missing mesh " << name;
-        return { };
-    }
 
-    /// @brief Test a segment against a registered ship assembly.
-    /// @details Tests triangle interiors in mesh coordinates, excluding segment endpoints.
-    /// @param key Registered mesh name.
-    /// @param from Start position in metres.
-    /// @param to End position in metres.
-    /// @return Whether any face crosses the segment.
-    bool crosses(const char* key, glm::vec3 from, glm::vec3 to) const
-    {
-        const std::vector<Vertex>& mesh = *registry.mesh(key);
-        for (size_t i = 0; i < mesh.size(); i += 3) {
-            glm::vec2 uv;
-            float distance;
-            if (glm::intersectRayTriangle(from, to - from, mesh[i].position, mesh[i + 1].position,
-                    mesh[i + 2].position, uv, distance)
-                && distance > 0 && distance < 1)
-                return true;
+        /// @brief Test a segment against a registered ship assembly.
+        /// @details Tests triangle interiors in mesh coordinates, excluding segment endpoints.
+        /// @param key Registered mesh name.
+        /// @param from Start position in metres.
+        /// @param to End position in metres.
+        /// @return Whether any face crosses the segment.
+        bool crosses(const char* key, glm::vec3 from, glm::vec3 to) const
+        {
+            const std::vector<Orion::Vertex>& mesh = *registry.mesh(key);
+            for (size_t i = 0; i < mesh.size(); i += 3) {
+                glm::vec2 uv;
+                float distance;
+                if (glm::intersectRayTriangle(from, to - from, mesh[i].position, mesh[i + 1].position,
+                        mesh[i + 2].position, uv, distance)
+                    && distance > 0 && distance < 1)
+                    return true;
+            }
+            return false;
         }
-        return false;
-    }
 
-    /// @brief Check a sightline through the island.
-    /// @details Intersects the finite segment with the mesh and checks the interpolated opacity at every
-    /// crossing.
-    /// @param from Start of the test segment in metres.
-    /// @param to End of the test segment in metres.
-    /// @param expected Required number of translucent crossings.
-    void expectIslandPanes(glm::vec3 from, glm::vec3 to, int expected)
-    {
-        SCOPED_TRACE(testing::Message() << "Island at X=" << to.x << ", Y=" << to.y << ", Z=" << to.z);
-        const std::vector<Vertex>& mesh = *registry.mesh("Island");
-        int hits = 0;
-        for (size_t i = 0; i < mesh.size(); i += 3) {
-            glm::vec2 uv;
-            float distance;
-            if (!glm::intersectRayTriangle(from, to - from, mesh[i].position,
-                    mesh[i + 1].position, mesh[i + 2].position, uv, distance)
-                || distance < 0 || distance > 1)
-                continue;
-            ++hits;
-            float opacity = mesh[i].opacity * (1 - uv.x - uv.y) + mesh[i + 1].opacity * uv.x + mesh[i + 2].opacity * uv.y;
-            EXPECT_GT(opacity, 0.f);
-            EXPECT_LT(opacity, .6f);
+        /// @brief Check a sightline through the island.
+        /// @details Intersects the finite segment with the mesh and checks the interpolated opacity at every
+        /// crossing.
+        /// @param from Start of the test segment in metres.
+        /// @param to End of the test segment in metres.
+        /// @param expected Required number of translucent crossings.
+        void expectIslandPanes(glm::vec3 from, glm::vec3 to, int expected)
+        {
+            SCOPED_TRACE(testing::Message() << "Island at X=" << to.x << ", Y=" << to.y << ", Z=" << to.z);
+            const std::vector<Orion::Vertex>& mesh = *registry.mesh("Island");
+            int hits = 0;
+            for (size_t i = 0; i < mesh.size(); i += 3) {
+                glm::vec2 uv;
+                float distance;
+                if (!glm::intersectRayTriangle(from, to - from, mesh[i].position,
+                        mesh[i + 1].position, mesh[i + 2].position, uv, distance)
+                    || distance < 0 || distance > 1)
+                    continue;
+                ++hits;
+                float opacity = mesh[i].opacity * (1 - uv.x - uv.y) + mesh[i + 1].opacity * uv.x + mesh[i + 2].opacity * uv.y;
+                EXPECT_GT(opacity, 0.f);
+                EXPECT_LT(opacity, .6f);
+            }
+            EXPECT_EQ(hits, expected);
         }
-        EXPECT_EQ(hits, expected);
-    }
 
-    Registry registry; ///< Project meshes and walking behaviour.
-    World draft; ///< Authored carrier project.
-    Simulation session; ///< Paused runtime copy.
-    static constexpr glm::vec3 forward { 0, 0, -1 }; ///< Input toward the bow at zero yaw.
-    static constexpr glm::vec3 port { -1, 0, 0 }; ///< Input toward port at zero yaw.
-};
+        /// @brief Check tyre clearance.
+        /// @details Limit the area of horizontal faces at deck height.
+        void checkTyreClearance()
+        {
+            // Allow the narrow tyre treads, but no broad horizontal faces at deck level.
+            const std::vector<Orion::Vertex>& aircraft = *registry.mesh("Swordfish");
+            int patches = 0;
+            for (size_t i = 0; i < aircraft.size(); i += 3) {
+                glm::vec3 a = aircraft[i].position, b = aircraft[i + 1].position, c = aircraft[i + 2].position;
+                if (std::abs(a.y) < .03f && b.y == a.y && c.y == a.y
+                    && std::max({ glm::distance(a, b), glm::distance(b, c), glm::distance(c, a) }) > .4f)
+                    ++patches;
+            }
+            EXPECT_EQ(patches, 0);
+        }
+
+        /// @brief Check brace seats.
+        /// @details Probe forward and aft of each diagonal cap.
+        /// @param mesh Geometry used for this operation.
+        /// @param faces Input faces.
+        /// @param ends Input ends.
+        /// @param level Input level.
+        void checkBraceSeats(const std::vector<Orion::Vertex>& mesh, const std::vector<size_t>& faces, const std::vector<glm::vec3>& ends, float level)
+        {
+            // The post, beam or mounting plate must enclose the probe, with
+            // a face just forward and just aft of it.
+            auto enclosed = [&](glm::vec3 p) {
+                bool fore = false, aft = false;
+                for (size_t i : faces) {
+                    glm::vec3 a = mesh[i].position;
+                    if (std::abs(a.z - p.z) > .25f)
+                        continue;
+                    glm::vec2 uv;
+                    float distance;
+                    if (!glm::intersectRayTriangle(p, forward, a, mesh[i + 1].position, mesh[i + 2].position, uv, distance))
+                        continue;
+                    fore |= distance > 0;
+                    aft |= distance < 0;
+                }
+                return fore && aft;
+            };
+            for (glm::vec3 p : ends) {
+                EXPECT_TRUE(enclosed(p)) << "Unseated brace at " << p.x << ", " << p.y << ", " << p.z;
+                if (level < 0 && p.y < level + 4.4f) {
+                    EXPECT_TRUE(enclosed({ p.x, level + .001f, p.z })) << "Post above deck at " << p.x << ", " << p.z;
+                }
+            }
+        }
+
+        /// @brief Check sortie release.
+        /// @details Follow payload detachment, splash and return to deck.
+        /// @param live Input live.
+        /// @param pose Input pose.
+        /// @param store Input store.
+        /// @param spray Input spray.
+        void checkSortieRelease(const Orion::World& live, const Orion::Transform& pose, const Orion::Id& store, const Orion::Id& spray)
+        {
+            press(0, 15 * 60 - 1);
+            EXPECT_LT(pose.position.x, -150);
+            EXPECT_TRUE(live.visible(store));
+            EXPECT_EQ(live.parent(store), 0u);
+            EXPECT_LT(live.matrix(store)[3].y, pose.position.y - 3);
+            press(0, 90);
+            EXPECT_FALSE(live.visible(store));
+            EXPECT_TRUE(live.visible(spray));
+            EXPECT_NEAR(live.matrix(spray)[3].y, -17, 4);
+            press(0, 17 * 60);
+            EXPECT_FALSE(live.visible(spray));
+            EXPECT_GT(pose.position.z, 100);
+            EXPECT_GT(pose.position.y, 0);
+            press(0, 6 * 60);
+            EXPECT_FLOAT_EQ(pose.position.y, 0);
+            EXPECT_LT(pose.position.z, 55);
+            press(0, 3 * 60);
+            EXPECT_LT(pose.position.x + 6.935f, 6.75f);
+            press(0, 3 * 60);
+        }
+
+        /// @brief Check trouser flare.
+        /// @details Compare hem and knee widths.
+        /// @param hem Updated hem.
+        /// @param knee Updated knee.
+        void checkTrouserFlare(float& hem, float& knee)
+        {
+            for (const Orion::Vertex& v : *registry.mesh("Bell bottoms")) {
+                if (v.position.y < -.77f)
+                    hem = std::max(hem, std::abs(v.position.x));
+                if (std::abs(v.position.y + .42f) < .04f)
+                    knee = std::max(knee, std::abs(v.position.x));
+            }
+            EXPECT_GT(knee, .06f);
+            EXPECT_GT(hem, knee);
+            EXPECT_LT(hem, .093f);
+        }
+
+        /// @brief Check shoe proportions.
+        /// @details Measure the pair of shoes in the walking pose.
+        void checkShoeProportions()
+        {
+            int shoes = 0;
+            for (const Orion::Draw& draw : extract(session.world(), { }).draws) {
+                if (draw.surface.key != "Deck shoe")
+                    continue;
+                ++shoes;
+                float sole = 1;
+                for (const Orion::Vertex& v : *draw.surface.mesh)
+                    sole = std::min(sole, (draw.model * glm::vec4(v.position, 1)).y);
+                EXPECT_NEAR(sole, 0, .001f);
+            }
+            EXPECT_EQ(shoes, 2);
+        }
+
+        /// @brief Check camera stride.
+        /// @details Keep footfall timing across camera changes.
+        /// @tparam StartFn Callable for start.
+        /// @param start Input start.
+        /// @param deck Input deck.
+        /// @param normal Input normal.
+        /// @param wood Input wood.
+        template <typename StartFn>
+        void checkCameraStride(const StartFn& start, glm::vec3 deck, int normal, const std::shared_ptr<const std::vector<float>>& wood)
+        {
+            start(deck);
+            session.step({ 0, -1, 0 });
+            for (int tick = 1; tick <= normal; ++tick) {
+                session.step(forward);
+                EXPECT_EQ(session.world().sounds.size(), tick == normal ? 1u : 0u);
+            }
+            ASSERT_EQ(session.world().sounds.size(), 1u);
+            EXPECT_EQ(session.world().sounds.front().samples, wood);
+            int shoes = 0;
+            for (const Orion::Draw& draw : extract(session.world(), { }).draws) {
+                if (draw.surface.key == "Deck shoe") {
+                    ++shoes;
+                    EXPECT_NEAR(draw.model[3].y, .09f, .001f);
+                }
+            }
+            EXPECT_EQ(shoes, 2);
+            // Change camera during the stride. It must still take a full step.
+            session.step({ 0, -1, -1 });
+            EXPECT_TRUE(session.world().sounds.empty());
+            for (int i = 2; i <= 22; ++i) {
+                session.step(forward);
+                EXPECT_EQ(session.world().sounds.size(), i == 22 ? 1u : 0u);
+            }
+            walk({ }, 60);
+            EXPECT_TRUE(session.world().sounds.empty());
+        }
+
+        Orion::Registry registry; ///< Project meshes and walking behaviour.
+        Orion::World draft; ///< Authored carrier project.
+        Orion::Simulation session; ///< Paused runtime copy.
+        static constexpr glm::vec3 forward { 0, 0, -1 }; ///< Input toward the bow at zero yaw.
+        static constexpr glm::vec3 port { -1, 0, 0 }; ///< Input toward port at zero yaw.
+    };
 }
 
 /// @brief Check the offshore view from the banked flight path.
 /// @details Follow the same water material from the ship past the turn to the horizon.
 TEST_F(DeckWalk, OffshoreWater)
 {
-    const Surface ocean = registry.surface("North Atlantic");
+    const Orion::Surface ocean = registry.surface("North Atlantic");
     unsigned tile = 0;
-    for (const Vertex& v : *ocean.mesh)
+    for (const Orion::Vertex& v : *ocean.mesh)
         if (v.opacity < 1 && v.detail)
             tile = v.detail;
     ASSERT_NE(tile, 0u);
     ASSERT_EQ(ocean.details->waterLayer, tile);
     int offshore = 0, horizon = 0;
-    for (const Vertex& v : *ocean.mesh) {
+    for (const Orion::Vertex& v : *ocean.mesh) {
         float range = std::hypot(v.position.x, v.position.z);
         if (v.position.y < -16 && v.position.y > -18 && range > 260 && range < 1000) {
             ASSERT_EQ(v.detail, tile);
@@ -191,7 +341,7 @@ TEST_F(DeckWalk, Underway)
 {
     int translucent = 0;
     bool bowWash = false, wake = false;
-    for (const Vertex& vertex : *registry.mesh("North Atlantic")) {
+    for (const Orion::Vertex& vertex : *registry.mesh("North Atlantic")) {
         if (vertex.position.y > 0)
             EXPECT_EQ(vertex.opacity, 1);
         else if (vertex.opacity > 0 && vertex.opacity < 1)
@@ -205,8 +355,8 @@ TEST_F(DeckWalk, Underway)
     EXPECT_TRUE(bowWash);
     EXPECT_TRUE(wake);
     glm::vec3 eye = walk({ }, 1);
-    const World& runtime = session.world();
-    const Surface& sea = *runtime.at(14).surface;
+    const Orion::World& runtime = session.world();
+    const Orion::Surface& sea = *runtime.at(14).surface;
     float initial = sea.swell.z;
     EXPECT_LT(glm::distance(eye, walk({ }, 59)), .001f);
     EXPECT_NEAR(sea.drift.y * 256, -8, .0001f);
@@ -241,12 +391,13 @@ TEST_F(DeckWalk, SwellResponse)
     glm::vec3 peak(0), trough(0), previous(0);
     for (int i = 0; i < 720; ++i) {
         session.step(i < 60 ? forward : glm::vec3(0));
-        const Entity& ocean = session.world().at(14);
+        const Orion::Entity& ocean = session.world().at(14);
         glm::vec3 angles = ocean.transform.rotation;
         peak = glm::max(peak, angles);
         trough = glm::min(trough, angles);
-        if (i > 0)
+        if (i > 0) {
             ASSERT_LT(glm::distance(previous, angles), .025f);
+        }
         previous = angles;
         glm::vec3 pivot(ocean.transform.matrix() * glm::vec4(0, -17, 0, 1));
         ASSERT_LT(glm::distance(pivot, glm::vec3(0, -17, 0)), .0001f);
@@ -257,7 +408,7 @@ TEST_F(DeckWalk, SwellResponse)
     EXPECT_LT(trough.x, -.15f);
     EXPECT_GT(peak.z, .5f);
     EXPECT_LT(trough.z, -.5f);
-    View view = extract(session.world(), { }).view;
+    Orion::View view = extract(session.world(), { }).view;
     EXPECT_NEAR(view.eye.y, start.y, .001);
     EXPECT_NEAR(view.eye.z, start.z - 1.5f, .001);
     EXPECT_GT(std::abs(view.up.x), .0005f);
@@ -297,9 +448,9 @@ TEST_F(DeckWalk, SurfExposure)
         return session.world().ambientMix;
     };
     glm::vec3 start(-4, 1.65f, 40);
-    AmbientMix calm = listen(start, 0);
-    AmbientMix normal = listen(start);
-    AmbientMix rough = listen(start, 2);
+    Orion::AmbientMix calm = listen(start, 0);
+    Orion::AmbientMix normal = listen(start);
+    Orion::AmbientMix rough = listen(start, 2);
     EXPECT_GT(calm.gain, 0);
     EXPECT_LT(calm.gain, normal.gain);
     EXPECT_LT(normal.gain, rough.gain);
@@ -308,12 +459,12 @@ TEST_F(DeckWalk, SurfExposure)
     EXPECT_LT(listen({ 11, 4.85f, -26 }).gain, normal.gain);
     EXPECT_GT(listen({ 0, -3.53f, -95 }).gain, .8f * normal.gain);
     EXPECT_GT(listen({ 0, -8.71f, 99 }).gain, .4f * normal.gain);
-    AmbientMix bow = listen({ 0, -3.53f, -62 });
+    Orion::AmbientMix bow = listen({ 0, -3.53f, -62 });
     press(1, 181);
     EXPECT_LT(session.world().ambientMix.gain, bow.gain * .4f);
-    AmbientMix rail = listen({ 10.85f, 1.65f, -7 });
+    Orion::AmbientMix rail = listen({ 10.85f, 1.65f, -7 });
     EXPECT_GT(rail.gain, normal.gain);
-    const World& live = session.world();
+    const Orion::World& live = session.world();
     std::shared_ptr<const std::vector<float>> loop = live.ambience;
     float previous = rail.gain;
     for (int i = 0; i < 240; ++i) {
@@ -321,7 +472,7 @@ TEST_F(DeckWalk, SurfExposure)
         ASSERT_LT(std::abs(live.ambientMix.gain - previous), .02f);
         previous = live.ambientMix.gain;
     }
-    AmbientMix hangar = live.ambientMix;
+    Orion::AmbientMix hangar = live.ambientMix;
     EXPECT_LT(hangar.gain, .16f * normal.gain);
     EXPECT_LT(hangar.brightness, .2f * normal.brightness);
     session.step({ 0, -1, 0 });
@@ -337,11 +488,11 @@ TEST_F(DeckWalk, ShipShadowsReachTheWater)
     int waves = 0;
     int sky = 0;
     int litSky = 0;
-    const Surface ocean = registry.surface("North Atlantic");
+    const Orion::Surface ocean = registry.surface("North Atlantic");
     ASSERT_TRUE(ocean.details);
     EXPECT_LT(ocean.details->diffuseFill, 1.f);
-    EXPECT_TRUE(std::ranges::any_of(*ocean.mesh, [&](const Vertex& v) { return v.position.y > 0 && v.detail != 0 && v.detail == ocean.details->skyLayer; }));
-    for (const Vertex& v : *registry.mesh("North Atlantic")) {
+    EXPECT_TRUE(std::ranges::any_of(*ocean.mesh, [&](const Orion::Vertex& v) { return v.position.y > 0 && v.detail != 0 && v.detail == ocean.details->skyLayer; }));
+    for (const Orion::Vertex& v : *registry.mesh("North Atlantic")) {
         if (v.position.y > 0) {
             ++sky;
             if (v.unlit < 1)
@@ -354,18 +505,9 @@ TEST_F(DeckWalk, ShipShadowsReachTheWater)
     EXPECT_GT(sky, 0);
     EXPECT_EQ(litSky, 0);
     for (const char* key : { "Courageous hull", "Flight deck", "Swordfish" }) {
-        EXPECT_TRUE(std::ranges::any_of(*registry.mesh(key), [](const Vertex& v) { return v.unlit < 1 && v.opacity == 1; }));
+        EXPECT_TRUE(std::ranges::any_of(*registry.mesh(key), [](const Orion::Vertex& v) { return v.unlit < 1 && v.opacity == 1; }));
     }
-    // Allow the narrow tyre treads, but no broad horizontal faces at deck level.
-    const std::vector<Vertex>& aircraft = *registry.mesh("Swordfish");
-    int patches = 0;
-    for (size_t i = 0; i < aircraft.size(); i += 3) {
-        glm::vec3 a = aircraft[i].position, b = aircraft[i + 1].position, c = aircraft[i + 2].position;
-        if (std::abs(a.y) < .03f && b.y == a.y && c.y == a.y
-            && std::max({ glm::distance(a, b), glm::distance(b, c), glm::distance(c, a) }) > .4f)
-            ++patches;
-    }
-    EXPECT_EQ(patches, 0);
+    checkTyreClearance();
 }
 
 /// @brief Check continuous reflections across round fittings.
@@ -373,14 +515,14 @@ TEST_F(DeckWalk, ShipShadowsReachTheWater)
 /// point radially outwards at both corners of each segment.
 TEST_F(DeckWalk, RoundPipeNormalsFollowTheRadius)
 {
-    const std::vector<Vertex>& gallery = *registry.mesh("Upper gallery");
+    const std::vector<Orion::Vertex>& galleryVertices = *registry.mesh("Upper gallery");
     int triangles = 0;
-    for (size_t i = 0; i < gallery.size(); i += 3) {
-        auto [fore, aft] = std::minmax({ gallery[i].position.z, gallery[i + 1].position.z, gallery[i + 2].position.z });
-        if (aft - fore < 160 || std::abs(gallery[i].position.x - 6.84f) > .09f)
+    for (size_t i = 0; i < galleryVertices.size(); i += 3) {
+        auto [fore, aft] = std::minmax({ galleryVertices[i].position.z, galleryVertices[i + 1].position.z, galleryVertices[i + 2].position.z });
+        if (aft - fore < 160 || std::abs(galleryVertices[i].position.x - 6.84f) > .09f)
             continue;
         for (size_t j = i; j < i + 3; ++j) {
-            const Vertex& v = gallery[j];
+            const Orion::Vertex& v = galleryVertices[j];
             glm::vec3 radial = v.position - glm::vec3(6.84f, -1.065f, v.position.z);
             EXPECT_NEAR(glm::dot(radial, v.normal), .086f, .0001f);
         }
@@ -389,28 +531,59 @@ TEST_F(DeckWalk, RoundPipeNormalsFollowTheRadius)
     EXPECT_GT(triangles, 0);
 }
 
+/// @brief Trace lamp rays.
+/// @details Keep the nearest opaque intersection and its emission state.
+/// @param local Input local.
+/// @param source Input source.
+/// @param nearest Updated nearest.
+/// @param luminous Updated luminous.
+/// @param triangle Input triangle.
+static void traceLampRays(const std::array<glm::vec3, 7>& local, glm::vec3 source, std::array<float, 7>& nearest, std::array<bool, 7>& luminous, const Orion::Vertex* triangle)
+{
+    const Orion::Vertex &a = triangle[0], &b = triangle[1], &c = triangle[2];
+    for (size_t j = 0; j < local.size(); ++j) {
+        glm::vec3 ray = local[j];
+        glm::vec3 from = j == 0 ? source - ray : source;
+        glm::vec2 uv;
+        float t;
+        if (glm::intersectRayTriangle(from, ray, a.position, b.position, c.position, uv, t) && t > 0 && t < nearest[j]) {
+            nearest[j] = t;
+            luminous[j] = a.unlit == 1 && b.unlit == 1 && c.unlit == 1;
+        }
+    }
+}
+
+/// @brief Lamp probe directions.
+/// @details Offset rays from shared face diagonals.
+/// @return Seven local test directions.
+static constexpr std::array<glm::vec3, 7> lampProbeDirections()
+{
+    // Aim just off the shared diagonal of the two triangles forming each horizontal face.
+    constexpr std::array rays {
+        glm::vec3(.01f, .3f, 0), glm::vec3(.01f, .09f, 0), glm::vec3(-.01f, .09f, 0),
+        glm::vec3(.8f, .04f, 0), glm::vec3(-.8f, .04f, 0),
+        glm::vec3(0, .04f, .8f), glm::vec3(0, .04f, -.8f)
+    };
+    return rays;
+}
+
 /// @brief Locate each working lamp inside a visible ceiling fitting.
 /// @details Trace from below to the luminous diffuser and from the source towards the ceiling.
 /// Shallow rays check the sides of the shade as well as the backing directly overhead.
 TEST_F(DeckWalk, InteriorLightsHaveVisibleDiffusersAndSolidShades)
 {
     press(0, 1);
-    const Frame frame = extract(session.world(), { });
+    const Orion::Frame frame = extract(session.world(), { });
     ASSERT_EQ(frame.lights.size(), 8u);
-    for (const PointLight& lamp : frame.lights) {
+    for (const Orion::PointLight& lamp : frame.lights) {
         glm::vec3 p = lamp.position;
         SCOPED_TRACE(testing::Message() << "Lamp at " << p.x << ", " << p.y << ", " << p.z);
-        // Aim just off the shared diagonal of the two triangles forming each horizontal face.
-        constexpr std::array rays {
-            glm::vec3(.01f, .3f, 0), glm::vec3(.01f, .09f, 0), glm::vec3(-.01f, .09f, 0),
-            glm::vec3(.8f, .04f, 0), glm::vec3(-.8f, .04f, 0),
-            glm::vec3(0, .04f, .8f), glm::vec3(0, .04f, -.8f)
-        };
+        constexpr std::array rays = lampProbeDirections();
         std::array<float, rays.size()> nearest;
         nearest.fill(2);
         std::array<bool, rays.size()> luminous { };
-        for (const Draw& draw : frame.draws) {
-            const std::vector<Vertex>& mesh = *draw.surface.mesh;
+        for (const Orion::Draw& draw : frame.draws) {
+            const std::vector<Orion::Vertex>& mesh = *draw.surface.mesh;
             glm::mat4 inverse = glm::inverse(draw.model);
             glm::vec3 source(inverse * glm::vec4(p, 1));
             // Skip triangles outside the height range of the short probes.
@@ -423,24 +596,15 @@ TEST_F(DeckWalk, InteriorLightsHaveVisibleDiffusersAndSolidShades)
                 high = std::max(high, y);
             }
             for (size_t i = 0; i < mesh.size(); i += 3) {
-                const Vertex& a = mesh[i];
-                const Vertex& b = mesh[i + 1];
-                const Vertex& c = mesh[i + 2];
+                const Orion::Vertex& a = mesh[i];
+                const Orion::Vertex& b = mesh[i + 1];
+                const Orion::Vertex& c = mesh[i + 2];
                 if (std::min({ a.position.y, b.position.y, c.position.y }) > high
                     || std::max({ a.position.y, b.position.y, c.position.y }) < low)
                     continue;
                 if (a.opacity < 1 || b.opacity < 1 || c.opacity < 1)
                     continue;
-                for (size_t j = 0; j < rays.size(); ++j) {
-                    glm::vec3 ray = local[j];
-                    glm::vec3 from = j == 0 ? source - ray : source;
-                    glm::vec2 uv;
-                    float t;
-                    if (glm::intersectRayTriangle(from, ray, a.position, b.position, c.position, uv, t) && t > 0 && t < nearest[j]) {
-                        nearest[j] = t;
-                        luminous[j] = a.unlit == 1 && b.unlit == 1 && c.unlit == 1;
-                    }
-                }
+                traceLampRays(local, source, nearest, luminous, &mesh[i]);
             }
         }
         EXPECT_TRUE(luminous[0]);
@@ -479,15 +643,15 @@ TEST_F(DeckWalk, DimensionsInMetres)
 /// or the surrounding boards exclusively, including the unequal bow and stern shoulders.
 TEST_F(DeckWalk, SteppedLiftWells)
 {
-    const Frame frame = extract(draft, { });
+    const Orion::Frame frame = extract(draft, { });
     auto check = [&](float x, float z, bool platform) {
         SCOPED_TRACE(testing::Message() << "X=" << x << ", Z=" << z);
         int lifts = 0, boards = 0;
-        for (const Draw& draw : frame.draws) {
+        for (const Orion::Draw& draw : frame.draws) {
             if (draw.surface.key != "Aircraft lift" && draw.surface.key != "Flight deck")
                 continue;
             glm::vec3 origin(glm::inverse(draw.model) * glm::vec4(x, 1, z, 1));
-            const std::vector<Vertex>& mesh = *draw.surface.mesh;
+            const std::vector<Orion::Vertex>& mesh = *draw.surface.mesh;
             for (size_t i = 0; i < mesh.size(); i += 3) {
                 glm::vec2 uv;
                 float distance;
@@ -517,10 +681,10 @@ TEST_F(DeckWalk, SteppedLiftWells)
 /// @details Compare the centre and shoulders of the round-down, landing ring and masthead in metres.
 TEST_F(DeckWalk, CarrierProfile)
 {
-    const std::vector<Vertex>& deck = *registry.mesh("Flight deck");
+    const std::vector<Orion::Vertex>& deck = *registry.mesh("Flight deck");
     float shoulder = 0;
     bool ring = false;
-    for (const Vertex& vertex : deck) {
+    for (const Orion::Vertex& vertex : deck) {
         glm::vec3 p = vertex.position;
         if (std::abs(p.x) > 13)
             shoulder = std::min(shoulder, p.z);
@@ -533,8 +697,8 @@ TEST_F(DeckWalk, CarrierProfile)
     EXPECT_NEAR(walk(forward, 4800).z, -74.88f, .05f);
     EXPECT_NEAR(walk(-port, 160).x, 0, .04f);
     EXPECT_NEAR(walk(forward, 80).z, -75.2f, .04f);
-    const std::vector<Vertex>& island = *registry.mesh("Island");
-    glm::vec3 mast = std::ranges::max_element(island, { }, [](const Vertex& v) { return v.position.y; })->position;
+    const std::vector<Orion::Vertex>& island = *registry.mesh("Island");
+    glm::vec3 mast = std::ranges::max_element(island, { }, [](const Orion::Vertex& v) { return v.position.y; })->position;
     EXPECT_NEAR(mast.y, 31.5f, .2f);
     EXPECT_NEAR(mast.z, -28, .2f);
 }
@@ -572,7 +736,7 @@ TEST_F(DeckWalk, IslandDoorSwing)
     draft.at(1).transform.position = { 8, 1.65f, -25 };
     session.play(draft, registry);
     session.pause(true);
-    const Transform& door = session.world().at(25).transform;
+    const Orion::Transform& door = session.world().at(25).transform;
     EXPECT_FLOAT_EQ(door.rotation.y, 0);
     walk({ }, 20);
     EXPECT_GT(door.rotation.y, 0);
@@ -597,7 +761,7 @@ TEST_F(DeckWalk, IslandDoorReversal)
     session.play(draft, registry);
     session.pause(true);
     walk({ }, 10);
-    const Transform& door = session.world().at(25).transform;
+    const Orion::Transform& door = session.world().at(25).transform;
     walk(port, 18);
     float partial = door.rotation.y;
     EXPECT_GT(partial, 0);
@@ -618,7 +782,7 @@ TEST_F(DeckWalk, IslandDoorObstruction)
     session.play(draft, registry);
     session.pause(true);
     walk({ }, 60);
-    const Transform& door = session.world().at(25).transform;
+    const Orion::Transform& door = session.world().at(25).transform;
     float stopped = door.rotation.y;
     EXPECT_GT(stopped, 0);
     EXPECT_LT(stopped, 90);
@@ -707,7 +871,7 @@ TEST_F(DeckWalk, HeadingFastTravelAndLookLimits)
     session.step({ }, { { 90, 120 } });
     for (int i = 0; i < 60; ++i)
         session.step(forward, { { }, true });
-    View view = extract(session.world(), { }).view;
+    Orion::View view = extract(session.world(), { }).view;
     EXPECT_NEAR(view.eye.x, start.x + 4, .001);
     EXPECT_NEAR(view.eye.z, start.z, .001);
     EXPECT_NEAR(view.eye.y, start.y, .001);
@@ -735,7 +899,7 @@ TEST_F(DeckWalk, InternalBridge)
 /// @details Probe the inboard wall, rounded shoulders and former aft extension.
 TEST_F(DeckWalk, IslandOutline)
 {
-    for (const Vertex& v : *registry.mesh("Island"))
+    for (const Orion::Vertex& v : *registry.mesh("Island"))
         ASSERT_LT(v.position.z, .5f);
     for (float z : { -.5f, -30.5f }) {
         EXPECT_FALSE(crosses("Island", { 9, 1.4f, z }, { 9.9f, 1.4f, z }));
@@ -823,8 +987,8 @@ TEST_F(DeckWalk, WingPausesAtWalker)
     session.play(draft, registry);
     session.pause(true);
     press(8, 180);
-    const World& live = session.world();
-    Id panel = 0;
+    const Orion::World& live = session.world();
+    Orion::Id panel = 0;
     for (const auto& [id, entity] : live.entities())
         if (entity.surface && entity.surface->key == "Swordfish starboard" && live.at(live.parent(id)).transform.position.y == 0)
             panel = id;
@@ -885,39 +1049,51 @@ TEST_F(DeckWalk, IslandPortholesGiveAClearViewThroughEachSide)
     }
 }
 
+/// @brief Count porthole hits.
+/// @details Distinguish glazing from solid structure along a local ray.
+/// @param mesh Geometry used for this operation.
+/// @param origin Reference origin.
+/// @param ray Input ray.
+/// @param glass Updated glass.
+/// @param solid Updated solid.
+static void countPortholeHits(const std::vector<Orion::Vertex>& mesh, glm::vec3 origin, glm::vec3 ray, int& glass, int& solid)
+{
+    for (size_t i = 0; i < mesh.size(); i += 3) {
+        const Orion::Vertex& a = mesh[i];
+        const Orion::Vertex& b = mesh[i + 1];
+        const Orion::Vertex& c = mesh[i + 2];
+        if (origin.z < std::min({ a.position.z, b.position.z, c.position.z })
+            || origin.z > std::max({ a.position.z, b.position.z, c.position.z }))
+            continue;
+        glm::vec2 uv;
+        float distance;
+        if (!glm::intersectRayTriangle(origin, ray, a.position, b.position, c.position, uv, distance)
+            || distance < 0 || distance > 1.25f)
+            continue;
+        float opacity = a.opacity * (1 - uv.x - uv.y) + b.opacity * uv.x + c.opacity * uv.y;
+        if (opacity > 0 && opacity < .6f)
+            ++glass;
+        else
+            ++solid;
+    }
+}
+
 /// @brief Verify below-deck sightlines.
 /// @details Checks that hull and interior openings coincide at the crew portholes.
 TEST_F(DeckWalk, PortholesLookThroughBothWallsAndHull)
 {
     // A translucent disc over an intact wall still hides the sea. Trace
     // through the assembled ship to just outside the shell on either side.
-    const Frame frame = extract(draft, { });
+    const Orion::Frame frame = extract(draft, { });
     auto probe = [&](float side, float y, float z, bool opening) {
         SCOPED_TRACE(testing::Message() << "Side " << side << ", Y=" << y << ", Z=" << z);
         int glass = 0, solid = 0;
-        for (const Draw& draw : frame.draws) {
+        for (const Orion::Draw& draw : frame.draws) {
             glm::mat4 inverse = glm::inverse(draw.model);
             glm::vec3 origin(inverse * glm::vec4(side * 11.3f, y, z, 1));
             glm::vec3 ray(inverse * glm::vec4(side, 0, 0, 0));
-            const std::vector<Vertex>& mesh = *draw.surface.mesh;
-            for (size_t i = 0; i < mesh.size(); i += 3) {
-                const Vertex& a = mesh[i];
-                const Vertex& b = mesh[i + 1];
-                const Vertex& c = mesh[i + 2];
-                if (origin.z < std::min({ a.position.z, b.position.z, c.position.z })
-                    || origin.z > std::max({ a.position.z, b.position.z, c.position.z }))
-                    continue;
-                glm::vec2 uv;
-                float distance;
-                if (!glm::intersectRayTriangle(origin, ray, a.position, b.position, c.position, uv, distance)
-                    || distance < 0 || distance > 1.25f)
-                    continue;
-                float opacity = a.opacity * (1 - uv.x - uv.y) + b.opacity * uv.x + c.opacity * uv.y;
-                if (opacity > 0 && opacity < .6f)
-                    ++glass;
-                else
-                    ++solid;
-            }
+            const std::vector<Orion::Vertex>& mesh = *draw.surface.mesh;
+            countPortholeHits(mesh, origin, ray, glass, solid);
         }
         EXPECT_EQ(glass, opening ? 1 : 0);
         if (opening) {
@@ -989,7 +1165,7 @@ TEST_F(DeckWalk, ForwardStairsAndBerthAccess)
 /// @details Traces from the passage to the room boards, including the forward berths and mess.
 TEST_F(DeckWalk, BerthAndMessSignsAreVisibleFromThePassage)
 {
-    const std::vector<Vertex>& mesh = *registry.mesh("Ship accommodation");
+    const std::vector<Orion::Vertex>& mesh = *registry.mesh("Ship accommodation");
     auto check = [&](glm::vec3 eye, glm::vec3 letter) {
         // With the full eye-to-letter vector, a hit at 1 is the sign itself.
         float nearest = 2;
@@ -1023,10 +1199,10 @@ TEST_F(DeckWalk, SignsHaveCurvedAndDiagonalLetterEdges)
     // of COURAGEOUS and the A of the hangar's AFT sign.
     auto leftEdge = [&](const char* name, float plane, float y, float right) {
         int axis = right > 0 ? 2 : 0;
-        const std::vector<Vertex>& mesh = *registry.mesh(name);
+        const std::vector<Orion::Vertex>& mesh = *registry.mesh(name);
         float left = 100;
         for (size_t i = 0; i < mesh.size(); i += 3) {
-            const Vertex& first = mesh[i];
+            const Orion::Vertex& first = mesh[i];
             if (std::abs(first.position[2 - axis] - plane) > .001f || first.tint.r < .99f || first.unlit < .7f)
                 continue;
             for (int j = 0; j < 3; ++j) {
@@ -1053,13 +1229,13 @@ TEST_F(DeckWalk, SignsHaveCurvedAndDiagonalLetterEdges)
 TEST_F(DeckWalk, HangarSection)
 {
     for (const char* key : { "Upper gallery", "Lower gallery" }) {
-        bool upper = key == std::string_view("Upper gallery");
-        float level = upper ? -5.18f : -10.36f;
+        bool isUpper = key == std::string_view("Upper gallery");
+        float level = isUpper ? -5.18f : -10.36f;
         for (float side : { -1.f, 1.f }) {
             float x = side * 6.85f;
-            auto gallery = [&](float z) { return crosses(key, { x, level + 2.4f, z }, { x, level + 3, z }); };
-            EXPECT_TRUE(gallery(90));
-            EXPECT_FALSE(gallery(upper ? 66 : 41));
+            auto crossesGallery = [&](float z) { return crosses(key, { x, level + 2.4f, z }, { x, level + 3, z }); };
+            EXPECT_TRUE(crossesGallery(90));
+            EXPECT_FALSE(crossesGallery(isUpper ? 66 : 41));
         }
         auto web = [&](float x) { return crosses(key, { x, level + 4.69f, 92.5f }, { x, level + 4.69f, 93.5f }); };
         EXPECT_TRUE(web(.2f));
@@ -1109,7 +1285,7 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
 {
     auto check = [&](const char* name, size_t braces, float level) {
         SCOPED_TRACE(name);
-        const std::vector<Vertex>& mesh = *registry.mesh(name);
+        const std::vector<Orion::Vertex>& mesh = *registry.mesh(name);
         std::vector<glm::vec3> ends;
         std::vector<size_t> faces;
         for (size_t i = 0; i < mesh.size(); i += 3) {
@@ -1132,33 +1308,33 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
             }
         }
         EXPECT_EQ(ends.size(), braces * 2);
-        // The post, beam or mounting plate must enclose the probe, with
-        // a face just forward and just aft of it.
-        auto enclosed = [&](glm::vec3 p) {
-            bool fore = false, aft = false;
-            for (size_t i : faces) {
-                glm::vec3 a = mesh[i].position;
-                if (std::abs(a.z - p.z) > .25f)
-                    continue;
-                glm::vec2 uv;
-                float distance;
-                if (!glm::intersectRayTriangle(p, forward, a, mesh[i + 1].position, mesh[i + 2].position, uv, distance))
-                    continue;
-                fore |= distance > 0;
-                aft |= distance < 0;
-            }
-            return fore && aft;
-        };
-        for (glm::vec3 p : ends) {
-            EXPECT_TRUE(enclosed(p)) << "Unseated brace at " << p.x << ", " << p.y << ", " << p.z;
-            if (level < 0 && p.y < level + 4.4f) {
-                EXPECT_TRUE(enclosed({ p.x, level + .001f, p.z })) << "Post above deck at " << p.x << ", " << p.z;
-            }
-        }
+        checkBraceSeats(mesh, faces, ends, level);
     };
     check("Flight deck", 2 * 44, 0);
     check("Upper gallery", 2 * (42 + 21), -5.18f);
     check("Lower gallery", 2 * (42 + 21), -10.36f);
+}
+
+/// @brief Check stair opening.
+/// @details Test the corresponding opening on each gallery.
+/// @param key Lookup key for the current record.
+/// @param draw Input draw.
+static void checkStairOpening(const std::string& key, const Orion::Draw& draw)
+{
+    bool island = key == "Upper gallery";
+    float aft = island ? -7.f : key == "Lower gallery" ? 18.f
+                                                       : 8.f;
+    float clearance = island ? .749f : 1.149f;
+    float x = island ? 10.85f : -10.f;
+    for (const Orion::Vertex& vertex : *draw.surface.mesh) {
+        glm::vec3 p = vertex.position;
+        for (float entry : { aft, aft - 60 }) {
+            if (island && entry != aft)
+                continue;
+            if (std::abs(p.x - x) < clearance && p.z > entry - 6 && p.z < entry)
+                FAIL() << key << " intrudes into the stair well at X=" << p.x << ", Z=" << p.z;
+        }
+    }
 }
 
 /// @brief Check stairwell clearance.
@@ -1166,24 +1342,11 @@ TEST_F(DeckWalk, DiagonalBracesSeatInStructureAtBothEnds)
 TEST_F(DeckWalk, NoOverheadFixturesInTheStairOpenings)
 {
     // Keep lamps, beams and braces out of the full stair opening.
-    for (const Draw& draw : extract(draft, { }).draws) {
+    for (const Orion::Draw& draw : extract(draft, { }).draws) {
         std::string key = draw.surface.key;
         if (key != "Upper gallery" && key != "Lower gallery" && key != "Ship accommodation")
             continue;
-        bool island = key == "Upper gallery";
-        float aft = island ? -7.f : key == "Lower gallery" ? 18.f
-                                                           : 8.f;
-        float clearance = island ? .749f : 1.149f;
-        float x = island ? 10.85f : -10.f;
-        for (const Vertex& vertex : *draw.surface.mesh) {
-            glm::vec3 p = vertex.position;
-            for (float entry : { aft, aft - 60 }) {
-                if (island && entry != aft)
-                    continue;
-                if (std::abs(p.x - x) < clearance && p.z > entry - 6 && p.z < entry)
-                    FAIL() << key << " intrudes into the stair well at X=" << p.x << ", Z=" << p.z;
-            }
-        }
+        ASSERT_NO_FATAL_FAILURE(checkStairOpening(key, draw));
     }
 }
 
@@ -1206,8 +1369,8 @@ TEST_F(DeckWalk, BothMessStairsHaveAnUnobstructedEyePath)
         ASSERT_NEAR(top.y, -8.71, .01);
         ASSERT_NEAR(bottom.y, -11.51, .01);
         glm::vec3 direction = glm::normalize(bottom - top);
-        for (const Draw& draw : extract(session.world(), { }).draws) {
-            const std::vector<Vertex>& mesh = *draw.surface.mesh;
+        for (const Orion::Draw& draw : extract(session.world(), { }).draws) {
+            const std::vector<Orion::Vertex>& mesh = *draw.surface.mesh;
             auto point = [&](size_t i) { return glm::vec3(draw.model * glm::vec4(mesh[i].position, 1)); };
             for (size_t i = 0; i < mesh.size(); i += 3) {
                 glm::vec2 barycentric;
@@ -1228,7 +1391,7 @@ TEST_F(DeckWalk, IslandPaintHasOneSurfaceAtEachEnd)
 {
     // Probe the flat between the curved shoulders, off the face diagonal. Two hits at the same
     // depth make the colour depend on rounding as the camera moves.
-    const std::vector<Vertex>& mesh = *registry.mesh("Island");
+    const std::vector<Orion::Vertex>& mesh = *registry.mesh("Island");
     for (float direction : { -1.f, 1.f }) {
         float face = direction < 0 ? 0.f : -31.f;
         auto brightnessAt = [&](float height) {
@@ -1252,32 +1415,44 @@ TEST_F(DeckWalk, IslandPaintHasOneSurfaceAtEachEnd)
     }
 }
 
+/// @brief Surface intersections.
+/// @details Measure sorted distances along the inward ray.
+/// @param frame Frame for the current operation.
+/// @param eye Input eye.
+/// @param outward Input outward.
+/// @return Nonnegative hit distances in metres.
+static std::vector<float> surfaceIntersections(const Orion::Frame& frame, glm::vec3 eye, glm::vec3 outward)
+{
+    std::vector<float> hits;
+    for (const Orion::Draw& draw : frame.draws) {
+        const std::vector<Orion::Vertex>& mesh = *draw.surface.mesh;
+        glm::mat4 inverse = glm::inverse(draw.model);
+        glm::vec3 origin(inverse * glm::vec4(eye, 1));
+        glm::vec3 ray(inverse * glm::vec4(-outward, 0));
+        for (size_t i = 0; i < mesh.size(); i += 3) {
+            glm::vec2 barycentric;
+            float distance;
+            if (glm::intersectRayTriangle(origin, ray, mesh[i].position,
+                    mesh[i + 1].position, mesh[i + 2].position, barycentric, distance)
+                && distance >= 0)
+                hits.push_back(distance);
+        }
+    }
+    std::ranges::sort(hits);
+    return hits;
+}
+
 /// @brief Detect competing depth surfaces.
 /// @details Probes exposed details for coincident or excessively close layers.
 TEST_F(DeckWalk, ExposedSurfacesDoNotCompeteForDepth)
 {
-    const Frame frame = extract(draft, { });
+    const Orion::Frame frame = extract(draft, { });
     // Cast short rays into the finished ship, including contacts between
     // assemblies. Skip buried joints and sample away from triangle diagonals.
     auto check = [&](const char* detail, glm::vec3 point, glm::vec3 outward, float clearance = .001f) {
         SCOPED_TRACE(detail);
         glm::vec3 eye = point + outward * .5f;
-        std::vector<float> hits;
-        for (const Draw& draw : frame.draws) {
-            const std::vector<Vertex>& mesh = *draw.surface.mesh;
-            glm::mat4 inverse = glm::inverse(draw.model);
-            glm::vec3 origin(inverse * glm::vec4(eye, 1));
-            glm::vec3 ray(inverse * glm::vec4(-outward, 0));
-            for (size_t i = 0; i < mesh.size(); i += 3) {
-                glm::vec2 barycentric;
-                float distance;
-                if (glm::intersectRayTriangle(origin, ray, mesh[i].position,
-                        mesh[i + 1].position, mesh[i + 2].position, barycentric, distance)
-                    && distance >= 0)
-                    hits.push_back(distance);
-            }
-        }
-        std::ranges::sort(hits);
+        std::vector<float> hits = surfaceIntersections(frame, eye, outward);
         ASSERT_FALSE(hits.empty());
         EXPECT_NEAR(hits.front(), .5f, .03f);
         if (hits.size() > 1) {
@@ -1379,7 +1554,7 @@ TEST_F(DeckWalk, EngineRumble)
         return session.world().at(24).ambience->mix;
     };
     session.step({ });
-    const Entity& plant = session.world().at(24);
+    const Orion::Entity& plant = session.world().at(24);
     ASSERT_TRUE(plant.ambience);
     ASSERT_TRUE(plant.ambience->loop);
     EXPECT_NE(plant.ambience->loop, session.world().ambience);
@@ -1388,19 +1563,19 @@ TEST_F(DeckWalk, EngineRumble)
     for (float sample : *plant.ambience->loop)
         energy += sample * sample;
     EXPECT_GT(energy / plant.ambience->loop->size(), .001);
-    AmbientMix deck = listen({ -8, 1.65f, 18 });
-    AmbientMix hangar = listen({ -8, -3.53f, 18 });
-    AmbientMix mess = listen({ -8, -11.51f, 18 });
-    AmbientMix gallery = listen({ -8, -17.35f, 18 });
-    AmbientMix pumps = listen({ -8, -20.45f, -40 });
-    AmbientMix boilers = listen({ -8, -20.45f, -12 });
-    AmbientMix engines = listen({ -8, -20.45f, 18 });
+    Orion::AmbientMix deck = listen({ -8, 1.65f, 18 });
+    Orion::AmbientMix hangar = listen({ -8, -3.53f, 18 });
+    Orion::AmbientMix messMix = listen({ -8, -11.51f, 18 });
+    Orion::AmbientMix galleryMix = listen({ -8, -17.35f, 18 });
+    Orion::AmbientMix pumps = listen({ -8, -20.45f, -40 });
+    Orion::AmbientMix boilers = listen({ -8, -20.45f, -12 });
+    Orion::AmbientMix engines = listen({ -8, -20.45f, 18 });
     EXPECT_GT(deck.gain, 0);
     EXPECT_LT(deck.gain, .1f * engines.gain);
     EXPECT_LT(deck.gain, hangar.gain);
-    EXPECT_LT(hangar.gain, mess.gain);
-    EXPECT_LT(mess.gain, gallery.gain);
-    EXPECT_LT(gallery.gain, engines.gain);
+    EXPECT_LT(hangar.gain, messMix.gain);
+    EXPECT_LT(messMix.gain, galleryMix.gain);
+    EXPECT_LT(galleryMix.gain, engines.gain);
     EXPECT_LT(pumps.gain, boilers.gain);
     EXPECT_LT(boilers.gain, engines.gain);
     EXPECT_GT(engines.brightness, deck.brightness);
@@ -1459,7 +1634,7 @@ TEST_F(DeckWalk, DryMachinerySpaces)
     for (glm::vec3 p : { glm::vec3(-10, -11.51, -12), glm::vec3(-10, -14.35, -22), glm::vec3(-10, -17.35, -32) }) {
         float drop = p.z == -12 ? 2.84f : p.z == -22 ? 3.f
                                                      : 3.1f;
-        for (const Draw& draw : extract(draft, { }).draws) {
+        for (const Orion::Draw& draw : extract(draft, { }).draws) {
             glm::mat4 inverse = glm::inverse(draw.model);
             glm::vec3 from(inverse * glm::vec4(p, 1));
             glm::vec3 to(inverse * glm::vec4(p - glm::vec3(0, drop, 6), 1));
@@ -1492,12 +1667,12 @@ TEST_F(DeckWalk, MachineryGalleryAndBoilerDivisions)
 /// @details Sample the bow aperture and the corresponding closed lower wall, and verify both pendant rows.
 TEST_F(DeckWalk, FireBayLighting)
 {
-    Surface floor = registry.surface("Upper hangar");
+    Orion::Surface floor = registry.surface("Upper hangar");
     ASSERT_TRUE(floor.details);
-    const std::vector<Interior>& rooms = floor.details->interiors;
+    const std::vector<Orion::Interior>& rooms = floor.details->interiors;
     ASSERT_GE(rooms.size(), 4u);
     for (int i : { 0, 2 }) {
-        const Interior& room = rooms[i];
+        const Orion::Interior& room = rooms[i];
         EXPECT_FLOAT_EQ(room.high.z, rooms[i + 1].low.z);
         // Retain at least 95% of the direct light over a 25 m lift-to-aircraft sightline.
         EXPECT_GT(room.extinction, 0.f);
@@ -1531,13 +1706,13 @@ TEST_F(DeckWalk, PortalConfiguration)
     std::string_view mode(option);
     bool lowered = mode == "lifts";
     EXPECT_NEAR(walk(glm::vec3(0), 1).y, -3.53f, .01f);
-    View start = extract(session.world(), { }).view;
+    Orion::View start = extract(session.world(), { }).view;
     EXPECT_GT(start.target.x, start.eye.x);
     EXPECT_EQ(start.target.z > start.eye.z, mode == "closed");
-    Frame frame = extract(session.world(), { });
+    Orion::Frame frame = extract(session.world(), { });
     EXPECT_EQ(frame.apertures.x, mode == "bow" ? 1 : 0);
     int leaves = 0;
-    for (const Draw& item : frame.draws) {
+    for (const Orion::Draw& item : frame.draws) {
         if (item.surface.key != "Bow shutter")
             continue;
         ++leaves;
@@ -1545,13 +1720,38 @@ TEST_F(DeckWalk, PortalConfiguration)
     }
     EXPECT_EQ(leaves, 2);
     EXPECT_TRUE(crosses("Lower gallery", { 1, -8, 101 }, { 1, -8, 102 }));
-    for (Id id : { 4, 5 })
+    for (Orion::Id id : { 4, 5 })
         EXPECT_NEAR(session.world().at(id).transform.position.y, lowered ? -5.18f : 0.f, .001f);
-    const Interior& room = registry.surface("Upper hangar").details->interiors.front();
+    const Orion::Interior& room = registry.surface("Upper hangar").details->interiors.front();
     int n = room.resolution;
     int index = 3 * n * n + int(n * 48.f / 118) * n + n / 2;
     glm::vec3 ceiling = room.faces[index] + glm::vec3(.73f, .87f, 1) * glm::dot(room.daylight[index], frame.apertures);
     EXPECT_EQ(ceiling.b > ceiling.r, lowered);
+}
+
+/// @brief Bow shutter.
+/// @details Locate the shutter in the live hierarchy.
+/// @param live Input live.
+/// @return Shutter identity or zero.
+static Orion::Id bowShutter(const Orion::World& live)
+{
+    Orion::Id door = 0;
+    for (const auto& [id, entity] : live.entities()) {
+        if (entity.surface && entity.surface->key == "Bow shutter")
+            door = id;
+    }
+    return door;
+}
+
+/// @brief Check silent drives.
+/// @details Confirm the stationary shutter and lift start silent.
+/// @param door Whether the drive operates the shutter.
+/// @param live Input live.
+static void checkSilentDrives(const Orion::Id& door, const Orion::World& live)
+{
+    ASSERT_NE(door, 0u);
+    EXPECT_FALSE(live.at(4).ambience);
+    EXPECT_FALSE(live.at(door).ambience);
 }
 
 /// @brief Listen to simultaneous lift and shutter movement.
@@ -1567,20 +1767,14 @@ TEST_F(DeckWalk, DriveSound)
         session.step({ });
     };
     start({ 0, 1.65f, -18 });
-    const World& live = session.world();
-    Id door = 0;
-    for (const auto& [id, entity] : live.entities()) {
-        if (entity.surface && entity.surface->key == "Bow shutter")
-            door = id;
-    }
-    ASSERT_NE(door, 0u);
-    EXPECT_FALSE(live.at(4).ambience);
-    EXPECT_FALSE(live.at(door).ambience);
+    const Orion::World& live = session.world();
+    Orion::Id door = bowShutter(live);
+    ASSERT_NO_FATAL_FAILURE(checkSilentDrives(door, live));
     press(7, 1);
     ASSERT_TRUE(live.at(4).ambience);
     ASSERT_TRUE(live.at(5).ambience);
     ASSERT_TRUE(live.at(door).ambience);
-    AmbientLayer slow = *live.at(4).ambience;
+    Orion::AmbientLayer slow = *live.at(4).ambience;
     EXPECT_NE(slow.loop, live.at(door).ambience->loop);
     press(0, 89);
     float distantDoor = live.at(door).ambience->mix.gain;
@@ -1621,9 +1815,9 @@ TEST_F(DeckWalk, LiveMachinery)
     draft.at(1).transform.position = { 0, 1.65f, -18 };
     session.play(draft, registry);
     session.pause(true);
-    session.step({ }, Controls { .actions = 3 });
+    session.step({ }, Orion::Controls { .actions = 3 });
     walk({ }, 59);
-    const World& live = session.world();
+    const Orion::World& live = session.world();
     EXPECT_GT(live.apertures.x, 0);
     EXPECT_LT(live.apertures.x, 1);
     EXPECT_GT(live.apertures.y, 0);
@@ -1631,18 +1825,18 @@ TEST_F(DeckWalk, LiveMachinery)
     EXPECT_FLOAT_EQ(live.apertures.z, 0);
     EXPECT_LT(live.at(4).transform.position.y, 0);
     EXPECT_NEAR(live.at(1).transform.position.y, live.at(4).transform.position.y + 1.65f, .001f);
-    session.step({ }, Controls { .actions = 5 });
+    session.step({ }, Orion::Controls { .actions = 5 });
     walk({ }, 360);
     EXPECT_EQ(live.apertures, glm::vec3(1, 1, 1));
     EXPECT_NEAR(live.at(1).transform.position.y, -3.53f, .04f);
-    session.step({ }, Controls { .actions = 2 });
+    session.step({ }, Orion::Controls { .actions = 2 });
     walk({ }, 360);
     EXPECT_NEAR(live.at(1).transform.position.y, 1.65f, .001f);
     EXPECT_EQ(live.apertures, glm::vec3(1, 0, 1));
     session.stop();
     EXPECT_FLOAT_EQ(draft.at(4).transform.position.y, 0);
     session.play(draft, registry);
-    session.advance(Step::seconds, { });
+    session.advance(Orion::Step::seconds, { });
     EXPECT_EQ(session.world().apertures, glm::vec3(1, 0, 0));
 }
 
@@ -1654,7 +1848,7 @@ TEST_F(DeckWalk, DoorObstruction)
     draft.at(1).transform.position = { 0, -3.53f, -65.92f };
     session.play(draft, registry);
     session.pause(true);
-    session.step({ }, Controls { .actions = 1 });
+    session.step({ }, Orion::Controls { .actions = 1 });
     walk({ }, 300);
     EXPECT_GE(session.world().apertures.x, .075f);
     EXPECT_LT(session.world().apertures.x, .2f);
@@ -1664,7 +1858,7 @@ TEST_F(DeckWalk, DoorObstruction)
         }
     }
     EXPECT_TRUE(session.world().sounds.empty());
-    session.step({ }, Controls { .actions = 1 });
+    session.step({ }, Orion::Controls { .actions = 1 });
     walk({ }, 300);
     EXPECT_FLOAT_EQ(session.world().apertures.x, 1);
 }
@@ -1685,7 +1879,7 @@ TEST_F(DeckWalk, ThreeLiftStops)
         draft.at(1).transform.position = { 0, 1.65f, z };
         session.play(draft, registry);
         session.pause(true);
-        const World& live = session.world();
+        const Orion::World& live = session.world();
         press(key, 300);
         EXPECT_NEAR(live.at(1).transform.position.y, -3.53f, .001f);
         press(key, 150, true);
@@ -1748,50 +1942,95 @@ TEST_F(DeckWalk, LiftClearance)
     draft.at(1).transform.position = { 0, 1.65f, -8 };
     session.play(draft, registry);
     session.pause(true);
-    session.step({ }, Controls { .actions = 2 });
+    session.step({ }, Orion::Controls { .actions = 2 });
     EXPECT_GT(walk({ 0, 0, -1 }, 300).z, -10.5f);
+}
+
+/// @brief Check machine bed.
+/// @details Detect a nonreflective painted base.
+/// @param vertex Input vertex.
+/// @param p Input p.
+/// @param bed Updated bed.
+/// @param reflective Input reflective.
+/// @param finish Input finish.
+static void checkMachineBed(const Orion::Vertex& vertex, glm::vec3 p, bool& bed, bool reflective, glm::vec2 finish)
+{
+    if (vertex.tint == Courageous::dark && p.y < .4f)
+        bed |= !reflective && finish.x > .6f;
+}
+
+/// @brief Average layer response.
+/// @details Average roughness and metal response over every texel.
+/// @param maps Surface texture and lighting data.
+/// @return Layer responses indexed by vertex detail.
+static std::vector<glm::vec2> averageLayerResponse(const Orion::DetailMaps& maps)
+{
+    std::vector<glm::vec2> response(1);
+    for (const Orion::DetailLayer& layer : maps.layers) {
+        glm::vec2 sum(0);
+        for (size_t i = 0; i < layer.colour.size(); ++i)
+            sum += glm::vec2(layer.colour[i].a, layer.response[i].b);
+        response.push_back(sum / (255.f * layer.colour.size()));
+    }
+    return response;
+}
+
+/// @brief Outside machine.
+/// @details Exclude vertices outside the selected equipment envelope.
+/// @param p Input p.
+/// @param extent Input extent.
+/// @param vertex Input vertex.
+/// @return Whether this vertex should be skipped.
+static bool outsideMachine(glm::vec3 p, float extent, const Orion::Vertex& vertex)
+{
+    return std::abs(p.x) > 1.86f || p.y < 0 || p.y > 2.9f || std::abs(p.z) > extent || !vertex.detail;
+}
+
+/// @brief Check machine metals.
+/// @details Collect evidence of paint, steel and brass on glossy surfaces.
+/// @param vertex Input vertex.
+/// @param hasSteel Updated has steel.
+/// @param hasBrass Updated has brass.
+/// @param metal Input metal.
+/// @param allowBrass Input allow brass.
+static void checkMachineMetals(const Orion::Vertex& vertex, bool& hasSteel, bool& hasBrass, float metal, bool allowBrass)
+{
+    hasSteel |= vertex.tint == Courageous::steel && metal > .6f;
+    hasBrass |= vertex.tint == Courageous::brass.tint && metal > .8f && allowBrass;
 }
 
 /// @brief Inspect the finishes on each type of machinery.
 /// @details Sample a representative unit on each deck, including the pump end cap.
 TEST_F(DeckWalk, MachineryFinishes)
 {
-    Surface surface = registry.surface("Machinery spaces");
+    Orion::Surface surface = registry.surface("Machinery spaces");
     ASSERT_NE(surface.details->environment, 0u);
     EXPECT_NE(surface.details, registry.surface("Flight deck").details);
-    const DetailMaps& maps = *surface.details;
-    std::vector<glm::vec2> response(1);
-    for (const DetailLayer& layer : maps.layers) {
-        glm::vec2 sum(0);
-        for (size_t i = 0; i < layer.colour.size(); ++i)
-            sum += glm::vec2(layer.colour[i].a, layer.response[i].b);
-        response.push_back(sum / (255.f * layer.colour.size()));
-    }
+    const Orion::DetailMaps& maps = *surface.details;
+    std::vector<glm::vec2> response = averageLayerResponse(maps);
     for (glm::vec3 base : { glm::vec3(2.4f, -22.1f, -35), { 2.4f, -22.1f, -31 },
              { 2.4f, -19, -35 }, { 4.8f, -16, -36 }, { 5, -22.1f, -21 }, { 4.8f, -22.1f, 18 } }) {
         SCOPED_TRACE(testing::Message() << base.y << ", " << base.z);
-        bool painted = false, steel = false, brass = false, bed = false;
+        bool painted = false, hasSteel = false, hasBrass = false, bed = false;
         bool pump = base.z == -35 && base.y < -20;
         float extent = base.z == 18 ? 4.51f : pump ? 1.71f
                                                    : 2.71f;
-        for (const Vertex& vertex : *surface.mesh) {
+        for (const Orion::Vertex& vertex : *surface.mesh) {
             glm::vec3 p = vertex.position - base;
-            if (std::abs(p.x) > 1.86f || p.y < 0 || p.y > 2.9f || std::abs(p.z) > extent || !vertex.detail)
+            if (outsideMachine(p, extent, vertex))
                 continue;
             glm::vec2 finish = response.at(vertex.detail);
             bool reflective = maps.reflectiveLayers & (1u << (vertex.detail - 1));
-            if (vertex.tint == Courageous::dark && p.y < .4f)
-                bed |= !reflective && finish.x > .6f;
+            checkMachineBed(vertex, p, bed, reflective, finish);
             if (!reflective || finish.x > .5f)
                 continue;
             float metal = finish.y;
             painted |= (vertex.tint == Courageous::grey || vertex.tint == Courageous::teal) && metal < .15f;
-            steel |= vertex.tint == Courageous::steel && metal > .6f;
-            brass |= vertex.tint == Courageous::brass.tint && metal > .8f && (!pump || p.y < 1.4f);
+            checkMachineMetals(vertex, hasSteel, hasBrass, finish.y, !pump || p.y < 1.4f);
         }
         EXPECT_TRUE(painted);
-        EXPECT_TRUE(steel);
-        EXPECT_TRUE(brass);
+        EXPECT_TRUE(hasSteel);
+        EXPECT_TRUE(hasBrass);
         EXPECT_TRUE(bed);
     }
 }
@@ -1802,19 +2041,19 @@ TEST_F(DeckWalk, ExteriorFinishes)
 {
     for (const char* key : { "Flight deck", "Courageous hull", "Island", "Aircraft lift", "North Atlantic" }) {
         SCOPED_TRACE(key);
-        Surface surface = registry.surface(key);
-        const DetailMaps& maps = *surface.details;
+        Orion::Surface surface = registry.surface(key);
+        const Orion::DetailMaps& maps = *surface.details;
         ASSERT_GT(maps.environment, 0u);
         bool varied = false;
         unsigned seen = 0;
-        for (const Vertex& vertex : *surface.mesh) {
+        for (const Orion::Vertex& vertex : *surface.mesh) {
             if (!vertex.detail || vertex.detail > 32)
                 continue;
             unsigned bit = 1u << (vertex.detail - 1);
             if ((seen & bit) || !(maps.reflectiveLayers & bit))
                 continue;
             seen |= bit;
-            const DetailLayer& finish = maps.layers[vertex.detail - 1];
+            const Orion::DetailLayer& finish = maps.layers[vertex.detail - 1];
             int smooth = 0, satin = 0;
             for (glm::u8vec4 texel : finish.colour) {
                 smooth += texel.a < 105;
@@ -1823,20 +2062,21 @@ TEST_F(DeckWalk, ExteriorFinishes)
             varied |= smooth > maps.size * maps.size / 20 && satin > maps.size * maps.size / 20;
         }
         EXPECT_NE(seen, 0u);
-        if (std::string_view(key) != "North Atlantic")
+        if (std::string_view(key) != "North Atlantic") {
             EXPECT_TRUE(varied);
+        }
     }
 }
 
-/// @brief Follow a full practice circuit in ship coordinates.
-/// @details Sample each leg and check that recovery restores the original assembly and view.
-TEST_F(DeckWalk, SwordfishSortieReturns)
+/// @brief Find sortie entities.
+/// @details Locate the live aircraft, crew and payload before takeoff.
+/// @param live Input live.
+/// @param body Updated body.
+/// @param spray Updated spray.
+/// @param store Updated store.
+/// @param crew Updated crew.
+static void findSortieEntities(const Orion::World& live, Orion::Id& body, Orion::Id& spray, Orion::Id& store, Orion::Id& crew)
 {
-    const World& live = session.world();
-    Transform start = live.at(1).transform;
-    Controls launch { .fast = true, .actions = 8 };
-    session.step({ }, launch);
-    Id body = 0, store = 0, spray = 0, crew = 0;
     for (const auto& [id, e] : live.entities()) {
         if (e.name == "Swordfish body" && e.transform.position.y == 0)
             body = id;
@@ -1855,9 +2095,21 @@ TEST_F(DeckWalk, SwordfishSortieReturns)
     ASSERT_NE(store, 0u);
     ASSERT_NE(crew, 0u);
     ASSERT_NE(spray, 0u);
-    Transform parked = live.at(body).transform;
-    Transform loaded = live.at(store).transform;
-    const Transform& pose = live.at(body).transform;
+}
+
+/// @brief Follow a full practice circuit in ship coordinates.
+/// @details Sample each leg and check that recovery restores the original assembly and view.
+TEST_F(DeckWalk, SwordfishSortieReturns)
+{
+    const Orion::World& live = session.world();
+    Orion::Transform start = live.at(1).transform;
+    Orion::Controls launch { .fast = true, .actions = 8 };
+    session.step({ }, launch);
+    Orion::Id body = 0, store = 0, spray = 0, crew = 0;
+    ASSERT_NO_FATAL_FAILURE(findSortieEntities(live, body, spray, store, crew));
+    Orion::Transform parked = live.at(body).transform;
+    Orion::Transform loaded = live.at(store).transform;
+    const Orion::Transform& pose = live.at(body).transform;
     press(62, 8 * 60 - 1);
     // Keep the starboard upper tip within the launch lane.
     EXPECT_LT(pose.position.x + 6.935f, 6.75f);
@@ -1871,25 +2123,7 @@ TEST_F(DeckWalk, SwordfishSortieReturns)
     EXPECT_TRUE(live.at(body).ambience);
     EXPECT_LT(glm::distance(live.at(1).transform.position, pose.position), 30);
     session.step({ }, launch);
-    press(0, 15 * 60 - 1);
-    EXPECT_LT(pose.position.x, -150);
-    EXPECT_TRUE(live.visible(store));
-    EXPECT_EQ(live.parent(store), 0u);
-    EXPECT_LT(live.matrix(store)[3].y, pose.position.y - 3);
-    press(0, 90);
-    EXPECT_FALSE(live.visible(store));
-    EXPECT_TRUE(live.visible(spray));
-    EXPECT_NEAR(live.matrix(spray)[3].y, -17, 4);
-    press(0, 17 * 60);
-    EXPECT_FALSE(live.visible(spray));
-    EXPECT_GT(pose.position.z, 100);
-    EXPECT_GT(pose.position.y, 0);
-    press(0, 6 * 60);
-    EXPECT_FLOAT_EQ(pose.position.y, 0);
-    EXPECT_LT(pose.position.z, 55);
-    press(0, 3 * 60);
-    EXPECT_LT(pose.position.x + 6.935f, 6.75f);
-    press(0, 3 * 60);
+    checkSortieRelease(live, pose, store, spray);
     EXPECT_LT(live.at(1).transform.position.x, 0);
     press(0, 14 * 60);
     EXPECT_LT(pose.position.x, -4);
@@ -1901,7 +2135,7 @@ TEST_F(DeckWalk, SwordfishSortieReturns)
     ASSERT_TRUE(live.visible(store));
     EXPECT_EQ(live.parent(store), body);
     glm::mat4 lifting = live.matrix(store);
-    for (const Vertex& vertex : *live.at(store).surface->mesh)
+    for (const Orion::Vertex& vertex : *live.at(store).surface->mesh)
         ASSERT_GE((lifting * glm::vec4(vertex.position, 1)).y, 0);
     press(0, 210);
     EXPECT_TRUE(live.visible(store));
@@ -1916,10 +2150,10 @@ TEST_F(DeckWalk, SwordfishSortieReturns)
 /// @details A rejected command must neither toggle the wings nor seize the camera.
 TEST_F(DeckWalk, SwordfishSortieInterlocks)
 {
-    Controls launch { .fast = true, .actions = 8 };
+    Orion::Controls launch { .fast = true, .actions = 8 };
     press(8, 180);
-    const World& live = session.world();
-    Transform start = live.at(1).transform;
+    const Orion::World& live = session.world();
+    Orion::Transform start = live.at(1).transform;
     session.step({ }, launch);
     press(0, 600);
     EXPECT_EQ(live.at(1).transform, start);
@@ -1931,19 +2165,17 @@ TEST_F(DeckWalk, SwordfishSortieInterlocks)
     EXPECT_FLOAT_EQ(live.apertures.y, 1);
 }
 
-/// @brief Check the parked aircraft run-up and wind-down.
-/// @details Compare both sound layers with the shaft motion, distance and
-/// folding state. Hangar propellers stay still throughout.
-TEST_F(DeckWalk, SwordfishRunUp)
+/// @brief Check parked propellers.
+/// @details Check inactive rotors and find the aircraft on deck.
+/// @param live Input live.
+/// @param prop Updated prop.
+static void checkParkedPropellers(const Orion::World& live, Orion::Id& prop)
 {
-    press(0, 180);
-    const World& live = session.world();
-    Id prop = 0;
     int parked = 0;
     for (const auto& [id, entity] : live.entities()) {
         if (entity.name != "Swordfish propeller")
             continue;
-        const Entity& body = live.at(live.parent(id));
+        const Orion::Entity& body = live.at(live.parent(id));
         EXPECT_EQ(entity.transform.position, glm::vec3(0, 2.05f, -2.8f));
         if (body.transform.position.y == 0)
             prop = id;
@@ -1956,13 +2188,15 @@ TEST_F(DeckWalk, SwordfishRunUp)
     }
     ASSERT_NE(prop, 0u);
     EXPECT_EQ(parked, 6);
-    const Entity& rotor = live.at(prop);
-    const Entity& engine = live.at(live.parent(prop));
-    ASSERT_TRUE(engine.ambience);
-    ASSERT_TRUE(rotor.ambience);
-    AmbientLayer idle = *engine.ambience;
-    EXPECT_NE(idle.loop, rotor.ambience->loop);
-    for (const AmbientLayer& layer : { idle, *rotor.ambience }) {
+}
+
+/// @brief Check engine loops.
+/// @details Check amplitude bounds and audible signal energy.
+/// @param idle Input idle.
+/// @param rotor Input rotor.
+static void checkEngineLoops(const Orion::AmbientLayer& idle, const Orion::Entity& rotor)
+{
+    for (const Orion::AmbientLayer& layer : { idle, *rotor.ambience }) {
         ASSERT_TRUE(layer.loop);
         double energy = 0;
         for (float sample : *layer.loop) {
@@ -1971,6 +2205,24 @@ TEST_F(DeckWalk, SwordfishRunUp)
         }
         EXPECT_GT(energy, .001 * layer.loop->size());
     }
+}
+
+/// @brief Check the parked aircraft run-up and wind-down.
+/// @details Compare both sound layers with the shaft motion, distance and
+/// folding state. Hangar propellers stay still throughout.
+TEST_F(DeckWalk, SwordfishRunUp)
+{
+    press(0, 180);
+    const Orion::World& live = session.world();
+    Orion::Id prop = 0;
+    ASSERT_NO_FATAL_FAILURE(checkParkedPropellers(live, prop));
+    const Orion::Entity& rotor = live.at(prop);
+    const Orion::Entity& engine = live.at(live.parent(prop));
+    ASSERT_TRUE(engine.ambience);
+    ASSERT_TRUE(rotor.ambience);
+    Orion::AmbientLayer idle = *engine.ambience;
+    EXPECT_NE(idle.loop, rotor.ambience->loop);
+    ASSERT_NO_FATAL_FAILURE(checkEngineLoops(idle, rotor));
     press(0, 300);
     ASSERT_TRUE(engine.ambience);
     ASSERT_TRUE(rotor.ambience);
@@ -2011,7 +2263,7 @@ TEST_F(DeckWalk, SwordfishRunUp)
 TEST_F(DeckWalk, SwordfishFlightCrew)
 {
     press(0, 1);
-    const World& live = session.world();
+    const Orion::World& live = session.world();
     int crews = 0;
     for (const auto& [id, entity] : live.entities()) {
         if (!entity.surface || entity.surface->key != "Swordfish body")
@@ -2023,7 +2275,7 @@ TEST_F(DeckWalk, SwordfishFlightCrew)
             glm::vec3 across(.19f, 0, 0);
             EXPECT_EQ(crosses("Swordfish", p + head - across, p + head + across), onDeck);
         }
-        Id crew = 0;
+        Orion::Id crew = 0;
         for (const auto& [child, part] : live.entities())
             if (live.parent(child) == id && part.surface && part.surface->key == "Swordfish crew")
                 crew = child;
@@ -2070,9 +2322,9 @@ TEST_F(DeckWalk, SwordfishRearGun)
 /// @details Sample the unobstructed upper starboard bay away from struts and insignia.
 TEST_F(DeckWalk, SwordfishAirfoil)
 {
-    Surface surface = registry.surface("Swordfish");
+    Orion::Surface surface = registry.surface("Swordfish");
     int sloping = 0, reflective = 0;
-    for (const Vertex& v : *surface.mesh) {
+    for (const Orion::Vertex& v : *surface.mesh) {
         glm::vec3 p = v.position - glm::vec3(5, 0, 20);
         if (p.x < 2 || p.x > 3 || p.y < 3.6f || p.z < -1.35f || p.z > .3f)
             continue;
@@ -2121,13 +2373,36 @@ TEST_F(DeckWalk, SwordfishRootSupports)
     }
 }
 
+/// @brief Check wing pins.
+/// @details Compare upper and lower joint rims with the folding panel.
+/// @param entity Input entity.
+/// @param body Input body.
+/// @param panel Input panel.
+/// @param checked Updated checked.
+static void checkWingPins(const Orion::Entity& entity, const Orion::Surface& body, const Orion::Surface& panel, int& checked)
+{
+    for (float height : { 1.43f, 3.63f }) {
+        glm::vec3 pin = entity.transform.position + glm::vec3(0, height, 0);
+        auto rim = [&](const Orion::Surface& surface, glm::mat4 transform, float offset) {
+            return std::count_if(surface.mesh->begin(), surface.mesh->end(), [&](const Orion::Vertex& vertex) {
+                glm::vec3 d = glm::vec3(transform * glm::vec4(vertex.position, 1)) - pin;
+                return std::abs(d.y - offset) < .001f && std::abs(glm::length(glm::vec2(d.x, d.z)) - .05f) < .001f;
+            });
+        };
+        for (float offset : { -.075f, .075f })
+            EXPECT_GE(rim(body, glm::mat4(1), offset), 12);
+        EXPECT_GE(rim(panel, entity.transform.matrix(), .032f), 12);
+        ++checked;
+    }
+}
+
 /// @brief Check the four Swordfish hinges.
 /// @details Find the fixed cheeks and moving knuckles by their circular rims in metres.
 /// Verify that the knuckles stay centred on the pins at mid-travel, fully folded and on return.
 TEST_F(DeckWalk, SwordfishJoints)
 {
-    const World& live = session.world();
-    Surface body = registry.surface("Swordfish body");
+    const Orion::World& live = session.world();
+    Orion::Surface body = registry.surface("Swordfish body");
     for (float angle : { 45.f, 90.f, 0.f }) {
         press(angle == 90 ? 0 : 8, angle == 0 ? 180 : 90);
         int checked = 0;
@@ -2137,20 +2412,8 @@ TEST_F(DeckWalk, SwordfishJoints)
             if (live.at(live.parent(id)).transform.position.y != 0)
                 continue;
             EXPECT_FLOAT_EQ(entity.transform.rotation.y, entity.surface->key == "Swordfish port" ? angle : -angle);
-            Surface panel = registry.surface(entity.surface->key);
-            for (float height : { 1.43f, 3.63f }) {
-                glm::vec3 pin = entity.transform.position + glm::vec3(0, height, 0);
-                auto rim = [&](const Surface& surface, glm::mat4 transform, float offset) {
-                    return std::count_if(surface.mesh->begin(), surface.mesh->end(), [&](const Vertex& vertex) {
-                        glm::vec3 d = glm::vec3(transform * glm::vec4(vertex.position, 1)) - pin;
-                        return std::abs(d.y - offset) < .001f && std::abs(glm::length(glm::vec2(d.x, d.z)) - .05f) < .001f;
-                    });
-                };
-                for (float offset : { -.075f, .075f })
-                    EXPECT_GE(rim(body, glm::mat4(1), offset), 12);
-                EXPECT_GE(rim(panel, entity.transform.matrix(), .032f), 12);
-                ++checked;
-            }
+            Orion::Surface panel = registry.surface(entity.surface->key);
+            checkWingPins(entity, body, panel, checked);
         }
         EXPECT_EQ(checked, 4);
     }
@@ -2162,8 +2425,8 @@ TEST_F(DeckWalk, SwordfishJoints)
 TEST_F(DeckWalk, SwordfishTransfer)
 {
     press(16, 5);
-    const World& live = session.world();
-    Id body = 0, wing = 0;
+    const Orion::World& live = session.world();
+    Orion::Id body = 0, wing = 0;
     for (const auto& [id, entity] : live.entities()) {
         if (entity.surface && entity.surface->key == "Swordfish body" && entity.transform.position.y == 0)
             body = id;
@@ -2202,6 +2465,24 @@ TEST_F(DeckWalk, SwordfishTransfer)
     EXPECT_FALSE(draft.contains(body));
 }
 
+/// @brief Check folded envelope.
+/// @details Require every part to fit on the aft lift.
+/// @param assembly Input assembly.
+/// @param live Input live.
+static void checkFoldedEnvelope(const std::vector<Orion::Id>& assembly, const Orion::World& live)
+{
+    for (Orion::Id id : assembly) {
+        glm::mat4 matrix = live.matrix(id);
+        for (const Orion::Vertex& v : *live.at(id).surface->mesh) {
+            glm::vec3 p(matrix * glm::vec4(v.position, 1));
+            float z = p.z - 84.8f;
+            ASSERT_LT(std::abs(z), 7.3152f);
+            ASSERT_LT(std::abs(p.x), z < -5.3f ? 2.6f : z > 3.8f ? 4.1f
+                                                                 : 6.7f);
+        }
+    }
+}
+
 /// @brief Bring the aft hangar aircraft up with the walker and unfold it.
 /// @details Check the stepped lift clearance for every vertex and verify that
 /// the walker can ride beside the cargo without blocking unloading.
@@ -2212,8 +2493,8 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     session.play(draft, registry);
     session.pause(true);
     press(4, 300);
-    const World& live = session.world();
-    Id body = 0;
+    const Orion::World& live = session.world();
+    Orion::Id body = 0;
     for (const auto& [id, entity] : live.entities())
         if (entity.surface && entity.surface->key == "Swordfish body" && entity.transform.position.z == 56.5f)
             body = id;
@@ -2221,27 +2502,18 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     press(8, 180);
     press(32, 840);
     EXPECT_NEAR(live.at(body).transform.position.z, 82.3f, .001f);
-    std::vector<Id> assembly { body };
+    std::vector<Orion::Id> assembly { body };
     for (const auto& [id, entity] : live.entities())
         if (live.parent(id) == body)
             assembly.push_back(id);
     ASSERT_EQ(assembly.size(), 6u);
-    Id crew = 0;
-    for (Id id : assembly)
+    Orion::Id crew = 0;
+    for (Orion::Id id : assembly)
         if (live.at(id).surface->key == "Swordfish crew")
             crew = id;
     ASSERT_NE(crew, 0u);
     EXPECT_FALSE(live.visible(crew));
-    for (Id id : assembly) {
-        glm::mat4 matrix = live.matrix(id);
-        for (const Vertex& v : *live.at(id).surface->mesh) {
-            glm::vec3 p(matrix * glm::vec4(v.position, 1));
-            float z = p.z - 84.8f;
-            ASSERT_LT(std::abs(z), 7.3152f);
-            ASSERT_LT(std::abs(p.x), z < -5.3f ? 2.6f : z > 3.8f ? 4.1f
-                                                                 : 6.7f);
-        }
-    }
+    ASSERT_NO_FATAL_FAILURE(checkFoldedEnvelope(assembly, live));
     press(4, 300, true);
     EXPECT_NEAR(live.at(body).transform.position.y, -10.336f, .001f);
     press(32, 500);
@@ -2261,7 +2533,7 @@ TEST_F(DeckWalk, AftLiftCarriesFoldedAircraft)
     press(8, 180);
     EXPECT_TRUE(live.visible(crew));
     EXPECT_EQ(live.matrix(crew), live.matrix(body));
-    for (Id id : assembly)
+    for (Orion::Id id : assembly)
         EXPECT_FLOAT_EQ(live.at(id).transform.rotation.y, 0);
 }
 
@@ -2275,8 +2547,8 @@ TEST_F(DeckWalk, TowWaitsForWalker)
     session.play(draft, registry);
     session.pause(true);
     press(8, 180);
-    const World& live = session.world();
-    Id body = 0;
+    const Orion::World& live = session.world();
+    Orion::Id body = 0;
     for (const auto& [id, entity] : live.entities())
         if (entity.surface && entity.surface->key == "Swordfish body" && entity.transform.position.y == 0)
             body = id;
@@ -2300,9 +2572,9 @@ TEST_F(DeckWalk, TowWaitsForWalker)
 /// the adjacent covered hangar retains a solid ceiling.
 TEST_F(DeckWalk, AircraftLiftDaylight)
 {
-    const std::vector<Interior>& bays = registry.surface("Upper hangar").details->interiors;
+    const std::vector<Orion::Interior>& bays = registry.surface("Upper hangar").details->interiors;
     for (int i : { 0, 1 }) {
-        const Interior& bay = bays[i];
+        const Orion::Interior& bay = bays[i];
         int n = bay.resolution;
         ASSERT_EQ(bay.ceilingBlend.size(), size_t(n * n));
         float z = i ? 84.8f : -18.f;
@@ -2324,12 +2596,12 @@ TEST_F(DeckWalk, SailorView)
     glm::vec3 toggle { 0, -1, 0 };
     glm::vec3 behind = walk(toggle, 10);
     EXPECT_GT(behind.z, start.z + 1);
-    Frame frame = extract(session.world(), { });
-    EXPECT_TRUE(std::ranges::any_of(frame.draws, [](const Draw& draw) { return draw.surface.key == "Naval rating"; }));
+    Orion::Frame frame = extract(session.world(), { });
+    EXPECT_TRUE(std::ranges::any_of(frame.draws, [](const Orion::Draw& draw) { return draw.surface.key == "Naval rating"; }));
     EXPECT_NEAR(walk(forward, 60).z, behind.z - 1.5f, .002f);
     EXPECT_NEAR(walk(toggle, 1).z, start.z - 1.5f, .002f);
     frame = extract(session.world(), { });
-    EXPECT_FALSE(std::ranges::any_of(frame.draws, [](const Draw& draw) { return draw.surface.key == "Naval rating"; }));
+    EXPECT_FALSE(std::ranges::any_of(frame.draws, [](const Orion::Draw& draw) { return draw.surface.key == "Naval rating"; }));
     walk({ }, 1);
     walk(toggle, 1);
     session.stop();
@@ -2346,7 +2618,7 @@ TEST_F(DeckWalk, SailorOnLift)
     draft.at(1).transform.position = { 0, 1.65f, -18 };
     session.play(draft, registry);
     session.pause(true);
-    session.step({ 0, -1, 0 }, Controls { .actions = 2 });
+    session.step({ 0, -1, 0 }, Orion::Controls { .actions = 2 });
     EXPECT_GT(walk(forward, 149).z, -17);
     glm::vec3 eye = walk({ 0, -1, 0 }, 1);
     EXPECT_NEAR(eye.z, -18, .001f);
@@ -2359,7 +2631,7 @@ TEST_F(DeckWalk, RatingProportions)
 {
     float depth = 0, crown = 0, shoulder = 0, hem = 0, knee = 0;
     std::vector<float> tapeEdges;
-    for (const Vertex& v : *registry.mesh("Naval rating")) {
+    for (const Orion::Vertex& v : *registry.mesh("Naval rating")) {
         glm::vec3 p = v.position;
         if (p.y > 1.15f && p.y < 1.46f) {
             depth = std::max(depth, std::abs(p.z));
@@ -2376,27 +2648,45 @@ TEST_F(DeckWalk, RatingProportions)
     EXPECT_LT(crown, .143f);
     EXPECT_GT(shoulder, .175f);
     EXPECT_LT(depth, .16f);
-    for (const Vertex& v : *registry.mesh("Bell bottoms")) {
-        if (v.position.y < -.77f)
-            hem = std::max(hem, std::abs(v.position.x));
-        if (std::abs(v.position.y + .42f) < .04f)
-            knee = std::max(knee, std::abs(v.position.x));
-    }
-    EXPECT_GT(knee, .06f);
-    EXPECT_GT(hem, knee);
-    EXPECT_LT(hem, .093f);
+    checkTrouserFlare(hem, knee);
     walk({ 0, -1, 0 }, 1);
-    int shoes = 0;
-    for (const Draw& draw : extract(session.world(), { }).draws) {
-        if (draw.surface.key != "Deck shoe")
-            continue;
-        ++shoes;
-        float sole = 1;
-        for (const Vertex& v : *draw.surface.mesh)
-            sole = std::min(sole, (draw.model * glm::vec4(v.position, 1)).y);
-        EXPECT_NEAR(sole, 0, .001f);
+    checkShoeProportions();
+}
+
+/// @brief Find walking limbs.
+/// @details Locate both legs and shoes for the stair replay.
+/// @param live Input live.
+/// @param thighs Updated thighs.
+/// @param shoes Updated shoes.
+static void findWalkingLimbs(const Orion::World& live, std::vector<Orion::Id>& thighs, std::vector<Orion::Id>& shoes)
+{
+    for (const auto& [id, entity] : live.entities()) {
+        if (entity.surface && entity.surface->key == "Trouser thigh")
+            thighs.push_back(id);
+        if (entity.surface && entity.surface->key == "Deck shoe")
+            shoes.push_back(id);
     }
-    EXPECT_EQ(shoes, 2);
+    ASSERT_EQ(thighs.size(), 2u);
+    ASSERT_EQ(shoes.size(), 2u);
+}
+
+/// @brief Check stair clearance.
+/// @details Compare each shoe vertex against the supporting tread.
+/// @param shoes Input shoes.
+/// @param live Input live.
+/// @param descending Input descending.
+/// @param tick Current simulation tick.
+static void checkStairClearance(const std::vector<Orion::Id>& shoes, const Orion::World& live, bool descending, int tick)
+{
+    for (Orion::Id shoe : shoes) {
+        glm::mat4 model = live.matrix(shoe);
+        for (const Orion::Vertex& vertex : *live.at(shoe).surface->mesh) {
+            glm::vec4 point = model * glm::vec4(vertex.position, 1);
+            float step = std::floor((-7 - point.z) * 26 / 6);
+            float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
+            ASSERT_GE(point.y, top - .001f) << descending << " tick " << tick;
+        }
+    }
 }
 
 /// @brief Run onto the companionway without collapsing at either landing.
@@ -2406,28 +2696,21 @@ TEST_F(DeckWalk, FastStairTravel)
 {
     for (bool descending : { true, false }) {
         session.stop();
-        Transform& start = draft.at(1).transform;
+        Orion::Transform& start = draft.at(1).transform;
         start.position = descending ? glm::vec3(10.85f, 1.65f, -3.6f) : glm::vec3(10.85f, -3.53f, -16.4f);
         start.rotation.y = descending ? 0 : 180;
         session.play(draft, registry);
         session.pause(true);
         session.step({ 0, -1, 0 });
-        const World& live = session.world();
-        std::vector<Id> thighs, shoes;
-        for (const auto& [id, entity] : live.entities()) {
-            if (entity.surface && entity.surface->key == "Trouser thigh")
-                thighs.push_back(id);
-            if (entity.surface && entity.surface->key == "Deck shoe")
-                shoes.push_back(id);
-        }
-        ASSERT_EQ(thighs.size(), 2u);
-        ASSERT_EQ(shoes.size(), 2u);
+        const Orion::World& live = session.world();
+        std::vector<Orion::Id> thighs, shoes;
+        ASSERT_NO_FATAL_FAILURE(findWalkingLimbs(live, thighs, shoes));
         float z = start.position.z;
         int impacts = 0;
         for (int tick = 0; tick < 240; ++tick) {
-            session.step(forward, Controls { .fast = true });
+            session.step(forward, Orion::Controls { .fast = true });
             float previous = z;
-            for (Id thigh : thighs) {
+            for (Orion::Id thigh : thighs) {
                 glm::vec3 hip(live.matrix(thigh)[3]);
                 z = hip.z;
                 float floor = -5.18f * std::clamp((-7 - z) / 6, 0.f, 1.f);
@@ -2436,20 +2719,37 @@ TEST_F(DeckWalk, FastStairTravel)
             if (previous < -7 && previous > -13) {
                 ASSERT_NEAR(std::abs(z - previous), .04f, .001f);
                 impacts += int(live.sounds.size());
-                for (Id shoe : shoes) {
-                    glm::mat4 model = live.matrix(shoe);
-                    for (const Vertex& vertex : *live.at(shoe).surface->mesh) {
-                        glm::vec4 point = model * glm::vec4(vertex.position, 1);
-                        float step = std::floor((-7 - point.z) * 26 / 6);
-                        float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
-                        ASSERT_GE(point.y, top - .001f) << descending << " tick " << tick;
-                    }
-                }
+                ASSERT_NO_FATAL_FAILURE(checkStairClearance(shoes, live, descending, tick));
             }
         }
         EXPECT_NEAR(impacts, 13, 1);
         EXPECT_TRUE(descending ? z < -13 : z > -7);
     }
+}
+
+/// @brief Check footstep materials.
+/// @details Compare running cadence and distinct surface samples.
+/// @tparam FirstFn Callable for first.
+/// @param first Input first.
+/// @param deck Input deck.
+/// @param normal Input normal.
+/// @param session Input session.
+/// @param wood Input wood.
+template <typename FirstFn>
+static void checkFootstepMaterials(const FirstFn& first, glm::vec3 deck, int normal, const Orion::Simulation& session, const std::shared_ptr<const std::vector<float>>& wood)
+{
+    int fast = first(deck, true);
+    ASSERT_GT(fast, 0);
+    EXPECT_LT(fast, normal);
+    ASSERT_GT(first({ -10, -3.53f, 21 }), 0);
+    std::shared_ptr<const std::vector<float>> steelSamples = session.world().sounds.front().samples;
+    ASSERT_GT(first({ 10.85f, 1.65f, -7 }), 0);
+    std::shared_ptr<const std::vector<float>> stair = session.world().sounds.front().samples;
+    EXPECT_NE(*wood, *steelSamples);
+    EXPECT_NE(*wood, *stair);
+    EXPECT_NE(*steelSamples, *stair);
+    ASSERT_GT(first({ 0, 1.65f, -18 }), 0);
+    EXPECT_EQ(session.world().sounds.front().samples, steelSamples);
 }
 
 /// @brief Check contact timing, cadence and material selection.
@@ -2466,7 +2766,7 @@ TEST_F(DeckWalk, Footsteps)
     auto first = [&](glm::vec3 position, bool fast = false) {
         start(position);
         for (int tick = 1; tick <= 30; ++tick) {
-            session.step(forward, Controls { .fast = fast });
+            session.step(forward, Orion::Controls { .fast = fast });
             if (!session.world().sounds.empty())
                 return tick;
         }
@@ -2477,48 +2777,13 @@ TEST_F(DeckWalk, Footsteps)
     ASSERT_GT(normal, 0);
     std::shared_ptr<const std::vector<float>> wood = session.world().sounds.front().samples;
     ASSERT_TRUE(wood);
-    int fast = first(deck, true);
-    ASSERT_GT(fast, 0);
-    EXPECT_LT(fast, normal);
-    ASSERT_GT(first({ -10, -3.53f, 21 }), 0);
-    std::shared_ptr<const std::vector<float>> steel = session.world().sounds.front().samples;
-    ASSERT_GT(first({ 10.85f, 1.65f, -7 }), 0);
-    std::shared_ptr<const std::vector<float>> stair = session.world().sounds.front().samples;
-    EXPECT_NE(*wood, *steel);
-    EXPECT_NE(*wood, *stair);
-    EXPECT_NE(*steel, *stair);
-    ASSERT_GT(first({ 0, 1.65f, -18 }), 0);
-    EXPECT_EQ(session.world().sounds.front().samples, steel);
+    ASSERT_NO_FATAL_FAILURE(checkFootstepMaterials(first, deck, normal, session, wood));
     start({ 0, 1.65f, -18 });
     for (int tick = 0; tick < 290; ++tick) {
-        session.step(forward, Controls { .actions = tick == 0 ? 2u : 0u });
+        session.step(forward, Orion::Controls { .actions = tick == 0 ? 2u : 0u });
         ASSERT_TRUE(session.world().sounds.empty());
     }
-    start(deck);
-    session.step({ 0, -1, 0 });
-    for (int tick = 1; tick <= normal; ++tick) {
-        session.step(forward);
-        EXPECT_EQ(session.world().sounds.size(), tick == normal ? 1u : 0u);
-    }
-    ASSERT_EQ(session.world().sounds.size(), 1u);
-    EXPECT_EQ(session.world().sounds.front().samples, wood);
-    int shoes = 0;
-    for (const Draw& draw : extract(session.world(), { }).draws) {
-        if (draw.surface.key == "Deck shoe") {
-            ++shoes;
-            EXPECT_NEAR(draw.model[3].y, .09f, .001f);
-        }
-    }
-    EXPECT_EQ(shoes, 2);
-    // Change camera during the stride. It must still take a full step.
-    session.step({ 0, -1, -1 });
-    EXPECT_TRUE(session.world().sounds.empty());
-    for (int i = 2; i <= 22; ++i) {
-        session.step(forward);
-        EXPECT_EQ(session.world().sounds.size(), i == 22 ? 1u : 0u);
-    }
-    walk({ }, 60);
-    EXPECT_TRUE(session.world().sounds.empty());
+    ASSERT_NO_FATAL_FAILURE(checkCameraStride(start, deck, normal, wood));
     start({ -4, 1.65f, -74 });
     walk(forward, 120);
     for (int tick = 0; tick < 60; ++tick) {
@@ -2527,7 +2792,7 @@ TEST_F(DeckWalk, Footsteps)
     }
     start(deck);
     session.pause(false);
-    session.advance(8 * Step::seconds, forward, Controls { .fast = true });
+    session.advance(8 * Orion::Step::seconds, forward, Orion::Controls { .fast = true });
     EXPECT_EQ(session.world().sounds.size(), 1u);
 }
 
@@ -2537,13 +2802,13 @@ TEST_F(DeckWalk, PlantedSidestep)
 {
     walk({ 0, -1, 0 }, 1);
     walk(-port, 6);
-    Frame frame = extract(session.world(), { });
+    Orion::Frame frame = extract(session.world(), { });
     int planted = 0, raised = 0;
-    for (const Draw& draw : frame.draws) {
+    for (const Orion::Draw& draw : frame.draws) {
         if (draw.surface.key != "Deck shoe")
             continue;
         float sole = 1;
-        for (const Vertex& v : *draw.surface.mesh)
+        for (const Orion::Vertex& v : *draw.surface.mesh)
             sole = std::min(sole, (draw.model * glm::vec4(v.position, 1)).y);
         EXPECT_GE(sole, -.0001f);
         EXPECT_NEAR(draw.model[3].z, 40, .001f);
@@ -2559,6 +2824,35 @@ TEST_F(DeckWalk, PlantedSidestep)
     EXPECT_EQ(raised, 1);
 }
 
+/// @brief Check supported soles.
+/// @details Record contacted treads and reject penetration.
+/// @param shoes Input shoes.
+/// @param live Input live.
+/// @param tick Current simulation tick.
+/// @param contacts Updated contacts.
+/// @param supported Updated supported.
+static void checkSupportedSoles(const std::vector<Orion::Id>& shoes, const Orion::World& live, int tick, std::array<bool, 26>& contacts, bool& supported)
+{
+    for (Orion::Id id : shoes) {
+        glm::mat4 model = live.matrix(id);
+        for (const Orion::Vertex& vertex : *live.at(id).surface->mesh) {
+            glm::vec4 point = model * glm::vec4(vertex.position, 1);
+            float step = std::floor((-7 - point.z) * 26 / 6);
+            float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
+            ASSERT_GE(point.y, top - .001f) << tick << " " << point.z;
+        }
+        int index = int(std::floor((-7 - model[3].z) * 26 / 6));
+        float tread = -5.18f * std::clamp((index + .5f) / 26, 0.f, 1.f);
+        float sole = model[3].y - .09f;
+        ASSERT_GE(sole, tread - .001f) << tick;
+        if (std::abs(sole - tread) < .001f) {
+            supported = true;
+            if (index >= 0 && index < 26)
+                contacts[index] = true;
+        }
+    }
+}
+
 /// @brief Check both directions on the island companionway.
 /// @details Compare the actual shoe soles with the 26 steel tread tops and both landings.
 TEST_F(DeckWalk, CompanionwayFootfalls)
@@ -2566,8 +2860,8 @@ TEST_F(DeckWalk, CompanionwayFootfalls)
     approachIsland();
     walk(forward, 140);
     walk({ 0, -1, 0 }, 1);
-    const World& live = session.world();
-    std::vector<Id> shoes;
+    const Orion::World& live = session.world();
+    std::vector<Orion::Id> shoes;
     for (const auto& [id, entity] : live.entities())
         if (entity.surface && entity.surface->key == "Deck shoe")
             shoes.push_back(id);
@@ -2584,24 +2878,8 @@ TEST_F(DeckWalk, CompanionwayFootfalls)
         for (int tick = 0; tick < 280; ++tick) {
             session.step(direction);
             bool supported = false;
-            for (Id id : shoes) {
-                glm::mat4 model = live.matrix(id);
-                for (const Vertex& vertex : *live.at(id).surface->mesh) {
-                    glm::vec4 point = model * glm::vec4(vertex.position, 1);
-                    float step = std::floor((-7 - point.z) * 26 / 6);
-                    float top = -5.18f * std::clamp((step + .5f) / 26, 0.f, 1.f);
-                    ASSERT_GE(point.y, top - .001f) << pass << " " << tick << " " << point.z;
-                }
-                int index = int(std::floor((-7 - model[3].z) * 26 / 6));
-                float tread = -5.18f * std::clamp((index + .5f) / 26, 0.f, 1.f);
-                float sole = model[3].y - .09f;
-                ASSERT_GE(sole, tread - .001f) << tick;
-                if (std::abs(sole - tread) < .001f) {
-                    supported = true;
-                    if (index >= 0 && index < 26)
-                        contacts[index] = true;
-                }
-            }
+            SCOPED_TRACE(pass);
+            ASSERT_NO_FATAL_FAILURE(checkSupportedSoles(shoes, live, tick, contacts, supported));
             ASSERT_TRUE(supported) << tick;
         }
         EXPECT_EQ(std::ranges::count(contacts, true), 26);
@@ -2621,13 +2899,13 @@ TEST_F(DeckWalk, ContinuousStairCamera)
                 session.step({ }, { { 3, 0 } });
             walk({ }, 6); // Let the turn settle before traversing the flight.
         }
-        Transform previous = session.world().at(1).transform;
+        Orion::Transform previous = session.world().at(1).transform;
         for (int tick = 0; tick < 400; ++tick) {
             float look = 0;
             if (tick >= 190 && tick < 210)
                 look = tick < 200 ? -.2f : .2f;
             session.step(forward, { { 0, look } });
-            Transform view = session.world().at(1).transform;
+            Orion::Transform view = session.world().at(1).transform;
             ASSERT_NEAR(view.rotation.x, previous.rotation.x + look, .001f) << tick;
             ASSERT_LT(glm::distance(view.position, previous.position), .065f) << tick;
             previous = view;
@@ -2645,10 +2923,10 @@ TEST_F(DeckWalk, DescentSightline)
         session.play(draft, registry);
         session.pause(true);
         session.step({ 0, -1, 0 }, { { 0, look } });
-        Transform previous = session.world().at(1).transform;
+        Orion::Transform previous = session.world().at(1).transform;
         for (int tick = 1; tick <= 420; ++tick) {
             session.step(forward);
-            Transform view = session.world().at(1).transform;
+            Orion::Transform view = session.world().at(1).transform;
             float z = -5 - tick * .025f;
             float floor = -5.18f * std::clamp((-7 - z) / 6, 0.f, 1.f);
             glm::vec3 target(10.85f, floor + 1.12f, z);
@@ -2671,8 +2949,8 @@ TEST_F(DeckWalk, MovingTurn)
 {
     session.step({ 0, -1, 0 });
     walk(forward, 16);
-    const World& live = session.world();
-    Id body = 0;
+    const Orion::World& live = session.world();
+    Orion::Id body = 0;
     for (const auto& [id, entity] : live.entities())
         if (entity.surface && entity.surface->key == "Naval rating")
             body = id;
@@ -2680,13 +2958,13 @@ TEST_F(DeckWalk, MovingTurn)
     for (int tick = 1; tick <= 30; ++tick) {
         glm::vec3 before = live.at(body).transform.position;
         session.step(forward, { { 3.f, tick == 1 ? 4.f : 0.f } });
-        Transform pose = live.at(body).transform;
+        Orion::Transform pose = live.at(body).transform;
         EXPECT_GE(pose.rotation.y, -3.f * tick - .001f);
         EXPECT_LT(pose.rotation.y, -3.f * tick + 1.5f);
         EXPECT_NEAR(live.at(1).transform.rotation.y, pose.rotation.y, .001f);
         EXPECT_NEAR(live.at(1).transform.rotation.x, -16, .001f);
         glm::vec3 step = pose.position - before;
-        EXPECT_NEAR(glm::dot(step, FollowCamera::backward(pose)), -.025f, .0001f);
+        EXPECT_NEAR(glm::dot(step, Orion::FollowCamera::backward(pose)), -.025f, .0001f);
     }
     session.step(forward, { { 100, 0 } });
     float release = live.at(body).transform.rotation.y;
@@ -2719,9 +2997,9 @@ TEST_F(DeckWalk, MovingTurn)
 TEST_F(DeckWalk, DiagonalStride)
 {
     session.step({ 0, -1, 0 });
-    const World& live = session.world();
-    Id body = 0;
-    std::vector<Id> shoes;
+    const Orion::World& live = session.world();
+    Orion::Id body = 0;
+    std::vector<Orion::Id> shoes;
     for (const auto& [id, entity] : live.entities()) {
         if (!entity.surface)
             continue;
@@ -2742,10 +3020,10 @@ TEST_F(DeckWalk, DiagonalStride)
         ASSERT_GT(live.at(body).transform.position.y, -.1f);
         bool planted = false;
         for (int i = 0; i < 2; ++i) {
-            glm::vec3 foot = live.matrix(shoes[i])[3];
-            float travel = glm::distance(foot, before[i]);
+            glm::vec3 footPosition = live.matrix(shoes[i])[3];
+            float travel = glm::distance(footPosition, before[i]);
             ASSERT_LT(travel, .12f) << tick;
-            planted |= travel < .0001f && std::abs(foot.y - .09f) < .0001f;
+            planted |= travel < .0001f && std::abs(footPosition.y - .09f) < .0001f;
         }
         ASSERT_TRUE(planted) << tick;
     }
@@ -2756,8 +3034,8 @@ TEST_F(DeckWalk, DiagonalStride)
 TEST_F(DeckWalk, TurnInPlace)
 {
     session.step({ 0, -1, 0 });
-    const World& live = session.world();
-    std::vector<Id> shoes;
+    const Orion::World& live = session.world();
+    std::vector<Orion::Id> shoes;
     for (const auto& [id, entity] : live.entities())
         if (entity.surface && entity.surface->key == "Deck shoe")
             shoes.push_back(id);
@@ -2778,4 +3056,6 @@ TEST_F(DeckWalk, TurnInPlace)
     }
     EXPECT_GT(lift[0], .015f);
     EXPECT_GT(lift[1], .015f);
+}
+
 }

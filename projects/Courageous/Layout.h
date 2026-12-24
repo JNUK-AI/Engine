@@ -73,36 +73,46 @@ struct Stairs {
     const char* origin; ///< Return sign at the lower landing, empty at the bridge.
 };
 
+/// @brief Landing elevations for a companionway.
+/// @details Both levels use ship coordinates in metres.
+struct LandingLevels {
+    float aft; ///< Aft landing height.
+    float fore; ///< Forward landing height.
+};
+/// @brief Static companionway signs.
+/// @details Both strings must outlive the stair flight.
+struct StairSigns {
+    const char* name; ///< Destination.
+    const char* back; ///< Return.
+};
 /// @brief Lay out a companionway toward the bow.
 /// @details The ship uses a common horizontal run.
 /// @param x Centre X in metres.
 /// @param aft Aft landing Z in metres.
-/// @param aftLevel Aft elevation in metres.
-/// @param foreLevel Forward elevation in metres.
-/// @param name Static destination sign.
-/// @param back Static return sign.
+/// @param levels Elevations of the two landings.
+/// @param signs Destination and return labels.
 /// @param halfWidth Centreline to rail in metres.
 /// @return Signed stair flight with both landing labels.
-constexpr Stairs companionway(float x, float aft, float aftLevel, float foreLevel, const char* name, const char* back, float halfWidth = stairHalf)
+constexpr Stairs companionway(float x, float aft, LandingLevels levels, StairSigns signs, float halfWidth = stairHalf)
 {
-    Orion::StairFlight route { { x, aftLevel, aft }, { x, foreLevel, aft - run }, halfWidth };
-    if (aftLevel == flight || foreLevel == flight)
+    Orion::StairFlight route { { x, levels.aft, aft }, { x, levels.fore, aft - run }, halfWidth };
+    if (levels.aft == flight || levels.fore == flight)
         route.railRadius = handrailRadius;
-    return { route, name, back };
+    return { route, signs.name, signs.back };
 }
 
 // Fit between the island wall above and the upper gallery frames below.
-constexpr Stairs islandStair = companionway(10.85f, -7, flight, upper, "HANGARS", "FLIGHT", .75f);
-constexpr Stairs bridgeStair = companionway(12.5f, -16, flight, bridge, "BRIDGE", "", .75f);
+constexpr Stairs islandStair = companionway(10.85f, -7, { flight, upper }, { "HANGARS", "FLIGHT" }, .75f);
+constexpr Stairs bridgeStair = companionway(12.5f, -16, { flight, bridge }, { "BRIDGE", "" }, .75f);
 constexpr Stairs stairs[] = {
     islandStair,
-    companionway(-10, 18, upper, lower, "LOWER", "UPPER"),
-    companionway(-10, 8, lower, mess, "MESS", "LOWER"),
-    companionway(-10, -42, upper, lower, "LOWER", "UPPER"),
-    companionway(-10, -52, lower, mess, "MESS", "LOWER"),
-    companionway(-9.7f, -12, mess, mainDeck, "MAIN", "MESS"),
-    companionway(-9.7f, -22, mainDeck, gallery, "DYNAMOS", "MAIN"),
-    companionway(-9.7f, -32, gallery, machineryFloor, "PLANT", "DYNAMOS"),
+    companionway(-10, 18, { upper, lower }, { "LOWER", "UPPER" }),
+    companionway(-10, 8, { lower, mess }, { "MESS", "LOWER" }),
+    companionway(-10, -42, { upper, lower }, { "LOWER", "UPPER" }),
+    companionway(-10, -52, { lower, mess }, { "MESS", "LOWER" }),
+    companionway(-9.7f, -12, { mess, mainDeck }, { "MAIN", "MESS" }),
+    companionway(-9.7f, -22, { mainDeck, gallery }, { "DYNAMOS", "MAIN" }),
+    companionway(-9.7f, -32, { gallery, machineryFloor }, { "PLANT", "DYNAMOS" }),
     bridgeStair
 };
 
@@ -203,5 +213,23 @@ struct Passage : Orion::CollisionMap {
     /// @param parameters Unused settings required by the behaviour interface.
     /// @param tick Movement, look and speed inputs for this update.
     void operator()(Orion::Entity& entity, [[maybe_unused]] const Orion::Parameters& parameters, const Orion::Step& tick) const;
+
+private:
+    /// @brief Obstructed.
+    /// @details Check moving doors and hoists before resolving deck support.
+    /// @param from Input from.
+    /// @param proposed Input proposed.
+    /// @param openings Input openings.
+    /// @return Whether the proposed move is blocked.
+    bool obstructed(const Point& from, const Point& proposed, const Point& openings) const;
+
+    /// @brief Lower lift height.
+    /// @details Use the lowered platform height for the shaft footprint.
+    /// @param deck Input deck.
+    /// @param x Horizontal coordinate.
+    /// @param z Longitudinal coordinate.
+    /// @param proposed Input proposed.
+    /// @return Supported eye position in metres.
+    Point lowerLiftHeight(const Platform& deck, float x, float z, const Point& proposed) const;
 };
 }

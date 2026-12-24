@@ -28,19 +28,24 @@ void landingArea(Geometry& g, Passage& path);
 /// @param g Mesh receiving the platform and raised markings.
 void lift(Geometry& g);
 
+/// @brief Rectangular bulkhead placement and dimensions.
+/// @details The horizontal centre and lower elevation are measured in ship metres.
+struct WallSection {
+    float y; ///< Deck elevation in metres.
+    float x; ///< Centre X in metres.
+    float z; ///< Centre Z in metres.
+    float width; ///< Full transverse span in metres.
+    float depth; ///< Full longitudinal span in metres.
+    float height; ///< Wall height above deck in metres.
+};
 /// @brief Build a painted bulkhead and its collision footprint.
 /// @details Adjacent paint bands share boundaries. Optional openings pierce both skins while the wall still
 /// blocks walking.
 /// @param g Mesh receiving the wall.
 /// @param path Walking constraints for this deck.
-/// @param y Deck elevation in metres.
-/// @param x Centre X in metres.
-/// @param z Centre Z in metres.
-/// @param width Full transverse span in metres.
-/// @param depth Full longitudinal span in metres.
-/// @param height Wall height above deck in metres.
+/// @param wall Wall placement and size.
 /// @param ports Optional row of openings borrowed during construction.
-void bulkhead(Geometry& g, Passage& path, float y, float x, float z, float width, float depth, float height, const Portholes* ports = nullptr);
+void bulkhead(Geometry& g, Passage& path, WallSection wall, const Portholes* ports = nullptr);
 
 /// @brief Check clearance beneath a stairwell.
 /// @details Allows extra longitudinal clearance near the landings when placing fittings.

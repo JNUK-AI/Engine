@@ -56,29 +56,12 @@ Orion::AmbientLayer engineSound(Point eye)
     return { loop, { gain, .05f + .95f * depth * proximity } };
 }
 
-/// @brief Enclose the machinery spaces and protect the open lower gallery.
-/// @details The side passages overlook the boilers and turbines. Full-width
-/// platforms at the ends connect the port and starboard runs.
-/// @param g Mesh receiving decks, shell lining, rails and lighting.
-/// @param path Walking constraints for the gallery opening and perimeter.
-static void machineryDecks(Geometry& g, Passage& path)
+/// @brief Gallery rails.
+/// @details Protect the open machinery well and support the service mains.
+/// @param path Updated path.
+/// @param g Destination geometry.
+static void galleryRails(Passage& path, Geometry& g)
 {
-    for (float level : { mainDeck, gallery, machineryFloor }) {
-        plating(g, level == machineryFloor ? steel : grey, level, machineryArea);
-        float above = level == mainDeck ? mess : level == gallery ? mainDeck
-                                                                  : gallery;
-        float ceiling = above - .3f;
-        for (float side : { -1.f, 1.f }) {
-            bulkhead(g, path, level, side * 10.96f, -1, .16f, 86, ceiling - level);
-            bulkhead(g, path, level, 0, -1 + side * 42.92f, 21.76f, .16f, ceiling - level);
-            for (float z = -41; z < 42; z += 6) {
-                if (!belowOpening(side * 9.5f, z, level))
-                    g.ceilingLamp({ side * 9.5f, ceiling, z }, .38f, 1);
-                if (level != machineryFloor)
-                    g.ceilingLamp({ side * 3, ceiling, z }, .38f, 1);
-            }
-        }
-    }
     const Bounds& well = machineryWell;
     path.solids.push_back({ gallery, well });
     for (float x : { well.left, well.right })
@@ -96,6 +79,32 @@ static void machineryDecks(Geometry& g, Passage& path)
     }
 }
 
+/// @brief Enclose the machinery spaces and protect the open lower gallery.
+/// @details The side passages overlook the boilers and turbines. Full-width
+/// platforms at the ends connect the port and starboard runs.
+/// @param g Mesh receiving decks, shell lining, rails and lighting.
+/// @param path Walking constraints for the gallery opening and perimeter.
+static void machineryDecks(Geometry& g, Passage& path)
+{
+    for (float level : { mainDeck, gallery, machineryFloor }) {
+        plating(g, level == machineryFloor ? steel : grey, level, machineryArea);
+        float above = level == mainDeck ? mess : level == gallery ? mainDeck
+                                                                  : gallery;
+        float ceiling = above - .3f;
+        for (float side : { -1.f, 1.f }) {
+            bulkhead(g, path, { level, side * 10.96f, -1, .16f, 86, ceiling - level });
+            bulkhead(g, path, { level, 0, -1 + side * 42.92f, 21.76f, .16f, ceiling - level });
+            for (float z = -41; z < 42; z += 6) {
+                if (!belowOpening(side * 9.5f, z, level))
+                    g.ceilingLamp({ side * 9.5f, ceiling, z }, .38f, 1);
+                if (level != machineryFloor)
+                    g.ceilingLamp({ side * 3, ceiling, z }, .38f, 1);
+            }
+        }
+    }
+    galleryRails(path, g);
+}
+
 /// @brief Divide two machinery rooms with a pierced transverse bulkhead.
 /// @details Leave an outer doorway on each side and mark both approaches.
 /// @param g Destination assembly.
@@ -106,9 +115,9 @@ static void machineryDecks(Geometry& g, Passage& path)
 static void machineryDoor(Geometry& g, Passage& path, float z, const char* fore, const char* aft)
 {
     float height = (z == machineryWell.minZ || z == machineryWell.maxZ ? gallery : mainDeck) - machineryFloor - .3f;
-    bulkhead(g, path, machineryFloor, 0, z, 14, .18f, height);
+    bulkhead(g, path, { machineryFloor, 0, z, 14, .18f, height });
     for (float side : { -1.f, 1.f }) {
-        bulkhead(g, path, machineryFloor, side * 10.29f, z, 1.18f, .18f, 2.8f);
+        bulkhead(g, path, { machineryFloor, side * 10.29f, z, 1.18f, .18f, 2.8f });
         g.box(steel, { side * 8.35f, machineryFloor + 2.5f, z }, { 2.7f, .6f, .2f });
         for (float edge : { 7.f, 9.7f })
             g.box(grey, { side * edge, machineryFloor + 1.1f, z }, { .09f, 2.2f, .24f });

@@ -5,17 +5,27 @@
 #include <numbers>
 
 namespace Courageous {
-void Portals::bind(Orion::World& world)
+
+/// @brief Align hangar light.
+/// @details Retain the relocated shade position when playing older worlds.
+/// @param entity Input entity.
+/// @param world World borrowed for the duration of the call.
+/// @param id Identity of the item being processed.
+static void alignHangarLight(const Orion::Entity& entity, Orion::World& world, Orion::Id id)
 {
-    Orion::Id hangar = 0, formation = 0;
+    // Older worlds mount the lower hangar light inside the forward shaft.
+    // Follow its relocated shade in Play without changing authored lighting.
+    if (entity.light && entity.transform.position == Point(3.45f, -5.96f, -11) && world.parent(id)) {
+        const Orion::Entity& parent = world.at(world.parent(id));
+        if (parent.surface && parent.surface->key == "Lower hangar")
+            world.at(id).transform.position.z = -7;
+    }
+}
+
+void Portals::locateFixtures(Orion::World& world, Orion::Id& hangar, Orion::Id& formation)
+{
     for (const auto& [id, entity] : world.entities()) {
-        // Older worlds mount the lower hangar light inside the forward shaft.
-        // Follow its relocated shade in Play without changing authored lighting.
-        if (entity.light && entity.transform.position == Point(3.45f, -5.96f, -11) && world.parent(id)) {
-            const Orion::Entity& parent = world.at(world.parent(id));
-            if (parent.surface && parent.surface->key == "Lower hangar")
-                world.at(id).transform.position.z = -7;
-        }
+        alignHangarLight(entity, world, id);
         if (!entity.surface)
             continue;
         if (entity.surface->key == "Swordfish" && world.visible(id))
@@ -34,6 +44,12 @@ void Portals::bind(Orion::World& world)
                     lifts[i] = id;
         }
     }
+}
+
+void Portals::bind(Orion::World& world)
+{
+    Orion::Id hangar = 0, formation = 0;
+    locateFixtures(world, hangar, formation);
     if (!hangar)
         return;
     if (formation)
@@ -123,36 +139,57 @@ namespace {
     }
 }
 
+/// @brief Mix drive.
+/// @details Set motor level and playback rate from travel and proximity.
+/// @param source Updated source.
+/// @param gain Input gain.
+/// @param index Zero-based position.
+/// @param part Input part.
+/// @param travel Input travel.
+static void mixDrive(Orion::Entity& source, float gain, int index, int part, const Point& travel)
+{
+    bool door = index == 0;
+    // A smoothstep drive peaks at 1.5 times its mean speed.
+    float speed = std::min(1.f, std::abs(travel[index]) * (door ? Portals::doorTicks : liftTicks) / 1.5f);
+    float rate = .54f + .48f * speed + (travel[index] < 0 ? .06f : 0.f);
+    static const Recording motors[] = { motor(true, false), motor(true, true), motor(false, false), motor(false, true) };
+    float level = gain * (.16f + .84f * speed) * (door ? .65f : 1.f);
+    source.ambience = Orion::AmbientLayer { motors[door ? part : index + 1], { level, .35f + .65f * gain, rate } };
+}
+
+float Portals::soundMotor(Orion::World& world, const Point*& eye, const Point& travel, int index, bool arrived) const
+{
+    bool door = index == 0;
+    float closest = 0;
+    for (int part = 0; part < (door ? 2 : 1); ++part) {
+        Orion::Id id = door ? doors[part] : lifts[index - 1];
+        if (!world.contains(id))
+            continue;
+        Orion::Entity& source = world.at(id);
+        if (!eye || !travel[index] || !world.visible(id)) {
+            source.ambience.reset();
+            continue;
+        }
+        Point offset = Point(world.matrix(id)[3]) - *eye;
+        float range = door ? 9.f : 12.f;
+        float gain = 1 / (1 + glm::dot(offset, offset) / (range * range));
+        closest = std::max(closest, gain);
+        if (arrived) {
+            source.ambience.reset();
+            continue;
+        }
+        mixDrive(source, gain, index, part, travel);
+    }
+
+    return closest;
+}
+
 void Portals::soundDrives(Orion::World& world, const Point* eye, Point travel, double time) const
 {
     for (int index = 0; index < 3; ++index) {
         bool door = index == 0;
         bool arrived = door ? shutters.arrived() : path.hoists[index - 1].arrived();
-        float closest = 0;
-        for (int part = 0; part < (door ? 2 : 1); ++part) {
-            Orion::Id id = door ? doors[part] : lifts[index - 1];
-            if (!world.contains(id))
-                continue;
-            Orion::Entity& source = world.at(id);
-            if (!eye || !travel[index] || !world.visible(id)) {
-                source.ambience.reset();
-                continue;
-            }
-            Point offset = Point(world.matrix(id)[3]) - *eye;
-            float range = door ? 9.f : 12.f;
-            float gain = 1 / (1 + glm::dot(offset, offset) / (range * range));
-            closest = std::max(closest, gain);
-            if (arrived) {
-                source.ambience.reset();
-                continue;
-            }
-            // A smoothstep drive peaks at 1.5 times its mean speed.
-            float speed = std::min(1.f, std::abs(travel[index]) * (door ? doorTicks : liftTicks) / 1.5f);
-            float rate = .54f + .48f * speed + (travel[index] < 0 ? .06f : 0.f);
-            static const Recording motors[] = { motor(true, false), motor(true, true), motor(false, false), motor(false, true) };
-            float level = gain * (.16f + .84f * speed) * (door ? .65f : 1.f);
-            source.ambience = Orion::AmbientLayer { motors[door ? part : index + 1], { level, .35f + .65f * gain, rate } };
-        }
+        float closest = soundMotor(world, eye, travel, index, arrived);
         if (closest > 0 && arrived) {
             static const Recording latch = stopSound(true);
             static const Recording landing = stopSound(false);
@@ -196,13 +233,8 @@ static float seaExposure(Point eye, Point openings)
     return glm::mix(inside, deck, glm::smoothstep(upper, flight, level));
 }
 
-void Portals::operator()(Orion::World& world, const Orion::Step& tick)
+bool Portals::updateSortie(Orion::World& world, const Orion::Id& camera, bool launch)
 {
-    if (tick.time == 0)
-        bind(world);
-    bool bound = world.contains(doors[0]) && world.contains(doors[1]);
-    Orion::Id camera = walker(world);
-    bool launch = tick.controls.fast && (tick.controls.actions & 8);
     bool ready = world.contains(lifts[0]) && world.contains(lifts[1])
         && shutters.arrived() && path.hoists[0].arrived() && path.hoists[1].arrived();
     if (camera && handling.sortie(world, camera, launch && ready)) {
@@ -210,11 +242,13 @@ void Portals::operator()(Orion::World& world, const Orion::Step& tick)
             world.at(sailor.figure.body).enabled = false;
         if (world.contains(plant))
             world.at(plant).ambience.reset();
-        return;
+        return true;
     }
-    if (camera)
-        sailor.begin(world, camera, tick.input.y < 0);
-    Point* eye = camera ? &world.at(camera).transform.position : nullptr;
+    return false;
+}
+
+Point Portals::advanceDoors(Orion::World& world, const Orion::Step& tick, Point* eye, bool bound)
+{
     path.entranceActive = world.contains(entrance) && world.visible(entrance);
     if (path.entranceActive) {
         Orion::Transform& pose = world.at(entrance).transform;
@@ -243,6 +277,12 @@ void Portals::operator()(Orion::World& world, const Orion::Step& tick)
             world.apertures[i + 1] = hoist.fraction(0);
         }
     }
+
+    return travel;
+}
+
+void Portals::handleAircraft(Orion::World& world, const Orion::Step& tick, Point* eye, bool launch)
+{
     unsigned actions = tick.controls.actions;
     if (launch)
         actions &= ~8u;
@@ -250,10 +290,10 @@ void Portals::operator()(Orion::World& world, const Orion::Step& tick)
         if (!world.contains(lifts[i]) || !path.hoists[i].arrived())
             actions &= ~(16u << i);
     handling.update(world, eye, actions);
-    // Resolve walking against the same poses that this tick will render.
-    size_t fixed = path.solids.size();
-    for (const Aircraft& plane : handling.planes)
-        plane.block(path, world.at(plane.body).transform.position);
+}
+
+void Portals::moveWalker(Orion::World& world, const Orion::Step& tick, Point* eye, const Orion::Id& camera)
+{
     Orion::Step movement = tick;
     movement.apertures = world.apertures;
     if (camera) {
@@ -265,7 +305,10 @@ void Portals::operator()(Orion::World& world, const Orion::Step& tick)
             world.ambientMix.brightness *= exposure;
         }
     }
-    soundDrives(world, eye, travel, tick.time);
+}
+
+void Portals::updatePlant(Orion::World& world, Point* eye)
+{
     if (world.contains(plant)) {
         Orion::Entity& source = world.at(plant);
         if (eye && world.visible(plant)) {
@@ -274,6 +317,29 @@ void Portals::operator()(Orion::World& world, const Orion::Step& tick)
         } else
             source.ambience.reset();
     }
+}
+
+void Portals::operator()(Orion::World& world, const Orion::Step& tick)
+{
+    if (tick.time == 0)
+        bind(world);
+    bool bound = world.contains(doors[0]) && world.contains(doors[1]);
+    Orion::Id camera = walker(world);
+    bool launch = tick.controls.fast && (tick.controls.actions & 8);
+    if (updateSortie(world, camera, launch))
+        return;
+    if (camera)
+        sailor.begin(world, camera, tick.input.y < 0);
+    Point* eye = camera ? &world.at(camera).transform.position : nullptr;
+    Point travel = advanceDoors(world, tick, eye, bound);
+    handleAircraft(world, tick, eye, launch);
+    // Resolve walking against the same poses that this tick will render.
+    size_t fixed = path.solids.size();
+    for (const Aircraft& plane : handling.planes)
+        plane.block(path, world.at(plane.body).transform.position);
+    moveWalker(world, tick, eye, camera);
+    soundDrives(world, eye, travel, tick.time);
+    updatePlant(world, eye);
     if (camera)
         sailor.update(world, camera, path, tick.time);
     path.solids.resize(fixed);

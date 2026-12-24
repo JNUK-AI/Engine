@@ -26,17 +26,58 @@ float forecastleHalf(float z)
     return z < -91 ? .2f + 10.f * (z + length / 2) / (length / 2 - 91) : 11.6f + .056f * (z - hangarFore);
 }
 
+bool Passage::obstructed(const Point& from, const Point& proposed, const Point& openings) const
+{
+    if ((entranceActive && door.blocks(proposed, walkerShape)) || bowDoor.blocks(proposed, openings.x, walkerShape))
+        return true;
+    for (const Orion::LiftRoute& hoist : hoists) {
+        if (hoist.riding(from, walkerShape) || hoist.blocks(proposed, walkerShape))
+            return true;
+    }
+    return false;
+}
+
+/// @brief Inside deck.
+/// @details Check the usable footprint including curved ends and landings.
+/// @param deck Input deck.
+/// @param x Horizontal coordinate.
+/// @param z Longitudinal coordinate.
+/// @return Whether the walking centre fits within the supported footprint.
+static bool insideDeck(const Platform& deck, float x, float z)
+{
+    bool inside = deck.area.contains(x, z, radius);
+    if (deck.level == flight && z < flightFore + radius) {
+        float across = x / (flightWidth / 2 - radius);
+        float along = std::min(0.f, z - flightFore) / (noseLength - radius);
+        inside = across * across + along * along <= 1;
+    }
+    if (deck.level == upper && z < hangarFore + radius)
+        inside = z >= -length / 2 + radius && std::abs(x) < forecastleHalf(z) - radius;
+    if (deck.level == bridge && z > bridgeStair.route.end.z - radius)
+        inside = std::abs(x - bridgeStair.route.end.x) <= bridgeStair.route.halfWidth - radius && z <= bridgeStair.route.end.z;
+    if (deck.level == bridge && z < -29)
+        inside = std::hypot(std::max(0.f, std::abs(x - 12) - .5f), z + 29) <= 2 - radius;
+    return inside;
+}
+
+Point Passage::lowerLiftHeight(const Platform& deck, float x, float z, const Point& proposed) const
+{
+    if (deck.level == lower) {
+        for (int i : { 0, 1 }) {
+            if (hoists[i].fraction(1) == 1 && lowerLifts[i].contains(proposed))
+                return { x, hoists[i].height() + eyes, z };
+        }
+    }
+    return { x, deck.level + eyes, z };
+}
+
 Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
 {
     float x = from.x + dx, z = from.z + dz;
     float y = from.y - eyes;
     Point proposed(x, from.y, z);
-    if ((entranceActive && door.blocks(proposed, walkerShape)) || bowDoor.blocks(proposed, openings.x, walkerShape))
+    if (obstructed(from, proposed, openings))
         return from;
-    for (const Orion::LiftRoute& hoist : hoists) {
-        if (hoist.riding(from, walkerShape) || hoist.blocks(proposed, walkerShape))
-            return from;
-    }
     for (const Stairs& stair : stairs) {
         if (std::optional<Point> result = stair.route.step(from, x, z, walkerShape))
             return *result;
@@ -44,28 +85,11 @@ Point Passage::tryMove(Point from, float dx, float dz, Point openings) const
     for (Platform deck : decks) {
         if (std::abs(y - deck.level) > walkerShape.step)
             continue;
-        bool inside = deck.area.contains(x, z, radius);
-        if (deck.level == flight && z < flightFore + radius) {
-            float across = x / (flightWidth / 2 - radius);
-            float along = std::min(0.f, z - flightFore) / (noseLength - radius);
-            inside = across * across + along * along <= 1;
-        }
-        if (deck.level == upper && z < hangarFore + radius)
-            inside = z >= -length / 2 + radius && std::abs(x) < forecastleHalf(z) - radius;
-        if (deck.level == bridge && z > bridgeStair.route.end.z - radius)
-            inside = std::abs(x - bridgeStair.route.end.x) <= bridgeStair.route.halfWidth - radius && z <= bridgeStair.route.end.z;
-        if (deck.level == bridge && z < -29)
-            inside = std::hypot(std::max(0.f, std::abs(x - 12) - .5f), z + 29) <= 2 - radius;
+        bool inside = insideDeck(deck, x, z);
         if (!inside || blocked(deck.level, x, z, radius)
             || std::ranges::any_of(wings, [&](const WingPair& wing) { return wing.blocks(proposed); }))
             return from;
-        if (deck.level == lower) {
-            for (int i : { 0, 1 }) {
-                if (hoists[i].fraction(1) == 1 && lowerLifts[i].contains(proposed))
-                    return { x, hoists[i].height() + eyes, z };
-            }
-        }
-        return { x, deck.level + eyes, z };
+        return lowerLiftHeight(deck, x, z, proposed);
     }
     return from;
 }

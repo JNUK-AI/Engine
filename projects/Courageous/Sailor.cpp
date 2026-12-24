@@ -14,6 +14,32 @@ namespace {
     constexpr Colour skin = rgb(0xc48963); ///< Exposed skin.
     constexpr Colour hair = rgb(0x422e24); ///< Cropped brown hair.
 
+    /// @brief Sailor cap.
+    /// @details Build the cap, leather band and tally.
+    /// @param g Destination geometry.
+    static void sailorCap(Geometry& g)
+    {
+        g.loft(leather, { { 1.677f, .085f, .106f, -.011f }, { 1.684f, .087f, .108f, -.011f }, { 1.718f, .092f, .113f, -.011f } }, 40);
+        g.loft(cotton, {
+                           { 1.711f, .092f, .113f, -.011f },
+                           { 1.727f, .104f, .12f, -.011f },
+                           { 1.744f, .123f, .135f, -.013f },
+                           { 1.753f, .126f, .136f, -.013f },
+                           { 1.761f, .121f, .131f, -.013f },
+                           { 1.768f, .092f, .1f, -.012f },
+                           { 1.77f, .035f, .04f, -.01f },
+                       },
+            40);
+        // The tally is tied at the wearer's left temple.
+        g.loft(leather, {
+                            { 1.689f, .005f, .032f, -.042f, -.086f },
+                            { 1.704f, .009f, .04f, -.042f, -.086f },
+                            { 1.71f, .004f, .028f, -.042f, -.086f },
+                        },
+            12);
+        g.tube(leather, { -.091f, 1.705f, -.044f }, { -.093f, 1.679f, -.044f }, .006f);
+    }
+
     /// @brief Shape the head and rating's white-covered cap.
     /// @details The brow sits just above the walking sightline. The dark tally runs below the crown.
     /// @param g Body assembly facing negative Z.
@@ -64,25 +90,7 @@ namespace {
             g.tube(hair, { s * .073f, 1.64f, -.04f }, { s * .074f, 1.685f, -.04f }, .008f, 8, .012f);
             g.tube(hair, { s * .014f, 1.659f, -.112f }, { s * .051f, 1.655f, -.086f }, .004f);
         }
-        g.loft(leather, { { 1.677f, .085f, .106f, -.011f }, { 1.684f, .087f, .108f, -.011f }, { 1.718f, .092f, .113f, -.011f } }, 40);
-        g.loft(cotton, {
-                           { 1.711f, .092f, .113f, -.011f },
-                           { 1.727f, .104f, .12f, -.011f },
-                           { 1.744f, .123f, .135f, -.013f },
-                           { 1.753f, .126f, .136f, -.013f },
-                           { 1.761f, .121f, .131f, -.013f },
-                           { 1.768f, .092f, .1f, -.012f },
-                           { 1.77f, .035f, .04f, -.01f },
-                       },
-            40);
-        // The tally is tied at the wearer's left temple.
-        g.loft(leather, {
-                            { 1.689f, .005f, .032f, -.042f, -.086f },
-                            { 1.704f, .009f, .04f, -.042f, -.086f },
-                            { 1.71f, .004f, .028f, -.042f, -.086f },
-                        },
-            12);
-        g.tube(leather, { -.091f, 1.705f, -.044f }, { -.093f, 1.679f, -.044f }, .006f);
+        sailorCap(g);
     }
 
     /// @brief Drape the square collar over the back and fold it into the front V.
@@ -166,6 +174,33 @@ namespace {
         head(g);
     }
 
+    /// @brief Hand.
+    /// @details Model the palm and individual fingers below the cuff.
+    /// @param g Destination geometry.
+    static void hand(Geometry& g)
+    {
+        g.loft(skin, {
+                         { -.641f, .024f, .035f, -.034f },
+                         { -.622f, .026f, .044f, -.033f },
+                         { -.59f, .025f, .041f, -.03f },
+                         { -.561f, .022f, .032f, -.025f },
+                         { -.538f, .028f, .035f, -.023f },
+                     },
+            16);
+        for (int i = 0; i < 4; ++i) {
+            float z = -.065f + .019f * i;
+            float tip = -.7f + .006f * std::abs(i - 1) + .009f * (i == 3);
+            g.loft(skin, {
+                             { tip, .009f, .007f, z + .01f },
+                             { tip + .009f, .014f, .009f, z + .007f },
+                             { -.65f, .017f, .01f, z },
+                             { -.628f, .018f, .011f, z },
+                         },
+                10);
+        }
+        g.tube(skin, { 0, -.596f, -.062f }, { 0, -.656f, -.085f }, .016f, 12, .012f);
+    }
+
     /// @brief Model a sleeve and relaxed hand about the shoulder joint.
     /// @details The elbow sits behind the wrist. Rolled folds break up the cuff and elbow.
     /// @param upper Shoulder and upper arm in shoulder coordinates.
@@ -200,26 +235,7 @@ namespace {
                               { .066f, .012f, .014f },
                           });
         g.loft(seam, { { -.511f, .05f, .055f, -.019f }, { -.505f, .05f, .055f, -.018f } });
-        g.loft(skin, {
-                         { -.641f, .024f, .035f, -.034f },
-                         { -.622f, .026f, .044f, -.033f },
-                         { -.59f, .025f, .041f, -.03f },
-                         { -.561f, .022f, .032f, -.025f },
-                         { -.538f, .028f, .035f, -.023f },
-                     },
-            16);
-        for (int i = 0; i < 4; ++i) {
-            float z = -.065f + .019f * i;
-            float tip = -.7f + .006f * std::abs(i - 1) + .009f * (i == 3);
-            g.loft(skin, {
-                             { tip, .009f, .007f, z + .01f },
-                             { tip + .009f, .014f, .009f, z + .007f },
-                             { -.65f, .017f, .01f, z },
-                             { -.628f, .018f, .011f, z },
-                         },
-                10);
-        }
-        g.tube(skin, { 0, -.596f, -.062f }, { 0, -.656f, -.085f }, .016f, 12, .012f);
+        hand(g);
     }
 
     /// @brief Embroider the anchor and single chevron shown on the rating's left arm.
@@ -448,10 +464,13 @@ namespace {
     }
 }
 
-void Sailor::update(Orion::World& world, Orion::Id camera, const Passage& path, double time)
+/// @brief Supporting flight.
+/// @details Find the supporting stairs within two strides.
+/// @param view Current camera view.
+/// @param figure Input figure.
+/// @return Borrowed flight or null for a level surface.
+static const Orion::StairFlight* supportingFlight(const Orion::Transform& view, const Orion::Biped& figure)
 {
-    Orion::Transform& view = world.at(camera).transform;
-    Point delta = view.position - start;
     const Orion::StairFlight* support = nullptr;
     for (const Stairs& stair : stairs) {
         if (stair.route.supports(view.position - Point(0, eyes, 0), 2 * figure.stepLength)) {
@@ -459,6 +478,29 @@ void Sailor::update(Orion::World& world, Orion::Id camera, const Passage& path, 
             break;
         }
     }
+    return support;
+}
+
+/// @brief Riding platform.
+/// @details Identify the hoist carrying the walking camera.
+/// @param path Walking constraints for this deck.
+/// @param view Current camera view.
+/// @return Hoist index or minus one when the walker is off both lifts.
+static int ridingPlatform(const Passage& path, const Orion::Transform& view)
+{
+    int platform = -1;
+    for (int i : { 0, 1 }) {
+        if (path.hoists[i].riding(view.position, walkerShape))
+            platform = i;
+    }
+    return platform;
+}
+
+void Sailor::update(Orion::World& world, Orion::Id camera, const Passage& path, double time)
+{
+    Orion::Transform& view = world.at(camera).transform;
+    Point delta = view.position - start;
+    const Orion::StairFlight* support = supportingFlight(view, figure);
     // A hangar starting arrangement can relocate the walker on tick zero.
     if (time == 0 && glm::length(delta) > .1f)
         delta = { };
@@ -469,11 +511,7 @@ void Sailor::update(Orion::World& world, Orion::Id camera, const Passage& path, 
         return;
     Point back = Orion::FollowCamera::backward(view);
     // A moving lift locks walking, but the camera can still travel inside its outline.
-    int platform = -1;
-    for (int i : { 0, 1 }) {
-        if (path.hoists[i].riding(view.position, walkerShape))
-            platform = i;
-    }
+    int platform = ridingPlatform(path, view);
     Point probe = view.position;
     float reach = 0;
     for (int i = 0; i < 25; ++i) {

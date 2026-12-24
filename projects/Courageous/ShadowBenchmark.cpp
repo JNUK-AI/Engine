@@ -7,21 +7,22 @@
 #include <orion/Desktop.h>
 #include <orion/Project.h>
 
+namespace Courageous {
+
 /// @brief Look for local surface detail at walking distance.
 /// @details Sample along the boards, between portholes and across a mess table. Isolate each
 /// assembly without lamps so shadows or a change of paint at a fitting cannot supply the contrast.
 TEST(FlightDeck, DetailAcrossUnbrokenSurfaces)
 {
-    using namespace Orion;
-    Desktop desktop("Surface detail", true);
-    Registry registry;
+    Orion::Desktop desktop("Surface detail", true);
+    Orion::Registry registry;
     extendProject(registry);
-    Renderer renderer;
-    auto check = [&](const char* key, View view) {
+    Orion::Renderer renderer;
+    auto check = [&](const char* key, Orion::View view) {
         SCOPED_TRACE(key);
-        Surface surface = registry.surface(key);
+        Orion::Surface surface = registry.surface(key);
         surface.color = glm::vec3(1);
-        Frame frame { view, { { 42, glm::mat4(1), surface } }, { } };
+        Orion::Frame frame { view, { { 42, glm::mat4(1), surface } }, { } };
         renderer.render(frame, 128, 128);
         int variation = 0;
         for (int x = 24; x < 104; x += 8) {
@@ -42,16 +43,15 @@ TEST(FlightDeck, DetailAcrossUnbrokenSurfaces)
 /// median times for comparison on the same device. Only primitive counts determine the budget.
 TEST(FlightDeck, MovingCubeShadowBudget)
 {
-    using namespace Orion;
-    Desktop desktop("Moving cube benchmark", true);
-    Registry registry;
+    Orion::Desktop desktop("Moving cube benchmark", true);
+    Orion::Registry registry;
     extendProject(registry);
-    Frame frame = extract(loadProject(COURAGEOUS_WORLD, registry), { });
+    Orion::Frame frame = extract(loadProject(COURAGEOUS_WORLD, registry), { });
     ASSERT_EQ(frame.lights.size(), 8u);
     glm::mat4 model(1);
     model[3] = { -4, .6f, 36, 1 };
     frame.draws.push_back({ 99999, model, registry.surface("Cube") });
-    Renderer renderer;
+    Orion::Renderer renderer;
     FrameProbe probe;
     auto measure = [&] { return probe.measure(renderer, frame, 640, 360); };
     measure();
@@ -80,28 +80,27 @@ TEST(FlightDeck, MovingCubeShadowBudget)
 /// open. Isolate the platforms so moving shadows cannot mask a lighting jump.
 TEST(FlightDeck, LowerLiftLighting)
 {
-    using namespace Orion;
-    Desktop desktop("Lower lift lighting", true);
-    Registry registry;
+    Orion::Desktop desktop("Lower lift lighting", true);
+    Orion::Registry registry;
     extendProject(registry);
-    Renderer renderer;
-    Frame frame = extract(loadProject(COURAGEOUS_WORLD, registry), { });
-    std::erase_if(frame.draws, [](const Draw& draw) { return draw.surface.key != "Aircraft lift"; });
+    Orion::Renderer renderer;
+    Orion::Frame frame = extract(loadProject(COURAGEOUS_WORLD, registry), { });
+    std::erase_if(frame.draws, [](const Orion::Draw& draw) { return draw.surface.key != "Aircraft lift"; });
     ASSERT_EQ(frame.draws.size(), 2u);
     frame.lights.clear();
     frame.apertures = glm::vec3(1);
-    for (Draw& lift : frame.draws) {
+    for (Orion::Draw& lift : frame.draws) {
         float z = lift.model[3].z;
         SCOPED_TRACE(z);
         int previous = -1;
         // Sample every 60 Hz tick through the sill using the five-second stroke.
-        TravelDrive drive(300);
+        Orion::TravelDrive drive(300);
         drive.reverse();
         for (int tick = 0; tick <= 55; ++tick) {
             float y = Courageous::lowerLifts[z < 0 ? 0 : 1].height(drive.fraction());
             drive.advance();
             lift.model[3].y = y;
-            frame.view = View { { 1, y + 1.65f, z }, { 1, y, z }, { 0, 0, -1 } };
+            frame.view = Orion::View { { 1, y + 1.65f, z }, { 1, y, z }, { 0, 0, -1 } };
             renderer.render(frame, 65, 65);
             ASSERT_EQ(renderer.pick(32, 32), lift.id);
             int total = 0;
@@ -120,19 +119,18 @@ TEST(FlightDeck, LowerLiftLighting)
 /// @details Ride the forward lift halfway down and compare the same bow-facing strip before and during descent.
 TEST(FlightDeck, BowReflectionDuringDescent)
 {
-    using namespace Orion;
-    Desktop desktop("Bow reflection", true);
-    Registry registry;
+    Orion::Desktop desktop("Bow reflection", true);
+    Orion::Registry registry;
     extendProject(registry);
-    World draft = loadProject(COURAGEOUS_WORLD, registry);
+    Orion::World draft = loadProject(COURAGEOUS_WORLD, registry);
     draft.at(1).transform.position = { 0, 1.65f, -18 };
-    Simulation session;
+    Orion::Simulation session;
     session.play(draft, registry);
     session.pause(true);
     session.step({ });
-    Renderer renderer;
+    Orion::Renderer renderer;
     auto brightness = [&] {
-        Frame frame = extract(session.world(), { });
+        Orion::Frame frame = extract(session.world(), { });
         frame.view.target = frame.view.eye + glm::vec3(0, -.12f, -1);
         renderer.render(frame, 480, 270);
         int total = 0;
@@ -141,7 +139,7 @@ TEST(FlightDeck, BowReflectionDuringDescent)
         return total / 10;
     };
     int outside = brightness();
-    session.step({ }, Controls { .actions = 2 });
+    session.step({ }, Orion::Controls { .actions = 2 });
     for (int i = 1; i < 150; ++i)
         session.step({ });
     int shaded = brightness();
@@ -154,18 +152,17 @@ TEST(FlightDeck, BowReflectionDuringDescent)
 /// @details Compare strips of sky and reflected daylight at standing height inside the open bay.
 TEST(FlightDeck, OpenSternReflection)
 {
-    using namespace Orion;
-    Desktop desktop("Open stern", true);
-    Registry registry;
+    Orion::Desktop desktop("Open stern", true);
+    Orion::Registry registry;
     extendProject(registry);
-    Simulation session;
+    Orion::Simulation session;
     session.play(loadProject(COURAGEOUS_WORLD, registry), registry);
     session.pause(true);
     session.step({ });
-    Frame frame = extract(session.world(), { });
+    Orion::Frame frame = extract(session.world(), { });
     frame.view.eye = { 0, -8.71f, 85 };
     frame.view.target = frame.view.eye + glm::vec3(0, -.12f, 1);
-    Renderer renderer;
+    Orion::Renderer renderer;
     renderer.render(frame, 480, 270);
     auto brightness = [&](int y) {
         int total = 0;
@@ -178,4 +175,6 @@ TEST(FlightDeck, OpenSternReflection)
     int reflection = brightness(145);
     EXPECT_GT(reflection, 50);
     EXPECT_LT(reflection, brightness(100) - 30);
+}
+
 }

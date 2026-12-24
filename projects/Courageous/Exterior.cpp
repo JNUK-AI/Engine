@@ -5,6 +5,53 @@
 #include <glm/gtc/constants.hpp>
 
 namespace Courageous {
+
+/// @brief Quarterdeck.
+/// @details Lower both ends of the exposed deck and add the rail.
+/// @param a First end of the section.
+/// @param g Destination geometry.
+/// @param b Second end of the section.
+/// @param side Side of the centreline.
+static void quarterdeck(std::array<Point, 8>& a, Geometry& g, std::array<Point, 8>& b, float side)
+{
+    if (a[0].z >= hangarAft) {
+        // The exposed quarterdeck is a full deck below the hangar sill.
+        if (a[0].z == hangarAft)
+            g.quad(grey, a[0], { 0, lower, hangarAft }, { 0, mess, hangarAft }, { a[0].x, mess, hangarAft });
+        a[0].y = mess;
+        b[0].y = mess;
+        Point inset(-side * .12f, 0, -.12f);
+        g.rail(a[0] + inset, b[0] + inset);
+        for (float z = a[0].z + 1; z < b[0].z; z += 2) {
+            Point port = glm::mix(a[0], b[0], (z - a[0].z) / (b[0].z - a[0].z));
+            port.y -= .77f;
+            g.tube(dark, port - Point(side * .15f, 0, 0), port + Point(side * .15f, 0, 0), .135f, 12);
+        }
+    }
+}
+
+/// @brief Shell ports.
+/// @details Cut and line the apertures intersecting the shell section.
+/// @param b Second end of the section.
+/// @param ports Input ports.
+/// @param a First end of the section.
+/// @param g Destination geometry.
+/// @param side Side of the centreline.
+static void shellPorts(const std::array<Point, 8>& b, const Portholes& ports, const std::array<Point, 8>& a, Geometry& g, float side)
+{
+    if (b[0].z > ports.stations.front() && a[0].z < ports.stations.back()) {
+        ports.plate(g, grey, a[1], b[1], lower);
+        for (float z : ports.stations) {
+            if (z <= a[0].z || z >= b[0].z)
+                continue;
+            float t = (z - a[0].z) / (b[0].z - a[0].z);
+            float shell = std::abs(std::lerp(a[0].x, b[0].x, t));
+            ports.fit(g, side, z, 11.67f, shell + .045f);
+        }
+    } else
+        g.quad({ grey, Finish::Plate }, a[0], b[0], b[1], a[1]);
+}
+
 void hull(Geometry& g, const Portholes& ports)
 {
     /// @brief Specify one transverse hull section.
@@ -29,31 +76,8 @@ void hull(Geometry& g, const Portholes& ports)
         std::array<Point, 8> a = section(stations[0]);
         for (size_t i = 1; i < std::size(stations); ++i) {
             std::array<Point, 8> b = section(stations[i]);
-            if (a[0].z >= hangarAft) {
-                // The exposed quarterdeck is a full deck below the hangar sill.
-                if (a[0].z == hangarAft)
-                    g.quad(grey, a[0], { 0, lower, hangarAft }, { 0, mess, hangarAft }, { a[0].x, mess, hangarAft });
-                a[0].y = mess;
-                b[0].y = mess;
-                Point inset(-side * .12f, 0, -.12f);
-                g.rail(a[0] + inset, b[0] + inset);
-                for (float z = a[0].z + 1; z < b[0].z; z += 2) {
-                    Point port = glm::mix(a[0], b[0], (z - a[0].z) / (b[0].z - a[0].z));
-                    port.y -= .77f;
-                    g.tube(dark, port - Point(side * .15f, 0, 0), port + Point(side * .15f, 0, 0), .135f, 12);
-                }
-            }
-            if (b[0].z > ports.stations.front() && a[0].z < ports.stations.back()) {
-                ports.plate(g, grey, a[1], b[1], lower);
-                for (float z : ports.stations) {
-                    if (z <= a[0].z || z >= b[0].z)
-                        continue;
-                    float t = (z - a[0].z) / (b[0].z - a[0].z);
-                    float shell = std::abs(std::lerp(a[0].x, b[0].x, t));
-                    ports.fit(g, side, z, 11.67f, shell + .045f);
-                }
-            } else
-                g.quad({ grey, Finish::Plate }, a[0], b[0], b[1], a[1]);
+            quarterdeck(a, g, b, side);
+            shellPorts(b, ports, a, g, side);
             for (int j = 1; j < 7; ++j)
                 g.quad(j < 2 ? grey : j < 4 ? black
                                             : rgb(0x8f3d34),
@@ -413,29 +437,33 @@ static void islandWalls(Geometry& g, Passage& path)
     islandEnd(g, path, false);
 }
 
-void island(Geometry& g, Passage& path)
+constexpr float bridgeAft = bridgeStair.route.end.z;
+
+/// @brief Bridge shell.
+/// @details Join the bridge enclosure around the stair opening.
+/// @param g Destination geometry.
+static void bridgeShell(Geometry& g)
 {
-    islandWalls(g, path);
     constexpr float edge = flightWidth / 2;
     g.box(steel, { (edge + 14.5f) / 2, -.15f, -15.5f }, { 14.5f - edge, .3f, 27 });
     constexpr float floorThickness = .32f;
     constexpr float left = bridgeStair.route.start.x - bridgeStair.route.halfWidth;
     constexpr float right = bridgeStair.route.start.x + bridgeStair.route.halfWidth;
     // Leave a full-height opening over the entire bridge flight.
-    constexpr float aft = bridgeStair.route.end.z;
+
     constexpr float sill = bridge + .96f;
     g.box(grey, { 12, bridge - floorThickness / 2, -9 }, { 5, floorThickness, 14 });
     for (auto [a, b] : { std::pair(9.5f, left), std::pair(right, 14.5f) }) {
-        g.box(grey, { (a + b) / 2, bridge - floorThickness / 2, aft + run / 2 }, { b - a, floorThickness, run });
-        g.box(grey, { (a + b) / 2, bridge + 1.3f, aft }, { b - a, 2.6f, .15f });
+        g.box(grey, { (a + b) / 2, bridge - floorThickness / 2, bridgeAft + run / 2 }, { b - a, floorThickness, run });
+        g.box(grey, { (a + b) / 2, bridge + 1.3f, bridgeAft }, { b - a, 2.6f, .15f });
     }
-    g.box(grey, { 12.5f, bridge + 2.35f, aft }, { right - left, .5f, .15f });
+    g.box(grey, { 12.5f, bridge + 2.35f, bridgeAft }, { right - left, .5f, .15f });
     // Carry the island's rounded stem through the floor, glazing and roof.
     g.box({ grey, Finish::Plate }, { 12, bridge - floorThickness / 2, -25.5f }, { 5, floorThickness, 7 });
     for (float x : { 9.5f, 14.5f })
         g.box(grey, { x, bridge + .48f, -25.5f }, { .12f, .96f, 7 });
-    bridgeWindows(g, { 9.5f, sill, aft }, { 9.5f, sill, -29 });
-    bridgeWindows(g, { 14.5f, sill, -29 }, { 14.5f, sill, aft });
+    bridgeWindows(g, { 9.5f, sill, bridgeAft }, { 9.5f, sill, -29 });
+    bridgeWindows(g, { 14.5f, sill, -29 }, { 14.5f, sill, bridgeAft });
     g.box(steel, { 12, bridge + 2.7f, -25.5f }, { 5, .4f, 7 });
     for (int i = 0; i < 25;) {
         int next = i == 12 ? 13 : i + 3;
@@ -454,6 +482,14 @@ void island(Geometry& g, Passage& path)
         i = next;
     }
     g.tube(steel, { 14.5f, bridge + 2.9f, -29 }, { 14.5f, bridge + 3.8f, -29 }, .035f);
+}
+
+/// @brief Bridge fittings.
+/// @details Place the helm, telegraphs and navigation table.
+/// @param path Walking constraints for this deck.
+/// @param g Destination geometry.
+static void bridgeFittings(Passage& path, Geometry& g)
+{
     // Telegraph faces and central helm.
     for (float x : { 10.55f, 13.45f }) {
         path.block(bridge, x, -29, .9f, .9f);
@@ -484,18 +520,25 @@ void island(Geometry& g, Passage& path)
     for (float z = -25.4f; z < -24.5f; z += .2f)
         g.box(grey, { 13, bridge + 1.071f, z }, { 1.85f, .004f, .009f });
     g.tube(brass, { 12.3f, bridge + 1.08f, -25.33f }, { 13.36f, bridge + 1.08f, -24.64f }, .023f);
+}
+
+/// @brief Island mast.
+/// @details Construct the uptake casing and mast supports.
+/// @param g Destination geometry.
+static void islandMast(Geometry& g)
+{
     // The long casing and gallery carry a single broad uptake abaft the mast.
     g.box(steel, { 12, 6.95f, -12.4f }, { 6.6f, .3f, 19.2f });
     g.box(grey, { 12, 7.55f, -13.8f }, { 5.8f, .9f, 15 });
     for (float side : { -1.f, 1.f }) {
         float x = 12 + side * 3.3f;
         g.box({ grey, Finish::Plate }, { 12 + side * 2.43f, 5, -12 }, { .14f, 3.6f, 20 });
-        g.rail({ x, 7.1f, aft }, { x, 7.1f, -2.8f });
+        g.rail({ x, 7.1f, bridgeAft }, { x, 7.1f, -2.8f });
         for (float z = -19; z < -2; z += 1.5f)
             for (float y : { 4.1f, 5.95f })
                 g.tube(dark, { 12 + side * 2.48f, y, z }, { 12 + side * 2.54f, y, z }, .21f, 12);
     }
-    g.box(grey, { 12, 6.3f, aft }, { 5, 1, .13f });
+    g.box(grey, { 12, 6.3f, bridgeAft }, { 5, 1, .13f });
     g.box(grey, { 12, 7, -25.5f }, { 4.6f, 1.8f, 7 });
     g.box(steel, { 12, 8, -25.5f }, { 5, .22f, 7.4f });
     g.box(grey, { 12, 9.7f, -27.2f }, { 4.2f, 3.2f, 3.6f });
@@ -513,6 +556,14 @@ void island(Geometry& g, Passage& path)
         }
     }
     g.tube(grey, { 12, 24.4f, -28 }, { 12, 25, -28 }, .9f, 16, 1.55f);
+}
+
+void island(Geometry& g, Passage& path)
+{
+    islandWalls(g, path);
+    bridgeShell(g);
+    bridgeFittings(path, g);
+    islandMast(g);
     for (int i = 0; i < 32; ++i) {
         float angle = glm::two_pi<float>() / 32;
         auto at = [&](int j, float y) {
@@ -532,6 +583,46 @@ void island(Geometry& g, Passage& path)
     }
     for (int i = -2; i <= 2; ++i)
         g.tube(steel, { 9.15f, 14.85f, -13.8f + i * 2 }, { 14.85f, 14.85f, -13.8f + i * 2 }, .07f);
+}
+
+/// @brief Offshore.
+/// @details Connect the detailed sea grid to the distant horizon.
+/// @param g Destination geometry.
+/// @tparam SeaFn Callable for sea.
+/// @param sea Input sea.
+/// @param a First end of the section.
+/// @param b Second end of the section.
+template <typename SeaFn>
+static void offshore(Geometry& g, const SeaFn& sea, glm::vec2 a, glm::vec2 b)
+{
+    // Extend each boundary segment independently. Sharing the endpoints avoids
+    // gaps between moving waves and the progressively coarser offshore rings.
+    constexpr float horizon = 1450;
+    glm::vec2 left = glm::normalize(a), right = glm::normalize(b);
+    glm::vec2 previousA = a, previousB = b;
+    for (float fraction : { .008f, .019f, .035f, .056f, .084f, .12f, .17f, .24f, .33f, .44f, .57f, .71f, .86f, .94f, 1.f }) {
+        glm::vec2 nextA = glm::mix(a, horizon * left, fraction);
+        glm::vec2 nextB = glm::mix(b, horizon * right, fraction);
+        g.patch({ sea(previousA.x, previousA.y), sea(previousB.x, previousB.y), sea(nextB.x, nextB.y), sea(nextA.x, nextA.y) });
+        previousA = nextA;
+        previousB = nextB;
+    }
+    // Wrap longitude without interpolating backwards at the seam.
+    float u = std::atan2(left.y, left.x) / glm::two_pi<float>();
+    float v = std::atan2(right.y, right.x) / glm::two_pi<float>();
+    if (v < u)
+        v += 1;
+    auto sky = [](glm::vec2 dir, float longitude, float y, float r, Colour tint, float elevation) {
+        return Orion::Vertex { { r * dir.x, y, r * dir.y }, { 0, 1, 0 }, tint, 1, 1, { longitude, elevation }, unsigned(Finish::Sky) };
+    };
+    auto band = [&](float y, float r, Colour tint, float elevation, float top, float upperRadius, Colour upperTint, float upperV) {
+        g.patch({ sky(left, u, y, r, tint, elevation), sky(right, v, y, r, tint, elevation),
+            sky(right, v, top, upperRadius, upperTint, upperV), sky(left, u, top, upperRadius, upperTint, upperV) });
+    };
+    band(water, horizon, rgb(0xd5dcdb), 0, 94, horizon, rgb(0xb2c7d4), .18f);
+    band(94, horizon, rgb(0xb2c7d4), .18f, 460, 1350, rgb(0x749cbc), .55f);
+    band(460, 1350, rgb(0x749cbc), .55f, 1150, 550, rgb(0x2e618a), 1);
+    g.triangle(rgb(0x2e618a), { 550 * left.x, 1150, 550 * left.y }, { 550 * right.x, 1150, 550 * right.y }, { 0, 1150, 0 }, 1);
 }
 
 void atlantic(Geometry& g)
@@ -563,44 +654,16 @@ void atlantic(Geometry& g)
         return Orion::Vertex { p, { 0, 1, 0 }, glm::mix(tint, rgb(0xc5d1d3), haze),
             glm::mix(.08f, 1.f, haze), opacity, coordinates(Finish::Sea, p, { 0, 1, 0 }), unsigned(Finish::Sea) };
     };
-    // Extend each boundary segment independently. Sharing the endpoints avoids
-    // gaps between moving waves and the progressively coarser offshore rings.
-    auto offshore = [&](glm::vec2 a, glm::vec2 b) {
-        glm::vec2 left = glm::normalize(a), right = glm::normalize(b);
-        glm::vec2 previousA = a, previousB = b;
-        for (float fraction : { .008f, .019f, .035f, .056f, .084f, .12f, .17f, .24f, .33f, .44f, .57f, .71f, .86f, .94f, 1.f }) {
-            glm::vec2 nextA = glm::mix(a, horizon * left, fraction);
-            glm::vec2 nextB = glm::mix(b, horizon * right, fraction);
-            g.patch({ sea(previousA.x, previousA.y), sea(previousB.x, previousB.y), sea(nextB.x, nextB.y), sea(nextA.x, nextA.y) });
-            previousA = nextA;
-            previousB = nextB;
-        }
-        // Wrap longitude without interpolating backwards at the seam.
-        float u = std::atan2(left.y, left.x) / glm::two_pi<float>();
-        float v = std::atan2(right.y, right.x) / glm::two_pi<float>();
-        if (v < u)
-            v += 1;
-        auto sky = [](glm::vec2 dir, float longitude, float y, float r, Colour tint, float elevation) {
-            return Orion::Vertex { { r * dir.x, y, r * dir.y }, { 0, 1, 0 }, tint, 1, 1, { longitude, elevation }, unsigned(Finish::Sky) };
-        };
-        auto band = [&](float y, float r, Colour tint, float elevation, float top, float upperRadius, Colour upperTint, float upperV) {
-            g.patch({ sky(left, u, y, r, tint, elevation), sky(right, v, y, r, tint, elevation),
-                sky(right, v, top, upperRadius, upperTint, upperV), sky(left, u, top, upperRadius, upperTint, upperV) });
-        };
-        band(water, horizon, rgb(0xd5dcdb), 0, 94, horizon, rgb(0xb2c7d4), .18f);
-        band(94, horizon, rgb(0xb2c7d4), .18f, 460, 1350, rgb(0x749cbc), .55f);
-        band(460, 1350, rgb(0x749cbc), .55f, 1150, 550, rgb(0x2e618a), 1);
-        g.triangle(rgb(0x2e618a), { 550 * left.x, 1150, 550 * left.y }, { 550 * right.x, 1150, 550 * right.y }, { 0, 1150, 0 }, 1);
-    };
+
     for (float x = -extent; x < extent;) {
         float nextX = x + (x < -48 || x >= 48 ? 9 : 3);
-        offshore({ x, -extent }, { nextX, -extent });
-        offshore({ nextX, extent }, { x, extent });
+        offshore(g, sea, { x, -extent }, { nextX, -extent });
+        offshore(g, sea, { nextX, extent }, { x, extent });
         for (float z = -extent; z < extent;) {
             float nextZ = z + (z < -128 || z >= 128 ? 4 : 2);
             if (x == -extent) {
-                offshore({ extent, z }, { extent, nextZ });
-                offshore({ -extent, nextZ }, { -extent, z });
+                offshore(g, sea, { extent, z }, { extent, nextZ });
+                offshore(g, sea, { -extent, nextZ }, { -extent, z });
             }
             // This grid-aligned opening stays inside the waterline belt, even at wave troughs.
             if (x < -12 || x >= 12 || z < -46 || z >= 44)
