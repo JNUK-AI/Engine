@@ -44,14 +44,7 @@ public:
                 m_cut.emplace(x, z);
                 continue;
             }
-            Face f { kind, { }, { }, { } };
-            if (std::string_view("FTGCWRLPBH").find(kind) == std::string_view::npos)
-                throw std::runtime_error("Unknown pedestrian face");
-            for (glm::vec3* v : { &f.a, &f.b, &f.c })
-                if (!(in >> v->x >> v->y >> v->z) || !std::isfinite(v->x + v->y + v->z))
-                    throw std::runtime_error("Invalid pedestrian vertex");
-            if ((kind == 'B' || kind == 'H') && (f.a.x != f.c.x || f.a.z != f.c.z || f.c.y <= f.a.y || glm::distance(f.a, f.b) > 160))
-                throw std::runtime_error("Invalid pedestrian railing");
+            const Face f = readFace(in, kind);
             if (kind == 'F' || kind == 'T') {
                 glm::vec3 lo = glm::floor(glm::min(f.a, glm::min(f.b, f.c)));
                 glm::vec3 hi = glm::floor(glm::max(f.a, glm::max(f.b, f.c)));
@@ -105,6 +98,23 @@ public:
     }
 
 private:
+    /// @brief Read a pedestrian triangle or railing.
+    /// @details Reject unknown kinds, nonfinite coordinates and invalid upright spans.
+    /// @param in Survey stream positioned after the kind.
+    /// @param kind Record selector.
+    /// @return Validated face in world metres.
+    static Face readFace(std::istream& in, char kind)
+    {
+        Face f { kind, { }, { }, { } };
+        if (std::string_view("FTGCWRLPBH").find(kind) == std::string_view::npos)
+            throw std::runtime_error("Unknown pedestrian face");
+        for (glm::vec3* v : { &f.a, &f.b, &f.c })
+            if (!(in >> v->x >> v->y >> v->z) || !std::isfinite(v->x + v->y + v->z))
+                throw std::runtime_error("Invalid pedestrian vertex");
+        if ((kind == 'B' || kind == 'H') && (f.a.x != f.c.x || f.a.z != f.c.z || f.c.y <= f.a.y || glm::distance(f.a, f.b) > 160))
+            throw std::runtime_error("Invalid pedestrian railing");
+        return f;
+    }
     std::set<std::pair<int, int>> m_cut; ///< Cells replaced by clipped surfaces.
     std::vector<Face> m_faces; ///< Shared render and collision geometry.
     std::map<std::pair<int, int>, std::vector<std::size_t>> m_index; ///< Floor candidates by metre cell.

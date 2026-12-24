@@ -30,23 +30,33 @@ void Entity::advanceSurface(float seconds)
     }
 }
 
+/// @brief Wet cell.
+/// @details Drain canopy storage before applying evaporation.
+/// @param rain Input rain.
+/// @param cell Updated cell.
+/// @param evaporation Input evaporation.
+static void wetCell(float rain, RainCell& cell, float evaporation)
+{
+    // Drain previously intercepted rain before filling the leaves again.
+    // Excess beyond the storage capacity reaches the ground immediately.
+    float input = .25f * rain;
+    if (cell.canopy > cell.elevation || cell.storage > 0) {
+        float drip = std::min(.01f, cell.storage);
+        float capture = cell.canopy > cell.elevation
+            ? std::min(.6f * input, .6f - cell.storage + drip)
+            : 0.f;
+        cell.storage += capture - drip;
+        input += drip - capture;
+    }
+    cell.water = std::max(0.f, cell.water + input - .25f * (evaporation + cell.loss));
+}
+
 void RainField::advance(float rain, float evaporation)
 {
     if (!std::isfinite(rain) || !std::isfinite(evaporation) || rain < 0 || evaporation < 0)
         throw std::invalid_argument("Invalid rain or evaporation rate");
     for (RainCell& cell : cells) {
-        // Drain previously intercepted rain before filling the leaves again.
-        // Excess beyond the storage capacity reaches the ground immediately.
-        float input = .25f * rain;
-        if (cell.canopy > cell.elevation || cell.storage > 0) {
-            float drip = std::min(.01f, cell.storage);
-            float capture = cell.canopy > cell.elevation
-                ? std::min(.6f * input, .6f - cell.storage + drip)
-                : 0.f;
-            cell.storage += capture - drip;
-            input += drip - capture;
-        }
-        cell.water = std::max(0.f, cell.water + input - .25f * (evaporation + cell.loss));
+        wetCell(rain, cell, evaporation);
     }
 
     // Each shared face is processed once. A cell can give at most a quarter

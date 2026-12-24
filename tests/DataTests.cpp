@@ -8,7 +8,8 @@
 
 /// @file
 /// @brief Exercises the data contracts shared by the player and editor.
-using namespace Orion;
+
+namespace Orion::Tests {
 
 /// @brief Import a convex OBJ face.
 /// @details Checks triangulation and relative vertex indexing in memory.
@@ -411,4 +412,6 @@ TEST_F(TerrainPaging, SharedEdge)
     EXPECT_EQ(Terrain::fanHeight({ -4.5f, 6 }, centre, { -3, 6 }, { -5, 6 }, levels), 4);
     EXPECT_FALSE(Terrain::fanHeight({ -3, 7 }, centre, { -5, 6 }, { -3, 6 }, levels));
     EXPECT_FALSE(Terrain::fanHeight({ -4, 9 }, centre, { -5, 6 }, { -3, 6 }, levels));
+}
+
 }

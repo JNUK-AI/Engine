@@ -12,6 +12,18 @@ glm::mat4 View::projection(float aspect) const
     return glm::perspective(glm::radians(verticalFov), aspect, nearPlane, clipDistance);
 }
 
+/// @brief Extend sky range.
+/// @details Keep the far plane beyond visible sky layers.
+/// @param result Accumulated results for the current operation.
+static void extendSkyRange(Frame& result)
+{
+    for (const Draw& draw : result.draws) {
+        const std::shared_ptr<const DetailMaps>& maps = draw.surface.details;
+        if (maps && maps->skyLayer && std::isfinite(maps->skyRange))
+            result.view.clipDistance = std::max(result.view.clipDistance, maps->skyRange);
+    }
+}
+
 Frame extract(const World& world, View fallback, bool useCamera)
 {
     Frame result { fallback, { }, { }, world.apertures };
@@ -34,11 +46,7 @@ Frame extract(const World& world, View fallback, bool useCamera)
             useCamera = false;
         }
     }
-    for (const Draw& draw : result.draws) {
-        const std::shared_ptr<const DetailMaps>& maps = draw.surface.details;
-        if (maps && maps->skyLayer && std::isfinite(maps->skyRange))
-            result.view.clipDistance = std::max(result.view.clipDistance, maps->skyRange);
-    }
+    extendSkyRange(result);
     return result;
 }
 }

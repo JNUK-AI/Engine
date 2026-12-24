@@ -36,18 +36,12 @@ namespace {
         out.insert(out.end(), { { a, normal }, { b, normal }, { c, normal } });
     }
 
-    /// @brief Triangulate a validated polygon boundary.
-    /// @details Checks planarity, convexity and traversal before constructing a fan. Rejects invalid faces
-    /// with std::runtime_error.
-    /// @param out Destination triangle list.
-    /// @param face Ordered polygon positions in either winding.
-    void triangulate(Triangles& out, const std::vector<Point>& face)
+    /// @brief Extract corners for a triangle fan.
+    /// @details Reject nonplanar, concave or multiply wound faces with std::runtime_error.
+    /// @param face Ordered boundary of at least four points.
+    /// @return Corners without redundant straight edge samples.
+    std::vector<Point> faceCorners(const std::vector<Point>& face)
     {
-        if (face.size() < 3)
-            throw std::runtime_error("Incomplete face");
-        if (face.size() == 3)
-            return triangle(out, face[0], face[1], face[2]);
-
         // Work relative to the first point so the tolerance scales with the face.
         auto offset = [&](size_t i) { return glm::dvec3(face[i]) - glm::dvec3(face.front()); };
         glm::dvec3 area(0);
@@ -79,6 +73,22 @@ namespace {
         // A star can turn in the same direction at every vertex but wind twice.
         if (corners.size() < 3 || std::abs(turning - glm::two_pi<double>()) > 1e-5)
             throw std::runtime_error("Invalid face winding");
+        return corners;
+    }
+
+    /// @brief Triangulate a validated polygon boundary.
+    /// @details Checks planarity, convexity and traversal before constructing a fan. Rejects invalid faces
+    /// with std::runtime_error.
+    /// @param out Destination triangle list.
+    /// @param face Ordered polygon positions in either winding.
+    void triangulate(Triangles& out, const std::vector<Point>& face)
+    {
+        if (face.size() < 3)
+            throw std::runtime_error("Incomplete face");
+        if (face.size() == 3)
+            return triangle(out, face[0], face[1], face[2]);
+
+        const std::vector<Point> corners = faceCorners(face);
         for (size_t i = 2; i < corners.size(); ++i)
             triangle(out, corners[0], corners[i - 1], corners[i]);
     }
@@ -204,67 +214,99 @@ Registry::Registry()
     addMesh("Sphere", sphere());
 }
 
-void DetailMaps::validate() const
-{
-    if (size <= 0 || layers.empty())
-        throw std::invalid_argument("Empty detail maps");
-    if (!(cloudCover >= 0 && cloudCover <= 1) || (!skyLayer && cloudCover != 0) || skyLayer > layers.size() || waterLayer > layers.size() || (waterLayer && waterLayer == skyLayer) || !(diffuseFill >= 0 && diffuseFill <= 1))
-        throw std::invalid_argument("Invalid cloud cover, sky, water layer or diffuse fill");
-    if (!std::isfinite(hazeDistance) || hazeDistance <= 0)
-        throw std::invalid_argument("Invalid haze distance");
-    if (!std::isfinite(skyRange) || skyRange < 0 || (skyRange > 0 && !skyLayer))
-        throw std::invalid_argument("Invalid sky range or missing sky layer");
-    if (!std::isfinite(shoreDepth) || shoreDepth < 0 || (shoreDepth > 0 && !waterLayer))
-        throw std::invalid_argument("Invalid shore depth or missing water layer");
-    if (layers.size() < 32 && (foliageLayers >> layers.size()))
-        throw std::invalid_argument("Invalid foliage layer");
-    if (puddleLayers & ~wetLayers)
-        throw std::invalid_argument("Puddles require wet layers");
-    if (layers.size() < 32 && (wetLayers >> layers.size()))
-        throw std::invalid_argument("Invalid wet layer");
-    if (environment > layers.size() || (reflectiveLayers && !environment)
-        || (layers.size() < 32 && (reflectiveLayers >> layers.size())))
-        throw std::invalid_argument("Invalid panorama or reflecting layer");
-    if (interiors.size() > 8)
-        throw std::invalid_argument("Too many interior probes");
-    for (size_t i = 0; i < interiors.size(); ++i) {
-        const Interior& room = interiors[i];
-        if (room.blendBelow) {
-            if (room.blendBelow <= i + 1 || room.blendBelow > interiors.size())
-                throw std::invalid_argument("Expected a later interior below this room");
-            const Interior& below = interiors[room.blendBelow - 1];
-            if (below.high.y >= room.low.y || below.high.x <= room.low.x || below.low.x >= room.high.x
-                || below.high.z <= room.low.z || below.low.z >= room.high.z)
-                throw std::invalid_argument("Expected stacked interiors with a common footprint and vertical gap");
-        }
-        if (room.resolution < 1 || room.resolution > 4096 || room.resolution != interiors.front().resolution
+namespace {
+
+    /// @brief Check lighting and special layer assignments.
+    /// @details Clouds require a sky layer distinct from water.
+    /// @param maps Nonempty detail maps.
+    void validateLighting(const DetailMaps& maps)
+    {
+        if (!(maps.cloudCover >= 0 && maps.cloudCover <= 1) || (!maps.skyLayer && maps.cloudCover != 0) || maps.skyLayer > maps.layers.size() || maps.waterLayer > maps.layers.size() || (maps.waterLayer && maps.waterLayer == maps.skyLayer) || !(maps.diffuseFill >= 0 && maps.diffuseFill <= 1))
+            throw std::invalid_argument("Invalid cloud cover, sky, water layer or diffuse fill");
+    }
+
+    /// @brief Check rendering distances.
+    /// @details Nonzero ranges require the corresponding texture layer.
+    /// @param maps Nonempty detail maps.
+    void validateDistances(const DetailMaps& maps)
+    {
+        if (!std::isfinite(maps.hazeDistance) || maps.hazeDistance <= 0)
+            throw std::invalid_argument("Invalid haze distance");
+        if (!std::isfinite(maps.skyRange) || maps.skyRange < 0 || (maps.skyRange > 0 && !maps.skyLayer))
+            throw std::invalid_argument("Invalid sky range or missing sky layer");
+        if (!std::isfinite(maps.shoreDepth) || maps.shoreDepth < 0 || (maps.shoreDepth > 0 && !maps.waterLayer))
+            throw std::invalid_argument("Invalid shore depth or missing water layer");
+    }
+
+    /// @brief Check material layer masks.
+    /// @details Reject absent layers and inconsistent wetness or reflection settings.
+    /// @param maps Nonempty detail maps.
+    void validateMasks(const DetailMaps& maps)
+    {
+        if (maps.layers.size() < 32 && (maps.foliageLayers >> maps.layers.size()))
+            throw std::invalid_argument("Invalid foliage layer");
+        if (maps.puddleLayers & ~maps.wetLayers)
+            throw std::invalid_argument("Puddles require wet layers");
+        if (maps.layers.size() < 32 && (maps.wetLayers >> maps.layers.size()))
+            throw std::invalid_argument("Invalid wet layer");
+        if (maps.environment > maps.layers.size() || (maps.reflectiveLayers && !maps.environment)
+            || (maps.layers.size() < 32 && (maps.reflectiveLayers >> maps.layers.size())))
+            throw std::invalid_argument("Invalid panorama or reflecting layer");
+    }
+
+    /// @brief Check interior image dimensions.
+    /// @details Check resolution bounds before multiplying image dimensions.
+    /// @param room Probe under inspection.
+    /// @param resolution Shared cube face size in pixels.
+    void validateProbeImages(const Interior& room, int resolution)
+    {
+        if (room.resolution < 1 || room.resolution > 4096 || room.resolution != resolution
             || (!room.daylight.empty() && room.daylight.size() != room.faces.size())
             || (!room.ceilingBlend.empty() && room.ceilingBlend.size() != size_t(room.resolution * room.resolution))
             || std::ranges::any_of(room.ceilingBlend, [](float depth) { return !(depth >= 0 && depth <= 1); })
-            || room.faces.size() != 6u * room.resolution * room.resolution
-            || !glm::all(glm::lessThan(room.low, room.high)) || !std::isfinite(glm::length(room.high - room.low))
+            || room.faces.size() != 6u * room.resolution * room.resolution)
+            throw std::invalid_argument("Invalid interior probe");
+    }
+
+    /// @brief Check room bounds and light attenuation.
+    /// @details Reject nonfinite dimensions and negative extinction.
+    /// @param room Interior probe in world coordinates.
+    void validateVolume(const Interior& room)
+    {
+        if (!glm::all(glm::lessThan(room.low, room.high)) || !std::isfinite(glm::length(room.high - room.low))
             || !std::isfinite(room.extinction) || room.extinction < 0)
             throw std::invalid_argument("Invalid interior probe");
     }
-    size_t count = size_t(size) * size;
-    for (const DetailLayer& layer : layers) {
-        if (layer.colour.size() != count || layer.response.size() != count)
-            throw std::invalid_argument("Incorrect detail map dimensions");
-    }
-}
 
-void Registry::addMesh(std::string key, Mesh mesh, std::shared_ptr<const DetailMaps> details)
-{
-    if (key.empty() || !mesh || mesh->empty() || mesh->size() % 3)
-        throw std::invalid_argument("Expected a named triangle list");
-    if (details)
-        details->validate();
-    size_t layers = details ? details->layers.size() : 0;
-    for (size_t i = 0; i < mesh->size(); ++i) {
-        const Vertex& vertex = (*mesh)[i];
-        if (!std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)
-            || vertex.detail > layers || vertex.detail != (*mesh)[i - i % 3].detail)
-            throw std::invalid_argument("Invalid triangle detail mapping");
+    /// @brief Check stacked interior probes.
+    /// @details Require overlapping footprints and a vertical gap for each linked pair.
+    /// @param interiors Ordered room probes.
+    void validateInteriors(const std::vector<Interior>& interiors)
+    {
+        if (interiors.size() > 8)
+            throw std::invalid_argument("Too many interior probes");
+        for (size_t i = 0; i < interiors.size(); ++i) {
+            const Interior& room = interiors[i];
+            if (room.blendBelow) {
+                if (room.blendBelow <= i + 1 || room.blendBelow > interiors.size())
+                    throw std::invalid_argument("Expected a later interior below this room");
+                const Interior& below = interiors[room.blendBelow - 1];
+                if (below.high.y >= room.low.y || below.high.x <= room.low.x || below.low.x >= room.high.x
+                    || below.high.z <= room.low.z || below.low.z >= room.high.z)
+                    throw std::invalid_argument("Expected stacked interiors with a common footprint and vertical gap");
+            }
+            validateProbeImages(room, interiors.front().resolution);
+            validateVolume(room);
+        }
+    }
+
+    /// @brief Check vertex paint and geometry.
+    /// @details Report the offending colour channel and position for invalid paint.
+    /// @param vertex Vertex under inspection.
+    /// @param key Registry mesh key.
+    /// @param i Zero based vertex index.
+    void validateVertex(const Vertex& vertex, const std::string& key, size_t i)
+    {
         auto check = [&](float value, const char* channel) {
             if (value >= 0 && value <= 1)
                 return;
@@ -284,6 +326,47 @@ void Registry::addMesh(std::string key, Mesh mesh, std::shared_ptr<const DetailM
         if (!std::isfinite(glm::length(vertex.position)) || !std::isfinite(length) || length < .0001f)
             throw std::invalid_argument("Invalid vertex");
     }
+
+    /// @brief Check all vertices before registering a mesh.
+    /// @details Require finite texture coordinates and one layer per triangle.
+    /// @param mesh Nonempty triangle list.
+    /// @param key Registry mesh key.
+    /// @param layers Available detail layer count.
+    void validateTriangles(const Mesh& mesh, const std::string& key, size_t layers)
+    {
+        for (size_t i = 0; i < mesh->size(); ++i) {
+            const Vertex& vertex = (*mesh)[i];
+            if (!std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)
+                || vertex.detail > layers || vertex.detail != (*mesh)[i - i % 3].detail)
+                throw std::invalid_argument("Invalid triangle detail mapping");
+            validateVertex(vertex, key, i);
+        }
+    }
+}
+
+void DetailMaps::validate() const
+{
+    if (size <= 0 || layers.empty())
+        throw std::invalid_argument("Empty detail maps");
+    validateLighting(*this);
+    validateDistances(*this);
+    validateMasks(*this);
+    validateInteriors(interiors);
+    size_t count = size_t(size) * size;
+    for (const DetailLayer& layer : layers) {
+        if (layer.colour.size() != count || layer.response.size() != count)
+            throw std::invalid_argument("Incorrect detail map dimensions");
+    }
+}
+
+void Registry::addMesh(std::string key, Mesh mesh, std::shared_ptr<const DetailMaps> details)
+{
+    if (key.empty() || !mesh || mesh->empty() || mesh->size() % 3)
+        throw std::invalid_argument("Expected a named triangle list");
+    if (details)
+        details->validate();
+    size_t layers = details ? details->layers.size() : 0;
+    validateTriangles(mesh, key, layers);
     if (!m_meshes.emplace(key, std::move(mesh)).second)
         throw std::invalid_argument("Duplicate mesh: " + key);
     if (details)

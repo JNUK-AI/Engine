@@ -5,6 +5,7 @@
 #include <orion/MeshBuilder.h>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace Orion {
 namespace {
@@ -93,16 +94,20 @@ namespace {
         }
     }
 
+    /// @brief Keep conductor endpoints in suspension order.
+    /// @details Each position is in world metres before sag or clipping.
+    using SuspensionPoints = std::pair<glm::vec3, glm::vec3>;
+
     /// @brief Trim a suspended conductor to a rectangular scenery boundary.
     /// @details Evaluate the full-span parabola even when a support is outside the scene.
     /// @param mesh Destination triangle builder.
-    /// @param a First suspension point in metres.
-    /// @param b Last suspension point in metres.
+    /// @param ends Suspension points in metres, in span order.
     /// @param bounds Minimum and maximum XZ.
     /// @param sag Midspan drop in metres.
     /// @param detailed Use finer subdivision and individual strands.
-    void wire(MeshBuilder<>& mesh, glm::vec3 a, glm::vec3 b, glm::vec4 bounds, float sag, bool detailed)
+    void wire(MeshBuilder<>& mesh, SuspensionPoints ends, glm::vec4 bounds, float sag, bool detailed)
     {
+        const auto& [a, b] = ends;
         float start = 0, end = 1;
         for (int i : { 0, 1 }) {
             int axis = i * 2;
@@ -135,61 +140,99 @@ namespace {
             last = next;
         }
     }
-}
 
-Mesh transmissionMesh(std::istream& input, glm::vec4 bounds, const SiteHeight& ground, bool detailed)
-{
-    glm::vec2 low(bounds), high(bounds.z, bounds.w);
-    if (!ground || !glm::all(glm::lessThan(low, high)) || !std::isfinite(glm::distance(low, high)))
-        throw std::invalid_argument("Invalid transmission extent");
-    std::map<uint64_t, Tower> towers;
-    std::set<std::pair<uint64_t, uint64_t>> pairs;
-    std::vector<Span> spans;
-    std::string line;
-    while (std::getline(input, line)) {
-        std::istringstream row(line);
-        char kind;
-        uint64_t id;
-        if (!(row >> kind >> id) || !id)
-            throw std::invalid_argument("Missing transmission source");
-        if (kind == 'T') {
-            Tower tower;
-            if (!(row >> tower.site.x >> tower.site.y >> tower.height >> tower.reach)
-                || !(tower.height >= 12 && tower.height <= 400 && tower.reach >= 2 && tower.reach <= tower.height * .4f)
-                || glm::distance(tower.site, glm::clamp(tower.site, low, high)) > 5000 || !towers.emplace(id, tower).second)
-                throw std::invalid_argument("Invalid lattice tower");
-        } else {
-            uint64_t a, b;
-            int voltage, strands;
-            float sag;
-            if (kind != 'S' || !(row >> a >> b >> voltage >> strands >> sag) || voltage <= 0
-                || strands < 1 || strands > 4 || !towers.contains(a) || !towers.contains(b) || !pairs.insert(std::minmax(a, b)).second)
+    /// @brief Index towers and their unique connections during import.
+    /// @details References in spans remain valid while the map owns the supports.
+    struct Network {
+        std::map<uint64_t, Tower> towers; ///< Supports keyed by source identifier.
+        std::set<std::pair<uint64_t, uint64_t>> pairs; ///< Unordered endpoint pairs.
+        std::vector<Span> spans; ///< Validated spans in source order.
+    };
+
+    /// @brief Register a support before processing its conductors.
+    /// @details Reject duplicate identifiers, implausible dimensions and remote supports.
+    /// @param row Fields after the source identifier.
+    /// @param id Nonzero source identifier.
+    /// @param network Owner of the support.
+    /// @param low Minimum scene coordinates in metres.
+    /// @param high Maximum scene coordinates in metres.
+    void readTower(std::istream& row, uint64_t id, Network& network, glm::vec2 low, glm::vec2 high)
+    {
+        Tower tower;
+        if (!(row >> tower.site.x >> tower.site.y >> tower.height >> tower.reach)
+            || !(tower.height >= 12 && tower.height <= 400 && tower.reach >= 2 && tower.reach <= tower.height * .4f)
+            || glm::distance(tower.site, glm::clamp(tower.site, low, high)) > 5000 || !network.towers.emplace(id, tower).second)
+            throw std::invalid_argument("Invalid lattice tower");
+    }
+
+    /// @brief Fit the two support directions for a suspended span.
+    /// @details Require enough separation for the arms and a bounded positive drop.
+    /// @param from First support, updated in place.
+    /// @param to Second support, updated in place.
+    /// @param sag Midspan drop in metres.
+    void alignSpan(Tower& from, Tower& to, float sag)
+    {
+        glm::vec2 delta = to.site - from.site;
+        float length = glm::length(delta);
+        if (!(length > from.reach + to.reach && length <= 5000 && sag > 0 && sag < length * .25f))
+            throw std::invalid_argument("Invalid conductor dimensions");
+        glm::vec2 direction = delta / length;
+        for (Tower* support : { &from, &to })
+            support->route += glm::dot(support->route, direction) < 0 ? -direction : direction;
+    }
+
+    /// @brief Read the connection between two known supports.
+    /// @details Reject invalid bundles and repeated or reversed connections.
+    /// @param row Remaining span fields.
+    /// @param network Stable tower storage and accepted spans.
+    void readSpan(std::istream& row, Network& network)
+    {
+        uint64_t a, b;
+        int voltage, strands;
+        float sag;
+        if (!(row >> a >> b >> voltage >> strands >> sag) || voltage <= 0
+            || strands < 1 || strands > 4 || !network.towers.contains(a) || !network.towers.contains(b) || !network.pairs.insert(std::minmax(a, b)).second)
+            throw std::invalid_argument("Invalid transmission span");
+        Tower& from = network.towers.at(a);
+        Tower& to = network.towers.at(b);
+        alignSpan(from, to, sag);
+        network.spans.push_back({ from, to, strands, sag });
+    }
+
+    /// @brief Parse the ordered transmission source records.
+    /// @details Reject unknown record kinds and trailing fields.
+    /// @param input Source stream consumed until EOF.
+    /// @param network Receives supports and spans.
+    /// @param low Minimum scene coordinates in metres.
+    /// @param high Maximum scene coordinates in metres.
+    void readNetwork(std::istream& input, Network& network, glm::vec2 low, glm::vec2 high)
+    {
+        std::string line;
+        while (std::getline(input, line)) {
+            std::istringstream row(line);
+            char kind;
+            uint64_t id;
+            if (!(row >> kind >> id) || !id)
+                throw std::invalid_argument("Missing transmission source");
+            if (kind == 'T')
+                readTower(row, id, network, low, high);
+            else if (kind == 'S')
+                readSpan(row, network);
+            else
                 throw std::invalid_argument("Invalid transmission span");
-            Tower& from = towers.at(a);
-            Tower& to = towers.at(b);
-            glm::vec2 delta = to.site - from.site;
-            float length = glm::length(delta);
-            if (!(length > from.reach + to.reach && length <= 5000 && sag > 0 && sag < length * .25f))
-                throw std::invalid_argument("Invalid conductor dimensions");
-            glm::vec2 direction = delta / length;
-            for (Tower* support : { &from, &to })
-                support->route += glm::dot(support->route, direction) < 0 ? -direction : direction;
-            spans.push_back({ from, to, strands, sag });
+            if (!(row >> std::ws).eof())
+                throw std::invalid_argument("Extra transmission fields");
         }
-        if (!(row >> std::ws).eof())
-            throw std::invalid_argument("Extra transmission fields");
     }
-    MeshBuilder<> mesh;
-    auto sample = [&](glm::vec2 p) { return ground(glm::clamp(p, low, high)); };
-    for (auto& [id, tower] : towers) {
-        if (glm::length(tower.route) < .01f)
-            throw std::invalid_argument("Isolated transmission support");
-        tower.base = { tower.site.x, sample(tower.site), tower.site.y };
-        tower.arm = glm::normalize(glm::vec3(-tower.route.y, 0, tower.route.x));
-        if (glm::clamp(tower.site, low, high) == tower.site)
-            lattice(mesh, tower, sample, detailed);
-    }
-    for (const Span& span : spans) {
+
+    /// @brief Emit a phase bundle and the overhead earth wire.
+    /// @details Align opposite tower arms before generating strand offsets.
+    /// @param mesh Receives visible conductor triangles.
+    /// @param span Supports and suspension dimensions.
+    /// @param bounds Visible minimum and maximum XZ in metres.
+    /// @param detailed Draw individual strands at high detail.
+    void conductors(MeshBuilder<>& mesh, const Span& span, glm::vec4 bounds, bool detailed)
+    {
         int alignment = glm::dot(span.a.arm, span.b.arm) < 0 ? -1 : 1;
         for (int phase = -3; phase <= 3; ++phase) {
             int count = phase && detailed ? span.strands : 1;
@@ -199,10 +242,31 @@ Mesh transmissionMesh(std::istream& input, glm::vec4 bounds, const SiteHeight& g
                 glm::vec3 lift(0, offset * std::sin(angle), 0);
                 glm::vec3 a = span.a.attachment(phase) + lift + span.a.arm * (offset * std::cos(angle));
                 glm::vec3 b = span.b.attachment(phase * alignment) + lift + span.b.arm * (alignment * offset * std::cos(angle));
-                wire(mesh, a, b, bounds, span.sag * (phase ? 1 : .8f), detailed);
+                wire(mesh, { a, b }, bounds, span.sag * (phase ? 1 : .8f), detailed);
             }
         }
     }
+}
+
+Mesh transmissionMesh(std::istream& input, glm::vec4 bounds, const SiteHeight& ground, bool detailed)
+{
+    glm::vec2 low(bounds), high(bounds.z, bounds.w);
+    if (!ground || !glm::all(glm::lessThan(low, high)) || !std::isfinite(glm::distance(low, high)))
+        throw std::invalid_argument("Invalid transmission extent");
+    Network network;
+    readNetwork(input, network, low, high);
+    MeshBuilder<> mesh;
+    auto sample = [&](glm::vec2 p) { return ground(glm::clamp(p, low, high)); };
+    for (auto& [id, tower] : network.towers) {
+        if (glm::length(tower.route) < .01f)
+            throw std::invalid_argument("Isolated transmission support");
+        tower.base = { tower.site.x, sample(tower.site), tower.site.y };
+        tower.arm = glm::normalize(glm::vec3(-tower.route.y, 0, tower.route.x));
+        if (glm::clamp(tower.site, low, high) == tower.site)
+            lattice(mesh, tower, sample, detailed);
+    }
+    for (const Span& span : network.spans)
+        conductors(mesh, span, bounds, detailed);
     return mesh.release();
 }
 }

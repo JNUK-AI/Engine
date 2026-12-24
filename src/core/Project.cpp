@@ -38,20 +38,36 @@ namespace {
 
 }
 
-void validateEntity(const Entity& e)
+/// @brief Validate entity surface.
+/// @details Check mesh provenance and normalised material channels.
+/// @param e Input e.
+static void validateEntitySurface(const Entity& e)
 {
-    const Transform& t = e.transform;
-    require(!e.name.empty(), "Every entity needs a name");
-    require(inRange(t.position, -1e7f, 1e7f) && inRange(t.rotation, -1e7f, 1e7f) && inRange(t.scale, .0001f, 1e5f), "Invalid transform on " + e.name);
     if (e.surface) {
         const Surface& s = *e.surface;
         require(s.mesh && s.key.empty() != s.source.empty(), "Missing or ambiguous mesh on " + e.name);
         require(inRange(s.color, 0, 1) && s.metallic >= 0 && s.metallic <= 1 && s.roughness >= 0 && s.roughness <= 1, "Invalid material on " + e.name);
     }
+}
+
+/// @brief Validate entity optics.
+/// @details Reject invalid light cones or camera fields of view.
+/// @param e Input e.
+static void validateEntityOptics(const Entity& e)
+{
     if (e.light)
         require(inRange(e.light->color, 0, 1) && e.light->intensity >= 0 && e.light->intensity <= 1e6f && (e.light->halfAngle == 180 || (e.light->halfAngle >= 1 && e.light->halfAngle < 90)), "Invalid light on " + e.name);
     if (e.camera)
         require(e.camera->verticalFov >= 5 && e.camera->verticalFov <= 150, "Invalid camera on " + e.name);
+}
+
+void validateEntity(const Entity& e)
+{
+    const Transform& t = e.transform;
+    require(!e.name.empty(), "Every entity needs a name");
+    require(inRange(t.position, -1e7f, 1e7f) && inRange(t.rotation, -1e7f, 1e7f) && inRange(t.scale, .0001f, 1e5f), "Invalid transform on " + e.name);
+    validateEntitySurface(e);
+    validateEntityOptics(e);
     for (const Script& script : e.scripts) {
         require(!script.key.empty(), "Empty behaviour key");
         for (auto& [key, value] : script.parameters)
