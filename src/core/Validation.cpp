@@ -9,23 +9,20 @@ namespace Orion {
 /// @brief Iterate junction heads using incident conductance.
 /// @details Each trial uses the actual hydraulic allocator from unchanged opening stock.
 struct BalanceSolver {
-    /// @brief Compute signed residuals and check anchor reachability.
-    /// @details Ignore disabled paths. A non-operating link carries no correction.
-    /// @param opening Original session.
-    /// @param trial Candidate after dispatch.
-    /// @param profile Junction targets.
-    /// @param report Output for this trial.
-    /// @param heads Base head guesses adjusted for the next iteration.
-    static void evaluate(const HydraulicNetwork& opening, const HydraulicNetwork& trial, const BalanceProfile& profile, BalanceReport& report, std::map<Id, double>& heads)
+
+    /// @brief Measure volume errors.
+    /// @details Seed fixed boundaries and record volume residuals at adjustable junctions.
+    /// @param trial Candidate under evaluation.
+    /// @param opening Input opening.
+    /// @param profile Input profile.
+    /// @param report Observations collected during this operation.
+    /// @param anchored Updated anchored.
+    static void measureVolumeErrors(const HydraulicNetwork& trial, const HydraulicNetwork& opening, const BalanceProfile& profile, BalanceReport& report, std::set<Id>& anchored)
     {
-        std::map<Id, long double> conductance;
-        std::map<Id, std::vector<Id>> edges;
-        std::set<Id> anchored;
-        std::vector<Id> frontier;
         for (const auto& [id, node] : trial.m_heads) {
             if (!profile.changes.contains(id)) {
                 anchored.insert(id);
-                frontier.push_back(id);
+
             } else {
                 long double error = static_cast<long double>(trial.stock(id)) - opening.stock(id) - profile.changes.at(id);
                 report.volume[id] = error;
@@ -33,6 +30,17 @@ struct BalanceSolver {
                     report.nodes.insert(id);
             }
         }
+    }
+
+    /// @brief Measure head errors.
+    /// @details Connect only operating links when accumulating conductance.
+    /// @param trial Candidate under evaluation.
+    /// @param report Observations collected during this operation.
+    /// @param profile Input profile.
+    /// @param edges Updated edges.
+    /// @param conductance Updated conductance.
+    static void measureHeadErrors(const HydraulicNetwork& trial, BalanceReport& report, const BalanceProfile& profile, std::map<Id, std::vector<Id>>& edges, std::map<Id, long double>& conductance)
+    {
         for (const auto& [id, pipe] : trial.m_pipes) {
             const UtilityLink& link = trial.m_network.link(id);
             const VolumeGrant& flow = trial.last().flow.at(id);
@@ -48,26 +56,17 @@ struct BalanceSolver {
             conductance[link.from] += 1.L / pipe.resistance;
             conductance[link.to] += 1.L / pipe.resistance;
         }
-        while (!frontier.empty()) {
-            Id id = frontier.back();
-            frontier.pop_back();
-            for (Id other : edges[id])
-                if (anchored.insert(other).second)
-                    frontier.push_back(other);
-        }
-        report.status = SolveStatus::Exhausted;
-        for (const auto& [id, error] : report.volume) {
-            if (!anchored.contains(id)) {
-                report.nodes.insert(id);
-                report.status = SolveStatus::Singular;
-            }
-        }
-        if (report.status == SolveStatus::Singular)
-            return;
-        if (report.nodes.empty() && report.links.empty()) {
-            report.status = SolveStatus::Converged;
-            return;
-        }
+    }
+
+    /// @brief Correct heads.
+    /// @details Respect the inclusive delivery threshold when adjusting base heads.
+    /// @param report Observations collected during this operation.
+    /// @param trial Candidate under evaluation.
+    /// @param conductance Input conductance.
+    /// @param opening Input opening.
+    /// @param heads Head profiles indexed by node.
+    static void correctHeads(BalanceReport& report, const HydraulicNetwork& trial, const std::map<Id, long double>& conductance, const HydraulicNetwork& opening, std::map<Id, double>& heads)
+    {
         for (const auto& [id, error] : report.volume) {
             long double next = trial.m_heads.at(id).base + error * 60 / 1000000 / conductance.at(id);
             // Try the inclusive delivery threshold before jumping across a
@@ -88,6 +87,81 @@ struct BalanceSolver {
         }
     }
 
+    /// @brief Compute signed residuals and check anchor reachability.
+    /// @details Ignore disabled paths. A non-operating link carries no correction.
+    /// @param opening Original session.
+    /// @param trial Candidate after dispatch.
+    /// @param profile Junction targets.
+    /// @param report Output for this trial.
+    /// @param heads Base head guesses adjusted for the next iteration.
+    static void evaluate(const HydraulicNetwork& opening, const HydraulicNetwork& trial, const BalanceProfile& profile, BalanceReport& report, std::map<Id, double>& heads)
+    {
+        std::map<Id, long double> conductance;
+        std::map<Id, std::vector<Id>> edges;
+        std::set<Id> anchored;
+        std::vector<Id> frontier;
+        measureVolumeErrors(trial, opening, profile, report, anchored);
+        frontier.assign(anchored.begin(), anchored.end());
+        measureHeadErrors(trial, report, profile, edges, conductance);
+        while (!frontier.empty()) {
+            Id id = frontier.back();
+            frontier.pop_back();
+            for (Id other : edges[id])
+                if (anchored.insert(other).second)
+                    frontier.push_back(other);
+        }
+        report.status = SolveStatus::Exhausted;
+        for (const auto& [id, error] : report.volume) {
+            if (!anchored.contains(id)) {
+                report.nodes.insert(id);
+                report.status = SolveStatus::Singular;
+            }
+        }
+        if (report.status == SolveStatus::Singular)
+            return;
+        if (report.nodes.empty() && report.links.empty()) {
+            report.status = SolveStatus::Converged;
+            return;
+        }
+        correctHeads(report, trial, conductance, opening, heads);
+    }
+
+    /// @brief Valid balance limits.
+    /// @details Require finite tolerances and at least one adjustable target.
+    /// @param profile Input profile.
+    /// @return True when iteration can begin.
+    static bool validBalanceLimits(const BalanceProfile& profile)
+    {
+        return !(!profile.iterations || profile.changes.empty() || !std::isfinite(profile.headTolerance) || !std::isfinite(profile.volumeTolerance) || profile.headTolerance < 0 || profile.volumeTolerance < 0);
+    }
+
+    /// @brief Check balance targets.
+    /// @details Collect unknown nodes and nonfinite opening guesses.
+    /// @param profile Input profile.
+    /// @param opening Input opening.
+    /// @param report Observations collected during this operation.
+    /// @param heads Head profiles indexed by node.
+    static void checkBalanceTargets(const BalanceProfile& profile, const HydraulicNetwork& opening, BalanceReport& report, const std::map<Id, double>& heads)
+    {
+        for (const auto& [id, target] : profile.changes)
+            if (!opening.m_heads.contains(id))
+                report.nodes.insert(id);
+        for (const auto& [id, value] : heads)
+            if (!std::isfinite(value) || !opening.m_heads.contains(id))
+                report.nodes.insert(id);
+    }
+
+    /// @brief Record numerical failure.
+    /// @details Flag every adjusted node when arithmetic overflows.
+    /// @param profile Input profile.
+    /// @param report Observations collected during this operation.
+    static void recordNumericalFailure(const BalanceProfile& profile, BalanceReport& report)
+    {
+        report.status = SolveStatus::Numerical;
+        for (const auto& [id, target] : profile.changes)
+            report.nodes.insert(id);
+    }
+
     /// @brief Advance a copy of either supported session type.
     /// @details Invalid requests and numerical failures leave the source unchanged.
     /// @tparam Session Hydraulic or operating session.
@@ -100,7 +174,7 @@ struct BalanceSolver {
     static BalanceReport solve(Session& session, const BalanceProfile& profile, Input input)
     {
         BalanceReport report;
-        if (!profile.iterations || profile.changes.empty() || !std::isfinite(profile.headTolerance) || !std::isfinite(profile.volumeTolerance) || profile.headTolerance < 0 || profile.volumeTolerance < 0)
+        if (!validBalanceLimits(profile))
             return report;
         auto network = [](const Session& state) -> const HydraulicNetwork& {
             if constexpr (std::is_same_v<Session, HydraulicNetwork>)
@@ -114,12 +188,7 @@ struct BalanceSolver {
             else
                 return input.commands.heads;
         }();
-        for (const auto& [id, target] : profile.changes)
-            if (!network(session).m_heads.contains(id))
-                report.nodes.insert(id);
-        for (const auto& [id, value] : heads)
-            if (!std::isfinite(value) || !network(session).m_heads.contains(id))
-                report.nodes.insert(id);
+        checkBalanceTargets(profile, network(session), report, heads);
         if (!report.nodes.empty())
             return report;
         for (unsigned i = 0; i < profile.iterations; ++i) {
@@ -139,9 +208,7 @@ struct BalanceSolver {
                     }))
                     break;
             } catch (const std::overflow_error&) {
-                report.status = SolveStatus::Numerical;
-                for (const auto& [id, target] : profile.changes)
-                    report.nodes.insert(id);
+                recordNumericalFailure(profile, report);
                 break;
             } catch (const std::invalid_argument&) {
                 break;
@@ -173,12 +240,21 @@ namespace {
     }
 }
 
-ScenarioReport assessScenario(std::string name, const std::map<Id, SiteSample>& sites, const ScenarioLimits& limits)
+/// @brief Validate scenario limits.
+/// @details Check coverage, delivery and pressure ranges before aggregation.
+/// @param name Input name.
+/// @param limits Bounds applied during validation.
+static void validateScenarioLimits(const std::string& name, const ScenarioLimits& limits)
 {
     requireSample(!name.empty() && limits.coverage.value_or(0) >= 0 && limits.coverage.value_or(0) <= 1 && limits.excess.value_or(0) >= 0 && limits.unserved.value_or(0) >= 0 && limits.residual.value_or(0) >= 0 && std::isfinite(limits.minimum.value_or(0)) && std::isfinite(limits.maximum.value_or(0)) && (!limits.minimum || !limits.maximum || *limits.minimum <= *limits.maximum));
-    ScenarioReport result;
-    result.name = std::move(name);
-    result.samples = sites;
+}
+
+/// @brief Collect scenario extremes.
+/// @details Measure coverage only when every observation is known.
+/// @param sites Input sites.
+/// @param result Accumulated results for the current operation.
+static void collectScenarioExtremes(const std::map<Id, SiteSample>& sites, ScenarioReport& result)
+{
     size_t assigned = 0, known = 0;
     for (const auto& [id, row] : sites) {
         requireSample(row.requested.value_or(0) >= 0 && row.served.value_or(0) >= 0 && row.excess.value_or(0) >= 0 && std::isfinite(row.pressure.value_or(0)));
@@ -198,6 +274,66 @@ ScenarioReport assessScenario(std::string name, const std::map<Id, SiteSample>& 
     }
     if (known && known == sites.size())
         result.coverage = static_cast<double>(assigned) / known;
+}
+
+/// @brief Assess service coverage.
+/// @details Report service, access and capacity independently.
+/// @tparam CheckFn Callable for check.
+/// @param check Input check.
+/// @param row Input row.
+/// @param result Accumulated results for the current operation.
+/// @param limits Bounds applied during validation.
+/// @param id Identity of the item being processed.
+template <typename CheckFn>
+static void assessServiceCoverage(const CheckFn& check, const SiteSample& row, const ScenarioReport& result, const ScenarioLimits& limits, Id id)
+{
+    check("coverage", row.covered && limits.coverage, !row.covered.value_or(false) && result.coverage && result.coverage < limits.coverage);
+    check("reachability", row.reachable && limits.unreachable, result.unreachable.contains(id) && result.unreachable.size() > limits.unreachable.value_or(0));
+    check("capacity", row.excess && limits.excess, row.excess > limits.excess);
+}
+
+/// @brief Assess unserved demand.
+/// @details Accumulate unmet requests with checked volume arithmetic.
+/// @param row Input row.
+/// @param result Accumulated results for the current operation.
+/// @tparam CheckFn Callable for check.
+/// @param check Input check.
+/// @param limits Bounds applied during validation.
+template <typename CheckFn>
+static void assessUnservedDemand(const SiteSample& row, ScenarioReport& result, const CheckFn& check, const ScenarioLimits& limits)
+{
+    Microlitres unmet = 0;
+    if (row.requested && row.served) {
+        requireSample(*row.requested >= *row.served);
+        unmet = *row.requested - *row.served;
+        if (unmet > std::numeric_limits<Microlitres>::max() - result.unserved)
+            throw std::overflow_error("Scenario shortfall overflow");
+        result.unserved += unmet;
+    }
+    check("shortfall", row.requested && row.served && limits.unserved, unmet > limits.unserved.value_or(0));
+}
+
+/// @brief Assess pressure limits.
+/// @details Keep missing pressure and conservation measurements distinct from failures.
+/// @tparam CheckFn Callable for check.
+/// @param check Input check.
+/// @param row Input row.
+/// @param limits Bounds applied during validation.
+template <typename CheckFn>
+static void assessPressureLimits(const CheckFn& check, const SiteSample& row, const ScenarioLimits& limits)
+{
+    check("lowPressure", row.pressure && limits.minimum, row.pressure < limits.minimum);
+    check("highPressure", row.pressure && limits.maximum, row.pressure > limits.maximum);
+    check("conservation", row.residual && limits.residual, std::abs(static_cast<long double>(row.residual.value_or(0))) > limits.residual.value_or(0));
+}
+
+ScenarioReport assessScenario(std::string name, const std::map<Id, SiteSample>& sites, const ScenarioLimits& limits)
+{
+    validateScenarioLimits(name, limits);
+    ScenarioReport result;
+    result.name = std::move(name);
+    result.samples = sites;
+    collectScenarioExtremes(sites, result);
     for (const auto& [id, row] : sites) {
         auto check = [&](const char* metric, bool measured, bool violated) {
             if (!measured)
@@ -205,21 +341,9 @@ ScenarioReport assessScenario(std::string name, const std::map<Id, SiteSample>& 
             else if (violated)
                 result.failed[id].insert(metric);
         };
-        check("coverage", row.covered && limits.coverage, !row.covered.value_or(false) && result.coverage && result.coverage < limits.coverage);
-        check("reachability", row.reachable && limits.unreachable, result.unreachable.contains(id) && result.unreachable.size() > limits.unreachable.value_or(0));
-        check("capacity", row.excess && limits.excess, row.excess > limits.excess);
-        Microlitres unmet = 0;
-        if (row.requested && row.served) {
-            requireSample(*row.requested >= *row.served);
-            unmet = *row.requested - *row.served;
-            if (unmet > std::numeric_limits<Microlitres>::max() - result.unserved)
-                throw std::overflow_error("Scenario shortfall overflow");
-            result.unserved += unmet;
-        }
-        check("shortfall", row.requested && row.served && limits.unserved, unmet > limits.unserved.value_or(0));
-        check("lowPressure", row.pressure && limits.minimum, row.pressure < limits.minimum);
-        check("highPressure", row.pressure && limits.maximum, row.pressure > limits.maximum);
-        check("conservation", row.residual && limits.residual, std::abs(static_cast<long double>(row.residual.value_or(0))) > limits.residual.value_or(0));
+        assessServiceCoverage(check, row, result, limits, id);
+        assessUnservedDemand(row, result, check, limits);
+        assessPressureLimits(check, row, limits);
     }
     if (!result.failed.empty())
         result.status = Verdict::Fail;
@@ -288,6 +412,38 @@ bool EvidenceTrace::current(const InspectionFrame& active) const
     return reading && frame.run == active.run && frame.session == active.session && frame.snapshot == active.snapshot;
 }
 
+/// @brief Trace sources.
+/// @details Include review status and observations for every ancestor.
+/// @param trace Updated trace.
+/// @param run Input run.
+static void traceSources(EvidenceTrace& trace, const GenerationSnapshot& run)
+{
+    trace.review = run->review.contains(trace.key);
+    for (const FieldKey& key : trace.parents)
+        trace.review |= run->review.contains(key);
+    for (const SourceObservation& source : run->plan.observations)
+        if (source.key == trace.key || trace.parents.contains(source.key))
+            trace.observations.push_back(source);
+}
+
+/// @brief Attach frame reading.
+/// @details Attach a reading only for a matching session and snapshot.
+/// @param frame Frame for the current operation.
+/// @param run Input run.
+/// @param pick Input pick.
+/// @param trace Updated trace.
+static void attachFrameReading(const InspectionFrame& frame, const GenerationSnapshot& run, const FeaturePick& pick, EvidenceTrace& trace)
+{
+    if (frame.run == run && !frame.session.empty() && frame.snapshot && frame.snapshot->step && run->ids.contains(pick.asset)) {
+        Id asset = run->ids.at(pick.asset);
+        trace.frame = frame;
+        if (run->plan.pipes.contains(pick.asset) && frame.snapshot->links.contains(asset))
+            trace.reading = SimulatedValue { frame.snapshot->links.at(asset).delivered, "L" };
+        if (run->plan.ports.contains(pick.asset) && frame.snapshot->nodes.contains(asset))
+            trace.reading = SimulatedValue { frame.snapshot->nodes.at(asset).pressure, "m" };
+    }
+}
+
 std::map<Id, EvidenceTrace> selectEvidence(GenerationSnapshot run, const std::map<Id, FeaturePick>& picks, const std::string& field, const EvidenceFilter& filter, const InspectionFrame& frame)
 {
     requireSample(run && !field.empty());
@@ -310,20 +466,8 @@ std::map<Id, EvidenceTrace> selectEvidence(GenerationSnapshot run, const std::ma
             continue;
         if (found != fields.end())
             trace.parents = run->ancestors(trace.key);
-        trace.review = run->review.contains(trace.key);
-        for (const FieldKey& key : trace.parents)
-            trace.review |= run->review.contains(key);
-        for (const SourceObservation& source : run->plan.observations)
-            if (source.key == trace.key || trace.parents.contains(source.key))
-                trace.observations.push_back(source);
-        if (frame.run == run && !frame.session.empty() && frame.snapshot && frame.snapshot->step && run->ids.contains(pick.asset)) {
-            Id asset = run->ids.at(pick.asset);
-            trace.frame = frame;
-            if (run->plan.pipes.contains(pick.asset) && frame.snapshot->links.contains(asset))
-                trace.reading = SimulatedValue { frame.snapshot->links.at(asset).delivered, "L" };
-            if (run->plan.ports.contains(pick.asset) && frame.snapshot->nodes.contains(asset))
-                trace.reading = SimulatedValue { frame.snapshot->nodes.at(asset).pressure, "m" };
-        }
+        traceSources(trace, run);
+        attachFrameReading(frame, run, pick, trace);
         result.emplace(id, std::move(trace));
     }
     return result;

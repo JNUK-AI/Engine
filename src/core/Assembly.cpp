@@ -16,6 +16,35 @@ namespace {
             throw std::invalid_argument(message);
     }
 
+    /// @brief Check study cycles.
+    /// @details Consume dependencies starting at studies without parents.
+    /// @param ready Updated ready.
+    /// @param children Updated children.
+    /// @param pending Updated pending.
+    /// @param studies Input studies.
+    static void checkStudyCycles(std::vector<std::string>& ready, std::map<std::string, std::vector<std::string>>& children, std::map<std::string, size_t>& pending, const std::vector<AssemblyStudy>& studies)
+    {
+        for (size_t i = 0; i < ready.size(); ++i)
+            for (const std::string& child : children[ready[i]])
+                if (--pending.at(child) == 0)
+                    ready.push_back(child);
+        require(ready.size() == studies.size(), "Cyclic study dependencies");
+    }
+
+    /// @brief Validate study metadata.
+    /// @details Reject stale digests, incompatible coordinates and restricted inputs.
+    /// @param pins Input pins.
+    /// @param key Lookup key for the current record.
+    /// @param study Study inputs and evaluation criteria.
+    /// @param rule Input rule.
+    /// @param policy Rules governing the current study.
+    static void validateStudyMetadata(const std::map<std::string, std::string>& pins, const std::string& key, const AssemblyStudy& study, const StudyRule& rule, const AssemblyPolicy& policy)
+    {
+        require(generationDigest(study.bytes) == pins.at(key) && study.parents.size() == rule.parents.size(), "Stale study " + key);
+        require(!rule.schema.empty() && study.schema == rule.schema && study.frame == policy.frame && study.units == policy.units && study.version == policy.version, "Incompatible study " + key);
+        require(study.privateInput == rule.privateInput && (!study.privateInput || policy.allowPrivate), "Restricted study " + key);
+    }
+
     /// @brief Check the complete study graph before decoding assets.
     /// @details Remove roots iteratively so deep dependency chains cannot exhaust the call stack.
     /// @param studies Submitted payloads.
@@ -32,9 +61,7 @@ namespace {
             const std::string& key = study.key;
             require(policy.studies.contains(key) && pins.contains(key) && pending.emplace(key, study.parents.size()).second, "Unexpected or duplicate study " + key);
             const StudyRule& rule = policy.studies.at(key);
-            require(generationDigest(study.bytes) == pins.at(key) && study.parents.size() == rule.parents.size(), "Stale study " + key);
-            require(!rule.schema.empty() && study.schema == rule.schema && study.frame == policy.frame && study.units == policy.units && study.version == policy.version, "Incompatible study " + key);
-            require(study.privateInput == rule.privateInput && (!study.privateInput || policy.allowPrivate), "Restricted study " + key);
+            validateStudyMetadata(pins, key, study, rule, policy);
             for (const auto& [parent, digest] : study.parents) {
                 require(rule.parents.contains(parent) && pins.contains(parent) && pins.at(parent) == digest, "Unpinned parent of " + key);
                 children[parent].push_back(key);
@@ -42,11 +69,21 @@ namespace {
             if (study.parents.empty())
                 ready.push_back(key);
         }
-        for (size_t i = 0; i < ready.size(); ++i)
-            for (const std::string& child : children[ready[i]])
-                if (--pending.at(child) == 0)
-                    ready.push_back(child);
-        require(ready.size() == studies.size(), "Cyclic study dependencies");
+        checkStudyCycles(ready, children, pending, studies);
+    }
+
+    /// @brief Collect assembly ports.
+    /// @details Register each service endpoint with its source study.
+    /// @param study Study inputs and evaluation criteria.
+    /// @param run Updated run.
+    /// @param plan Configuration and topology for this operation.
+    static void collectAssemblyPorts(const AssemblyStudy& study, OperatingCandidate& run, GenerationPlan& plan)
+    {
+        for (const auto& [name, port] : study.ports) {
+            require(!name.empty() && !port.port.service.empty() && (port.inlet || port.outlet) && run.bindings.emplace(name, AssetBinding { 0, AssemblyKind::Port, port.port.service, study.key }).second, "Invalid or duplicate port " + name);
+            run.ports.emplace(name, port);
+            plan.ports.emplace(name, port.port);
+        }
     }
 
     /// @brief Collect disjoint definitions.
@@ -65,11 +102,7 @@ namespace {
             require(field.basis != EvidenceClass::Surveyed && run.owners.emplace(key, study.key).second, "Invalid field selection for " + key.asset);
             plan.fields.emplace(key, std::move(field));
         }
-        for (const auto& [name, port] : study.ports) {
-            require(!name.empty() && !port.port.service.empty() && (port.inlet || port.outlet) && run.bindings.emplace(name, AssetBinding { 0, AssemblyKind::Port, port.port.service, study.key }).second, "Invalid or duplicate port " + name);
-            run.ports.emplace(name, port);
-            plan.ports.emplace(name, port.port);
-        }
+        collectAssemblyPorts(study, run, plan);
         for (const auto& [name, join] : study.joins) {
             AssemblyKind kind = join.recipe.empty() ? AssemblyKind::Pipe : AssemblyKind::Converter;
             require(!name.empty() && run.bindings.emplace(name, AssetBinding { 0, kind, { }, study.key }).second, "Invalid or duplicate join " + name);
@@ -77,6 +110,30 @@ namespace {
         }
         for (const AssemblyDecision& decision : study.decisions)
             require(run.decisions.emplace(decision.key, decision).second, "Duplicate service decision");
+    }
+
+    /// @brief Check join direction.
+    /// @details Check both endpoints when reverse flow is permitted.
+    /// @param a First operand.
+    /// @param b Second operand.
+    /// @param join Input join.
+    /// @param name Input name.
+    static void checkJoinDirection(const AssemblyPort& a, const AssemblyPort& b, const AssemblyJoin& join, const std::string& name)
+    {
+        require(a.outlet && b.inlet && (!join.reversible || (a.inlet && b.outlet)), "Invalid direction for " + name);
+    }
+
+    /// @brief Validate converter.
+    /// @details Require a one way recipe matching both fluid classes.
+    /// @param policy Rules governing the current study.
+    /// @param join Input join.
+    /// @param input Values supplied for the current operation.
+    /// @param output Destination for the computed values.
+    /// @param name Input name.
+    static void validateConverter(const AssemblyPolicy& policy, const AssemblyJoin& join, const std::string& input, const std::string& output, const std::string& name)
+    {
+        auto recipe = policy.recipes.find(join.recipe);
+        require(!join.reversible && input != output && recipe != policy.recipes.end() && recipe->second.first == input && recipe->second.second == output, "Invalid converter " + name);
     }
 
     /// @brief Validate joins and separate conversion from transport.
@@ -90,7 +147,7 @@ namespace {
             require(join.from != join.to && run.ports.contains(join.from) && run.ports.contains(join.to), "Unresolved join " + name);
             const AssemblyPort& a = run.ports.at(join.from);
             const AssemblyPort& b = run.ports.at(join.to);
-            require(a.outlet && b.inlet && (!join.reversible || (a.inlet && b.outlet)), "Invalid direction for " + name);
+            checkJoinDirection(a, b, join, name);
             run.bindings.at(name).service = a.port.service;
             const std::string& input = a.port.fluid.empty() ? a.port.service : a.port.fluid;
             const std::string& output = b.port.fluid.empty() ? b.port.service : b.port.fluid;
@@ -100,8 +157,7 @@ namespace {
                     std::swap(join.from, join.to);
                 plan.pipes.emplace(name, GeneratedPipe { join.from, join.to, join.reversible });
             } else {
-                auto recipe = policy.recipes.find(join.recipe);
-                require(!join.reversible && input != output && recipe != policy.recipes.end() && recipe->second.first == input && recipe->second.second == output, "Invalid converter " + name);
+                validateConverter(policy, join, input, output, name);
             }
         }
     }

@@ -13,6 +13,33 @@ namespace {
         return "ORION-OPERATING 1\n" + std::to_string(key.size()) + "\n" + std::string(key) + "\n";
     }
 
+    /// @brief Resolve distribution rights.
+    /// @details Propagate permission through every parent and reject cycles.
+    /// @param ready Updated ready.
+    /// @param pins Input pins.
+    /// @param children Updated children.
+    /// @param pending Updated pending.
+    /// @return Keys eligible for redistribution.
+    static std::set<std::string> resolveDistributionRights(std::vector<std::string>& ready, const SourceManifest& pins, std::map<std::string, std::vector<std::string>>& children, std::map<std::string, size_t>& pending)
+    {
+        std::set<std::string> allowed;
+        for (size_t i = 0; i < ready.size(); ++i) {
+            const std::string key = ready[i];
+            const DistributionRecord& pin = pins.at(key);
+            bool grant = pin.redistribute;
+            for (const std::string& parent : pin.parents)
+                grant &= allowed.contains(parent);
+            if (grant)
+                allowed.insert(key);
+            for (const std::string& child : children[key])
+                if (!--pending.at(child))
+                    ready.push_back(child);
+        }
+        if (ready.size() != pins.size())
+            throw std::invalid_argument("Missing or cyclic source ancestry");
+        return allowed;
+    }
+
     /// @brief Validate content and propagate ancestor permissions.
     /// @details Process each edge once after validating the associated hash.
     /// @param pins Independent dependency declarations.
@@ -34,22 +61,7 @@ namespace {
             for (const std::string& parent : pin.parents)
                 children[parent].push_back(key);
         }
-        std::set<std::string> allowed;
-        for (size_t i = 0; i < ready.size(); ++i) {
-            const std::string key = ready[i];
-            const DistributionRecord& pin = pins.at(key);
-            bool grant = pin.redistribute;
-            for (const std::string& parent : pin.parents)
-                grant &= allowed.contains(parent);
-            if (grant)
-                allowed.insert(key);
-            for (const std::string& child : children[key])
-                if (!--pending.at(child))
-                    ready.push_back(child);
-        }
-        if (ready.size() != pins.size())
-            throw std::invalid_argument("Missing or cyclic source ancestry");
-        return allowed;
+        return resolveDistributionRights(ready, pins, children, pending);
     }
 }
 
@@ -79,7 +91,13 @@ std::string encodeOperatingBundle(AssemblySnapshot assembly, std::string_view ke
     return header(key) + std::string(payload) + assembly->bytes;
 }
 
-void OperatingStore::install(std::string bytes, AssemblySnapshot assembly, const ProfilePin& pin, const BaseIdentities& base)
+/// @brief Decode operating settings.
+/// @details Check bundle framing and pinned digests before invoking the decoder.
+/// @param pin Input pin.
+/// @param bytes Input bytes.
+/// @param assembly Input assembly.
+/// @return Decoded profile settings.
+static OperatingSettings decodeOperatingSettings(const ProfilePin& pin, const std::string& bytes, const AssemblySnapshot& assembly)
 {
     const std::string prefix = header(pin.key);
     if (!assembly || !assembly->evidence || !pin.decode || pin.key.empty() || !bytes.starts_with(prefix) || bytes.size() - prefix.size() <= assembly->bytes.size() || !bytes.ends_with(assembly->bytes) || generationDigest(assembly->bytes) != assembly->digest)
@@ -88,11 +106,17 @@ void OperatingStore::install(std::string bytes, AssemblySnapshot assembly, const
     if (generationDigest(payload) != pin.digest)
         throw std::invalid_argument("Stale operating settings");
     OperatingSettings settings = pin.decode(payload);
-    std::set<Id> assigned;
-    auto reserve = [&](Id id) {
-        if (!id || base.graph.contains(id) || base.scene.contains(id) || !assigned.insert(id).second)
-            throw std::invalid_argument("Reserved operating identity");
-    };
+    return settings;
+}
+
+/// @brief Validate operating routes.
+/// @details Require a known drainage cell and reserve each operating identity.
+/// @param settings Input settings.
+/// @tparam ReserveFn Callable for reserve.
+/// @param reserve Input reserve.
+template <typename ReserveFn>
+static void validateOperatingRoutes(const OperatingSettings& settings, const ReserveFn& reserve)
+{
     auto requireCell = [&](Id id) {
         if (!settings.field)
             throw std::invalid_argument("Missing operating flood field");
@@ -113,6 +137,17 @@ void OperatingStore::install(std::string bytes, AssemblySnapshot assembly, const
     }
     for (const auto& [id, outlet] : settings.devices.outlets)
         reserve(id);
+}
+
+/// @brief Validate operating stages.
+/// @details Check converter endpoints and require complete treatment settings.
+/// @param assembly Input assembly.
+/// @tparam ReserveFn Callable for reserve.
+/// @param reserve Input reserve.
+/// @param settings Input settings.
+template <typename ReserveFn>
+static void validateOperatingStages(const AssemblySnapshot& assembly, const ReserveFn& reserve, const OperatingSettings& settings)
+{
     size_t converters = 0;
     for (const auto& [name, binding] : assembly->bindings) {
         reserve(binding.id);
@@ -126,6 +161,18 @@ void OperatingStore::install(std::string bytes, AssemblySnapshot assembly, const
     }
     if (converters != settings.devices.stages.size() || ((converters || !settings.devices.outlets.empty()) && !settings.plan.works))
         throw std::invalid_argument("Incomplete works policy");
+}
+
+void OperatingStore::install(std::string bytes, AssemblySnapshot assembly, const ProfilePin& pin, const BaseIdentities& base)
+{
+    OperatingSettings settings = decodeOperatingSettings(pin, bytes, assembly);
+    std::set<Id> assigned;
+    auto reserve = [&](Id id) {
+        if (!id || base.graph.contains(id) || base.scene.contains(id) || !assigned.insert(id).second)
+            throw std::invalid_argument("Reserved operating identity");
+    };
+    validateOperatingRoutes(settings, reserve);
+    validateOperatingStages(assembly, reserve, settings);
     HydraulicNetwork network(assembly->evidence->graph, std::move(settings.heads), std::move(settings.pipes), std::move(settings.devices));
     WaterOperation opening(std::move(network), std::move(settings.plan), std::move(settings.field));
     m_current = std::make_shared<const InstalledOperation>(std::move(assembly), std::move(bytes), std::move(opening));

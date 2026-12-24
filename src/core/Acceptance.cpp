@@ -157,6 +157,28 @@ ReplayResult replayScenario(const WaterOperation& opening, const ReplayPlan& pla
     return { plan.name, plan.seed, std::move(run) };
 }
 
+/// @brief Check possible coverage.
+/// @details Count unknown services as potentially covered before declaring failure.
+/// @param rows Input rows.
+/// @param limits Bounds applied during validation.
+/// @param report Observations collected during this operation.
+static void checkPossibleCoverage(const std::map<Id, SiteSample>& rows, const ScenarioLimits& limits, ScenarioReport& report)
+{
+    // Even the best possible assignment of unknown sites may fall short.
+    if (!report.coverage && limits.coverage) {
+        size_t possible = rows.size();
+        for (const auto& [id, row] : rows)
+            if (row.covered == false)
+                --possible;
+        if (static_cast<double>(possible) / rows.size() < *limits.coverage) {
+            for (const auto& [id, row] : rows)
+                if (row.covered == false)
+                    report.failed[id].insert("coverage");
+            report.status = Verdict::Fail;
+        }
+    }
+}
+
 DistrictAudit auditDistricts(const DistrictRegister& sites, uint64_t count, const IntervalSamples& samples, const ScenarioLimits& limits)
 {
     requireAcceptance(count && !sites.empty(), "Missing service register or intervals");
@@ -180,24 +202,29 @@ DistrictAudit auditDistricts(const DistrictRegister& sites, uint64_t count, cons
         }
         for (const auto& [district, rows] : grouped) {
             ScenarioReport report = assessScenario(district, rows, limits);
-            // Even the best possible assignment of unknown sites may fall short.
-            if (!report.coverage && limits.coverage) {
-                size_t possible = rows.size();
-                for (const auto& [id, row] : rows)
-                    if (row.covered == false)
-                        --possible;
-                if (static_cast<double>(possible) / rows.size() < *limits.coverage) {
-                    for (const auto& [id, row] : rows)
-                        if (row.covered == false)
-                            report.failed[id].insert("coverage");
-                    report.status = Verdict::Fail;
-                }
-            }
+            checkPossibleCoverage(rows, limits, report);
             result.status = combine(result.status, report.status);
             result.intervals[i + 1].emplace(district, std::move(report));
         }
     }
     return result;
+}
+
+/// @brief Reconcile transfers.
+/// @details Post each class transfer once and check the resulting balances.
+/// @param tick Current simulation tick.
+/// @return True when every class reconciles.
+static bool reconcileTransfers(const BalanceTick& tick)
+{
+    std::map<std::string, ClassAccount> posted = tick.classes;
+    std::set<Id> ids;
+    for (const ClassTransfer& transfer : tick.transfers) {
+        if (!transfer.id || !ids.insert(transfer.id).second || transfer.from == transfer.to || !posted.contains(transfer.from) || !posted.contains(transfer.to))
+            return false;
+        if (!accumulateVolume(posted.at(transfer.from).debits, transfer.volume) || !accumulateVolume(posted.at(transfer.to).credits, transfer.volume))
+            return false;
+    }
+    return std::ranges::all_of(posted, [](const std::pair<const std::string, ClassAccount>& entry) { return reconciles(entry.second); });
 }
 
 bool balancedTick(const BalanceTick& tick)
@@ -211,15 +238,36 @@ bool balancedTick(const BalanceTick& tick)
     }
     if (total != tick.total || !reconciles(total))
         return false;
-    std::map<std::string, ClassAccount> posted = tick.classes;
-    std::set<Id> ids;
-    for (const ClassTransfer& transfer : tick.transfers) {
-        if (!transfer.id || !ids.insert(transfer.id).second || transfer.from == transfer.to || !posted.contains(transfer.from) || !posted.contains(transfer.to))
+    return reconcileTransfers(tick);
+}
+
+/// @brief Invalid trial balances.
+/// @details Reject a stock mismatch in either replay.
+/// @param current Input current.
+/// @param restarted Input restarted.
+/// @return Whether an available result violates conservation.
+static bool invalidTrialBalances(const std::optional<BalanceTick>& current, const std::optional<BalanceTick>& restarted)
+{
+    return (current && !balancedTick(*current)) || (restarted && !balancedTick(*restarted));
+}
+
+/// @brief Check opening balances.
+/// @details Compare opening stocks with the previous closing balances.
+/// @param current Input current.
+/// @param previous State at the preceding step.
+/// @return Whether stock is continuous across ticks.
+static bool checkOpeningBalances(const std::optional<BalanceTick>& current, const std::optional<BalanceTick>& previous)
+{
+    if (previous) {
+        if (current->classes.size() != previous->classes.size())
             return false;
-        if (!accumulateVolume(posted.at(transfer.from).debits, transfer.volume) || !accumulateVolume(posted.at(transfer.to).credits, transfer.volume))
-            return false;
+        for (const auto& [fluid, row] : current->classes) {
+            auto prior = previous->classes.find(fluid);
+            if (prior == previous->classes.end() || prior->second.closing != row.opening)
+                return false;
+        }
     }
-    return std::ranges::all_of(posted, [](const std::pair<const std::string, ClassAccount>& entry) { return reconciles(entry.second); });
+    return true;
 }
 
 EnduranceReport auditEndurance(uint64_t period, uint64_t periods, const std::function<std::optional<BalanceTick>(uint64_t, bool)>& read)
@@ -230,24 +278,32 @@ EnduranceReport auditEndurance(uint64_t period, uint64_t periods, const std::fun
         uint64_t tick = index + 1;
         std::optional<BalanceTick> current = read(tick, false);
         std::optional<BalanceTick> restarted = read(tick, true);
-        if ((current && !balancedTick(*current)) || (restarted && !balancedTick(*restarted)))
+        if (invalidTrialBalances(current, restarted))
             return { Verdict::Fail, tick };
         if (!current || !restarted)
             return { Verdict::Unevaluated, tick };
         if (*current != *restarted)
             return { Verdict::Fail, tick };
-        if (previous) {
-            if (current->classes.size() != previous->classes.size())
-                return { Verdict::Fail, tick };
-            for (const auto& [fluid, row] : current->classes) {
-                auto prior = previous->classes.find(fluid);
-                if (prior == previous->classes.end() || prior->second.closing != row.opening)
-                    return { Verdict::Fail, tick };
-            }
-        }
+        if (!checkOpeningBalances(current, previous))
+            return { Verdict::Fail, tick };
         previous = std::move(current);
     }
     return { Verdict::Pass, 0 };
+}
+
+/// @brief Await measurement.
+/// @details Retry interrupted waits and reject incomplete child output.
+/// @param pid Input pid.
+/// @param complete Input complete.
+static void awaitMeasurement(const pid_t& pid, bool complete)
+{
+    int status = 0;
+    pid_t waited;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (!complete || waited != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        throw std::runtime_error("Incomplete measurement process");
 }
 
 RegionalTrial measureTrial(const TrialSpec& spec, const std::function<void()>& generate, const std::function<void()>& load, const std::function<void()>& step)
@@ -285,13 +341,7 @@ RegionalTrial measureTrial(const TrialSpec& spec, const std::function<void()>& g
     }
     bool complete = transferTrial(descriptors[0], timings.data(), sizeof(timings), false) && transferTrial(descriptors[0], result.steps.data(), result.steps.size() * sizeof(uint64_t), false);
     close(descriptors[0]);
-    int status = 0;
-    pid_t waited;
-    do {
-        waited = waitpid(pid, &status, 0);
-    } while (waited < 0 && errno == EINTR);
-    if (!complete || waited != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
-        throw std::runtime_error("Incomplete measurement process");
+    awaitMeasurement(pid, complete);
     result.process = pid;
     result.generationNs = timings[0];
     result.loadingNs = timings[1];
@@ -333,6 +383,25 @@ std::string reportDigest(const ReportKey& key, const AcceptanceEvidence& report)
     return generationDigest(bytes);
 }
 
+/// @brief Pinned verdict.
+/// @details Return an unevaluated verdict for stale or incomplete evidence.
+/// @param result Accumulated results for the current operation.
+/// @param key Lookup key for the current record.
+/// @param identity Input identity.
+/// @param pin Input pin.
+/// @return Verdict for the requested evidence pin.
+static Verdict pinnedVerdict(const AcceptanceRecord& result, const ReportKey& key, const AcceptanceIdentity& identity, const std::string& pin)
+{
+    auto found = result.evidence.find(key);
+    Verdict status = Verdict::Unevaluated;
+    if (found != result.evidence.end()) {
+        const AcceptanceEvidence& row = found->second;
+        if (row.identity == identity && !row.bytes.empty() && reportDigest(key, row) == pin)
+            status = row.status;
+    }
+    return status;
+}
+
 AcceptanceRecord decideAcceptance(const AcceptanceIdentity& identity, const ReportPins& mandatory, EvidenceSet evidence)
 {
     requireAcceptance(!identity.policy.empty() && validDigest(identity.candidate) && validDigest(identity.sources), "Invalid acceptance identity");
@@ -341,13 +410,7 @@ AcceptanceRecord decideAcceptance(const AcceptanceIdentity& identity, const Repo
     for (const auto& [key, pin] : mandatory) {
         requireAcceptance(!key.second.empty() && validDigest(pin) && (key.first == ReportKind::Scenario || key.first == ReportKind::Benchmark), "Invalid report pin");
         kinds.insert(key.first);
-        auto found = result.evidence.find(key);
-        Verdict status = Verdict::Unevaluated;
-        if (found != result.evidence.end()) {
-            const AcceptanceEvidence& row = found->second;
-            if (row.identity == identity && !row.bytes.empty() && reportDigest(key, row) == pin)
-                status = row.status;
-        }
+        Verdict status = pinnedVerdict(result, key, identity, pin);
         if (status == Verdict::Fail)
             result.failed.insert(key);
         else if (status != Verdict::Pass)

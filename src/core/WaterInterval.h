@@ -1,10 +1,15 @@
 #pragma once
+#include <array>
 #include <condition_variable>
 #include <deque>
 #include <orion/Continuity.h>
 #include <thread>
 
 namespace Orion {
+/// @brief Keep delivery columns stable across all service transactions.
+/// @details Entries begin as requested volumes and are overwritten by grants.
+using IntervalDeliveries = std::array<std::vector<Microlitres>, 60>;
+
 /// @brief Hold the four disposable sessions.
 /// @details A copy stages all mutations until the last receipt succeeds.
 struct ContinuousState {
@@ -33,6 +38,15 @@ public:
     void run(ContinuousState& state, const std::vector<ContinuousInput>& inputs, ContinuousFrame& frame);
 
 private:
+    /// @brief Run fixed interval.
+    /// @details Use boundary solves around the independent interior district jobs.
+    /// @param water Updated water.
+    /// @param inputs Input inputs.
+    /// @param frame Frame for the current operation.
+    /// @param deliveries Updated deliveries.
+    /// @param jobs Updated jobs.
+    void runFixedInterval(PotableSession& water, const std::vector<ContinuousInput>& inputs, ContinuousFrame& frame, IntervalDeliveries& deliveries, std::vector<std::function<void()>>& jobs);
+
     /// @brief Drain a group of independent jobs.
     /// @details The first error in submission order propagates after every worker finishes.
     /// @param jobs Work sharing the caller's live stack.

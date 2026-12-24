@@ -82,9 +82,6 @@ namespace {
         size_t index; ///< Delivery column.
         bool pressure; ///< Meets minimum pressure.
     };
-    /// @brief Keep delivery columns stable across all service transactions.
-    /// @details Entries begin as requested volumes and are overwritten by grants.
-    using Deliveries = std::array<std::vector<Microlitres>, 60>;
 
     /// @brief Group connected ports into one sequential allocation domain.
     /// @details No transfers cross domains. Stable pipe priority is preserved inside each.
@@ -93,30 +90,39 @@ namespace {
         std::vector<Request> pipes; ///< Requests in link order.
         std::vector<Consumer> sites; ///< Consumers in site order.
 
+        /// @brief Mark reachable ports.
+        /// @details Start from available sources and reserves before following open pipes.
+        /// @param pending Updated pending.
+        /// @param ports Input ports.
+        static void markReachablePorts(std::vector<Buffer*>& pending, const std::vector<Buffer*>& ports)
+        {
+            pending.clear();
+            for (Buffer* p : ports) {
+                p->available = p->stock;
+                p->space = p->capacity - p->stock;
+                p->reached = (p->source && ((p->rate && p->allowance) || p->stock)) || (p->reserve && p->stock);
+                if (p->reached)
+                    pending.push_back(p);
+            }
+            for (size_t j = 0; j < pending.size(); ++j) {
+                for (Buffer* next : pending[j]->successors) {
+                    if (!next->reached) {
+                        next->reached = true;
+                        pending.push_back(next);
+                    }
+                }
+            }
+        }
+
         /// @brief Compute the interior ticks between two full scalar boundary solves.
         /// @details Recompute source reachability as tanks and import allowances change.
         /// @param deliveries Disjoint service columns in microlitres.
-        void advance(Deliveries& deliveries) const
+        void advance(IntervalDeliveries& deliveries) const
         {
             std::vector<Buffer*> pending;
             pending.reserve(ports.size());
             for (size_t i = 1; i < 59; ++i) {
-                pending.clear();
-                for (Buffer* p : ports) {
-                    p->available = p->stock;
-                    p->space = p->capacity - p->stock;
-                    p->reached = (p->source && ((p->rate && p->allowance) || p->stock)) || (p->reserve && p->stock);
-                    if (p->reached)
-                        pending.push_back(p);
-                }
-                for (size_t j = 0; j < pending.size(); ++j) {
-                    for (Buffer* next : pending[j]->successors) {
-                        if (!next->reached) {
-                            next->reached = true;
-                            pending.push_back(next);
-                        }
-                    }
-                }
+                markReachablePorts(pending, ports);
                 for (const Consumer& site : sites) {
                     Microlitres& grant = deliveries[i][site.index];
                     grant = site.pressure && site.port->reached ? std::min(grant, site.port->available) : 0;
@@ -140,6 +146,45 @@ namespace {
         }
     };
 
+    /// @brief Fixed heads.
+    /// @details Exclude changing storage and unregistered supply ports.
+    /// @param d Distribution network configuration.
+    /// @param plan Configuration and topology for this operation.
+    /// @return True when the interval can reuse this part of the network.
+    static bool fixedHeads(const DistributionPlan& d, const PotablePlan& plan)
+    {
+        for (const auto& [id, head] : d.heads)
+            if (head.area || (head.source.value_or(false) && !d.offers.contains(id) && !plan.reserves.contains(id)) || (d.sites.contains(id) && !head.consumer))
+                return false;
+        return true;
+    }
+
+    /// @brief Fixed pipes.
+    /// @details Require intact passive links or available pumps.
+    /// @param d Distribution network configuration.
+    /// @return True when the interval can reuse this part of the network.
+    static bool fixedPipes(const DistributionPlan& d)
+    {
+        for (const auto& [id, pipe] : d.pipes)
+            if (pipe.rising || pipe.power || pipe.condition.failed || pipe.condition.leakRate || (pipe.gain && (!pipe.pump.enabled || !pipe.pump.available)))
+                return false;
+        return true;
+    }
+
+    /// @brief Unchanged controls.
+    /// @details Disallow changes to offers, leaks and availability during the interval.
+    /// @param inputs Input inputs.
+    /// @return True when the interval can reuse this part of the network.
+    static bool unchangedControls(const std::vector<ContinuousInput>& inputs)
+    {
+        for (const ContinuousInput& input : inputs) {
+            const SupplyInterval& s = input.supply;
+            if (!s.offers.empty() || !s.leaks.empty() || !s.outage.valves.empty() || !s.outage.pumps.empty() || !s.outage.sources.empty())
+                return false;
+        }
+        return true;
+    }
+
     /// @brief Restrict acceleration to unchanged linear requests and explicit consumers.
     /// @details Dynamic equipment, balance targets and overrides retain scalar dispatch.
     /// @param plan Validated supply plan including registered offers.
@@ -150,20 +195,15 @@ namespace {
         const DistributionPlan& d = plan.network;
         if (!d.balance.changes.empty() || !d.stages.empty())
             return false;
-        for (const auto& [id, head] : d.heads)
-            if (head.area || (head.source.value_or(false) && !d.offers.contains(id) && !plan.reserves.contains(id)) || (d.sites.contains(id) && !head.consumer))
-                return false;
+        if (!fixedHeads(d, plan))
+            return false;
         for (const auto& [id, offer] : d.offers)
             if (!offer.authorised || !offer.available || !d.heads.at(id).source.value_or(false))
                 return false;
-        for (const auto& [id, pipe] : d.pipes)
-            if (pipe.rising || pipe.power || pipe.condition.failed || pipe.condition.leakRate || (pipe.gain && (!pipe.pump.enabled || !pipe.pump.available)))
-                return false;
-        for (const ContinuousInput& input : inputs) {
-            const SupplyInterval& s = input.supply;
-            if (!s.offers.empty() || !s.leaks.empty() || !s.outage.valves.empty() || !s.outage.pumps.empty() || !s.outage.sources.empty())
-                return false;
-        }
+        if (!fixedPipes(d))
+            return false;
+        if (!unchangedControls(inputs))
+            return false;
         return true;
     }
 
@@ -180,11 +220,133 @@ namespace {
             row.push_back(reading.delivered.value_or(0));
     }
 }
+
+/// @brief Connect buffers.
+/// @details Use stable buffer addresses to index adjacent ports and allowed flow.
+/// @param d Distribution network configuration.
+/// @param buffers Updated buffers.
+/// @return Borrowed links by identity.
+static std::map<Id, const UtilityLink*> connectBuffers(const DistributionPlan& d, std::map<Id, Buffer>& buffers)
+{
+    std::map<Id, const UtilityLink*> links;
+    for (const UtilityLink& link : d.graph.links) {
+        links.emplace(link.id, &link);
+        Buffer& a = buffers.at(link.from);
+        Buffer& b = buffers.at(link.to);
+        a.neighbours.push_back(&b);
+        b.neighbours.push_back(&a);
+        const PipeProfile& pipe = d.pipes.at(link.id);
+        if (pipe.opening * pipe.rated > 0) {
+            a.successors.push_back(&b);
+            if (link.reversible)
+                b.successors.push_back(&a);
+        }
+    }
+    return links;
+}
+
+/// @brief Partition buffers.
+/// @details Group connected ports and assign requests in hydraulic order.
+/// @param buffers Updated buffers.
+/// @param first Input first.
+/// @param links Input links.
+/// @return Independent districts borrowing buffer storage.
+static std::vector<District> partitionBuffers(std::map<Id, Buffer>& buffers, const PotableFrame& first, const std::map<Id, const UtilityLink*>& links)
+{
+    std::vector<District> districts;
+    for (auto& [id, port] : buffers) {
+        if (port.district != SIZE_MAX)
+            continue;
+        port.district = districts.size();
+        District& district = districts.emplace_back();
+        district.ports.push_back(&port);
+        for (size_t i = 0; i < district.ports.size(); ++i)
+            for (Buffer* neighbour : district.ports[i]->neighbours)
+                if (neighbour->district == SIZE_MAX) {
+                    neighbour->district = port.district;
+                    district.ports.push_back(neighbour);
+                }
+    }
+    for (const auto& [id, grant] : first.hydraulics.flow) {
+        const UtilityLink& link = *links.at(id);
+        Buffer* from = &buffers.at(link.from);
+        Buffer* to = &buffers.at(link.to);
+        if (grant.requested < 0)
+            std::swap(from, to);
+        districts[from->district].pipes.push_back({ from, to, std::abs(grant.requested) });
+    }
+    return districts;
+}
+
+/// @brief Fill demand columns.
+/// @details Match interior tick requests to the stable service order.
+/// @param inputs Input inputs.
+/// @param deliveries Updated deliveries.
+/// @param d Distribution network configuration.
+static void fillDemandColumns(const std::vector<ContinuousInput>& inputs, IntervalDeliveries& deliveries, const DistributionPlan& d)
+{
+    for (size_t i = 1; i < 59; ++i) {
+        const std::map<Id, std::optional<Microlitres>>& requests = inputs[i].supply.requests;
+        auto it = requests.begin();
+        deliveries[i].reserve(d.sites.size());
+        for (const auto& [id, site] : d.sites) {
+            Microlitres value = it != requests.end() && it->first == id ? (it++)->second.value_or(0) : site.request.value_or(0);
+            if (value < 0)
+                throw std::invalid_argument("Invalid demand");
+            deliveries[i].push_back(value);
+        }
+        if (it != requests.end())
+            throw std::invalid_argument("Unregistered demand");
+    }
+}
+
+void WaterWorkers::runFixedInterval(PotableSession& water, const std::vector<ContinuousInput>& inputs, ContinuousFrame& frame, IntervalDeliveries& deliveries, std::vector<std::function<void()>>& jobs)
+{
+    const DistributionPlan& d = water.m_plan.network;
+    // The two boundary solves provide ordinary diagnostics and allow seamless single stepping.
+    PotableFrame first = water.step(inputs.front().supply);
+    collect(first, inputs.front().weather.tick, deliveries.front());
+    std::map<Id, Buffer> buffers;
+    for (const UtilityNode& node : d.graph.nodes) {
+        Buffer& port = buffers[node.id] = { node.capacity, first.stock.at(node.id) };
+        port.reserve = water.m_plan.reserves.contains(node.id);
+        if (d.offers.contains(node.id)) {
+            const SupplyOffer& offer = d.offers.at(node.id);
+            port.source = true;
+            port.rate = std::min(offer.offered, offer.limit);
+            port.allowance = first.remaining.at(node.id);
+        }
+    }
+    std::map<Id, const UtilityLink*> links = connectBuffers(d, buffers);
+    std::vector<District> districts = partitionBuffers(buffers, first, links);
+    size_t index = 0;
+    for (const auto& [id, site] : d.sites) {
+        Buffer& port = buffers.at(id);
+        districts[port.district].sites.push_back({ &port, index++, water.m_network.pressure(id) >= d.heads.at(id).minimum });
+    }
+    fillDemandColumns(inputs, deliveries, d);
+    for (const District& district : districts)
+        jobs.emplace_back([&district, &deliveries] { district.advance(deliveries); });
+    execute(std::move(jobs));
+    for (const auto& [id, port] : buffers) {
+        if (port.stock < 0 || port.stock > port.capacity)
+            throw std::logic_error("Invalid closing supply stock");
+        water.m_network.m_network.m_nodes.at(id).available = port.stock;
+        if (port.source)
+            water.m_remaining.at(id) = port.allowance;
+    }
+    if (first.tick > UINT64_MAX - 59)
+        throw std::overflow_error("Water clock exhausted");
+    water.m_network.m_completed += 58;
+    frame.supply = water.step(inputs.back().supply);
+    collect(frame.supply, inputs.back().weather.tick, deliveries.back());
+}
+
 void WaterWorkers::run(ContinuousState& state, const std::vector<ContinuousInput>& inputs, ContinuousFrame& frame)
 {
-    Deliveries deliveries;
+    IntervalDeliveries deliveries;
     PotableSession& water = state.supply;
-    const DistributionPlan& d = water.m_plan.network;
+
     std::vector<std::function<void()>> jobs;
     jobs.emplace_back([&] {
         for (const ContinuousInput& input : inputs) {
@@ -195,89 +357,7 @@ void WaterWorkers::run(ContinuousState& state, const std::vector<ContinuousInput
         frame.weather = state.surface.last();
     });
     if (fixed(water.m_plan, inputs)) {
-        // The two boundary solves provide ordinary diagnostics and allow seamless single stepping.
-        PotableFrame first = water.step(inputs.front().supply);
-        collect(first, inputs.front().weather.tick, deliveries.front());
-        std::map<Id, Buffer> buffers;
-        for (const UtilityNode& node : d.graph.nodes) {
-            Buffer& port = buffers[node.id] = { node.capacity, first.stock.at(node.id) };
-            port.reserve = water.m_plan.reserves.contains(node.id);
-            if (d.offers.contains(node.id)) {
-                const SupplyOffer& offer = d.offers.at(node.id);
-                port.source = true;
-                port.rate = std::min(offer.offered, offer.limit);
-                port.allowance = first.remaining.at(node.id);
-            }
-        }
-        std::map<Id, const UtilityLink*> links;
-        for (const UtilityLink& link : d.graph.links) {
-            links.emplace(link.id, &link);
-            Buffer& a = buffers.at(link.from);
-            Buffer& b = buffers.at(link.to);
-            a.neighbours.push_back(&b);
-            b.neighbours.push_back(&a);
-            const PipeProfile& pipe = d.pipes.at(link.id);
-            if (pipe.opening * pipe.rated > 0) {
-                a.successors.push_back(&b);
-                if (link.reversible)
-                    b.successors.push_back(&a);
-            }
-        }
-        std::vector<District> districts;
-        for (auto& [id, port] : buffers) {
-            if (port.district != SIZE_MAX)
-                continue;
-            port.district = districts.size();
-            District& district = districts.emplace_back();
-            district.ports.push_back(&port);
-            for (size_t i = 0; i < district.ports.size(); ++i)
-                for (Buffer* neighbour : district.ports[i]->neighbours)
-                    if (neighbour->district == SIZE_MAX) {
-                        neighbour->district = port.district;
-                        district.ports.push_back(neighbour);
-                    }
-        }
-        for (const auto& [id, grant] : first.hydraulics.flow) {
-            const UtilityLink& link = *links.at(id);
-            Buffer* from = &buffers.at(link.from);
-            Buffer* to = &buffers.at(link.to);
-            if (grant.requested < 0)
-                std::swap(from, to);
-            districts[from->district].pipes.push_back({ from, to, std::abs(grant.requested) });
-        }
-        size_t index = 0;
-        for (const auto& [id, site] : d.sites) {
-            Buffer& port = buffers.at(id);
-            districts[port.district].sites.push_back({ &port, index++, water.m_network.pressure(id) >= d.heads.at(id).minimum });
-        }
-        for (size_t i = 1; i < 59; ++i) {
-            const std::map<Id, std::optional<Microlitres>>& requests = inputs[i].supply.requests;
-            auto it = requests.begin();
-            deliveries[i].reserve(d.sites.size());
-            for (const auto& [id, site] : d.sites) {
-                Microlitres value = it != requests.end() && it->first == id ? (it++)->second.value_or(0) : site.request.value_or(0);
-                if (value < 0)
-                    throw std::invalid_argument("Invalid demand");
-                deliveries[i].push_back(value);
-            }
-            if (it != requests.end())
-                throw std::invalid_argument("Unregistered demand");
-        }
-        for (const District& district : districts)
-            jobs.emplace_back([&district, &deliveries] { district.advance(deliveries); });
-        execute(std::move(jobs));
-        for (const auto& [id, port] : buffers) {
-            if (port.stock < 0 || port.stock > port.capacity)
-                throw std::logic_error("Invalid closing supply stock");
-            water.m_network.m_network.m_nodes.at(id).available = port.stock;
-            if (port.source)
-                water.m_remaining.at(id) = port.allowance;
-        }
-        if (first.tick > UINT64_MAX - 59)
-            throw std::overflow_error("Water clock exhausted");
-        water.m_network.m_completed += 58;
-        frame.supply = water.step(inputs.back().supply);
-        collect(frame.supply, inputs.back().weather.tick, deliveries.back());
+        runFixedInterval(water, inputs, frame, deliveries, jobs);
     } else {
         jobs.emplace_back([&] {
             for (size_t i = 0; i < inputs.size(); ++i) {

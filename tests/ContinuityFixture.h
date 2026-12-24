@@ -1,22 +1,21 @@
 #pragma once
 #include <orion/Continuity.h>
 
-namespace {
-using namespace Orion;
-const FieldKey measured { "plot", "position" }; ///< A mapped footprint point.
-const FieldKey proposed { "pump", "position" }; ///< Proposed feature at the same location.
-const FieldKey unresolved { "plot", "name" }; ///< No supporting data.
+namespace Orion::Tests {
+inline const FieldKey measured { "plot", "position" }; ///< A mapped footprint point.
+inline const FieldKey proposed { "pump", "position" }; ///< Proposed feature at the same location.
+inline const FieldKey unresolved { "plot", "name" }; ///< No supporting data.
 /// @brief Supply local deterministic synthetic inputs.
 /// @details No external acquisition is required.
 /// @return Component and source bytes.
-Payloads inputs()
+inline Payloads inputs()
 {
     return { { "supply", "water/1" }, { "foul", "sewers/2" }, { "surface", "rain/1" }, { "treatment", "process/1" }, { "policy", "rules/1" }, { "survey", "point/2" } };
 }
 /// @brief Pin a restricted survey and two generations of descendants.
 /// @details Public instructions are independently cleared.
 /// @return Detached provenance.
-RebuildManifest pins()
+inline RebuildManifest pins()
 {
     RebuildManifest result;
     for (const auto& [key, bytes] : inputs()) {
@@ -34,7 +33,7 @@ RebuildManifest pins()
 /// @details One active main delivers into a delayed return and one works intake.
 /// @param data Verified inputs.
 /// @return Independent model.
-ContinuousPlan decode(const Payloads& data)
+inline ContinuousPlan decode(const Payloads& data)
 {
     ContinuousPlan p;
     for (const std::string key : { "supply", "foul", "surface", "treatment" })
@@ -72,7 +71,7 @@ ContinuousPlan decode(const Payloads& data)
 /// @details Use independent input pins.
 /// @param store Destination.
 /// @param plan Decoded opening.
-void install(ContinuousStore& store, ContinuousPlan plan = decode(inputs()))
+inline void install(ContinuousStore& store, ContinuousPlan plan = decode(inputs()))
 {
     store.install(true, pins(), inputs(), rebuildDigest(pins()), [&](const Payloads&) { return plan; });
 }
@@ -80,7 +79,7 @@ void install(ContinuousStore& store, ContinuousPlan plan = decode(inputs()))
 /// @details A dry second tick follows a wet opening.
 /// @param tick Absolute tick.
 /// @return All required controls.
-ContinuousInput pulse(uint64_t tick)
+inline ContinuousInput pulse(uint64_t tick)
 {
     ContinuousInput i;
     i.weather = { tick, "scenario", "1", EvidenceClass::Assumed, { { 7, tick == 1 ? 3 : 0 } } };

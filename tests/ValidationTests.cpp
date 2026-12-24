@@ -1,35 +1,36 @@
 #include <gtest/gtest.h>
 #include <orion/Validation.h>
-using namespace Orion;
+
+namespace Orion::Tests {
 namespace {
-/// @brief Make a triangle with a prescribed source and sink.
-/// @details Six metres of head produce two equal branch flows at junction two.
-/// @return Independent opening state.
-HydraulicNetwork triangle()
-{
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 }, { 2, { 1, 0, 0 }, "water", 500000, 1000000 }, { 3, { 2, 0, 0 }, "water", 500000, 1000000 } }, { { 7, 1, 2, { }, true }, { 8, 3, 2, { }, true }, { 9, 1, 3, { }, true } } };
-    return HydraulicNetwork(graph, { { 1, { 6 } }, { 2, { 0 } }, { 3, { 0 } } }, { { 7, { 1, 10 } }, { 8, { 1, 10 } }, { 9, { 2, 10 } } });
-}
-/// @brief Build one mixed feature and an unresolved observation.
-/// @details The survey reference is a transitive parent of the inferred route.
-/// @return Detached generation evidence.
-GenerationSnapshot evidence()
-{
-    auto run = std::make_shared<GenerationRun>();
-    run->outputDigest = "example";
-    run->ids["pipe"] = 8;
-    run->plan.pipes["pipe"] = { "a", "b", true };
-    FieldKey diameter { "pipe", "diameter" }, radius { "pipe", "radius" }, route { "pipe", "route" };
-    run->plan.observations.push_back({ diameter, "survey", "survey-1", 2.0, "m" });
-    run->plan.fields[diameter] = { 2.0, "m", EvidenceClass::Surveyed };
-    run->plan.fields[radius] = { 1.0, "m", EvidenceClass::Derived, "half", { diameter } };
-    run->plan.fields[route] = { GeometryPath { { 0, 0, 0 }, { 1, 0, 0 } }, "m", EvidenceClass::Inferred, "rule-v1", { radius } };
-    FieldKey disputed { "site", "route" };
-    run->plan.fields[disputed] = { };
-    run->plan.observations.push_back({ disputed, "atlas", "site-1", std::string("unknown"), "" });
-    run->review.insert(disputed);
-    return run;
-}
+    /// @brief Make a triangle with a prescribed source and sink.
+    /// @details Six metres of head produce two equal branch flows at junction two.
+    /// @return Independent opening state.
+    HydraulicNetwork triangle()
+    {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 }, { 2, { 1, 0, 0 }, "water", 500000, 1000000 }, { 3, { 2, 0, 0 }, "water", 500000, 1000000 } }, { { 7, 1, 2, { }, true }, { 8, 3, 2, { }, true }, { 9, 1, 3, { }, true } } };
+        return HydraulicNetwork(graph, { { 1, { 6 } }, { 2, { 0 } }, { 3, { 0 } } }, { { 7, { 1, 10 } }, { 8, { 1, 10 } }, { 9, { 2, 10 } } });
+    }
+    /// @brief Build one mixed feature and an unresolved observation.
+    /// @details The survey reference is a transitive parent of the inferred route.
+    /// @return Detached generation evidence.
+    GenerationSnapshot evidence()
+    {
+        auto run = std::make_shared<GenerationRun>();
+        run->outputDigest = "example";
+        run->ids["pipe"] = 8;
+        run->plan.pipes["pipe"] = { "a", "b", true };
+        FieldKey diameter { "pipe", "diameter" }, radius { "pipe", "radius" }, route { "pipe", "route" };
+        run->plan.observations.push_back({ diameter, "survey", "survey-1", 2.0, "m" });
+        run->plan.fields[diameter] = { 2.0, "m", EvidenceClass::Surveyed };
+        run->plan.fields[radius] = { 1.0, "m", EvidenceClass::Derived, "half", { diameter } };
+        run->plan.fields[route] = { GeometryPath { { 0, 0, 0 }, { 1, 0, 0 } }, "m", EvidenceClass::Inferred, "rule-v1", { radius } };
+        FieldKey disputed { "site", "route" };
+        run->plan.fields[disputed] = { };
+        run->plan.observations.push_back({ disputed, "atlas", "site-1", std::string("unknown"), "" });
+        run->review.insert(disputed);
+        return run;
+    }
 }
 /// @brief Compare the loop with its analytic solution.
 /// @details Two paths carry three litres per second each. Default heads stay prescribed.
@@ -285,4 +286,6 @@ TEST(SolverLimits, FixedPoint)
     EXPECT_EQ(report.trials, 1u);
     EXPECT_EQ(run.stock(1), 500000);
     EXPECT_EQ(balanceStep(run, p).status, SolveStatus::Converged);
+}
+
 }

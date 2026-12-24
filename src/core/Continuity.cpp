@@ -74,6 +74,68 @@ namespace {
         for (const auto& [key, digest] : manifest.inputDigests)
             require(pins.contains(key) && digest == pins.at(key).digest, "Unpinned field input");
     }
+
+    /// @brief Register transfer feeds.
+    /// @details Check station classes and replace direct feeds with transfer handoffs.
+    /// @param plan Configuration and topology for this operation.
+    /// @param a Sewer class assignments.
+    /// @tparam OwnFn Callable for own.
+    /// @param own Input own.
+    /// @param owners Updated owners.
+    /// @param feeds Updated feeds.
+    template <typename OwnFn>
+    static void registerTransferFeeds(const ContinuousPlan& plan, const SewerClasses& a, const OwnFn& own, std::set<Id>& owners, std::map<Id, std::string>& feeds)
+    {
+        if (!plan.transfer.mains.empty()) {
+            const CollectionPlan& pumps = plan.transfer.stations;
+            const SewerClasses& classes = pumps.network.classes;
+            require(classes.foul == a.foul && classes.combined == a.combined && classes.surface == a.surface, "Inconsistent transfer classes");
+            for (const auto& [id, origin] : pumps.origins)
+                own(origin.store);
+            for (const auto& [id, main] : plan.transfer.mains)
+                require(owners.insert(id).second, "Duplicate pipeline stock");
+            feeds.clear();
+            for (const auto& [key, id] : plan.transfer.handoffs) {
+                require(pumps.origins.contains(id), "Missing station");
+                feeds[key] = pumps.origins.at(id).store.fluidClass();
+            }
+        }
+    }
+
+    /// @brief Verify collector terminals.
+    /// @details Match terminal classes and require every feed to have a collection path.
+    /// @param feeds Updated feeds.
+    /// @param c Collector network definition.
+    static void verifyCollectorTerminals(std::map<Id, std::string>& feeds, const CollectionPlan& c)
+    {
+        require(feeds == c.network.terminals, "Unmatched treatment terminals");
+        std::map<Id, Id> ends;
+        for (const CollectorArc& arc : c.network.arcs)
+            ends[arc.id] = arc.to;
+        for (const auto& [id, origin] : c.origins) {
+            require(!origin.path.empty() && ends.contains(origin.path.back()), "Missing terminal path");
+            feeds.erase(ends.at(origin.path.back()));
+        }
+        require(feeds.empty(), "Unserved treatment feed");
+    }
+
+    /// @brief Check continuous readings.
+    /// @details Match stock owners and distinct alternatives to their evidence.
+    /// @param opening Input opening.
+    /// @param owners Input owners.
+    static void checkContinuousReadings(const ContinuousOpening& opening, const std::set<Id>& owners)
+    {
+        const std::map<FieldKey, AttributeEvidence>& fields = opening.evidence->plan.fields;
+        for (const auto& [key, id] : opening.readings)
+            require(fields.contains(key) && owners.contains(id), "Invalid stock reading");
+        for (const auto& [key, choices] : opening.alternatives) {
+            require(fields.contains(key) && fields.at(key).basis == EvidenceClass::Inferred, "Alternatives require inferred field");
+            std::set<std::string> seen;
+            for (const std::string& choice : choices)
+                require(!choice.empty() && seen.insert(choice).second, "Invalid inference alternative");
+        }
+    }
+
     /// @brief Join registered services, sewer classes and typed intake ports.
     /// @details Every feed has one contributing terminal and every physical stock has one writer.
     /// @param plan Decoded opening.
@@ -108,38 +170,9 @@ namespace {
             require(stage.recipe.type.kind == ProcessKind::Wastewater, "Collection requires wastewater stages");
             feeds[stage.feed] = stage.recipe.type.feed;
         }
-        if (!plan.transfer.mains.empty()) {
-            const CollectionPlan& pumps = plan.transfer.stations;
-            const SewerClasses& classes = pumps.network.classes;
-            require(classes.foul == a.foul && classes.combined == a.combined && classes.surface == a.surface, "Inconsistent transfer classes");
-            for (const auto& [id, origin] : pumps.origins)
-                own(origin.store);
-            for (const auto& [id, main] : plan.transfer.mains)
-                require(owners.insert(id).second, "Duplicate pipeline stock");
-            feeds.clear();
-            for (const auto& [key, id] : plan.transfer.handoffs) {
-                require(pumps.origins.contains(id), "Missing station");
-                feeds[key] = pumps.origins.at(id).store.fluidClass();
-            }
-        }
-        require(feeds == c.network.terminals, "Unmatched treatment terminals");
-        std::map<Id, Id> ends;
-        for (const CollectorArc& arc : c.network.arcs)
-            ends[arc.id] = arc.to;
-        for (const auto& [id, origin] : c.origins) {
-            require(!origin.path.empty() && ends.contains(origin.path.back()), "Missing terminal path");
-            feeds.erase(ends.at(origin.path.back()));
-        }
-        require(feeds.empty(), "Unserved treatment feed");
-        const std::map<FieldKey, AttributeEvidence>& fields = opening.evidence->plan.fields;
-        for (const auto& [key, id] : opening.readings)
-            require(fields.contains(key) && owners.contains(id), "Invalid stock reading");
-        for (const auto& [key, choices] : opening.alternatives) {
-            require(fields.contains(key) && fields.at(key).basis == EvidenceClass::Inferred, "Alternatives require inferred field");
-            std::set<std::string> seen;
-            for (const std::string& choice : choices)
-                require(!choice.empty() && seen.insert(choice).second, "Invalid inference alternative");
-        }
+        registerTransferFeeds(plan, a, own, owners, feeds);
+        verifyCollectorTerminals(feeds, c);
+        checkContinuousReadings(opening, owners);
     }
     /// @brief Resolve a validated store ID to closing volume.
     /// @details Unique ownership makes lookup independent of spatial coincidence.
@@ -304,6 +337,25 @@ ContinuousSnapshot ContinuousPlay::step(const ContinuousInput& input)
     m_frame = std::move(frame);
     return m_frame;
 }
+
+/// @brief Collect observation sources.
+/// @details Include the inspected field and all its ancestors.
+/// @param run Input run.
+/// @param key Lookup key for the current record.
+/// @param view Current camera view.
+/// @return Datasets to trace back through their source pins.
+static std::vector<std::string> collectObservationSources(const GenerationRun& run, const FieldKey& key, ContinuousView& view)
+{
+    std::vector<std::string> pending;
+    for (const SourceObservation& observation : run.plan.observations) {
+        if (observation.key == key || view.ancestors.contains(observation.key)) {
+            view.observations.push_back(observation);
+            pending.push_back(observation.dataset);
+        }
+    }
+    return pending;
+}
+
 ContinuousView ContinuousStore::inspect(const FieldKey& key, const ContinuousPlay& play, const ContinuousSnapshot& frame) const
 {
     if (!m_current)
@@ -315,13 +367,7 @@ ContinuousView ContinuousStore::inspect(const FieldKey& key, const ContinuousPla
     view.profileDigest = run.plan.manifest.profileDigest;
     for (const FieldKey& ancestor : run.ancestors(key))
         view.ancestors.emplace(ancestor, run.plan.fields.at(ancestor));
-    std::vector<std::string> pending;
-    for (const SourceObservation& observation : run.plan.observations) {
-        if (observation.key == key || view.ancestors.contains(observation.key)) {
-            view.observations.push_back(observation);
-            pending.push_back(observation.dataset);
-        }
-    }
+    std::vector<std::string> pending = collectObservationSources(run, key, view);
     while (!pending.empty()) {
         std::string source = std::move(pending.back());
         pending.pop_back();

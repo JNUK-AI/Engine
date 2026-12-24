@@ -2,29 +2,29 @@
 #include <limits>
 #include <orion/Hydraulics.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Build two delivery paths and a backwards branch.
-/// @details Equal head isolates connectivity from actual movement unless a drop is requested.
-/// @param drop Supply head above other ports in metres.
-/// @return Independent network with a powered pump and gravity bypass.
-HydraulicNetwork loop(double drop = 0)
-{
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 },
-                             { 2, { 1, 0, 0 }, "water", 500000, 1000000 },
-                             { 3, { 2, 0, 0 }, "water", 500000, 1000000 },
-                             { 4, { 3, 0, 0 }, "water", 500000, 1000000 } },
-        { { 10, 1, 3, { } }, { 11, 1, 2, { } }, { 12, 3, 2, { }, true }, { 13, 4, 3, { } } } };
-    PipeProfile pump { 1, .6, 1, 0 };
-    pump.power = 7;
-    HeadProfile source { drop };
-    source.source = true;
-    HeadProfile customer { 0 };
-    customer.consumer = true;
-    return HydraulicNetwork(graph, { { 1, source }, { 2, { 0 } }, { 3, customer }, { 4, customer } },
-        { { 10, pump }, { 11, { 1, .6 } }, { 12, { 1, .6 } }, { 13, { 1, .6 } } });
-}
+    /// @brief Build two delivery paths and a backwards branch.
+    /// @details Equal head isolates connectivity from actual movement unless a drop is requested.
+    /// @param drop Supply head above other ports in metres.
+    /// @return Independent network with a powered pump and gravity bypass.
+    HydraulicNetwork loop(double drop = 0)
+    {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 },
+                                 { 2, { 1, 0, 0 }, "water", 500000, 1000000 },
+                                 { 3, { 2, 0, 0 }, "water", 500000, 1000000 },
+                                 { 4, { 3, 0, 0 }, "water", 500000, 1000000 } },
+            { { 10, 1, 3, { } }, { 11, 1, 2, { } }, { 12, 3, 2, { }, true }, { 13, 4, 3, { } } } };
+        PipeProfile pump { 1, .6, 1, 0 };
+        pump.power = 7;
+        HeadProfile source { drop };
+        source.source = true;
+        HeadProfile customer { 0 };
+        customer.consumer = true;
+        return HydraulicNetwork(graph, { { 1, source }, { 2, { 0 } }, { 3, customer }, { 4, customer } },
+            { { 10, pump }, { 11, { 1, .6 } }, { 12, { 1, .6 } }, { 13, { 1, .6 } } });
+    }
 }
 
 /// @brief Account for two leaks and a simultaneous break.
@@ -247,4 +247,6 @@ TEST(UtilityDiagnostics, PlaySnapshots)
     play.advance(Step::seconds, { });
     EXPECT_EQ(events.back()->step, 1u);
     EXPECT_DOUBLE_EQ(events[0]->nodes.at(1).pressure, .0009);
+}
+
 }
