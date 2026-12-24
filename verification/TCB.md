@@ -21,6 +21,7 @@ Runtime tests check actual parsing, mesh construction, callbacks, host behaviour
 
 R02 checks depth limits and redo invalidation after a changed commit.
 ESBMC calls the production eviction predicate. Z3 and TLC check abstract history counters.
+The negative run must violate `VANGUARD_VACUITY_PROBE` when a commit reaches depth 64. A failure elsewhere cannot satisfy this check.
 Gesture grouping, snapshot contents, saved state and container operations depend on runtime tests.
 
 ## File audit

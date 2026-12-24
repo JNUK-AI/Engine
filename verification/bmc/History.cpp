@@ -12,7 +12,7 @@ int main()
             --size;
         assert(size == (depth == 64 ? 64 : depth + 1));
 #ifdef BMC_VACUITY_PROBE
-        assert(size < 64);
+        __ESBMC_assert(size < 64, "VANGUARD_VACUITY_PROBE");
 #endif
     }
     return 0;
