@@ -2,19 +2,19 @@
 #include <limits>
 #include <orion/Utility.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Build two crossing pipes with independent node identities.
-/// @details The first store starts with ten litres and one node shares a position with another.
-/// @return Editable synthetic data in metres and microlitres.
-UtilityGraph crossing()
-{
-    return { { { 1, { -2, 0, 0 }, "supply", 10000000 }, { 2, { 2, 0, 0 }, "supply" },
-                 { 3, { 0, 0, -2 }, "supply" }, { 4, { 0, 0, 2 }, "supply" },
-                 { 5, { 2, 0, 0 }, "supply" } },
-        { { 1, 1, 2, { } }, { 2, 3, 4, { } } } };
-}
+    /// @brief Build two crossing pipes with independent node identities.
+    /// @details The first store starts with ten litres and one node shares a position with another.
+    /// @return Editable synthetic data in metres and microlitres.
+    UtilityGraph crossing()
+    {
+        return { { { 1, { -2, 0, 0 }, "supply", 10000000 }, { 2, { 2, 0, 0 }, "supply" },
+                     { 3, { 0, 0, -2 }, "supply" }, { 4, { 0, 0, 2 }, "supply" },
+                     { 5, { 2, 0, 0 }, "supply" } },
+            { { 1, 1, 2, { } }, { 2, 3, 4, { } } } };
+    }
 }
 
 /// @brief Require explicit directed connections.
@@ -207,4 +207,6 @@ TEST(FluidBalance, NoSameStepRelay)
         EXPECT_EQ(network.stock(2), 100);
         EXPECT_EQ(network.stock(3), 100);
     }
+}
+
 }

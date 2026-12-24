@@ -3,27 +3,27 @@
 #include <limits>
 #include <orion/Hydraulics.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Supply a pair of ports at elevations three and four metres.
-/// @details Each holds one litre with one litre of spare capacity.
-/// @param reversible Whether negative link volume is permitted.
-/// @return Independent graph with a single pipe.
-UtilityGraph pairGraph(bool reversible = false)
-{
-    return { { { 1, { 0, 3, 0 }, "water", 1000000, 2000000 }, { 2, { 1, 4, 0 }, "water", 1000000, 2000000 } },
-        { { 7, 1, 2, { }, reversible } } };
-}
+    /// @brief Supply a pair of ports at elevations three and four metres.
+    /// @details Each holds one litre with one litre of spare capacity.
+    /// @param reversible Whether negative link volume is permitted.
+    /// @return Independent graph with a single pipe.
+    UtilityGraph pairGraph(bool reversible = false)
+    {
+        return { { { 1, { 0, 3, 0 }, "water", 1000000, 2000000 }, { 2, { 1, 4, 0 }, "water", 1000000, 2000000 } },
+            { { 7, 1, 2, { }, reversible } } };
+    }
 
-/// @brief Configure a directed pipe between two fixed heads.
-/// @details Upstream head exceeds downstream head by three metres.
-/// @param pipe Resistance, rating and device settings.
-/// @return A fresh hydraulic session.
-HydraulicNetwork fixture(PipeProfile pipe)
-{
-    return HydraulicNetwork(pairGraph(), { { 1, { 7 } }, { 2, { 4 } } }, { { 7, pipe } });
-}
+    /// @brief Configure a directed pipe between two fixed heads.
+    /// @details Upstream head exceeds downstream head by three metres.
+    /// @param pipe Resistance, rating and device settings.
+    /// @return A fresh hydraulic session.
+    HydraulicNetwork fixture(PipeProfile pipe)
+    {
+        return HydraulicNetwork(pairGraph(), { { 1, { 7 } }, { 2, { 4 } } }, { { 7, pipe } });
+    }
 }
 
 /// @brief Gate delivery at the pressure threshold including equality.
@@ -275,4 +275,6 @@ TEST(ValveControl, DecimalRating)
     EXPECT_EQ(water.step().flow.at(7).accepted, 5000);
     HydraulicNetwork lower = fixture({ 2, std::nextafter(.6, 0.), .5 });
     EXPECT_EQ(lower.step().flow.at(7).accepted, 4999);
+}
+
 }

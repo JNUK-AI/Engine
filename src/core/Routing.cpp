@@ -123,30 +123,115 @@ void LoadCycle::reset()
     m_slot = 0;
 }
 
+/// @brief Register junction.
+/// @details Index only named junctions with finite coordinates.
+/// @param point Input point.
+/// @param nodes Updated nodes.
+static void registerJunction(const CorridorJunction& point, std::map<std::string, CorridorJunction>& nodes)
+{
+    const glm::dvec3& p = point.position;
+    requireInput(!point.key.empty() && nodes.emplace(point.key, point).second && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z), "Invalid corridor junction");
+}
+
+/// @brief Validate corridor key.
+/// @details Require unique segments with two known junctions.
+/// @param segment Input segment.
+/// @param keys Registered record identities.
+/// @param nodes Input nodes.
+static void validateCorridorKey(const CorridorSegment& segment, std::set<std::string>& keys, const std::map<std::string, CorridorJunction>& nodes)
+{
+    requireInput(!segment.key.empty() && keys.insert(segment.key).second && nodes.contains(segment.from) && nodes.contains(segment.to), "Invalid corridor identity");
+}
+
+/// @brief Validate corridor measures.
+/// @details Reject zero horizontal runs and invalid cost penalties.
+/// @param run Input run.
+/// @param rise Input rise.
+/// @param segment Input segment.
+static void validateCorridorMeasures(double run, double rise, const CorridorSegment& segment)
+{
+    requireInput(std::isfinite(run) && run > 0 && std::isfinite(rise) && std::isfinite(segment.penalty) && segment.penalty >= 0, "Invalid corridor measures");
+}
+
 CorridorNetwork::CorridorNetwork(const std::vector<CorridorJunction>& points, const std::vector<CorridorSegment>& links)
 {
     std::map<std::string, CorridorJunction> nodes;
     for (const CorridorJunction& point : points) {
-        const glm::dvec3& p = point.position;
-        requireInput(!point.key.empty() && nodes.emplace(point.key, point).second && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z), "Invalid corridor junction");
+        registerJunction(point, nodes);
         m_edges.try_emplace(point.key);
         if (point.generated)
             m_generated.insert(point.key);
     }
     std::set<std::string> keys;
     for (const CorridorSegment& segment : links) {
-        requireInput(!segment.key.empty() && keys.insert(segment.key).second && nodes.contains(segment.from) && nodes.contains(segment.to), "Invalid corridor identity");
+        validateCorridorKey(segment, keys, nodes);
         const CorridorJunction& a = nodes.at(segment.from);
         const CorridorJunction& b = nodes.at(segment.to);
         glm::dvec3 delta = b.position - a.position;
         double run = std::hypot(delta.x, delta.z);
         double rise = std::abs(delta.y);
-        requireInput(std::isfinite(run) && run > 0 && std::isfinite(rise) && std::isfinite(segment.penalty) && segment.penalty >= 0, "Invalid corridor measures");
+        validateCorridorMeasures(run, rise, segment);
         if (a.level != segment.level || b.level != segment.level || segment.barrier || segment.forbiddenFootprint || segment.prohibitedCrossing)
             continue;
         m_edges.at(a.key).push_back({ segment.key, b.key, run, rise, segment.penalty });
         m_edges.at(b.key).push_back({ segment.key, a.key, run, rise, segment.penalty });
     }
+}
+
+/// @brief Consider destination.
+/// @details Resolve cost ties by destination key and retain capacity failures.
+/// @param targets Input targets.
+/// @param key Lookup key for the current record.
+/// @param decision Updated decision.
+/// @param labels Input labels.
+static void considerDestination(const std::map<std::string, std::string>& targets, const std::string& key, CatchmentDecision& decision, const std::map<std::string, Label>& labels)
+{
+    auto sink = targets.find(key);
+    if (sink != targets.end()) {
+        if (!sink->second.empty() && (!decision.path || sink->second < decision.destination))
+            decision = { sink->second, reconstruct(labels, key), EvidenceClass::Inferred, { } };
+        else if (!decision.path)
+            decision.reason = Unmatched::Capacity;
+    }
+}
+
+/// @brief Corridor cost.
+/// @details Require strictly increasing finite path costs.
+/// @param cost Input cost.
+/// @param policy Rules governing the current study.
+/// @param run Input run.
+/// @param rise Input rise.
+/// @param penalty Input penalty.
+/// @return Accumulated cost to the neighbouring junction.
+static double corridorCost(double cost, const RoutePolicy& policy, double run, double rise, double penalty)
+{
+    double next = cost + (run + rise * policy.gradeWeight + penalty);
+    if (!std::isfinite(next) || next <= cost)
+        throw std::overflow_error("Unrepresentable corridor cost");
+    return next;
+}
+
+/// @brief Keep corridor label.
+/// @details Resolve equal cost alternatives by their segment order.
+/// @param labels Updated labels.
+/// @param key Lookup key for the current record.
+/// @param next Input next.
+/// @param target Input target.
+/// @param segment Input segment.
+/// @return Whether to skip scheduling another frontier entry.
+static bool keepCorridorLabel(std::map<std::string, Label>& labels, const std::string& key, double next, const std::string& target, const std::string& segment)
+{
+    auto known = labels.find(target);
+    if (known != labels.end() && known->second.cost < next)
+        return true;
+    if (known != labels.end() && known->second.cost == next) {
+        CorridorPath alternative = reconstruct(labels, key);
+        alternative.segments.push_back(segment);
+        if (alternative.segments < reconstruct(labels, target).segments)
+            known->second = { next, key, segment };
+        return true;
+    }
+    return false;
 }
 
 CatchmentDecision CorridorNetwork::search(const std::string& start, const std::map<std::string, std::string>& targets, RoutePolicy policy) const
@@ -171,13 +256,7 @@ CatchmentDecision CorridorNetwork::search(const std::string& start, const std::m
             break;
         if (cost != labels.at(key).cost)
             continue;
-        auto sink = targets.find(key);
-        if (sink != targets.end()) {
-            if (!sink->second.empty() && (!decision.path || sink->second < decision.destination))
-                decision = { sink->second, reconstruct(labels, key), EvidenceClass::Inferred, { } };
-            else if (!decision.path)
-                decision.reason = Unmatched::Capacity;
-        }
+        considerDestination(targets, key, decision, labels);
         if (decision.path)
             continue;
         for (const Edge& edge : m_edges.at(key)) {
@@ -186,18 +265,9 @@ CatchmentDecision CorridorNetwork::search(const std::string& start, const std::m
             auto known = labels.find(edge.target);
             if (known != labels.end() && known->second.cost <= cost)
                 continue;
-            double next = cost + (edge.run + edge.rise * policy.gradeWeight + edge.penalty);
-            if (!std::isfinite(next) || next <= cost)
-                throw std::overflow_error("Unrepresentable corridor cost");
-            if (known != labels.end() && known->second.cost < next)
+            double next = corridorCost(cost, policy, edge.run, edge.rise, edge.penalty);
+            if (keepCorridorLabel(labels, key, next, edge.target, edge.key))
                 continue;
-            if (known != labels.end() && known->second.cost == next) {
-                CorridorPath alternative = reconstruct(labels, key);
-                alternative.segments.push_back(edge.key);
-                if (alternative.segments < reconstruct(labels, edge.target).segments)
-                    known->second = { next, key, edge.key };
-                continue;
-            }
             labels.insert_or_assign(edge.target, Label { next, key, edge.key });
             queue.emplace(next, edge.target);
         }
@@ -210,6 +280,26 @@ std::optional<CorridorPath> CorridorNetwork::route(const std::string& start, con
     validatePolicy(policy);
     requireInput(m_edges.contains(start) && m_edges.contains(finish), "Unknown corridor endpoint");
     return search(start, { { finish, finish } }, policy).path;
+}
+
+/// @brief Eligible destinations.
+/// @details Identify the first eligible destination with capacity at each junction.
+/// @param destinations Input destinations.
+/// @param key Lookup key for the current record.
+/// @param load Input load.
+/// @param report Observations collected during this operation.
+/// @return Destination by junction or an empty capacity marker.
+static std::map<std::string, std::string> eligibleDestinations(const std::vector<Destination>& destinations, const std::string& key, const ConsumerLoad& load, const CatchmentReport& report)
+{
+    std::map<std::string, std::string> targets;
+    for (const Destination& sink : destinations) {
+        if (sink.eligible && !sink.eligible->contains(key))
+            continue;
+        std::string& best = targets[sink.junction];
+        if (load.volume <= sink.capacity - report.assigned.at(sink.key) && (best.empty() || sink.key < best))
+            best = sink.key;
+    }
+    return targets;
 }
 
 CatchmentReport CorridorNetwork::partition(const std::vector<ConsumerLoad>& loads, const std::vector<Destination>& destinations, RoutePolicy policy) const
@@ -226,14 +316,7 @@ CatchmentReport CorridorNetwork::partition(const std::vector<ConsumerLoad>& load
             decision.reason = Unmatched::Disconnected;
         else {
             requireInput(m_edges.contains(load.access), "Unknown consumer access");
-            std::map<std::string, std::string> targets;
-            for (const Destination& sink : destinations) {
-                if (sink.eligible && !sink.eligible->contains(key))
-                    continue;
-                std::string& best = targets[sink.junction];
-                if (load.volume <= sink.capacity - report.assigned.at(sink.key) && (best.empty() || sink.key < best))
-                    best = sink.key;
-            }
+            std::map<std::string, std::string> targets = eligibleDestinations(destinations, key, load, report);
             decision = search(load.access, targets, policy);
         }
         if (decision.reason)

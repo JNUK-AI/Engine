@@ -1,52 +1,52 @@
 #include <gtest/gtest.h>
 #include <orion/Operation.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Construct a works with a small intermediate tank.
-/// @details All volumes are whole microlitres and feed starts at a marked source.
-/// @param devices Optional stages and outlets.
-/// @param buffer Initial intermediate stock.
-/// @return Independent hydraulic network.
-HydraulicNetwork works(WaterProcesses devices = { }, Microlitres buffer = 0)
-{
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw", 100, 200 }, { 2, { 1, 0, 0 }, "clean", buffer, 60 }, { 3, { 2, 0, 0 }, "waste", 0, 100 } }, { } };
-    return HydraulicNetwork(graph, { { 1, { 2, 0, { }, true } }, { 2, { 1 } }, { 3, { 1 } } }, { }, devices);
-}
+    /// @brief Construct a works with a small intermediate tank.
+    /// @details All volumes are whole microlitres and feed starts at a marked source.
+    /// @param devices Optional stages and outlets.
+    /// @param buffer Initial intermediate stock.
+    /// @return Independent hydraulic network.
+    HydraulicNetwork works(WaterProcesses devices = { }, Microlitres buffer = 0)
+    {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw", 100, 200 }, { 2, { 1, 0, 0 }, "clean", buffer, 60 }, { 3, { 2, 0, 0 }, "waste", 0, 100 } }, { } };
+        return HydraulicNetwork(graph, { { 1, { 2, 0, { }, true } }, { 2, { 1 } }, { 3, { 1 } } }, { }, devices);
+    }
 
-/// @brief Build a serial process.
-/// @details The downstream device sorts before the upstream one.
-/// @return Explicit stage configuration.
-WaterProcesses chain()
-{
-    WaterProcesses devices;
-    devices.stages[9] = { 1, 2, "raw", "clean", 1 };
-    devices.stages[3] = { 2, 3, "clean", "waste", 1 };
-    return devices;
-}
+    /// @brief Build a serial process.
+    /// @details The downstream device sorts before the upstream one.
+    /// @return Explicit stage configuration.
+    WaterProcesses chain()
+    {
+        WaterProcesses devices;
+        devices.stages[9] = { 1, 2, "raw", "clean", 1 };
+        devices.stages[3] = { 2, 3, "clean", "waste", 1 };
+        return devices;
+    }
 
-/// @brief Configure a return route from node one.
-/// @details Receiver two has only sixty microlitres of space.
-/// @param fraction Ten-thousandths of accepted delivery.
-/// @return Reusable plan.
-OperationPlan recycle(int fraction = 5000)
-{
-    OperationPlan plan;
-    plan.routes[1] = { 2, "clean", fraction };
-    return plan;
-}
+    /// @brief Configure a return route from node one.
+    /// @details Receiver two has only sixty microlitres of space.
+    /// @param fraction Ten-thousandths of accepted delivery.
+    /// @return Reusable plan.
+    OperationPlan recycle(int fraction = 5000)
+    {
+        OperationPlan plan;
+        plan.routes[1] = { 2, "clean", fraction };
+        return plan;
+    }
 
-/// @brief Request a delivery from the feed node.
-/// @details No additional input is supplied.
-/// @param volume Requested microlitres.
-/// @return Tick commands.
-OperationInput draw(Microlitres volume)
-{
-    OperationInput in;
-    in.commands.demand[1] = volume;
-    return in;
-}
+    /// @brief Request a delivery from the feed node.
+    /// @details No additional input is supplied.
+    /// @param volume Requested microlitres.
+    /// @return Tick commands.
+    OperationInput draw(Microlitres volume)
+    {
+        OperationInput in;
+        in.commands.demand[1] = volume;
+        return in;
+    }
 }
 
 /// @brief Check typed process admission and stable arbitration.
@@ -333,4 +333,6 @@ TEST(OperationIsolation, Copies)
     EXPECT_EQ(copy.field().stock(5, "raw"), 0);
     EXPECT_EQ(copy.network().stock(2), 0);
     EXPECT_EQ(run.field().stock(5, "raw"), 10);
+}
+
 }

@@ -59,13 +59,9 @@ namespace {
         reconcile(sum);
     }
 }
-WaterOperation::WaterOperation(HydraulicNetwork network, OperationPlan plan, std::optional<FloodField> field)
-    : m_network(std::move(network))
-    , m_plan(std::move(plan))
-    , m_field(std::move(field))
+
+void WaterOperation::validateDuties() const
 {
-    if (!m_plan.period || m_network.m_completed || m_plan.receivers.size() != m_network.m_processes.outlets.size())
-        throw std::invalid_argument("Invalid operating plan");
     for (const auto& [id, slots] : m_plan.sources)
         if (slots.empty() || !m_network.m_heads.at(id).source.has_value())
             throw std::invalid_argument("Invalid source duty");
@@ -75,6 +71,10 @@ WaterOperation::WaterOperation(HydraulicNetwork network, OperationPlan plan, std
     for (const auto& [id, slots] : m_plan.stages)
         if (slots.empty() || !m_network.m_processes.stages.contains(id))
             throw std::invalid_argument("Invalid stage duty");
+}
+
+void WaterOperation::initialiseReturns()
+{
     for (const auto& [id, limit] : m_plan.limits)
         if (limit < 0)
             throw std::invalid_argument("Negative receiving allowance");
@@ -87,6 +87,17 @@ WaterOperation::WaterOperation(HydraulicNetwork network, OperationPlan plan, std
         m_last.pending[id] = 0;
         m_carry[id] = 0;
     }
+}
+
+WaterOperation::WaterOperation(HydraulicNetwork network, OperationPlan plan, std::optional<FloodField> field)
+    : m_network(std::move(network))
+    , m_plan(std::move(plan))
+    , m_field(std::move(field))
+{
+    if (!m_plan.period || m_network.m_completed || m_plan.receivers.size() != m_network.m_processes.outlets.size())
+        throw std::invalid_argument("Invalid operating plan");
+    validateDuties();
+    initialiseReturns();
     if (m_plan.works)
         validateWorks();
     Microlitres initial = stock();
@@ -120,11 +131,8 @@ const OperationReport& WaterOperation::step(const OperationInput& input, std::sh
     return m_last;
 }
 
-void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const RainField>& rain)
+void WaterOperation::applyRain(const OperationInput& input, OperationLedger& tick)
 {
-    OperationLedger& tick = m_last.tick;
-    tick = { };
-    tick.opening = stock();
     m_last.received.clear();
     m_last.runoff = { };
     if (input.active || !input.depths.empty()) {
@@ -138,9 +146,10 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
     tick.infiltrated = m_last.runoff.infiltrated;
     for (const auto& [id, amount] : m_last.runoff.exports)
         addWater(tick.exported, amount);
+}
 
-    // Save the unmasked operator state for the next tick.
-    HydraulicCommands commands = input.commands;
+HydraulicCommands WaterOperation::applyDuties(HydraulicCommands& commands)
+{
     HydraulicCommands manual;
     if (m_plan.works)
         prepareWorks(commands);
@@ -160,14 +169,12 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
             manual.pumps[id] = commands.pumps.at(id);
             commands.pumps.at(id).enabled = false;
         }
-    const HydraulicResult& grants = m_network.dispatch(commands, rain, m_field ? &*m_field : nullptr, &m_plan, &m_last);
-    for (const auto& [id, state] : manual.sources)
-        m_network.m_heads.at(id).source = state;
-    for (const auto& [id, state] : manual.stages)
-        m_network.m_processes.stages.at(id).enabled = state;
-    for (const auto& [id, state] : manual.pumps)
-        m_network.m_pipes.at(id).pump = state;
 
+    return manual;
+}
+
+void WaterOperation::settleServices(const HydraulicResult& grants, OperationLedger& tick)
+{
     for (const auto& [id, offer] : m_last.offers)
         addWater(tick.rejected, offer.rejected());
     for (auto& [id, amount] : m_last.pending)
@@ -190,6 +197,10 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
         if (m_plan.works)
             m_last.works.services[id] = row;
     }
+}
+
+void WaterOperation::postExchanges(const HydraulicResult& grants, OperationLedger& tick)
+{
     for (const auto& [id, grant] : grants.input) {
         addWater(tick.imported, grant.accepted);
         addWater(tick.imported, grant.diverted);
@@ -203,6 +214,28 @@ void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const 
         addWater(tick.released, release.volume);
         addWater(m_last.received[m_plan.receivers.at(id)][release.fluid], release.volume);
     }
+}
+
+void WaterOperation::advance(const OperationInput& input, std::shared_ptr<const RainField>& rain)
+{
+    OperationLedger& tick = m_last.tick;
+    tick = { };
+    tick.opening = stock();
+    applyRain(input, tick);
+
+    // Save the unmasked operator state for the next tick.
+    HydraulicCommands commands = input.commands;
+    HydraulicCommands manual = applyDuties(commands);
+    const HydraulicResult& grants = m_network.dispatch(commands, rain, m_field ? &*m_field : nullptr, &m_plan, &m_last);
+    for (const auto& [id, state] : manual.sources)
+        m_network.m_heads.at(id).source = state;
+    for (const auto& [id, state] : manual.stages)
+        m_network.m_processes.stages.at(id).enabled = state;
+    for (const auto& [id, state] : manual.pumps)
+        m_network.m_pipes.at(id).pump = state;
+
+    settleServices(grants, tick);
+    postExchanges(grants, tick);
     if (m_plan.works)
         finishWorks();
     tick.closing = stock();

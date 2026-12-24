@@ -2,34 +2,34 @@
 #include <limits>
 #include <orion/Hydraulics.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-/// @brief Construct one raw store and one product store.
-/// @details The stores share a service but only an explicit conversion can connect them.
-/// @param processes Authored devices and routes.
-/// @param raw Opening intake volume in microlitres.
-/// @param capacity Product store capacity in microlitres.
-/// @return A network with no passive connections.
-HydraulicNetwork works(WaterProcesses processes, Microlitres raw = 1000000, Microlitres capacity = 1000000)
-{
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", raw, 1000000, "raw" },
-                             { 2, { 1, 0, 0 }, "water", 0, capacity, "product" } },
-        { } };
-    return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, processes);
-}
+    /// @brief Construct one raw store and one product store.
+    /// @details The stores share a service but only an explicit conversion can connect them.
+    /// @param processes Authored devices and routes.
+    /// @param raw Opening intake volume in microlitres.
+    /// @param capacity Product store capacity in microlitres.
+    /// @return A network with no passive connections.
+    HydraulicNetwork works(WaterProcesses processes, Microlitres raw = 1000000, Microlitres capacity = 1000000)
+    {
+        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", raw, 1000000, "raw" },
+                                 { 2, { 1, 0, 0 }, "water", 0, capacity, "product" } },
+            { } };
+        return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, processes);
+    }
 
-/// @brief Supply a half-metre cell containing one litre.
-/// @details The selected site lies in column one of row zero at a nonzero origin.
-/// @return Mutable fixture to publish as an immutable field.
-std::shared_ptr<RainField> puddle()
-{
-    auto field = std::make_shared<RainField>();
-    field->origin = { -7, 12 };
-    field->cells[1].water = 4;
-    field->cells[1].loss = .2f;
-    return field;
-}
+    /// @brief Supply a half-metre cell containing one litre.
+    /// @details The selected site lies in column one of row zero at a nonzero origin.
+    /// @return Mutable fixture to publish as an immutable field.
+    std::shared_ptr<RainField> puddle()
+    {
+        auto field = std::make_shared<RainField>();
+        field->origin = { -7, 12 };
+        field->cells[1].water = 4;
+        field->cells[1].loss = .2f;
+        return field;
+    }
 }
 
 /// @brief Exercise throughput, inlet stock and output space independently.
@@ -274,4 +274,6 @@ TEST(FluidClassification, DirectDeposit)
     batch.external[7].inputClass = "treated";
     network.apply(batch);
     EXPECT_EQ(network.stock(7), 50);
+}
+
 }

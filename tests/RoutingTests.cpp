@@ -3,17 +3,17 @@
 #include <gtest/gtest.h>
 #include <orion/Routing.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 namespace {
-constexpr Microlitres maximum = std::numeric_limits<Microlitres>::max(); ///< Largest supported cycle budget in microlitres.
+    constexpr Microlitres maximum = std::numeric_limits<Microlitres>::max(); ///< Largest supported cycle budget in microlitres.
 
-/// @brief Provide an independent two-level corridor fixture.
-/// @details East-west ground and north-south deck routes cross without sharing a key.
-/// @return Owned junction declarations in metres.
-std::vector<CorridorJunction> points()
-{
-    return { { "a", { 0, 0, 0 } }, { "b", { 2, 0, 0 } }, { "c", { 4, 0, 0 } }, { "d", { 2, 2, 2 } }, { "e", { 2, 4, -2 }, 1 }, { "f", { 2, 4, 2 }, 1 }, { "g", { 2, 0, 0 }, 0, true }, { "h", { 2, 0, -2 } } };
-}
+    /// @brief Provide an independent two-level corridor fixture.
+    /// @details East-west ground and north-south deck routes cross without sharing a key.
+    /// @return Owned junction declarations in metres.
+    std::vector<CorridorJunction> points()
+    {
+        return { { "a", { 0, 0, 0 } }, { "b", { 2, 0, 0 } }, { "c", { 4, 0, 0 } }, { "d", { 2, 2, 2 } }, { "e", { 2, 4, -2 }, 1 }, { "f", { 2, 4, 2 }, 1 }, { "g", { 2, 0, 0 }, 0, true }, { "h", { 2, 0, -2 } } };
+    }
 }
 
 /// @brief Check unique consumers.
@@ -283,4 +283,6 @@ TEST(LoadPlayback, SharedCurve)
     original = LoadCycle(0, { 1 });
     EXPECT_EQ(other.step(), 2);
     EXPECT_EQ(other.step(), 4);
+}
+
 }

@@ -4,79 +4,79 @@
 #include <orion/Generation.h>
 #include <unistd.h>
 
-using namespace Orion;
+namespace Orion::Tests {
 
 namespace {
-const FieldKey position { "west", "position" }; ///< Observed endpoint key.
-const FieldKey rating { "west", "rating" }; ///< Measured rating key.
-const FieldKey depth { "pipe", "depth" }; ///< Assumed cover key.
-const FieldKey route { "pipe", "route" }; ///< Inferred path key.
-const FieldKey label { "west", "label" }; ///< Optional text key.
-const FieldKey height { "pipe", "height" }; ///< Derived elevation key.
-const glm::dvec3 west { -25, 7, 18 }; ///< First endpoint in metres.
-const glm::dvec3 east { 4, 2, 29 }; ///< Second endpoint in metres.
-const glm::dvec3 bend { -8, 4, 20 }; ///< Interior point in metres.
+    const FieldKey position { "west", "position" }; ///< Observed endpoint key.
+    const FieldKey rating { "west", "rating" }; ///< Measured rating key.
+    const FieldKey depth { "pipe", "depth" }; ///< Assumed cover key.
+    const FieldKey route { "pipe", "route" }; ///< Inferred path key.
+    const FieldKey label { "west", "label" }; ///< Optional text key.
+    const FieldKey height { "pipe", "height" }; ///< Derived elevation key.
+    const glm::dvec3 west { -25, 7, 18 }; ///< First endpoint in metres.
+    const glm::dvec3 east { 4, 2, 29 }; ///< Second endpoint in metres.
+    const glm::dvec3 bend { -8, 4, 20 }; ///< Interior point in metres.
 
-/// @brief Describe an independently pinned survey and project field schema.
-/// @details Use small synthetic coordinates and two distinct source products.
-/// @return Expected context for both compilation and reload.
-GenerationPolicy policy()
-{
-    GenerationPolicy result;
-    result.expected = { 1, "tool/2", 42, generationDigest("defaults"), { { "A", generationDigest("survey A") }, { "B", generationDigest("survey B") } } };
-    result.fields = { { "position", { FieldKind::Geometry, "m" } }, { "route", { FieldKind::Geometry, "m" } }, { "rating", { FieldKind::Number, "L/s", 0, 10 } }, { "depth", { FieldKind::Number, "m", 0, 100 } }, { "height", { FieldKind::Number, "m", -50, 50 } }, { "label", { FieldKind::Text, "1" } } };
-    return result;
-}
-
-/// @brief Construct a small generation candidate.
-/// @details Mix observed endpoints, an assumed depth and a generated route.
-/// @return Editable candidate with a known zero and an unknown label.
-GenerationPlan fixture()
-{
-    GenerationPlan plan;
-    plan.manifest = policy().expected;
-    plan.observations = { { position, "A", "site/a", GeometryPath { west }, "m" }, { { "east", "position" }, "B", "site/b", GeometryPath { east }, "m" }, { rating, "A", "site/a", 0.0, "L/s" } };
-    plan.fields[depth] = { 2.0, "m", EvidenceClass::Assumed, "cover/default" };
-    plan.fields[route] = { GeometryPath { west, bend, east }, "m", EvidenceClass::Inferred, "corridor/1", { position, { "east", "position" }, depth } };
-    plan.fields[height] = { 5.0, "m", EvidenceClass::Derived, "subtract/1", { route, depth } };
-    plan.fields[label] = { };
-    plan.ports = { { "west", { "supply", 10, 20 } }, { "east", { "supply", 0, 20 } } };
-    plan.pipes = { { "pipe", { "west", "east", true } } };
-    return plan;
-}
-
-/// @brief Compile an isolated candidate.
-/// @details No file is written.
-/// @param plan Candidate by value.
-/// @return Retained immutable run.
-GenerationSnapshot compilePlan(GenerationPlan plan)
-{
-    GenerationStore store;
-    store.publish(std::move(plan), policy());
-    return store.current();
-}
-
-/// @brief Keep generation file tests outside the checkout.
-/// @details A unique directory is removed on scope exit.
-struct Files {
-    std::filesystem::path root; ///< Owned temporary directory.
-    /// @brief Create a test directory.
-    /// @details Fail on collision or a missing temporary volume.
-    Files()
+    /// @brief Describe an independently pinned survey and project field schema.
+    /// @details Use small synthetic coordinates and two distinct source products.
+    /// @return Expected context for both compilation and reload.
+    GenerationPolicy policy()
     {
-        std::string name = (std::filesystem::temp_directory_path() / "orion-generation-XXXXXX").string();
-        if (!mkdtemp(name.data()))
-            throw std::runtime_error("Cannot create test directory");
-        root = name;
+        GenerationPolicy result;
+        result.expected = { 1, "tool/2", 42, generationDigest("defaults"), { { "A", generationDigest("survey A") }, { "B", generationDigest("survey B") } } };
+        result.fields = { { "position", { FieldKind::Geometry, "m" } }, { "route", { FieldKind::Geometry, "m" } }, { "rating", { FieldKind::Number, "L/s", 0, 10 } }, { "depth", { FieldKind::Number, "m", 0, 100 } }, { "height", { FieldKind::Number, "m", -50, 50 } }, { "label", { FieldKind::Text, "1" } } };
+        return result;
     }
-    /// @brief Remove test files.
-    /// @details Suppress cleanup errors while unwinding.
-    ~Files()
+
+    /// @brief Construct a small generation candidate.
+    /// @details Mix observed endpoints, an assumed depth and a generated route.
+    /// @return Editable candidate with a known zero and an unknown label.
+    GenerationPlan fixture()
     {
-        std::error_code ignored;
-        std::filesystem::remove_all(root, ignored);
+        GenerationPlan plan;
+        plan.manifest = policy().expected;
+        plan.observations = { { position, "A", "site/a", GeometryPath { west }, "m" }, { { "east", "position" }, "B", "site/b", GeometryPath { east }, "m" }, { rating, "A", "site/a", 0.0, "L/s" } };
+        plan.fields[depth] = { 2.0, "m", EvidenceClass::Assumed, "cover/default" };
+        plan.fields[route] = { GeometryPath { west, bend, east }, "m", EvidenceClass::Inferred, "corridor/1", { position, { "east", "position" }, depth } };
+        plan.fields[height] = { 5.0, "m", EvidenceClass::Derived, "subtract/1", { route, depth } };
+        plan.fields[label] = { };
+        plan.ports = { { "west", { "supply", 10, 20 } }, { "east", { "supply", 0, 20 } } };
+        plan.pipes = { { "pipe", { "west", "east", true } } };
+        return plan;
     }
-};
+
+    /// @brief Compile an isolated candidate.
+    /// @details No file is written.
+    /// @param plan Candidate by value.
+    /// @return Retained immutable run.
+    GenerationSnapshot compilePlan(GenerationPlan plan)
+    {
+        GenerationStore store;
+        store.publish(std::move(plan), policy());
+        return store.current();
+    }
+
+    /// @brief Keep generation file tests outside the checkout.
+    /// @details A unique directory is removed on scope exit.
+    struct Files {
+        std::filesystem::path root; ///< Owned temporary directory.
+        /// @brief Create a test directory.
+        /// @details Fail on collision or a missing temporary volume.
+        Files()
+        {
+            std::string name = (std::filesystem::temp_directory_path() / "orion-generation-XXXXXX").string();
+            if (!mkdtemp(name.data()))
+                throw std::runtime_error("Cannot create test directory");
+            root = name;
+        }
+        /// @brief Remove test files.
+        /// @details Suppress cleanup errors while unwinding.
+        ~Files()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(root, ignored);
+        }
+    };
 }
 
 /// @brief Require support for each individual claim.
@@ -320,4 +320,6 @@ TEST(GenerationManifest, MalformedPayload)
         EXPECT_THROW(store.load(path, policy()), std::invalid_argument);
         EXPECT_EQ(store.current(), prior);
     }
+}
+
 }

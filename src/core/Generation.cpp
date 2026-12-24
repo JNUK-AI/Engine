@@ -40,6 +40,19 @@ namespace {
         return it->second;
     }
 
+    /// @brief Validate geometry measurement.
+    /// @details Require a nonempty path of finite points.
+    /// @param value Input value.
+    /// @param rule Input rule.
+    /// @param units Input units.
+    static void validateGeometryMeasurement(const FieldValue& value, const FieldRule& rule, const std::string& units)
+    {
+        const GeometryPath* path = std::get_if<GeometryPath>(&value);
+        check(path && !path->empty() && rule.kind == FieldKind::Geometry && units == "m", "Invalid generation geometry");
+        for (const glm::dvec3& point : *path)
+            check(std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z), "Nonfinite generation point");
+    }
+
     /// @brief Validate a selected value or one original alternative.
     /// @details No unit conversions or implicit numeric parsing occur.
     /// @param rule Field declaration.
@@ -53,10 +66,7 @@ namespace {
         else if (const std::string* label = std::get_if<std::string>(&value))
             check(rule.kind == FieldKind::Text && !label->empty(), "Invalid generation label");
         else {
-            const GeometryPath* path = std::get_if<GeometryPath>(&value);
-            check(path && !path->empty() && rule.kind == FieldKind::Geometry && units == "m", "Invalid generation geometry");
-            for (const glm::dvec3& point : *path)
-                check(std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z), "Nonfinite generation point");
+            validateGeometryMeasurement(value, rule, units);
         }
     }
 
@@ -94,6 +104,50 @@ namespace {
         }
     }
 
+    /// @brief Validate evidence basis.
+    /// @details Distinguish direct observations from assumptions and versioned derivations.
+    /// @param field Input field.
+    /// @param observed Input observed.
+    /// @param key Lookup key for the current record.
+    static void validateEvidenceBasis(const AttributeEvidence& field, const std::set<FieldKey>& observed, const FieldKey& key)
+    {
+        switch (*field.basis) {
+        case EvidenceClass::Surveyed:
+            check(observed.contains(key) && field.parents.empty() && field.method.empty(), "Missing direct field observation");
+            break;
+        case EvidenceClass::Assumed:
+            check(!field.method.empty() && field.parents.empty(), "Missing assumption profile or unexpected parents");
+            break;
+        case EvidenceClass::Derived:
+        case EvidenceClass::Inferred: {
+            size_t split = field.method.rfind('/');
+            check(split != std::string::npos && split > 0 && split + 1 < field.method.size() && !field.parents.empty(), "Missing rule version or generation inputs");
+            break;
+        }
+        default:
+            throw std::invalid_argument("Unknown evidence class");
+        }
+    }
+
+    /// @brief Reject generation cycles.
+    /// @details Resolve parent dependencies starting at independent fields.
+    /// @param ready Updated ready.
+    /// @param children Input children.
+    /// @param remaining Updated remaining.
+    /// @param plan Configuration and topology for this operation.
+    static void rejectGenerationCycles(std::vector<FieldKey>& ready, const std::map<FieldKey, std::vector<FieldKey>>& children, std::map<FieldKey, size_t>& remaining, const GenerationPlan& plan)
+    {
+        for (size_t i = 0; i < ready.size(); ++i) {
+            auto it = children.find(ready[i]);
+            if (it != children.end()) {
+                for (const FieldKey& child : it->second)
+                    if (--remaining.at(child) == 0)
+                        ready.push_back(child);
+            }
+        }
+        check(ready.size() == plan.fields.size(), "Cyclic generation lineage");
+    }
+
     /// @brief Validate each evidence chain without recursion.
     /// @details Process roots first. An unvisited remainder is cyclic.
     /// @param plan Candidate with observations already resolved.
@@ -112,22 +166,7 @@ namespace {
                 check(std::holds_alternative<std::monostate>(field.value) && field.units.empty() && field.method.empty() && field.parents.empty(), "Unsupported unknown attribute");
             else {
                 measure(rule, field.value, field.units);
-                switch (*field.basis) {
-                case EvidenceClass::Surveyed:
-                    check(observed.contains(key) && field.parents.empty() && field.method.empty(), "Missing direct field observation");
-                    break;
-                case EvidenceClass::Assumed:
-                    check(!field.method.empty() && field.parents.empty(), "Missing assumption profile or unexpected parents");
-                    break;
-                case EvidenceClass::Derived:
-                case EvidenceClass::Inferred: {
-                    size_t split = field.method.rfind('/');
-                    check(split != std::string::npos && split > 0 && split + 1 < field.method.size() && !field.parents.empty(), "Missing rule version or generation inputs");
-                    break;
-                }
-                default:
-                    throw std::invalid_argument("Unknown evidence class");
-                }
+                validateEvidenceBasis(field, observed, key);
             }
             std::ranges::sort(field.parents);
             check(std::ranges::adjacent_find(field.parents) == field.parents.end(), "Duplicate generation parent");
@@ -141,15 +180,7 @@ namespace {
             else
                 remaining.emplace(key, field.parents.size());
         }
-        for (size_t i = 0; i < ready.size(); ++i) {
-            auto it = children.find(ready[i]);
-            if (it != children.end()) {
-                for (const FieldKey& child : it->second)
-                    if (--remaining.at(child) == 0)
-                        ready.push_back(child);
-            }
-        }
-        check(ready.size() == plan.fields.size(), "Cyclic generation lineage");
+        rejectGenerationCycles(ready, children, remaining, plan);
     }
 
     /// @brief Resolve mandatory graph geometry.
@@ -164,6 +195,27 @@ namespace {
         return it->second;
     }
 
+    /// @brief Assign generation id.
+    /// @details Allocate a stable identifier and reject collisions before recording the binding.
+    /// @param bindings Input bindings.
+    /// @param name Input name.
+    /// @param reserved Updated reserved.
+    /// @param run Updated run.
+    /// @return Reserved generation identifier.
+    static Id assignGenerationId(const std::map<std::string, Id>& bindings, const std::string& name, std::set<Id>& reserved, GenerationRun& run)
+    {
+        Id id = 0;
+        if (!bindings.empty())
+            id = bindings.at(name);
+        else {
+            std::string hash = generationDigest(name);
+            std::from_chars(hash.data(), hash.data() + 8, id, 16);
+        }
+        check(id && reserved.insert(id).second, "Generation identity collision for " + name);
+        run.ids.emplace(name, id);
+        return id;
+    }
+
     /// @brief Bind semantic graph identities and validate topology.
     /// @details Canonicalise reversible orientation independently of observed path order.
     /// @param run Unpublished run with validated fields.
@@ -173,16 +225,7 @@ namespace {
     {
         GenerationPlan& plan = run.plan;
         auto identify = [&](const std::string& name) {
-            Id id = 0;
-            if (!bindings.empty())
-                id = bindings.at(name);
-            else {
-                std::string hash = generationDigest(name);
-                std::from_chars(hash.data(), hash.data() + 8, id, 16);
-            }
-            check(id && reserved.insert(id).second, "Generation identity collision for " + name);
-            run.ids.emplace(name, id);
-            return id;
+            return assignGenerationId(bindings, name, reserved, run);
         };
         std::map<std::string, glm::dvec3> positions;
         for (const auto& [name, port] : plan.ports) {

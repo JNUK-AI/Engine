@@ -74,6 +74,19 @@ namespace {
             lift.running = false;
     }
 
+    /// @brief Valid lift duty.
+    /// @details Check compatible wastewater classes, operating levels and design flow.
+    /// @param well Input well.
+    /// @param lift Lift index.
+    /// @param pipe Input pipe.
+    /// @return Whether the fluid, wet well and design flow are compatible.
+    static bool validLiftDuty(const UtilityNode& well, const RisingMain& lift, const PipeProfile& pipe)
+    {
+        return !((well.fluidClass() != lift.classes.foul && well.fluidClass() != lift.classes.combined)
+            || lift.stop < 0 || lift.stop >= lift.start || lift.start > well.capacity
+            || !std::isfinite(lift.designFlow) || lift.designFlow <= 0 || lift.designFlow > pipe.rated);
+    }
+
     /// @brief Validate an opt-in rising main.
     /// @details The ordinary utility graph already requires equal service and fluid at each end.
     /// Invalid classes, limits or insufficient installed gain throw invalid_argument.
@@ -86,9 +99,7 @@ namespace {
         lift.classes.validate();
         const UtilityNode& well = network.node(link.from);
         double rise = std::max(0.0, network.rise(link.id));
-        if ((well.fluidClass() != lift.classes.foul && well.fluidClass() != lift.classes.combined)
-            || lift.stop < 0 || lift.stop >= lift.start || lift.start > well.capacity
-            || !std::isfinite(lift.designFlow) || lift.designFlow <= 0 || lift.designFlow > pipe.rated
+        if (!validLiftDuty(well, lift, pipe)
             || !std::isfinite(lift.maximumGain) || !pipe.gain || !pipe.power || link.reversible
             || *pipe.gain <= 0 || *pipe.gain > lift.maximumGain || *pipe.gain < rise + pipe.resistance * lift.designFlow)
             throw std::invalid_argument("Invalid rising main " + std::to_string(link.id));
@@ -112,57 +123,71 @@ namespace {
         return pipe.opening * pipe.rated > 0 ? UtilityBlock::None : UtilityBlock::Capacity;
     }
 
-    /// @brief Evaluate consumer service after pending control changes.
-    /// @details Traverse each reachable node once, respecting link direction and conversion ports.
-    /// @param network Validated topology.
-    /// @param heads Node roles and source states.
-    /// @param pipes Link settings.
-    /// @param devices Process settings.
-    /// @param commands Supply signals for this tick.
-    /// @param source Optional single eligible source for a design study.
-    /// @param closed Optional removed pipe for a single outage.
-    /// @return Connectivity for marked consumers only.
-    std::map<Id, bool> connectivity(const UtilityNetwork& network, const std::map<Id, HeadProfile>& heads,
-        const std::map<Id, PipeProfile>& pipes, const WaterProcesses& devices, const HydraulicCommands& commands,
-        std::optional<Id> source = { }, std::optional<Id> closed = { })
-    {
-        std::map<Id, bool> result;
-        std::vector<Id> pending;
-        for (const auto& [id, profile] : heads) {
-            if (profile.consumer)
-                result[id] = false;
-            if (profile.source.value_or(false) && (!source || *source == id))
-                pending.push_back(id);
-        }
-        if (result.empty() || pending.empty())
-            return result;
+    /// @brief Traverse an operating network under a hypothetical outage.
+    /// @details Borrows topology and controls for one study or dispatch.
+    struct ServiceGraph {
+        const UtilityNetwork& network; ///< Installed topology.
+        const std::map<Id, HeadProfile>& heads; ///< Pending source states.
+        const std::map<Id, PipeProfile>& pipes; ///< Pending link settings.
+        const WaterProcesses& devices; ///< Conversion ports.
+        const HydraulicCommands& commands; ///< Current power signals.
 
-        std::map<Id, std::vector<Id>> routes;
-        for (const auto& [id, pipe] : pipes) {
-            if (closed == id || pipeBlock(pipe, commands) != UtilityBlock::None)
-                continue;
-            const UtilityLink& link = network.link(id);
-            routes[link.from].push_back(link.to);
-            if (link.reversible)
-                routes[link.to].push_back(link.from);
-        }
-        for (const auto& [id, stage] : devices.stages) {
-            if (activeStage(stage, commands))
-                routes[stage.from].push_back(stage.to);
-        }
-        std::set<Id> reached(pending.begin(), pending.end());
-        while (!pending.empty()) {
-            Id node = pending.back();
-            pending.pop_back();
-            for (Id next : routes[node]) {
-                if (reached.insert(next).second)
-                    pending.push_back(next);
+        /// @brief Active routes.
+        /// @details Follow open pipes and directed conversion stages.
+        /// @param closed Input closed.
+        /// @return Directed adjacency after applying closures.
+        std::map<Id, std::vector<Id>> activeRoutes(const std::optional<Id>& closed)
+        {
+            std::map<Id, std::vector<Id>> routes;
+            for (const auto& [id, pipe] : pipes) {
+                if (closed == id || pipeBlock(pipe, commands) != UtilityBlock::None)
+                    continue;
+                const UtilityLink& link = network.link(id);
+                routes[link.from].push_back(link.to);
+                if (link.reversible)
+                    routes[link.to].push_back(link.from);
             }
+            for (const auto& [id, stage] : devices.stages) {
+                if (activeStage(stage, commands))
+                    routes[stage.from].push_back(stage.to);
+            }
+            return routes;
         }
-        for (auto& [id, connected] : result)
-            connected = reached.contains(id);
-        return result;
-    }
+
+        /// @brief Evaluate consumer service after pending control changes.
+        /// @details Traverse each reachable node once, respecting link direction and conversion ports.
+
+        /// @param source Optional single eligible source for a design study.
+        /// @param closed Optional removed pipe for a single outage.
+        /// @return Connectivity for marked consumers only.
+        std::map<Id, bool> connectivity(std::optional<Id> source = { }, std::optional<Id> closed = { })
+        {
+            std::map<Id, bool> result;
+            std::vector<Id> pending;
+            for (const auto& [id, profile] : heads) {
+                if (profile.consumer)
+                    result[id] = false;
+                if (profile.source.value_or(false) && (!source || *source == id))
+                    pending.push_back(id);
+            }
+            if (result.empty() || pending.empty())
+                return result;
+
+            std::map<Id, std::vector<Id>> routes = activeRoutes(closed);
+            std::set<Id> reached(pending.begin(), pending.end());
+            while (!pending.empty()) {
+                Id node = pending.back();
+                pending.pop_back();
+                for (Id next : routes[node]) {
+                    if (reached.insert(next).second)
+                        pending.push_back(next);
+                }
+            }
+            for (auto& [id, connected] : result)
+                connected = reached.contains(id);
+            return result;
+        }
+    };
 
     /// @brief Calculate a constrained request using signed linear head loss.
     /// @details Only passive reversible pipes can pass a negative flow.
@@ -257,6 +282,190 @@ struct HydraulicNetwork::ProcessStep {
     const OperationPlan* plan; ///< Optional boundary assignments.
     std::map<Id, Microlitres> budgets; ///< Residual shared allowance.
 
+    /// @brief Open balances.
+    /// @details Reserve only stock and space available at the start of this tick.
+    /// @param heads Head profiles indexed by node.
+    void openBalances(const std::map<Id, HeadProfile>& heads)
+    {
+        for (const auto& [id, profile] : heads) {
+            available[id] = network.stock(id);
+            space[id] = network.node(id).capacity - network.stock(id);
+        }
+    }
+
+    /// @brief Apply leaks.
+    /// @details Accumulate losses before allocating demand.
+    /// @param pipes Pipe profiles indexed by link.
+    void applyLeaks(const std::map<Id, PipeProfile>& pipes)
+    {
+        for (const auto& [id, pipe] : pipes) {
+            Id port = network.link(id).from;
+            Microlitres requested = stepVolume(pipe.condition.leakRate);
+            Microlitres amount = std::min(requested, available.at(port));
+            Microlitres& total = report.totalLoss[id];
+            if (amount > std::numeric_limits<Microlitres>::max() - total)
+                throw std::overflow_error("Cumulative leakage exceeds volume range");
+            total += amount;
+            report.loss[id] = { requested, amount };
+            available.at(port) -= amount;
+            if (amount)
+                batch.external[port].leak += amount;
+        }
+    }
+
+    /// @brief Serve demand.
+    /// @details Limit requested deliveries by connectivity, pressure and stock.
+    /// @param heads Head profiles indexed by node.
+    void serveDemand(const std::map<Id, HeadProfile>& heads)
+    {
+        for (const auto& [id, amount] : commands.demand) {
+            if (amount < 0)
+                throw std::invalid_argument("Negative service request");
+            const HeadProfile& profile = heads.at(id);
+            double pressureHead = head(profile, network.stock(id)) - network.node(id).position.y;
+            bool connected = !profile.consumer || report.connected.at(id);
+            Microlitres accepted = connected && pressureHead >= profile.minimum ? std::min(amount, available.at(id)) : 0;
+            available.at(id) -= accepted;
+            batch.external[id].delivery = accepted;
+            VolumeGrant& grant = report.delivery[id];
+            grant = { amount, accepted };
+            if (!connected)
+                grant.block = UtilityBlock::Isolated;
+            else if (pressureHead < profile.minimum)
+                grant.block = UtilityBlock::Pressure;
+            else if (accepted < amount)
+                grant.block = UtilityBlock::Stock;
+        }
+    }
+
+    /// @brief Validate boundary.
+    /// @details Reject duplicate or incompatible external offers.
+    /// @param id Identity of the item being processed.
+    /// @param offer Input offer.
+    void validateBoundary(Id id, const SupplyOffer& offer)
+    {
+        if (commands.input.contains(id) || offer.fluid != network.node(id).fluidClass() || offer.offered < 0 || offer.limit < 0
+            || (offer.kind != SupplyKind::Import && offer.kind != SupplyKind::Abstraction))
+            throw std::invalid_argument("Invalid supply boundary");
+    }
+
+    /// @brief Admit offers.
+    /// @details Respect authorisation, source controls and free capacity.
+    /// @param heads Head profiles indexed by node.
+    void admitOffers(const std::map<Id, HeadProfile>& heads)
+    {
+        for (const auto& [id, offer] : commands.boundaries) {
+            validateBoundary(id, offer);
+            bool enabled = offer.authorised && offer.available && (!plan || !plan->sources.contains(id) || heads.at(id).source.value());
+            Microlitres admitted = enabled ? std::min({ offer.offered, offer.limit, space.at(id) }) : 0;
+            space.at(id) -= admitted;
+            batch.external[id].input = admitted;
+            UtilityBlock block = enabled ? UtilityBlock::Capacity : UtilityBlock::Disabled;
+            report.origins.emplace(id, offer.kind);
+            report.input[id] = { offer.offered, admitted, 0, admitted == offer.offered ? UtilityBlock::None : block };
+        }
+    }
+
+    /// @brief Admit inputs.
+    /// @details Respect source isolation and available capacity.
+    /// @param heads Head profiles indexed by node.
+    void admitInputs(const std::map<Id, HeadProfile>& heads)
+    {
+        for (const auto& [id, amount] : commands.input) {
+            if (amount < 0 || (!network.node(id).fluid.empty() && !commands.inputClasses.contains(id)))
+                throw std::invalid_argument("Invalid hydraulic input or missing fluid class");
+            if (plan && plan->sources.contains(id) && !heads.at(id).source.value()) {
+                report.input[id] = { amount, 0, 0, UtilityBlock::Disabled };
+                continue;
+            }
+            Microlitres accepted = std::min(amount, space.at(id));
+            space.at(id) -= accepted;
+            batch.external[id].input = accepted;
+            report.input[id] = { amount, accepted };
+        }
+    }
+
+    /// @brief Admit returns.
+    /// @details Route pending operational returns to assigned ports.
+    /// @param operation Input operation.
+    void admitReturns(OperationReport* operation)
+    {
+        if (operation) {
+            for (const auto& [id, amount] : operation->pending) {
+                Id port = plan->routes.at(id).receiver;
+                Microlitres accepted = std::min(amount, space.at(port));
+                operation->offers[id] = { amount, accepted, 0, accepted == amount ? UtilityBlock::None : UtilityBlock::Capacity };
+                space.at(port) -= accepted;
+                batch.external[port].input += accepted;
+            }
+        }
+    }
+
+    /// @brief Transfer pipes.
+    /// @details Reserve signed flows against the remaining stock and space.
+    /// @param pipes Pipe profiles indexed by link.
+    /// @param heads Head profiles indexed by node.
+    void transferPipes(const std::map<Id, PipeProfile>& pipes, const std::map<Id, HeadProfile>& heads)
+    {
+        for (const auto& [id, profile] : pipes) {
+            const UtilityLink& link = network.link(id);
+            UtilityBlock block = pipeBlock(profile, commands);
+            double rate = block == UtilityBlock::None ? flowRate(profile, link.reversible, head(heads.at(link.from), network.stock(link.from)), head(heads.at(link.to), network.stock(link.to)), profile.rising ? network.rise(id) : 0) : 0;
+            Microlitres requested = stepVolume(rate);
+            Microlitres& source = available.at(requested < 0 ? link.to : link.from);
+            Microlitres& sink = space.at(requested < 0 ? link.from : link.to);
+            Microlitres accepted = std::min({ std::abs(requested), source, sink });
+            if (block == UtilityBlock::None && !requested)
+                block = rate == 0 ? UtilityBlock::Pressure : UtilityBlock::Capacity;
+            if (accepted < std::abs(requested))
+                block = accepted == source ? UtilityBlock::Stock : UtilityBlock::Capacity;
+            source -= accepted;
+            sink -= accepted;
+            Microlitres signedAmount = requested < 0 ? -accepted : accepted;
+            report.rates[id] = rate;
+            report.flow[id] = { requested, signedAmount, 0, block };
+            batch.transfers[id] = signedAmount;
+        }
+    }
+
+    /// @brief Return to surface.
+    /// @details Stage mobile fluid credits within each active cell limit.
+    /// @param field Input field.
+    /// @param pending Updated pending.
+    void returnToSurface(FloodField* field, std::map<Id, FloodField::Balance>& pending)
+    {
+        for (const auto& [id, amount] : commands.returns) {
+            const SurfaceReturn& device = devices.returns.at(id);
+            if (!field || amount < 0)
+                throw std::invalid_argument("Invalid surface return request");
+            const DrainageCell& cell = field->m_cells.at(device.cell);
+            if (cell.target == DrainTarget::Exit)
+                throw std::invalid_argument("Cannot return to boundary exit");
+            VolumeGrant& grant = report.returns[id];
+            grant.requested = amount;
+            if (!field->m_active.contains(device.cell))
+                continue;
+            FloodField::Balance& balance = field->stage(pending, device.cell);
+            Microlitres spaceLeft = std::max<Microlitres>(0, cell.returnLimit - balance.total);
+            Microlitres& opening = available.at(device.from);
+            grant.accepted = std::min({ amount, opening, spaceLeft });
+            opening -= grant.accepted;
+            balance.total += grant.accepted;
+            balance.mobile[device.fluid] += grant.accepted;
+            batch.external[device.from].discharge += grant.accepted;
+        }
+    }
+
+    /// @brief Classify inputs.
+    /// @details Attach the receiving fluid class to all positive credits.
+    void classifyInputs()
+    {
+        for (auto& [id, exchange] : batch.external) {
+            if (exchange.input)
+                exchange.inputClass = network.node(id).fluidClass();
+        }
+    }
+
     /// @brief Reserve a release at a receiving boundary.
     /// @details Without a plan the outlet rating alone applies.
     /// @param id Outlet identity.
@@ -287,6 +496,55 @@ struct HydraulicNetwork::ProcessStep {
         }
     }
 
+    /// @brief Capture rain.
+    /// @details Reserve available microlitres at the inlet grid cell.
+    /// @param rain Input rain.
+    /// @param taken Updated taken.
+    /// @param grant Updated grant.
+    /// @param inlet Input inlet.
+    void captureRain(const std::shared_ptr<const RainField>& rain, std::map<size_t, Microlitres>& taken, VolumeGrant& grant, const SurfaceInlet& inlet)
+    {
+        constexpr double units = RainField::spacing * RainField::spacing * 1000000.;
+
+        glm::dvec2 offset = (inlet.site - glm::dvec2(rain->origin)) / double(RainField::spacing);
+        if (!(offset.x >= 0 && offset.y >= 0 && offset.x < RainField::side && offset.y < RainField::side))
+            return;
+        size_t cell = static_cast<size_t>(offset.y) * RainField::side + static_cast<size_t>(offset.x);
+        double volume = rain->cells[cell].water * units;
+        if (!std::isfinite(volume) || volume < 0 || volume >= 0x1p63)
+            throw std::invalid_argument("Invalid inlet water depth");
+        Microlitres& reserved = taken[cell];
+        grant.requested = std::min(stepVolume(inlet.rated), static_cast<Microlitres>(volume) - reserved);
+        grant.accepted = std::min(grant.requested, space.at(inlet.to));
+        reserved += grant.accepted;
+        space.at(inlet.to) -= grant.accepted;
+        batch.external[inlet.to].input += grant.accepted;
+    }
+
+    /// @brief Remove captured rain.
+    /// @details Update only cells with a nonzero withdrawal.
+    /// @param rain Input rain.
+    /// @param taken Input taken.
+    /// @return Updated snapshot or the original field when no water was removed.
+    std::shared_ptr<const RainField> removeCapturedRain(const std::shared_ptr<const RainField>& rain, const std::map<size_t, Microlitres>& taken)
+    {
+        constexpr double units = RainField::spacing * RainField::spacing * 1000000.;
+
+        std::shared_ptr<RainField> next;
+        for (const auto& [cell, amount] : taken) {
+            if (!amount)
+                continue;
+            if (!next)
+                next = std::make_shared<RainField>(*rain);
+            double remaining = rain->cells[cell].water * units - amount;
+            float depth = static_cast<float>(remaining / units);
+            if (std::abs(depth * units - remaining) > .5)
+                throw std::overflow_error("Rain depth cannot represent the captured volume");
+            next->cells[cell].water = depth;
+        }
+        return next ? next : rain;
+    }
+
     /// @brief Reserve capture against each distinct world cell once.
     /// @details Resolve moving origins every tick. Keep sub-microlitre water in the cell.
     /// @param rain Published opening grid or null when outside a rain session.
@@ -295,7 +553,7 @@ struct HydraulicNetwork::ProcessStep {
     /// @return Replacement snapshot on capture, otherwise the original pointer.
     std::shared_ptr<const RainField> capture(const std::shared_ptr<const RainField>& rain, FloodField* field, std::map<Id, FloodField::Balance>& pending)
     {
-        constexpr double units = RainField::spacing * RainField::spacing * 1000000.;
+
         std::map<size_t, Microlitres> taken;
         for (const auto& [id, inlet] : devices.inlets) {
             VolumeGrant& grant = report.capture[id];
@@ -318,33 +576,9 @@ struct HydraulicNetwork::ProcessStep {
             }
             if (!rain)
                 continue;
-            glm::dvec2 offset = (inlet.site - glm::dvec2(rain->origin)) / double(RainField::spacing);
-            if (!(offset.x >= 0 && offset.y >= 0 && offset.x < RainField::side && offset.y < RainField::side))
-                continue;
-            size_t cell = static_cast<size_t>(offset.y) * RainField::side + static_cast<size_t>(offset.x);
-            double volume = rain->cells[cell].water * units;
-            if (!std::isfinite(volume) || volume < 0 || volume >= 0x1p63)
-                throw std::invalid_argument("Invalid inlet water depth");
-            Microlitres& reserved = taken[cell];
-            grant.requested = std::min(stepVolume(inlet.rated), static_cast<Microlitres>(volume) - reserved);
-            grant.accepted = std::min(grant.requested, space.at(inlet.to));
-            reserved += grant.accepted;
-            space.at(inlet.to) -= grant.accepted;
-            batch.external[inlet.to].input += grant.accepted;
+            captureRain(rain, taken, grant, inlet);
         }
-        std::shared_ptr<RainField> next;
-        for (const auto& [cell, amount] : taken) {
-            if (!amount)
-                continue;
-            if (!next)
-                next = std::make_shared<RainField>(*rain);
-            double remaining = rain->cells[cell].water * units - amount;
-            float depth = static_cast<float>(remaining / units);
-            if (std::abs(depth * units - remaining) > .5)
-                throw std::overflow_error("Rain depth cannot represent the captured volume");
-            next->cells[cell].water = depth;
-        }
-        return next ? next : rain;
+        return removeCapturedRain(rain, taken);
     }
 
     /// @brief Share excess between eligible outlets in stable order.
@@ -370,10 +604,10 @@ struct HydraulicNetwork::ProcessStep {
         return excess - remaining;
     }
 
-    /// @brief Process scheduled releases before exceptional overflow.
-    /// @details External offers precede link offers. Only the latter require a network debit.
-    /// @param releases Requested ordinary outlet volumes in microlitres.
-    void discharge(const std::map<Id, Microlitres>& releases)
+    /// @brief Release outlets.
+    /// @details Check release requests and reserve receiving capacity.
+    /// @param releases Input releases.
+    void releaseOutlets(const std::map<Id, Microlitres>& releases)
     {
         for (const auto& [id, outlet] : devices.outlets) {
             OutletRelease& release = report.discharge[id];
@@ -401,6 +635,14 @@ struct HydraulicNetwork::ProcessStep {
             batch.external[outlet.node].discharge += granted;
             release.volume = granted;
         }
+    }
+
+    /// @brief Process scheduled releases before exceptional overflow.
+    /// @details External offers precede link offers. Only the latter require a network debit.
+    /// @param releases Requested ordinary outlet volumes in microlitres.
+    void discharge(const std::map<Id, Microlitres>& releases)
+    {
+        releaseOutlets(releases);
         if (devices.outlets.empty())
             return;
         for (auto& [id, offer] : report.input)
@@ -423,6 +665,20 @@ struct HydraulicNetwork::ProcessStep {
     }
 };
 
+/// @brief Validate pipe.
+/// @details Check resistance, pump orientation, opening and flow limits.
+/// @param pipe Input pipe.
+/// @param link Input link.
+static void validatePipe(const PipeProfile& pipe, const UtilityLink& link)
+{
+    if (!std::isfinite(pipe.resistance) || pipe.resistance <= 0 || !std::isfinite(pipe.rated) || pipe.rated < 0
+        || (pipe.gain && (link.reversible || !std::isfinite(*pipe.gain) || *pipe.gain < 0)))
+        throw std::invalid_argument("Invalid hydraulic profile on link " + std::to_string(link.id));
+    validateOpening(pipe.opening);
+    validateRating(pipe.condition.leakRate);
+    stepVolume(pipe.rated);
+}
+
 HydraulicNetwork::HydraulicNetwork(const UtilityGraph& graph, std::map<Id, HeadProfile> heads, std::map<Id, PipeProfile> pipes, WaterProcesses processes)
     : m_processes(std::move(processes))
     , m_network(graph)
@@ -441,16 +697,38 @@ HydraulicNetwork::HydraulicNetwork(const UtilityGraph& graph, std::map<Id, HeadP
         if (!m_pipes.contains(link.id))
             throw std::invalid_argument("Missing pipe profile");
         PipeProfile& pipe = m_pipes.at(link.id);
-        if (!std::isfinite(pipe.resistance) || pipe.resistance <= 0 || !std::isfinite(pipe.rated) || pipe.rated < 0
-            || (pipe.gain && (link.reversible || !std::isfinite(*pipe.gain) || *pipe.gain < 0)))
-            throw std::invalid_argument("Invalid hydraulic profile on link " + std::to_string(link.id));
-        validateOpening(pipe.opening);
-        validateRating(pipe.condition.leakRate);
-        stepVolume(pipe.rated);
+        validatePipe(pipe, link);
         if (pipe.rising) {
             validateLift(m_network, link, pipe);
             updateLift(*pipe.rising, stock(link.from));
         }
+    }
+}
+
+/// @brief Validate site.
+/// @details Require bounded service pressure at a consumer.
+/// @param heads Head profiles indexed by node.
+/// @param id Identity of the item being processed.
+/// @param site Input site.
+static void validateSite(const std::map<Id, HeadProfile>& heads, Id id, const PressureSite& site)
+{
+    if (!heads.at(id).consumer || !std::isfinite(site.minimum) || !std::isfinite(site.maximum) || site.minimum < 0 || site.minimum > site.maximum || (site.elevation && !std::isfinite(*site.elevation)))
+        throw std::invalid_argument("Invalid pressure site");
+}
+
+/// @brief Index supply losses.
+/// @details Index eligible sources with known elevation.
+/// @param site Input site.
+/// @param heads Head profiles indexed by node.
+/// @param bySource Updated by source.
+/// @param id Identity of the item being processed.
+static void indexSupplyLosses(const PressureSite& site, const std::map<Id, HeadProfile>& heads, std::map<Id, std::vector<Id>>& bySource, Id id)
+{
+    for (const auto& [source, loss] : site.losses) {
+        if (!heads.at(source).source.has_value() || !std::isfinite(loss) || loss < 0)
+            throw std::invalid_argument("Invalid supply route");
+        if (site.elevation && *heads.at(source).source)
+            bySource[source].push_back(id);
     }
 }
 
@@ -461,18 +739,12 @@ std::map<Id, DistrictReading> HydraulicNetwork::districts(const std::map<Id, Pre
     std::map<Id, DistrictReading> result;
     std::map<Id, std::vector<Id>> bySource;
     for (const auto& [id, site] : sites) {
-        if (!m_heads.at(id).consumer || !std::isfinite(site.minimum) || !std::isfinite(site.maximum) || site.minimum < 0 || site.minimum > site.maximum || (site.elevation && !std::isfinite(*site.elevation)))
-            throw std::invalid_argument("Invalid pressure site");
+        validateSite(m_heads, id, site);
         result[id] = { site.elevation ? PressureBand::Isolated : PressureBand::UnknownElevation, site.minimum, site.maximum };
-        for (const auto& [source, loss] : site.losses) {
-            if (!m_heads.at(source).source.has_value() || !std::isfinite(loss) || loss < 0)
-                throw std::invalid_argument("Invalid supply route");
-            if (site.elevation && *m_heads.at(source).source)
-                bySource[source].push_back(id);
-        }
+        indexSupplyLosses(site, m_heads, bySource, id);
     }
     for (const auto& [source, consumers] : bySource) {
-        std::map<Id, bool> reachable = connectivity(m_network, m_heads, m_pipes, m_processes, signals, source);
+        std::map<Id, bool> reachable = ServiceGraph { m_network, m_heads, m_pipes, m_processes, signals }.connectivity(source);
         double supply = head(m_heads.at(source), stock(source));
         for (Id id : consumers) {
             if (!reachable.at(id))
@@ -504,7 +776,7 @@ IsolationReport HydraulicNetwork::isolation(const std::set<Id>& closures, const 
     HydraulicCommands signals;
     signals.power = power;
     IsolationReport report;
-    std::map<Id, bool> baseline = connectivity(m_network, m_heads, m_pipes, m_processes, signals);
+    std::map<Id, bool> baseline = ServiceGraph { m_network, m_heads, m_pipes, m_processes, signals }.connectivity();
     for (const auto& [id, served] : baseline) {
         if (!served)
             report.initial.insert(id);
@@ -512,7 +784,7 @@ IsolationReport HydraulicNetwork::isolation(const std::set<Id>& closures, const 
     for (Id link : closures) {
         m_network.link(link);
         std::set<Id>& lost = report.affected[link];
-        for (const auto& [id, served] : connectivity(m_network, m_heads, m_pipes, m_processes, signals, { }, link)) {
+        for (const auto& [id, served] : ServiceGraph { m_network, m_heads, m_pipes, m_processes, signals }.connectivity({ }, link)) {
             if (!served && baseline.at(id))
                 lost.insert(id);
         }
@@ -547,11 +819,13 @@ const HydraulicResult& HydraulicNetwork::step(const HydraulicCommands& commands,
     return dispatch(commands, rain, field, nullptr, nullptr);
 }
 
-const HydraulicResult& HydraulicNetwork::dispatch(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field, const OperationPlan* plan, OperationReport* operation)
+/// @brief Apply device controls.
+/// @details Set enabled states and verify incoming fluid classes.
+/// @param devices Updated devices.
+/// @param commands Control requests for this tick.
+/// @param network Network under evaluation.
+static void applyDeviceControls(WaterProcesses& devices, const HydraulicCommands& commands, const UtilityNetwork& network)
 {
-    if (m_completed == std::numeric_limits<std::uint64_t>::max())
-        throw std::overflow_error("Hydraulic step counter exhausted");
-    WaterProcesses devices = m_processes;
     for (const auto& [id, enabled] : commands.stages)
         devices.stages.at(id).enabled = enabled;
     for (const auto& [id, enabled] : commands.inlets)
@@ -559,15 +833,23 @@ const HydraulicResult& HydraulicNetwork::dispatch(const HydraulicCommands& comma
     for (const auto& [id, enabled] : commands.outlets)
         devices.outlets.at(id).enabled = enabled;
     for (const auto& [id, fluid] : commands.inputClasses) {
-        if (!commands.input.contains(id) || fluid != fluidClass(id))
+        if (!commands.input.contains(id) || fluid != network.node(id).fluidClass())
             throw std::invalid_argument("Incompatible external fluid");
     }
-    std::map<Id, HeadProfile> heads = m_heads;
-    std::map<Id, PipeProfile> pipes = m_pipes;
+}
+
+/// @brief Apply profiles.
+/// @details Validate changes on staged head and pipe profiles.
+/// @param commands Control requests for this tick.
+/// @param heads Head profiles indexed by node.
+/// @param network Network under evaluation.
+/// @param pipes Pipe profiles indexed by link.
+static void applyProfiles(const HydraulicCommands& commands, std::map<Id, HeadProfile>& heads, const UtilityNetwork& network, std::map<Id, PipeProfile>& pipes)
+{
     for (const auto& [id, value] : commands.heads) {
         HeadProfile& profile = heads.at(id);
         profile.base = value;
-        validateHead(m_network.node(id), profile);
+        validateHead(network.node(id), profile);
     }
     for (const auto& [id, value] : commands.openings) {
         validateOpening(value);
@@ -590,6 +872,17 @@ const HydraulicResult& HydraulicNetwork::dispatch(const HydraulicCommands& comma
             throw std::invalid_argument("Not a declared service source");
         profile.source = enabled;
     }
+}
+
+const HydraulicResult& HydraulicNetwork::dispatch(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field, const OperationPlan* plan, OperationReport* operation)
+{
+    if (m_completed == std::numeric_limits<std::uint64_t>::max())
+        throw std::overflow_error("Hydraulic step counter exhausted");
+    WaterProcesses devices = m_processes;
+    applyDeviceControls(devices, commands, m_network);
+    std::map<Id, HeadProfile> heads = m_heads;
+    std::map<Id, PipeProfile> pipes = m_pipes;
+    applyProfiles(commands, heads, m_network, pipes);
     HydraulicResult report;
     for (auto& [id, pipe] : pipes) {
         if (pipe.rising) {
@@ -597,128 +890,28 @@ const HydraulicResult& HydraulicNetwork::dispatch(const HydraulicCommands& comma
             report.liftRunning[id] = pipe.rising->running;
         }
     }
-    report.connected = connectivity(m_network, heads, pipes, devices, commands);
+    report.connected = ServiceGraph { m_network, heads, pipes, devices, commands }.connectivity();
     report.totalLoss = m_last.totalLoss;
     UtilityBatch batch;
     std::map<Id, Microlitres> available, space;
-    for (const auto& [id, profile] : heads) {
-        available[id] = stock(id);
-        space[id] = m_network.node(id).capacity - stock(id);
-    }
-    for (const auto& [id, pipe] : pipes) {
-        Id port = m_network.link(id).from;
-        Microlitres requested = stepVolume(pipe.condition.leakRate);
-        Microlitres amount = std::min(requested, available.at(port));
-        Microlitres& total = report.totalLoss[id];
-        if (amount > std::numeric_limits<Microlitres>::max() - total)
-            throw std::overflow_error("Cumulative leakage exceeds volume range");
-        total += amount;
-        report.loss[id] = { requested, amount };
-        available.at(port) -= amount;
-        if (amount)
-            batch.external[port].leak += amount;
-    }
-    for (const auto& [id, amount] : commands.demand) {
-        if (amount < 0)
-            throw std::invalid_argument("Negative service request");
-        const HeadProfile& profile = heads.at(id);
-        double pressureHead = head(profile, stock(id)) - m_network.node(id).position.y;
-        bool connected = !profile.consumer || report.connected.at(id);
-        Microlitres accepted = connected && pressureHead >= profile.minimum ? std::min(amount, available.at(id)) : 0;
-        available.at(id) -= accepted;
-        batch.external[id].delivery = accepted;
-        VolumeGrant& grant = report.delivery[id];
-        grant = { amount, accepted };
-        if (!connected)
-            grant.block = UtilityBlock::Isolated;
-        else if (pressureHead < profile.minimum)
-            grant.block = UtilityBlock::Pressure;
-        else if (accepted < amount)
-            grant.block = UtilityBlock::Stock;
-    }
-    for (const auto& [id, offer] : commands.boundaries) {
-        if (commands.input.contains(id) || offer.fluid != fluidClass(id) || offer.offered < 0 || offer.limit < 0
-            || (offer.kind != SupplyKind::Import && offer.kind != SupplyKind::Abstraction))
-            throw std::invalid_argument("Invalid supply boundary");
-        bool enabled = offer.authorised && offer.available && (!plan || !plan->sources.contains(id) || heads.at(id).source.value());
-        Microlitres admitted = enabled ? std::min({ offer.offered, offer.limit, space.at(id) }) : 0;
-        space.at(id) -= admitted;
-        batch.external[id].input = admitted;
-        UtilityBlock block = enabled ? UtilityBlock::Capacity : UtilityBlock::Disabled;
-        report.origins.emplace(id, offer.kind);
-        report.input[id] = { offer.offered, admitted, 0, admitted == offer.offered ? UtilityBlock::None : block };
-    }
-    for (const auto& [id, amount] : commands.input) {
-        if (amount < 0 || (!m_network.node(id).fluid.empty() && !commands.inputClasses.contains(id)))
-            throw std::invalid_argument("Invalid hydraulic input or missing fluid class");
-        if (plan && plan->sources.contains(id) && !heads.at(id).source.value()) {
-            report.input[id] = { amount, 0, 0, UtilityBlock::Disabled };
-            continue;
-        }
-        Microlitres accepted = std::min(amount, space.at(id));
-        space.at(id) -= accepted;
-        batch.external[id].input = accepted;
-        report.input[id] = { amount, accepted };
-    }
-    if (operation) {
-        for (const auto& [id, amount] : operation->pending) {
-            Id port = plan->routes.at(id).receiver;
-            Microlitres accepted = std::min(amount, space.at(port));
-            operation->offers[id] = { amount, accepted, 0, accepted == amount ? UtilityBlock::None : UtilityBlock::Capacity };
-            space.at(port) -= accepted;
-            batch.external[port].input += accepted;
-        }
-    }
-    for (const auto& [id, profile] : pipes) {
-        const UtilityLink& link = m_network.link(id);
-        UtilityBlock block = pipeBlock(profile, commands);
-        double rate = block == UtilityBlock::None ? flowRate(profile, link.reversible, head(heads.at(link.from), stock(link.from)), head(heads.at(link.to), stock(link.to)), profile.rising ? m_network.rise(id) : 0) : 0;
-        Microlitres requested = stepVolume(rate);
-        Microlitres& source = available.at(requested < 0 ? link.to : link.from);
-        Microlitres& sink = space.at(requested < 0 ? link.from : link.to);
-        Microlitres accepted = std::min({ std::abs(requested), source, sink });
-        if (block == UtilityBlock::None && !requested)
-            block = rate == 0 ? UtilityBlock::Pressure : UtilityBlock::Capacity;
-        if (accepted < std::abs(requested))
-            block = accepted == source ? UtilityBlock::Stock : UtilityBlock::Capacity;
-        source -= accepted;
-        sink -= accepted;
-        Microlitres signedAmount = requested < 0 ? -accepted : accepted;
-        report.rates[id] = rate;
-        report.flow[id] = { requested, signedAmount, 0, block };
-        batch.transfers[id] = signedAmount;
-    }
     ProcessStep processes { m_network, commands, devices, available, space, batch, report, plan, { } };
+
+    processes.openBalances(heads);
+    processes.applyLeaks(pipes);
+    processes.serveDemand(heads);
+    processes.admitOffers(heads);
+    processes.admitInputs(heads);
+    processes.admitReturns(operation);
+    processes.transferPipes(pipes, heads);
+
     if (plan)
         processes.budgets = plan->limits;
     processes.treat();
     std::map<Id, FloodField::Balance> pending;
     std::shared_ptr<const RainField> next = processes.capture(rain, field, pending);
-    for (const auto& [id, amount] : commands.returns) {
-        const SurfaceReturn& device = devices.returns.at(id);
-        if (!field || amount < 0)
-            throw std::invalid_argument("Invalid surface return request");
-        const DrainageCell& cell = field->m_cells.at(device.cell);
-        if (cell.target == DrainTarget::Exit)
-            throw std::invalid_argument("Cannot return to boundary exit");
-        VolumeGrant& grant = report.returns[id];
-        grant.requested = amount;
-        if (!field->m_active.contains(device.cell))
-            continue;
-        FloodField::Balance& balance = field->stage(pending, device.cell);
-        Microlitres spaceLeft = std::max<Microlitres>(0, cell.returnLimit - balance.total);
-        Microlitres& opening = available.at(device.from);
-        grant.accepted = std::min({ amount, opening, spaceLeft });
-        opening -= grant.accepted;
-        balance.total += grant.accepted;
-        balance.mobile[device.fluid] += grant.accepted;
-        batch.external[device.from].discharge += grant.accepted;
-    }
+    processes.returnToSurface(field, pending);
     processes.discharge(commands.releases);
-    for (auto& [id, exchange] : batch.external) {
-        if (exchange.input)
-            exchange.inputClass = fluidClass(id);
-    }
+    processes.classifyInputs();
     m_network.apply(batch);
     if (field)
         field->commit(pending);

@@ -15,20 +15,34 @@ namespace {
     }
 }
 
+/// @brief Inspection vertices.
+/// @details Validate placement and make a detached unlit copy of the mesh.
+/// @param pick Input pick.
+/// @param picks Updated picks.
+/// @param anchor Input anchor.
+/// @param colour Input colour.
+/// @param mesh Geometry used for this operation.
+/// @return Vertices owned by the inspection layer.
+static std::shared_ptr<std::vector<Vertex>> inspectionVertices(Id pick, std::set<Id>& picks, glm::vec3 anchor, glm::vec3 colour, const Mesh& mesh)
+{
+    if (!pick || !picks.insert(pick).second || !finitePosition(anchor) || !finitePosition(colour)
+        || glm::any(glm::lessThan(colour, glm::vec3(0))) || glm::any(glm::greaterThan(colour, glm::vec3(1))))
+        throw std::invalid_argument("Invalid inspection key, anchor or colour");
+    auto vertices = std::make_shared<std::vector<Vertex>>(*mesh);
+    for (Vertex& vertex : *vertices) {
+        if (!finitePosition(vertex.position) || !finitePosition(vertex.normal))
+            throw std::invalid_argument("Invalid inspection geometry");
+        vertex.unlit = 1;
+    }
+    return vertices;
+}
+
 InspectionLayer utilityView(const UtilityNetwork& network, const std::map<Id, PipeView>& pipes, const std::map<Id, EquipmentView>& equipment)
 {
     auto layer = std::make_shared<std::vector<Draw>>();
     std::set<Id> picks;
     auto append = [&](Id pick, glm::vec3 anchor, glm::vec3 colour, Mesh mesh) {
-        if (!pick || !picks.insert(pick).second || !finitePosition(anchor) || !finitePosition(colour)
-            || glm::any(glm::lessThan(colour, glm::vec3(0))) || glm::any(glm::greaterThan(colour, glm::vec3(1))))
-            throw std::invalid_argument("Invalid inspection key, anchor or colour");
-        auto vertices = std::make_shared<std::vector<Vertex>>(*mesh);
-        for (Vertex& vertex : *vertices) {
-            if (!finitePosition(vertex.position) || !finitePosition(vertex.normal))
-                throw std::invalid_argument("Invalid inspection geometry");
-            vertex.unlit = 1;
-        }
+        std::shared_ptr<std::vector<Vertex>> vertices = inspectionVertices(pick, picks, anchor, colour, mesh);
         Surface surface;
         surface.color = colour;
         surface.mesh = vertices;

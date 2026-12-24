@@ -179,6 +179,38 @@ public:
     const OperationReport& step(const OperationInput& input, std::shared_ptr<const RainField>& rain);
 
 private:
+    /// @brief Post exchanges.
+    /// @details Account for accepted inputs, losses, captures and discharges.
+    /// @param grants Input grants.
+    /// @param tick Current simulation tick.
+    void postExchanges(const HydraulicResult& grants, OperationLedger& tick);
+
+    /// @brief Settle services.
+    /// @details Apply fractional returns to delivered volumes before recording consumption.
+    /// @param grants Input grants.
+    /// @param tick Current simulation tick.
+    void settleServices(const HydraulicResult& grants, OperationLedger& tick);
+
+    /// @brief Apply duties.
+    /// @details Mask disabled devices and preserve manual settings for restoration.
+    /// @param commands Control requests for this tick.
+    /// @return Operator settings hidden for this interval.
+    HydraulicCommands applyDuties(HydraulicCommands& commands);
+
+    /// @brief Apply rain.
+    /// @details Remap active cells before posting rainfall and exports.
+    /// @param input Values supplied for the current operation.
+    /// @param tick Current simulation tick.
+    void applyRain(const OperationInput& input, OperationLedger& tick);
+
+    /// @brief Initialise returns.
+    /// @details Check receiving boundaries and initialise fractional balances.
+    void initialiseReturns();
+
+    /// @brief Validate duties.
+    /// @details Check source, pump and stage schedules against installed devices.
+    void validateDuties() const;
+
     /// @brief Compile policy bindings for a new session.
     /// @details Reject mismatched stages, permissions or disconnected services with invalid_argument.
     void validateWorks();
