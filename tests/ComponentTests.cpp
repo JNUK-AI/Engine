@@ -4,11 +4,27 @@
 #include <orion/Materials.h>
 #include <orion/MeshBuilder.h>
 #include <orion/Navigation.h>
+#include <type_traits>
 
 /// @file
 /// @brief Exercise reusable project components without a host or project module.
 
 namespace orion::Tests {
+
+/// @brief Verify that raw RGB colours remain usable without implicit material conversion.
+/// @details A plain builder must retain the tint and release its previous geometry.
+TEST(Modules, PlainMeshColours)
+{
+    static_assert(!std::is_convertible_v<glm::vec3, MeshPaint>);
+    MeshBuilder<> builder;
+    const glm::vec3 colour(.2f, .4f, .7f);
+    builder.triangle(colour, { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 });
+    const Mesh mesh = builder.release();
+    ASSERT_EQ(mesh->size(), 3u);
+    for (const Vertex& vertex : *mesh)
+        EXPECT_EQ(vertex.tint, colour);
+    EXPECT_TRUE(builder.release()->empty());
+}
 
 /// @brief Fit a fascia above existing openings without masking trim.
 /// @details Overlapping obstacles may be supplied in any order.

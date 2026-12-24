@@ -7,6 +7,7 @@
 #include <orion/World.h>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace orion {
@@ -121,7 +122,10 @@ struct MeshPaint {
     /// @brief Set a uniform tint.
     /// @details The registry checks each component on publication.
     /// @param colour Display RGB in the unit interval.
-    MeshPaint(glm::vec3 colour);
+    explicit MeshPaint(glm::vec3 colour)
+        : tint(colour)
+    {
+    }
 
     /// @brief Shade one primitive corner.
     /// @details The projection direction is shared across each curved strip.
@@ -158,6 +162,10 @@ std::vector<Vertex> ellipticalLoft(std::initializer_list<LoftSection> sections, 
 template <typename Paint = MeshPaint>
 class MeshBuilder {
 public:
+    /// @brief Input accepted by the drawing primitives.
+    /// @details Plain builders accept RGB directly. Custom builders retain the supplied paint type.
+    using PaintInput = std::conditional_t<std::is_same_v<Paint, MeshPaint>, glm::vec3, Paint>; ///< RGB or the project's own material type.
+
     /// @brief Transfer the accumulated triangles.
     /// @details Leaves the builder empty for a new assembly.
     /// @return Immutable shared vertex buffer ready for registry validation.
@@ -184,7 +192,7 @@ public:
     /// @details Taper each radial jet and place a separate droplet above it.
     /// @param foam Material for the jets.
     /// @param droplet Material for the airborne tips.
-    void splash(Paint foam, Paint droplet)
+    void splash(PaintInput foam, PaintInput droplet)
     {
         for (int i = 0; i < 48; ++i) {
             float a = i * glm::two_pi<float>() / 48;
@@ -205,7 +213,7 @@ public:
     /// @param text Single line of ASCII lettering.
     /// @param width Available width in metres.
     /// @param height Maximum capital height in metres.
-    void lettering(Paint ink, glm::vec3 centre, glm::vec3 right, std::string_view text, float width, float height)
+    void lettering(PaintInput ink, glm::vec3 centre, glm::vec3 right, std::string_view text, float width, float height)
     {
         if (!(std::abs(right.y) < 1e-5f && std::abs(glm::length(right) - 1) < 1e-5f))
             throw std::invalid_argument("Invalid lettering axis");
@@ -217,7 +225,7 @@ public:
             const glm::vec3 a = point(triangle[0]), b = point(triangle[1]), c = point(triangle[2]);
             if (glm::dot(glm::cross(b - a, c - a), normal) > 1e-8f) {
                 for (glm::vec3 corner : { a, b, c })
-                    m_vertices.push_back(ink.vertex(corner, normal, normal, 0));
+                    m_vertices.push_back(material(ink).vertex(corner, normal, normal, 0));
             }
         }
     }
@@ -229,11 +237,11 @@ public:
     /// @param b Second corner.
     /// @param c Third corner.
     /// @param unlit Fraction of lighting bypassed, from zero to one.
-    void triangle(Paint colour, glm::vec3 a, glm::vec3 b, glm::vec3 c, float unlit = 0)
+    void triangle(PaintInput colour, glm::vec3 a, glm::vec3 b, glm::vec3 c, float unlit = 0)
     {
         glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
         for (glm::vec3 p : { a, b, c })
-            m_vertices.push_back(colour.vertex(p, n, n, unlit));
+            m_vertices.push_back(material(colour).vertex(p, n, n, unlit));
     }
 
     /// @brief Append a four-sided face.
@@ -244,7 +252,7 @@ public:
     /// @param c Corner opposite the first.
     /// @param d Final corner.
     /// @param unlit Fraction of lighting bypassed, from zero to one.
-    void quad(Paint colour, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, float unlit = 0)
+    void quad(PaintInput colour, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, float unlit = 0)
     {
         triangle(colour, a, b, c, unlit);
         triangle(colour, c, d, a, unlit);
@@ -266,7 +274,7 @@ public:
     /// @param p Corners in perimeter order, wrapping from the first to the second.
     /// @param a Outward radial direction at the first and fourth corners.
     /// @param b Outward radial direction at the second and third corners.
-    void curved(Paint paint, std::array<glm::vec3, 4> p, glm::vec3 a, glm::vec3 b)
+    void curved(PaintInput paint, std::array<glm::vec3, 4> p, glm::vec3 a, glm::vec3 b)
     {
         auto normal = [](glm::vec3 radial, glm::vec3 span) {
             glm::vec3 axis = glm::normalize(span);
@@ -274,7 +282,7 @@ public:
         };
         glm::vec3 start = normal(a, p[3] - p[0]), end = normal(b, p[2] - p[1]);
         auto corner = [&](glm::vec3 position, glm::vec3 n) {
-            return paint.vertex(position, n, start + end, 0);
+            return material(paint).vertex(position, n, start + end, 0);
         };
         patch({ corner(p[0], start), corner(p[1], end), corner(p[2], end), corner(p[3], start) });
     }
@@ -284,10 +292,10 @@ public:
     /// @param paint Surface material for sides and caps.
     /// @param sections Increasing elevations with positive radii in metres.
     /// @param sides Number of perimeter samples, at least three.
-    void loft(Paint paint, std::initializer_list<LoftSection> sections, int sides = 24)
+    void loft(PaintInput paint, std::initializer_list<LoftSection> sections, int sides = 24)
     {
         for (const Vertex& corner : ellipticalLoft(sections, sides))
-            m_vertices.push_back(paint.vertex(corner.position, corner.normal, corner.normal, 0));
+            m_vertices.push_back(material(paint).vertex(corner.position, corner.normal, corner.normal, 0));
     }
 
     /// @brief Add an axis-aligned box.
@@ -297,7 +305,7 @@ public:
     /// @param size Full dimensions along X, Y and Z in metres.
     /// @param unlit Fraction of lighting bypassed.
     /// @param caps Horizontal faces to emit.
-    void box(Paint colour, glm::vec3 centre, glm::vec3 size, float unlit = 0, Caps caps = Caps::Both)
+    void box(PaintInput colour, glm::vec3 centre, glm::vec3 size, float unlit = 0, Caps caps = Caps::Both)
     {
         for (int i = 0; i < 3; ++i) {
             glm::vec3 n(0), a(0), b(0);
@@ -319,7 +327,7 @@ public:
     /// @param colour Face tint.
     /// @param base Centre of the bottom face.
     /// @param size Full dimensions in metres.
-    void raised(Paint colour, glm::vec3 base, glm::vec3 size)
+    void raised(PaintInput colour, glm::vec3 base, glm::vec3 size)
     {
         box(colour, base + glm::vec3(0, size.y / 2, 0), size, 0, Caps::Top);
     }
@@ -327,7 +335,7 @@ public:
     /// @brief Describe a concentric change in cap material.
     /// @details Each pair gives the radius in metres and the paint inside that boundary. Supply radii from
     /// largest to smallest.
-    using Inset = std::pair<float, Paint>;
+    using Inset = std::pair<float, PaintInput>;
 
     /// @brief Add a disc with patterned end faces.
     /// @details A constant-radius tube gives both end faces the same concentric markings.
@@ -337,7 +345,7 @@ public:
     /// @param outer Outer radius in metres.
     /// @param sides Number of perimeter segments.
     /// @param insets Inner boundaries ordered by decreasing radius.
-    void disc(Paint rim, glm::vec3 a, glm::vec3 b, float outer, int sides, std::initializer_list<Inset> insets)
+    void disc(PaintInput rim, glm::vec3 a, glm::vec3 b, float outer, int sides, std::initializer_list<Inset> insets)
     {
         tube(rim, a, b, outer, sides, outer, insets);
     }
@@ -352,7 +360,7 @@ public:
     /// @param sides Number of perimeter segments.
     /// @param radiusB Second radius in metres, negative to reuse the first.
     /// @param insets Concentric colour changes in descending radius order.
-    void tube(Paint colour, glm::vec3 a, glm::vec3 b, float radiusA, int sides = 8, float radiusB = -1, std::initializer_list<Inset> insets = { })
+    void tube(PaintInput colour, glm::vec3 a, glm::vec3 b, float radiusA, int sides = 8, float radiusB = -1, std::initializer_list<Inset> insets = { })
     {
         if (a == b || sides < 3 || !(radiusA > 0) || !(radiusB < 0 || radiusB > 0))
             throw std::invalid_argument("Invalid tube dimensions");
@@ -368,20 +376,33 @@ public:
             curved(colour, { a + last * radiusA, a + next * radiusA, b + next * radiusB, b + last * radiusB }, last, next);
             // Use the known axis before tiny caps lose precision in world space.
             auto cap = [&](glm::vec3 centre, float outer, glm::vec3 first, glm::vec3 second, glm::vec3 normal) {
-                Paint paint = colour;
+                PaintInput paint = colour;
                 for (auto [inner, inset] : insets) {
-                    auto corner = [&](glm::vec3 offset) { return paint.vertex(centre + offset, normal, normal, 0); };
+                    auto corner = [&](glm::vec3 offset) { return material(paint).vertex(centre + offset, normal, normal, 0); };
                     patch({ corner(first * outer), corner(second * outer), corner(second * inner), corner(first * inner) });
                     outer = inner;
                     paint = inset;
                 }
                 for (glm::vec3 p : { centre, centre + first * outer, centre + second * outer })
-                    m_vertices.push_back(paint.vertex(p, normal, normal, 0));
+                    m_vertices.push_back(material(paint).vertex(p, normal, normal, 0));
             };
             cap(a, radiusA, next, last, -dir);
             cap(b, radiusB, last, next, dir);
             last = next;
         }
+    }
+
+private:
+    /// @brief Select the vertex shading policy for a primitive.
+    /// @details Wrap plain RGB values and borrow project-specific paints without copying.
+    /// @param colour Colour or material supplied to the builder.
+    /// @return Plain paint by value or a reference valid while colour lives.
+    static std::conditional_t<std::is_same_v<Paint, MeshPaint>, MeshPaint, const Paint&> material(const PaintInput& colour)
+    {
+        if constexpr (std::is_same_v<Paint, MeshPaint>)
+            return MeshPaint(colour);
+        else
+            return (colour);
     }
 
 protected:

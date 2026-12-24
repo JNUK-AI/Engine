@@ -112,11 +112,6 @@ void Elevation::cover(glm::vec3 tint, float x, float width, CoverProfile profile
         quad(tint, end, start, start - drop, end - drop);
 }
 
-MeshPaint::MeshPaint(glm::vec3 colour)
-    : tint(colour)
-{
-}
-
 Orion::Vertex MeshPaint::vertex(glm::vec3 position, glm::vec3 normal, [[maybe_unused]] glm::vec3 projection, float unlit) const
 {
     return { position, normal, tint, unlit };
@@ -356,7 +351,7 @@ struct ShopWindows {
     /// @tparam InsetFn Callable for inset.
     /// @param inset Input inset.
     template <typename InsetFn>
-    void shelves(const float& mid, const float& left, float side, const float& opening, const InsetFn& inset)
+    void shelves(const float& mid, const float& left, float side, const float& opening, const InsetFn& inset) const
     {
         const int slots = int(span / .22f);
         const float slot = span / slots;
@@ -383,7 +378,7 @@ struct ShopWindows {
     /// @tparam PointFn Callable for point.
     /// @param point Input point.
     template <typename InsetFn, typename PointFn>
-    void pendants(const float& left, const float& opening, const InsetFn& inset, const PointFn& point)
+    void pendants(const float& left, const float& opening, const InsetFn& inset, const PointFn& point) const
     {
         for (int i = 0; i < panes; ++i) {
             const float x = left + (i + .5f) * span / panes;

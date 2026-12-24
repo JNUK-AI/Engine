@@ -45,7 +45,7 @@ stool.tube(wood, { 0, .4f, 0 }, { 0, .44f, 0 }, .22f, 32);
 registry.addMesh("Stool", stool.release());
 ```
 
-`append` copies the source. `release` transfers the assembled vertices and empties the builder. To project textures onto primitives, supply a paint type with the same constructor and vertex method as `MeshPaint`.
+`append` copies the source. `release` transfers the assembled vertices and empties the builder. The default builder accepts RGB vectors directly. Construct a standalone paint explicitly with `Orion::MeshPaint(colour)`. To project textures onto primitives, supply a paint type with the same constructor and vertex method as `MeshPaint`.
 
 For planar text, [Lettering.h](../include/orion/Lettering.h) supplies `Orion::Lettering::capital` for uppercase letters and arrows. A custom `Glyph` takes an advance width and straight or quadratic contours with a cap height of 100 units. Call `fill` to receive each trapezoid’s left and right X coordinates at the bottom and top, its two heights and an ink flag. Emit only ink for cutouts or both colours for a single flat sign. [Courageous geometry](../projects/Courageous/Geometry.cpp) shows how to extend the builder with project-specific fittings.
 
