@@ -4,6 +4,28 @@
 #include <orion/Project.h>
 #include <orion/Renderer.h>
 
+namespace {
+/// @brief Process pending player input before advancing the simulation.
+/// @details Toggle pause on a fresh space press and release unused drop paths.
+/// @param desktop Receives window and input events.
+/// @param simulation Live simulation whose pause state may change.
+/// @return False when the user closes the window or presses Escape.
+bool processEvents(Orion::Desktop& desktop, Orion::Simulation& simulation)
+{
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        desktop.handleEvent(event);
+        if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE))
+            return false;
+        if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_SPACE && !event.key.repeat)
+            simulation.pause(!simulation.paused());
+        if (event.type == SDL_DROPFILE)
+            SDL_free(event.drop.file);
+    }
+    return true;
+}
+}
+
 /// @brief Run a project in the standalone player.
 /// @details Loads the registered project and presents its simulated view. Smoke mode exits after three
 /// frames.
@@ -12,20 +34,19 @@
 /// @return Zero on success, one on failure or two for invalid usage.
 int main(int argc, char** argv)
 try {
-    using namespace Orion;
     std::span<char*> arguments(argv + 1, argc - 1);
-    std::optional<int> samples = Desktop::takeSamples(arguments);
+    std::optional<int> samples = Orion::Desktop::takeSamples(arguments);
     bool smoke = arguments.size() == 2 && std::string_view(arguments.front()) == "--smoke";
     if (!samples || (arguments.size() != 1 && !smoke)) {
         std::cerr << "Usage: player [--msaa 2|4|8] path.world\n";
         return 2;
     }
-    Registry registry;
+    Orion::Registry registry;
     registerProject(registry);
-    Simulation simulation;
+    Orion::Simulation simulation;
     simulation.play(loadProject(arguments.back(), registry), registry);
-    Desktop desktop("Orion Player", smoke);
-    Renderer renderer;
+    Orion::Desktop desktop("Orion Player", smoke);
+    Orion::Renderer renderer;
     renderer.setSamples(*samples);
 
     /// @brief Measure standalone frame intervals.
@@ -33,18 +54,10 @@ try {
     using Clock = std::chrono::steady_clock;
     Clock::time_point last = Clock::now();
     for (unsigned frame = 0; !smoke || frame < 3; ++frame) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            desktop.handleEvent(event);
-            if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE))
-                return 0;
-            if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_SPACE && !event.key.repeat)
-                simulation.pause(!simulation.paused());
-            if (event.type == SDL_DROPFILE)
-                SDL_free(event.drop.file);
-        }
+        if (!processEvents(desktop, simulation))
+            return 0;
         Clock::time_point now = Clock::now();
-        double seconds = smoke ? Step::seconds : std::chrono::duration<double>(now - last).count();
+        double seconds = smoke ? Orion::Step::seconds : std::chrono::duration<double>(now - last).count();
         simulation.advance(seconds, desktop.movement(), desktop.controls(seconds, registry, simulation));
         if (!simulation.world().sounds.empty())
             desktop.updateAmbience(simulation);

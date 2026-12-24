@@ -8,7 +8,6 @@
 #include <iostream>
 
 namespace {
-using namespace Studio;
 namespace UI = ImGui;
 
 /// @brief Configure the editor appearance.
@@ -20,7 +19,7 @@ void theme()
     io.ConfigWindowsMoveFromTitleBarOnly = true;
     io.IniFilename = nullptr;
     const char* font = "/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf";
-    if (fs::exists(font))
+    if (Studio::fs::exists(font))
         io.Fonts->AddFontFromFileTTF(font, 17.f);
     ImGuiStyle& style = UI::GetStyle();
     style.FrameRounding = 4;
@@ -60,7 +59,7 @@ struct Interface {
     /// @brief Initialize the ImGui session.
     /// @details Binds the SDL and OpenGL backends to the desktop host.
     /// @param desktop Host whose window and current context outlive the session.
-    explicit Interface(const Desktop& desktop)
+    explicit Interface(const Orion::Desktop& desktop)
     {
         IMGUI_CHECKVERSION();
         UI::CreateContext();
@@ -85,7 +84,7 @@ struct Interface {
 /// @details Forwards input to the UI and camera while routing drops and shutdown through editor guards.
 /// @param editor Editor receiving file and lifecycle commands.
 /// @param desktop Desktop receiving focus and motion events.
-void events(Editor& editor, Desktop& desktop)
+void events(Studio::Editor& editor, Orion::Desktop& desktop)
 {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
@@ -94,11 +93,27 @@ void events(Editor& editor, Desktop& desktop)
         if (event.type == SDL_QUIT || (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE))
             editor.requestClose();
         if (event.type == SDL_DROPFILE) {
-            fs::path path(event.drop.file);
+            Studio::fs::path path(event.drop.file);
             SDL_free(event.drop.file);
             editor.drop(path);
         }
     }
+}
+
+/// @brief Replay the selection and drag gesture.
+/// @details Use distinct mouse transitions around the viewport centre.
+/// @param frame Zero-based automation frame.
+/// @param center Previous viewport centre in screen coordinates.
+void dragCube(int frame, ImVec2 center)
+{
+    ImGuiIO& io = UI::GetIO();
+    // Select the visible mesh, release, then drag the centre translation handle.
+    float offset = std::clamp(frame - 21, 0, 2) * 24.f;
+    io.AddMousePosEvent(center.x + offset, center.y - offset);
+    if (frame == 18 || frame == 21)
+        io.AddMouseButtonEvent(0, true);
+    if (frame == 19 || frame == 24)
+        io.AddMouseButtonEvent(0, false);
 }
 
 /// @brief Replay smoke-test input.
@@ -109,13 +124,7 @@ void automate(int frame, ImVec2 center)
 {
     ImGuiIO& io = UI::GetIO();
     if (frame >= 17 && frame <= 24) {
-        // Select the visible mesh, release, then drag the centre translation handle.
-        float offset = std::clamp(frame - 21, 0, 2) * 24.f;
-        io.AddMousePosEvent(center.x + offset, center.y - offset);
-        if (frame == 18 || frame == 21)
-            io.AddMouseButtonEvent(0, true);
-        if (frame == 19 || frame == 24)
-            io.AddMouseButtonEvent(0, false);
+        dragCube(frame, center);
         return;
     }
     if (frame >= 31) {
@@ -147,75 +156,94 @@ void capture(glm::ivec2 size, int frame)
     char* directory = std::getenv("ORION_CAPTURE_DIR");
     if (!directory || (frame != 2 && frame != 4 && frame != 10))
         return;
-    std::vector<unsigned char> pixels(size.x * size.y * 3);
+    const size_t rowBytes = static_cast<size_t>(size.x) * 3;
+    std::vector<char> pixels(rowBytes * size.y);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, size.x, size.y, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-    std::ofstream file(fs::path(directory) / ("editor-" + std::to_string(frame) + ".ppm"), std::ios::binary);
+    std::ofstream file(Studio::fs::path(directory) / ("editor-" + std::to_string(frame) + ".ppm"), std::ios::binary);
     file << "P6\n"
          << size.x << ' ' << size.y << "\n255\n";
     for (int y = size.y - 1; y >= 0; --y)
-        file.write(reinterpret_cast<char*>(pixels.data() + y * size.x * 3), size.x * 3);
+        file.write(pixels.data() + y * rowBytes, static_cast<std::streamsize>(rowBytes));
 }
 }
 
 namespace Studio {
-void Editor::checkSmoke(int frame) const
+void Editor::checkSmokeSelection(int frame, bool hasCube) const
 {
-    bool hasCube = frame >= 3 && (frame < 5 || frame >= 7);
-    bool playing = frame >= 9 && frame < 13;
-    bool paused = frame >= 11 && frame < 13;
-    const World& draft = m_document.draft();
+    const Orion::World& draft = m_document.draft();
     if (draft.entities().size() != (hasCube ? 1u : 0u))
         throw std::runtime_error("Unexpected entity count at frame " + std::to_string(frame));
     if (frame >= 19 && !m_selected)
         throw std::runtime_error("Viewport picking failed");
     if (frame >= 31 && glm::distance(m_view.target, draft.at(m_selected).transform.position) > .0001f)
         throw std::runtime_error("Focus missed the translated cube");
-    if (frame == 22 || frame == 23)
-        return;
+}
+
+void Editor::checkSmokeState(int frame, bool hasCube) const
+{
+    bool playing = frame >= 9 && frame < 13;
+    bool paused = frame >= 11 && frame < 13;
+
     bool edited = (hasCube && frame < 15) || frame == 24 || frame == 27 || frame == 28;
     if (m_document.dirty() != edited || m_simulation.active() != playing || m_simulation.paused() != paused || !m_error.empty())
         throw std::runtime_error("Unexpected editor state at frame " + std::to_string(frame) + " " + m_error);
 }
+
+void Editor::checkSmoke(int frame) const
+{
+    bool hasCube = frame >= 3 && (frame < 5 || frame >= 7);
+
+    checkSmokeSelection(frame, hasCube);
+    if (frame == 22 || frame == 23)
+        return;
+    checkSmokeState(frame, hasCube);
+}
 }
 
-/// @brief Run the desktop or hidden editor.
-/// @details Starts empty unless a launch path or automation fixture is supplied. Diagnostics go to standard
-/// error.
-/// @param argc Argument count including the executable.
-/// @param argv Command line with optional mode and project path.
-/// @return Zero on success, one on failure or two for invalid usage.
-int main(int argc, char** argv)
-try {
-    using namespace Studio;
-    std::span<char*> arguments(argv + 1, argc - 1);
-    std::optional<int> samples = Desktop::takeSamples(arguments);
-    std::string_view option = arguments.empty() ? std::string_view() : arguments.front();
-    bool smoke = arguments.size() == 2 && option == "--smoke";
-    bool hidden = option == "--mcp-headless";
-    bool controlled = hidden || option == "--mcp";
-    if (!samples || arguments.size() > 2 || (!controlled && !smoke && (arguments.size() > 1 || option.starts_with("--")))) {
-        std::cerr << "Usage: editor [--msaa 2|4|8] [--mcp | --mcp-headless] [path.world]\n";
-        return 2;
-    }
-    Registry registry;
-    registerProject(registry);
-    Desktop desktop(controlled ? "Orion | MCP" : "Orion", smoke || hidden);
-    Interface interface(desktop);
-    Editor editor(registry, *samples);
-    if (arguments.size() > (controlled ? 1u : 0u)) {
-        fs::path path = arguments.back();
-        if (controlled && path.extension() != ".world")
-            throw std::invalid_argument("MCP requires a .world project path");
-        editor.start(path, smoke || (controlled && !fs::exists(path)));
-    }
-    if (controlled)
-        editor.enableModelControl();
-    if (hidden) {
-        editor.serveHidden();
-        return 0;
+namespace {
+/// @brief Interpret command line arguments after removing the MSAA option.
+/// @details Borrow the argument array for the duration of editor startup.
+struct Launch {
+    std::span<char*> arguments; ///< Mode and optional project path.
+    std::string_view option = arguments.empty() ? std::string_view() : arguments.front(); ///< Leading token.
+    bool smoke = arguments.size() == 2 && option == "--smoke"; ///< Replay the editor fixture.
+    bool hidden = option == "--mcp-headless"; ///< Serve requests without interactive frames.
+    bool controlled = hidden || option == "--mcp"; ///< Enable the model control channel.
+
+    /// @brief Validate the selected mode and argument count.
+    /// @details Project paths for model control are checked when opening the project.
+    /// @return Whether this is a supported invocation.
+    bool valid() const
+    {
+        if (controlled || smoke)
+            return arguments.size() <= 2;
+        return arguments.size() <= 1 && !option.starts_with("--");
     }
 
+    /// @brief Open the requested project before enabling model control.
+    /// @details Reject unsupported MCP extensions and initialise missing MCP projects.
+    /// @param editor Fresh editor to configure after argument validation.
+    void start(Studio::Editor& editor) const
+    {
+        if (arguments.size() > (controlled ? 1u : 0u)) {
+            Studio::fs::path path = arguments.back();
+            if (controlled && path.extension() != ".world")
+                throw std::invalid_argument("MCP requires a .world project path");
+            editor.start(path, smoke || (controlled && !Studio::fs::exists(path)));
+        }
+        if (controlled)
+            editor.enableModelControl();
+    }
+};
+
+/// @brief Present interactive frames or run the bounded smoke replay.
+/// @details Dispatch input before drawing and check smoke frames before swapping buffers.
+/// @param editor Active editor with a live interface.
+/// @param desktop Window and graphics context for the session.
+/// @param smoke Whether to replay and verify the fixture.
+void runFrames(Studio::Editor& editor, Orion::Desktop& desktop, bool smoke)
+{
     /// @brief Measure interactive frame intervals.
     /// @details Uses a monotonic clock so wall-clock adjustments cannot change elapsed frame time.
     using Clock = std::chrono::steady_clock;
@@ -254,6 +282,36 @@ try {
         if (SDL_GetWindowFlags(desktop.window()) & SDL_WINDOW_MINIMIZED)
             SDL_Delay(50);
     }
+}
+}
+
+/// @brief Run the desktop or hidden editor.
+/// @details Starts empty unless a launch path or automation fixture is supplied. Diagnostics go to standard
+/// error.
+/// @param argc Argument count including the executable.
+/// @param argv Command line with optional mode and project path.
+/// @return Zero on success, one on failure or two for invalid usage.
+int main(int argc, char** argv)
+try {
+    std::span<char*> arguments(argv + 1, argc - 1);
+    std::optional<int> samples = Orion::Desktop::takeSamples(arguments);
+    const Launch launch { arguments };
+    if (!samples || !launch.valid()) {
+        std::cerr << "Usage: editor [--msaa 2|4|8] [--mcp | --mcp-headless] [path.world]\n";
+        return 2;
+    }
+    Orion::Registry registry;
+    registerProject(registry);
+    Orion::Desktop desktop(launch.controlled ? "Orion | MCP" : "Orion", launch.smoke || launch.hidden);
+    Interface interface(desktop);
+    Studio::Editor editor(registry, *samples);
+    launch.start(editor);
+    if (launch.hidden) {
+        editor.serveHidden();
+        return 0;
+    }
+
+    runFrames(editor, desktop, launch.smoke);
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

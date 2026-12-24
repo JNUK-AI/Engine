@@ -14,15 +14,15 @@ void Editor::focus()
         return;
     }
     glm::mat4 model = world().matrix(m_selected);
-    Entity& entity = world().at(m_selected);
+    Orion::Entity& entity = world().at(m_selected);
     glm::vec3 direction = glm::normalize(m_view.eye - m_view.target);
     glm::vec3 center(model[3]);
     float distance = 4;
     if (entity.surface) {
-        const std::vector<Vertex>& vertices = *entity.surface->mesh;
+        const std::vector<Orion::Vertex>& vertices = *entity.surface->mesh;
         glm::vec3 low(model * glm::vec4(vertices.front().position, 1));
         glm::vec3 high = low;
-        for (const Vertex& v : vertices) {
+        for (const Orion::Vertex& v : vertices) {
             glm::vec3 p(model * glm::vec4(v.position, 1));
             high = glm::max(high, p);
             low = glm::min(low, p);
@@ -77,9 +77,9 @@ void Editor::manipulate(ImVec2 origin, ImVec2 size)
 
     // Project only the edited channel back into the local TRS representation.
     glm::mat4 local = glm::inverse(world().matrix(world().parent(m_selected))) * model;
-    Transform candidate;
+    Orion::Transform candidate;
     ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(local), glm::value_ptr(candidate.position), glm::value_ptr(candidate.rotation), glm::value_ptr(candidate.scale));
-    Transform& pose = world().at(m_selected).transform;
+    Orion::Transform& pose = world().at(m_selected).transform;
     if (m_tool == ImGuizmo::TRANSLATE)
         pose.position = candidate.position;
     else if (m_tool == ImGuizmo::ROTATE)
@@ -89,7 +89,7 @@ void Editor::manipulate(ImVec2 origin, ImVec2 size)
 }
 
 // Show non-renderable components without adding any geometry to the project.
-void Editor::markers(const Frame& frame, ImVec2 origin, ImVec2 size)
+void Editor::markers(const Orion::Frame& frame, ImVec2 origin, ImVec2 size)
 {
     glm::mat4 vp = frame.view.projection(size.x / size.y) * frame.view.view();
     ImDrawList* draw = UI::GetWindowDrawList();
@@ -107,13 +107,8 @@ void Editor::markers(const Frame& frame, ImVec2 origin, ImVec2 size)
     }
 }
 
-void Editor::viewport(double seconds, glm::vec3 movement)
+void Editor::viewportToolbar(bool playing)
 {
-    if (!UI::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        UI::End();
-        return;
-    }
-    bool playing = m_simulation.active();
     if (!playing) {
         for (auto [tool, name] : { std::pair(ImGuizmo::TRANSLATE, "Move"), std::pair(ImGuizmo::ROTATE, "Rotate"), std::pair(ImGuizmo::SCALE, "Scale") }) {
             if (tool == m_tool)
@@ -136,6 +131,39 @@ void Editor::viewport(double seconds, glm::vec3 movement)
         UI::TextDisabled("WASD to move    /    Mouse to look    /    F6 to release mouse    /    Esc to stop");
     else
         UI::TextDisabled("Playing    /    WASD + Q/E    /    Esc to stop");
+}
+
+void Editor::pickSelection(ImVec2 origin, ImVec2 size, glm::ivec2 pixels, bool handles)
+{
+    const ImGuiIO& io = UI::GetIO();
+    if (!UI::GetIO().KeyAlt && UI::IsMouseClicked(0) && (!handles || !ImGuizmo::IsOver())) {
+        int x = int((io.MousePos.x - origin.x) * pixels.x / size.x);
+        int y = int((io.MousePos.y - origin.y) * pixels.y / size.y);
+        select(m_renderer.pick(x, y));
+        if (UI::IsMouseDoubleClicked(0))
+            focus();
+    }
+}
+
+bool Editor::drawHandles(const Orion::Frame& frame, ImVec2 origin, ImVec2 size)
+{
+    UI::PushClipRect(origin, { origin.x + size.x, origin.y + size.y }, true);
+    markers(frame, origin, size);
+    bool handles = m_selected && !UI::GetIO().KeyAlt && world().visible(m_selected);
+    if (handles)
+        manipulate(origin, size);
+    UI::PopClipRect();
+    return handles;
+}
+
+void Editor::viewport(double seconds, glm::vec3 movement)
+{
+    if (!UI::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        UI::End();
+        return;
+    }
+    bool playing = m_simulation.active();
+    viewportToolbar(playing);
 
     ImVec2 size = UI::GetContentRegionAvail();
     size.y -= UI::GetTextLineHeightWithSpacing();
@@ -145,29 +173,18 @@ void Editor::viewport(double seconds, glm::vec3 movement)
         ImGuiIO& io = UI::GetIO();
         int width = std::max(1, int(size.x * io.DisplayFramebufferScale.x));
         int height = std::max(1, int(size.y * io.DisplayFramebufferScale.y));
-        Frame frame = playing ? extract(m_simulation.world(), View()) : extract(world(), m_view, false);
+        Orion::Frame frame = playing ? extract(m_simulation.world(), Orion::View()) : extract(world(), m_view, false);
         m_triangles = 0;
-        for (Draw& draw : frame.draws)
+        for (Orion::Draw& draw : frame.draws)
             m_triangles += draw.surface.mesh->size() / 3;
         m_renderer.render(frame, width, height, m_grid && !playing, playing ? 0 : m_selected);
         UI::Image(m_renderer.texture(), size, { 0, 1 }, { 1, 0 });
         bool hovered = UI::IsItemHovered();
         if (!playing) {
-            UI::PushClipRect(origin, { origin.x + size.x, origin.y + size.y }, true);
-            markers(frame, origin, size);
-            bool handles = m_selected && !io.KeyAlt && world().visible(m_selected);
-            if (handles)
-                manipulate(origin, size);
-            UI::PopClipRect();
+            bool handles = drawHandles(frame, origin, size);
             if (hovered && !ImGuizmo::IsUsing()) {
                 navigate(seconds, movement);
-                if (!io.KeyAlt && UI::IsMouseClicked(0) && (!handles || !ImGuizmo::IsOver())) {
-                    int x = int((io.MousePos.x - origin.x) * width / size.x);
-                    int y = int((io.MousePos.y - origin.y) * height / size.y);
-                    select(m_renderer.pick(x, y));
-                    if (UI::IsMouseDoubleClicked(0))
-                        focus();
-                }
+                pickSelection(origin, size, { width, height }, handles);
             }
             UI::TextDisabled("Alt + drag   Orbit      MMB   Pan      RMB + WASD   Fly      F   Focus");
         } else

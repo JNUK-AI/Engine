@@ -5,7 +5,7 @@
 namespace Studio {
 namespace UI = ImGui;
 
-void Editor::select(Id id)
+void Editor::select(Orion::Id id)
 {
     m_selected = world().contains(id) ? id : 0;
 }
@@ -13,7 +13,7 @@ void Editor::select(Id id)
 void Editor::create(const std::string& kind)
 {
     m_selected = world().create(kind);
-    Entity& entity = world().at(m_selected);
+    Orion::Entity& entity = world().at(m_selected);
     if (kind == "Camera") {
         entity.camera.emplace();
         entity.transform.position = m_view.eye;
@@ -49,9 +49,9 @@ void Editor::erase()
 }
 
 // Each row uses the entity ID, so repeated display names remain independently selectable.
-void Editor::row(Id id, const std::multimap<Id, Id>& children)
+void Editor::row(Orion::Id id, const std::multimap<Orion::Id, Orion::Id>& children)
 {
-    Entity& entity = world().at(id);
+    Orion::Entity& entity = world().at(id);
     int flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen;
     if (!children.contains(id))
         flags |= ImGuiTreeNodeFlags_Leaf;
@@ -88,7 +88,7 @@ void Editor::hierarchy()
             erase();
         UI::EndDisabled();
         UI::Separator();
-        std::multimap<Id, Id> children;
+        std::multimap<Orion::Id, Orion::Id> children;
         for (auto& [id, entity] : world().entities())
             children.emplace(world().parent(id), id);
         auto [first, last] = children.equal_range(0);
@@ -120,7 +120,7 @@ void Editor::palette()
     UI::End();
 }
 
-void Editor::componentMenu(Entity& entity)
+void Editor::componentMenu(Orion::Entity& entity)
 {
     if (UI::Button("+  Add component", { -1, 0 }))
         UI::OpenPopup("Components");
@@ -140,7 +140,7 @@ void Editor::componentMenu(Entity& entity)
     UI::EndPopup();
 }
 
-void Editor::material(Surface& surface)
+void Editor::material(Orion::Surface& surface)
 {
     UI::SeparatorText("MESH");
     std::string name = surface.source.empty() ? surface.key : surface.source.filename().string();
@@ -157,11 +157,11 @@ void Editor::material(Surface& surface)
     UI::SliderFloat("Roughness", &surface.roughness, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 }
 
-void Editor::scripts(Entity& entity)
+void Editor::scripts(Orion::Entity& entity)
 {
     for (size_t i = 0; i < entity.scripts.size(); ++i) {
         UI::PushID(static_cast<int>(i));
-        Script& script = entity.scripts[i];
+        Orion::Script& script = entity.scripts[i];
         UI::SeparatorText(script.key.c_str());
         for (auto& [name, value] : script.parameters) {
             UI::TextUnformatted(name.c_str());
@@ -177,24 +177,9 @@ void Editor::scripts(Entity& entity)
     }
 }
 
-void Editor::inspector()
+void Editor::parentSelector()
 {
-    bool visible = UI::Begin("Inspector");
-    if (!visible || !m_selected) {
-        if (visible)
-            UI::TextDisabled("No selection");
-        UI::End();
-        return;
-    }
-    Entity& entity = world().at(m_selected);
-    UI::PushID(static_cast<int>(m_selected));
-    UI::SetNextItemWidth(-1);
-    UI::InputText("##name", &entity.name);
-    UI::Checkbox("Enabled", &entity.enabled);
-    UI::SameLine();
-    if (UI::Button("Focus"))
-        focus();
-    Id parent = world().parent(m_selected);
+    Orion::Id parent = world().parent(m_selected);
     if (UI::BeginCombo("Parent", parent ? world().at(parent).name.c_str() : "World")) {
         if (UI::Selectable("World", !parent))
             world().reparent(m_selected, 0);
@@ -208,13 +193,10 @@ void Editor::inspector()
         }
         UI::EndCombo();
     }
-    UI::SeparatorText("TRANSFORM");
-    Transform& pose = entity.transform;
-    UI::DragFloat3("Position", glm::value_ptr(pose.position), .025f, -1e7f, 1e7f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    UI::DragFloat3("Rotation", glm::value_ptr(pose.rotation), .5f, -1e7f, 1e7f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-    UI::DragFloat3("Scale", glm::value_ptr(pose.scale), .01f, .0001f, 1e5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-    if (UI::SmallButton("Reset transform"))
-        pose = { };
+}
+
+void Editor::visualComponents(Orion::Entity& entity)
+{
     if (entity.surface) {
         material(*entity.surface);
         if (UI::SmallButton("Remove mesh"))
@@ -233,6 +215,34 @@ void Editor::inspector()
         if (UI::SmallButton("Remove camera"))
             entity.camera.reset();
     }
+}
+
+void Editor::inspector()
+{
+    bool visible = UI::Begin("Inspector");
+    if (!visible || !m_selected) {
+        if (visible)
+            UI::TextDisabled("No selection");
+        UI::End();
+        return;
+    }
+    Orion::Entity& entity = world().at(m_selected);
+    UI::PushID(static_cast<int>(m_selected));
+    UI::SetNextItemWidth(-1);
+    UI::InputText("##name", &entity.name);
+    UI::Checkbox("Enabled", &entity.enabled);
+    UI::SameLine();
+    if (UI::Button("Focus"))
+        focus();
+    parentSelector();
+    UI::SeparatorText("TRANSFORM");
+    Orion::Transform& pose = entity.transform;
+    UI::DragFloat3("Position", glm::value_ptr(pose.position), .025f, -1e7f, 1e7f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    UI::DragFloat3("Rotation", glm::value_ptr(pose.rotation), .5f, -1e7f, 1e7f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    UI::DragFloat3("Scale", glm::value_ptr(pose.scale), .01f, .0001f, 1e5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    if (UI::SmallButton("Reset transform"))
+        pose = { };
+    visualComponents(entity);
     scripts(entity);
     UI::Spacing();
     UI::Separator();
