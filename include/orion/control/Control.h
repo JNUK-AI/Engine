@@ -33,6 +33,25 @@ public:
     /// @details The editor retains its document, selection and simulation.
     ~ModelControl();
 
+    /// @brief Disable copy construction.
+    /// @details Each connection owns one protocol session.
+    /// @param other Source object.
+    ModelControl(const ModelControl& other) = delete;
+    /// @brief Disable copy assignment.
+    /// @details Each connection owns one protocol session.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    ModelControl& operator=(const ModelControl& other) = delete;
+    /// @brief Disable move construction.
+    /// @details Each connection owns one protocol session.
+    /// @param other Source object.
+    ModelControl(ModelControl&& other) = delete;
+    /// @brief Disable move assignment.
+    /// @details Each connection owns one protocol session.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    ModelControl& operator=(ModelControl&& other) = delete;
+
     /// @brief Process one JSON-RPC message.
     /// @details Enforces the request size limit and reports malformed messages as protocol errors.
     /// @param line UTF-8 input without the transport newline.

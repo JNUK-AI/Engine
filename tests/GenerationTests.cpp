@@ -2,6 +2,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <orion/Generation.h>
+#include <type_traits>
 #include <unistd.h>
 
 namespace orion::Tests {
@@ -76,7 +77,27 @@ namespace {
             std::error_code ignored;
             std::filesystem::remove_all(root, ignored);
         }
+
+        /// @brief Disable copy construction.
+        /// @details Only the creating fixture may remove its temporary directory.
+        /// @param other Source object.
+        Files(const Files& other) = delete;
+        /// @brief Disable copy assignment.
+        /// @details Only the creating fixture may remove its temporary directory.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        Files& operator=(const Files& other) = delete;
+        /// @brief Disable move construction.
+        /// @details Only the creating fixture may remove its temporary directory.
+        /// @param other Source object.
+        Files(Files&& other) = delete;
+        /// @brief Disable move assignment.
+        /// @details Only the creating fixture may remove its temporary directory.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        Files& operator=(Files&& other) = delete;
     };
+    static_assert(!std::is_copy_constructible_v<Files> && !std::is_move_constructible_v<Files>);
 }
 
 /// @brief Require support for each individual claim.

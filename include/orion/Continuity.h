@@ -152,6 +152,19 @@ public:
     /// @return No assignment is available.
     ContinuousPlay& operator=(const ContinuousPlay& other) = delete;
 
+    /// @brief Release the session.
+    /// @details Member lifetimes govern pending work and retained snapshots.
+    ~ContinuousPlay() = default;
+    /// @brief Disable move construction.
+    /// @details A running session has a single writer.
+    /// @param other Source object.
+    ContinuousPlay(ContinuousPlay&& other) = delete;
+    /// @brief Disable move assignment.
+    /// @details A running session has a single writer.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    ContinuousPlay& operator=(ContinuousPlay&& other) = delete;
+
 private:
     friend class ContinuousStore;
     /// @brief Start from retained validated state.

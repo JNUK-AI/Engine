@@ -78,6 +78,25 @@ struct Interface {
         ImGui_ImplSDL2_Shutdown();
         UI::DestroyContext();
     }
+
+    /// @brief Disable copy construction.
+    /// @details The UI context and SDL input session have one owner.
+    /// @param other Source object.
+    Interface(const Interface& other) = delete;
+    /// @brief Disable copy assignment.
+    /// @details The UI context and SDL input session have one owner.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    Interface& operator=(const Interface& other) = delete;
+    /// @brief Disable move construction.
+    /// @details The UI context and SDL input session have one owner.
+    /// @param other Source object.
+    Interface(Interface&& other) = delete;
+    /// @brief Disable move assignment.
+    /// @details The UI context and SDL input session have one owner.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    Interface& operator=(Interface&& other) = delete;
 };
 
 /// @brief Drain pending SDL events.

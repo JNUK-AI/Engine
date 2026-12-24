@@ -110,6 +110,16 @@ public:
     /// @return No result is available because assignment is deleted.
     Desktop& operator=(const Desktop& other) = delete;
 
+    /// @brief Disable move construction.
+    /// @details The window and context belong to this host.
+    /// @param other Source object.
+    Desktop(Desktop&& other) = delete;
+    /// @brief Disable move assignment.
+    /// @details The window and context belong to this host.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    Desktop& operator=(Desktop&& other) = delete;
+
     /// @brief Access the SDL window.
     /// @details Use on the host thread while this desktop remains alive.
     /// @return Borrowed window handle.
