@@ -49,8 +49,8 @@ UtilityNetwork::UtilityNetwork(const UtilityGraph& graph)
             throw std::invalid_argument("Duplicate utility node " + std::to_string(port.id));
     }
     for (const UtilityLink& pipe : graph.links) {
-        auto start = m_nodes.find(pipe.from);
-        auto end = m_nodes.find(pipe.to);
+        decltype(m_nodes.begin()) start = m_nodes.find(pipe.from);
+        decltype(m_nodes.begin()) end = m_nodes.find(pipe.to);
         if (start == m_nodes.end() || end == m_nodes.end())
             throw std::invalid_argument("Missing endpoint on utility link " + std::to_string(pipe.id));
         if (start->second.definition.service != end->second.definition.service)

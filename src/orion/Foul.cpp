@@ -326,7 +326,7 @@ const CollectionSlot& FoulSession::integrate(const std::vector<Microlitres>& del
         if (amount)
             credit(input.incoming, id, m_last.collection.balances.at(id).fluid, amount);
     size_t index = 0;
-    auto service = m_last.services.begin();
+    decltype(m_last.services.begin()) service = m_last.services.begin();
     for (const auto& [id, route] : m_routes) {
         ServiceSettlement& row = service++->second;
         Microlitres offered = row.queued;

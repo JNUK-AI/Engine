@@ -451,7 +451,7 @@ std::map<Id, EvidenceTrace> selectEvidence(GenerationSnapshot run, const std::ma
     for (const auto& [id, pick] : picks) {
         requireSample(!pick.asset.empty() && !pick.service.empty());
         const std::map<FieldKey, AttributeEvidence>& fields = run->plan.fields;
-        auto first = fields.lower_bound({ pick.asset, { } });
+        decltype(fields.begin()) first = fields.lower_bound({ pick.asset, { } });
         requireSample(run->ids.contains(pick.asset) || (first != fields.end() && first->first.asset == pick.asset));
         if (!filter.services.empty() && !filter.services.contains(pick.service))
             continue;
@@ -459,7 +459,7 @@ std::map<Id, EvidenceTrace> selectEvidence(GenerationSnapshot run, const std::ma
         trace.run = run;
         trace.service = pick.service;
         trace.key = { pick.asset, field };
-        auto found = fields.find(trace.key);
+        decltype(fields.begin()) found = fields.find(trace.key);
         if (found != fields.end())
             trace.field = found->second;
         if (!filter.classes.empty() && !filter.classes.contains(trace.field.basis))

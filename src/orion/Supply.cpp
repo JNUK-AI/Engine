@@ -23,7 +23,7 @@ namespace {
     /// @return Whether supply covers all demand in aggregate.
     bool sustainable(const std::vector<Microlitres>& demand, const std::vector<Microlitres>& refill)
     {
-        auto next = refill.begin();
+        decltype(refill.begin()) next = refill.begin();
         Microlitres remaining = 0;
         for (Microlitres request : demand) {
             while (request > remaining) {

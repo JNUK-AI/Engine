@@ -186,7 +186,7 @@ CorridorNetwork::CorridorNetwork(const std::vector<CorridorJunction>& points, co
 /// @param labels Input labels.
 static void considerDestination(const std::map<std::string, std::string>& targets, const std::string& key, CatchmentDecision& decision, const std::map<std::string, Label>& labels)
 {
-    auto sink = targets.find(key);
+    decltype(targets.begin()) sink = targets.find(key);
     if (sink != targets.end()) {
         if (!sink->second.empty() && (!decision.path || sink->second < decision.destination))
             decision = { sink->second, reconstruct(labels, key), EvidenceClass::Inferred, { } };
@@ -221,7 +221,7 @@ static double corridorCost(double cost, const RoutePolicy& policy, double run, d
 /// @return Whether to skip scheduling another frontier entry.
 static bool keepCorridorLabel(std::map<std::string, Label>& labels, const std::string& key, double next, const std::string& target, const std::string& segment)
 {
-    auto known = labels.find(target);
+    decltype(labels.begin()) known = labels.find(target);
     if (known != labels.end() && known->second.cost < next)
         return true;
     if (known != labels.end() && known->second.cost == next) {
@@ -262,7 +262,7 @@ CatchmentDecision CorridorNetwork::search(const std::string& start, const std::m
         for (const Edge& edge : m_edges.at(key)) {
             if (edge.rise / edge.run > policy.maximumGrade)
                 continue;
-            auto known = labels.find(edge.target);
+            decltype(labels.begin()) known = labels.find(edge.target);
             if (known != labels.end() && known->second.cost <= cost)
                 continue;
             double next = corridorCost(cost, policy, edge.run, edge.rise, edge.penalty);

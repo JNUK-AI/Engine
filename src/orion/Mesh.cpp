@@ -206,7 +206,7 @@ Mesh combineMeshes(std::span<const Surface> parts)
 
 Registry::Registry()
 {
-    auto plane = std::make_shared<Triangles>();
+    const auto plane = std::make_shared<Triangles>();
     quad(*plane, { -.5f, 0, -.5f }, { -.5f, 0, .5f }, { .5f, 0, .5f }, { .5f, 0, -.5f });
     addMesh("Plane", plane);
     addMesh("Cube", cube());
@@ -378,7 +378,7 @@ void Registry::setMesh(Surface& target, const std::string& key) const
     target.mesh = mesh(key);
     target.key = key;
     target.source.clear();
-    auto it = m_details.find(key);
+    decltype(m_details.begin()) it = m_details.find(key);
     target.details = it == m_details.end() ? nullptr : it->second;
 }
 

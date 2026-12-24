@@ -13,7 +13,7 @@ static void validateStageRecipes(const WorksPolicy& policy, const WaterProcesses
     if (policy.recipes.size() != devices.stages.size())
         throw std::invalid_argument("Expected one recipe per treatment stage");
     for (const auto& [id, stage] : devices.stages) {
-        auto recipe = policy.recipes.find(id);
+        decltype(policy.recipes.begin()) recipe = policy.recipes.find(id);
         if (recipe == policy.recipes.end() || recipe->second.feed != stage.feed || recipe->second.product != stage.product || !plan.stages.contains(id) || stage.rated <= 0)
             throw std::invalid_argument("Invalid treatment recipe, rating or duty");
     }

@@ -369,7 +369,7 @@ static std::set<std::string> indexSamples(const CalibrationStudy& s, Calibration
     for (const CalibrationSample& sample : s.samples) {
         registerObservation(sample, keys);
         std::map<uint64_t, uint64_t>& windows = intervals[{ sample.provider, sample.site }];
-        auto next = windows.lower_bound(sample.first);
+        decltype(windows.begin()) next = windows.lower_bound(sample.first);
         require((next == windows.end() || next->first >= sample.end) && (next == windows.begin() || std::prev(next)->second <= sample.first), "Overlapping source intervals");
         windows.emplace(sample.first, sample.end);
         if (!sample.measured)
@@ -607,7 +607,7 @@ static void recordTreatment(const ContinuousSnapshot& frame, const ContinuousPla
 /// @param ledger Updated ledger.
 /// @param point Updated point.
 /// @param run Input run.
-static void totalDispatch(BalanceTick& ledger, DispatchPoint& point, const ContinuousPlay& run)
+static void totalDispatch(BalanceTick& ledger, const DispatchPoint& point, const ContinuousPlay& run)
 {
     for (const auto& [fluid, row] : ledger.classes) {
         add(ledger.total.opening, row.opening);

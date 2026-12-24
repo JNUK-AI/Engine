@@ -100,7 +100,7 @@ WaterOperation::WaterOperation(HydraulicNetwork network, OperationPlan plan, std
     initialiseReturns();
     if (m_plan.works)
         validateWorks();
-    Microlitres initial = stock();
+    const Microlitres initial = stock();
     m_last.tick = m_last.period = m_last.total = { initial, initial };
 }
 

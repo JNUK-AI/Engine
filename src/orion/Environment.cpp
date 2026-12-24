@@ -125,7 +125,7 @@ namespace {
                 if (span.kind != "conductor")
                     continue;
                 auto arm = [&](P point) {
-                    auto it = supports.find({ point.x, point.y });
+                    decltype(supports.begin()) it = supports.find({ point.x, point.y });
                     if (it == supports.end())
                         throw std::invalid_argument("Unmatched overhead support: " + span.source);
                     const Facility& pole = result[it->second];

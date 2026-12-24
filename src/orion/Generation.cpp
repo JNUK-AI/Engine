@@ -35,7 +35,7 @@ namespace {
     /// @return Borrowed field rule.
     const FieldRule& ruleFor(const GenerationPolicy& policy, const FieldKey& key)
     {
-        auto it = policy.fields.find(key.field);
+        decltype(policy.fields.begin()) it = policy.fields.find(key.field);
         check(!key.asset.empty() && !key.field.empty() && it != policy.fields.end(), "Undeclared generation field " + key.field);
         return it->second;
     }
@@ -79,10 +79,10 @@ namespace {
         GenerationPlan& plan = run.plan;
         auto key = [](const SourceObservation& item) { return std::tie(item.key, item.dataset, item.feature); };
         std::ranges::sort(plan.observations, { }, key);
-        for (auto first = plan.observations.begin(); first != plan.observations.end();) {
+        for (decltype(plan.observations.begin()) first = plan.observations.begin(); first != plan.observations.end();) {
             AttributeEvidence& selected = plan.fields[first->key];
             bool conflict = false, matches = false;
-            auto last = first;
+            decltype(first) last = first;
             while (last != plan.observations.end() && last->key == first->key) {
                 check(!last->feature.empty() && plan.manifest.inputDigests.contains(last->dataset), "Unknown generation source");
                 check(last == first || key(*last) != key(*std::prev(last)), "Duplicate observation identity");
@@ -138,7 +138,7 @@ namespace {
     static void rejectGenerationCycles(std::vector<FieldKey>& ready, const std::map<FieldKey, std::vector<FieldKey>>& children, std::map<FieldKey, size_t>& remaining, const GenerationPlan& plan)
     {
         for (size_t i = 0; i < ready.size(); ++i) {
-            auto it = children.find(ready[i]);
+            decltype(children.begin()) it = children.find(ready[i]);
             if (it != children.end()) {
                 for (const FieldKey& child : it->second)
                     if (--remaining.at(child) == 0)
@@ -171,7 +171,7 @@ namespace {
             std::ranges::sort(field.parents);
             check(std::ranges::adjacent_find(field.parents) == field.parents.end(), "Duplicate generation parent");
             for (const FieldKey& parent : field.parents) {
-                auto it = plan.fields.find(parent);
+                decltype(plan.fields.begin()) it = plan.fields.find(parent);
                 check(it != plan.fields.end() && it->second.basis, "Unknown generation parent " + parent.asset + "/" + parent.field);
                 children[parent].push_back(key);
             }
@@ -190,7 +190,7 @@ namespace {
     /// @return Geometry borrowed from the plan.
     AttributeEvidence& geometry(GenerationPlan& plan, const FieldKey& key)
     {
-        auto it = plan.fields.find(key);
+        decltype(plan.fields.begin()) it = plan.fields.find(key);
         check(it != plan.fields.end() && std::holds_alternative<GeometryPath>(it->second.value), "Missing geometry for " + key.asset);
         return it->second;
     }

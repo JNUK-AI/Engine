@@ -90,7 +90,7 @@ CollectorExtension extendCollector(const CollectorMap& network, Id start, const 
             double candidate = cost + arc->cost;
             if (!std::isfinite(candidate))
                 throw std::overflow_error("Collector cost overflow");
-            auto it = best.find(arc->to);
+            decltype(best.begin()) it = best.find(arc->to);
             if (it != best.end()) {
                 if (it->second <= candidate)
                     continue;

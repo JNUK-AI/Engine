@@ -155,7 +155,7 @@ static void validateOperatingStages(const AssemblySnapshot& assembly, const Rese
             continue;
         ++converters;
         const AssemblyJoin& join = assembly->joins.at(name);
-        auto stage = settings.devices.stages.find(binding.id);
+        decltype(settings.devices.stages.begin()) stage = settings.devices.stages.find(binding.id);
         if (stage == settings.devices.stages.end() || stage->second.from != assembly->bindings.at(join.from).id || stage->second.to != assembly->bindings.at(join.to).id)
             throw std::invalid_argument("Invalid converter binding");
     }

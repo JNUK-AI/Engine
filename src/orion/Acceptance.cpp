@@ -140,7 +140,7 @@ ReplayResult replayScenario(const WaterOperation& opening, const ReplayPlan& pla
     for (uint64_t index = 0; index < plan.ticks; ++index) {
         uint64_t tick = index + 1;
         OperationInput input = plan.forcing ? plan.forcing(plan.seed, tick) : OperationInput { };
-        auto found = inputs.find(tick);
+        decltype(inputs.begin()) found = inputs.find(tick);
         if (found != inputs.end())
             mergeInput(input, found->second);
         for (const auto& [id, state] : input.commands.power)
@@ -193,7 +193,7 @@ DistrictAudit auditDistricts(const DistrictRegister& sites, uint64_t count, cons
     result.status = Verdict::Pass;
     for (uint64_t i = 0; i < count; ++i) {
         decltype(empty) grouped = empty;
-        auto found = samples.find(i + 1);
+        decltype(samples.begin()) found = samples.find(i + 1);
         if (found != samples.end()) {
             for (const auto& [id, row] : found->second) {
                 requireAcceptance(sites.contains(id), "Unknown service");
@@ -262,7 +262,7 @@ static bool checkOpeningBalances(const std::optional<BalanceTick>& current, cons
         if (current->classes.size() != previous->classes.size())
             return false;
         for (const auto& [fluid, row] : current->classes) {
-            auto prior = previous->classes.find(fluid);
+            decltype(previous->classes.begin()) prior = previous->classes.find(fluid);
             if (prior == previous->classes.end() || prior->second.closing != row.opening)
                 return false;
         }
@@ -392,7 +392,7 @@ std::string reportDigest(const ReportKey& key, const AcceptanceEvidence& report)
 /// @return Verdict for the requested evidence pin.
 static Verdict pinnedVerdict(const AcceptanceRecord& result, const ReportKey& key, const AcceptanceIdentity& identity, const std::string& pin)
 {
-    auto found = result.evidence.find(key);
+    decltype(result.evidence.begin()) found = result.evidence.find(key);
     Verdict status = Verdict::Unevaluated;
     if (found != result.evidence.end()) {
         const AcceptanceEvidence& row = found->second;

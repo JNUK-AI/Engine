@@ -132,7 +132,7 @@ namespace {
     /// @param name Input name.
     static void validateConverter(const AssemblyPolicy& policy, const AssemblyJoin& join, const std::string& input, const std::string& output, const std::string& name)
     {
-        auto recipe = policy.recipes.find(join.recipe);
+        decltype(policy.recipes.begin()) recipe = policy.recipes.find(join.recipe);
         require(!join.reversible && input != output && recipe != policy.recipes.end() && recipe->second.first == input && recipe->second.second == output, "Invalid converter " + name);
     }
 

@@ -165,8 +165,8 @@ std::map<Id, std::int64_t> StormSession::rainDepths(const StormInput& input)
         if (!m_owners.contains(id))
             continue;
         ++expected;
-        auto live = input.live.find(id);
-        auto scenario = input.scenario.find(id);
+        decltype(input.live.begin()) live = input.live.find(id);
+        decltype(input.scenario.begin()) scenario = input.scenario.find(id);
         if ((live == input.live.end()) == (scenario == input.scenario.end()))
             throw std::invalid_argument("Expected one rain source");
         std::int64_t depth = live != input.live.end() ? live->second : scenario->second;

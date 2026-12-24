@@ -96,13 +96,13 @@ namespace {
         if (run.review.contains(meter))
             return result;
         const std::map<FieldKey, AttributeEvidence>& fields = run.plan.fields;
-        auto measured = fields.find(meter);
+        decltype(fields.begin()) measured = fields.find(meter);
         if (measured != fields.end() && measured->second.basis) {
             Microlitres volume = dailyVolume(measured->second.value, measured->second.units);
             result.measured = volume;
             result.selected = DemandBand { volume, volume, volume };
         } else if (result.profile) {
-            auto category = fields.find({ request.key.consumer, "classification" });
+            decltype(fields.begin()) category = fields.find({ request.key.consumer, "classification" });
             if (category != fields.end() && category->second.basis && std::get<std::string>(category->second.value) == result.profile->category)
                 result.selected = result.profile->volume;
         }

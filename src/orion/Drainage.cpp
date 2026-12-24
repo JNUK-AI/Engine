@@ -80,7 +80,7 @@ FloodField::FloodField(std::map<Id, DrainageCell> cells, const std::vector<std::
 std::optional<Id> FloodField::destination(Id id) const
 {
     m_cells.at(id);
-    auto found = m_routes.find(id);
+    decltype(m_routes.begin()) found = m_routes.find(id);
     if (found == m_routes.end())
         return { };
     return found->second;
@@ -151,7 +151,7 @@ RunoffReport FloodField::stageRain(const std::map<Id, std::int64_t>& depths, std
 Microlitres FloodField::stock(Id id, const std::string& fluid) const
 {
     const Balance& balance = m_balances.at(id);
-    auto found = balance.mobile.find(fluid);
+    decltype(balance.mobile.begin()) found = balance.mobile.find(fluid);
     return found == balance.mobile.end() ? 0 : found->second;
 }
 
