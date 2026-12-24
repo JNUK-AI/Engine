@@ -114,51 +114,90 @@ const Json& definitions()
     return tools;
 }
 
-void check(const Json& schema, const Json& value, const std::string& path)
-{
-    const Json& type = schema.at("type");
-    if (type.is_array() && value.is_null())
-        return;
-    auto kind = (type.is_array() ? type[0] : type).get<std::string>();
-    auto require = [&](bool valid, const std::string& message) {
+namespace {
+    /// @brief Report a failed schema constraint.
+    /// @details Prefix the diagnostic with the full argument path.
+    /// @param path Location of the offending value.
+    /// @param valid Whether the constraint holds.
+    /// @param message Explanation for a rejected value.
+    void require(const std::string& path, bool valid, const std::string& message)
+    {
         if (!valid)
             throw std::invalid_argument(path + " " + message);
-    };
-    if (kind == "object") {
-        require(value.is_object(), "must be an object");
+    }
+
+    /// @brief Validate a JSON object argument.
+    /// @details Check required fields and recursively validate each member.
+    /// @param schema Constraints for this argument.
+    /// @param value Incoming JSON value.
+    /// @param path Argument path for diagnostics.
+    void checkObject(const Json& schema, const Json& value, const std::string& path)
+    {
+        require(path, value.is_object(), "must be an object");
         if (schema.contains("required")) {
             for (const Json& key : schema.at("required"))
-                require(value.contains(key.get<std::string>()), "requires " + key.dump());
+                require(path, value.contains(key.get<std::string>()), "requires " + key.dump());
         }
         for (const auto& [key, member] : value.items()) {
             if (schema.contains("properties") && schema.at("properties").contains(key))
                 check(schema.at("properties").at(key), member, path + "." + key);
             else {
                 const Json& extra = schema.at("additionalProperties");
-                require(extra.is_object(), "has unknown field " + key);
+                require(path, extra.is_object(), "has unknown field " + key);
                 check(extra, member, path + "." + key);
             }
         }
-    } else if (kind == "array") {
-        require(value.is_array() && value.size() >= schema.at("minItems").get<size_t>() && value.size() <= schema.at("maxItems").get<size_t>(), "has invalid length or type");
-        for (size_t i = 0; i < value.size(); ++i)
-            check(schema.at("items"), value[i], path + "[" + std::to_string(i) + "]");
-    } else if (kind == "string") {
-        require(value.is_string(), "must be a string");
+    }
+
+    /// @brief Validate a JSON string argument.
+    /// @details Check allowed values or count UTF-8 code points and reject embedded NUL.
+    /// @param schema Constraints for this argument.
+    /// @param value Incoming JSON value.
+    /// @param path Argument path for diagnostics.
+    void checkString(const Json& schema, const Json& value, const std::string& path)
+    {
+        require(path, value.is_string(), "must be a string");
         const std::string& text = value.get_ref<const std::string&>();
         if (schema.contains("enum")) {
             const Json& choices = schema.at("enum");
-            require(std::find(choices.begin(), choices.end(), value) != choices.end(), "must be one of " + choices.dump());
+            require(path, std::find(choices.begin(), choices.end(), value) != choices.end(), "must be one of " + choices.dump());
         } else {
             std::ptrdiff_t count = std::count_if(text.begin(), text.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; });
-            require(count >= schema.at("minLength").get<int>() && count <= schema.at("maxLength").get<int>() && text.find('\0') == std::string::npos, "has invalid length or embedded NUL");
+            require(path, count >= schema.at("minLength").get<int>() && count <= schema.at("maxLength").get<int>() && text.find('\0') == std::string::npos, "has invalid length or embedded NUL");
         }
-    } else if (kind == "boolean")
-        require(value.is_boolean(), "must be boolean");
+    }
+
+    /// @brief Validate a JSON array argument.
+    /// @details Check length before applying the item schema at each indexed path.
+    /// @param schema Constraints for this argument.
+    /// @param value Incoming JSON value.
+    /// @param path Argument path for diagnostics.
+    void checkArray(const Json& schema, const Json& value, const std::string& path)
+    {
+        require(path, value.is_array() && value.size() >= schema.at("minItems").get<size_t>() && value.size() <= schema.at("maxItems").get<size_t>(), "has invalid length or type");
+        for (size_t i = 0; i < value.size(); ++i)
+            check(schema.at("items"), value[i], path + "[" + std::to_string(i) + "]");
+    }
+}
+
+void check(const Json& schema, const Json& value, const std::string& path)
+{
+    const Json& type = schema.at("type");
+    if (type.is_array() && value.is_null())
+        return;
+    auto kind = (type.is_array() ? type[0] : type).get<std::string>();
+    if (kind == "object")
+        checkObject(schema, value, path);
+    else if (kind == "array")
+        checkArray(schema, value, path);
+    else if (kind == "string")
+        checkString(schema, value, path);
+    else if (kind == "boolean")
+        require(path, value.is_boolean(), "must be boolean");
     else {
-        require(kind == "integer" ? value.is_number_integer() : value.is_number(), "must be a " + kind);
+        require(path, kind == "integer" ? value.is_number_integer() : value.is_number(), "must be a " + kind);
         auto number = value.get<double>();
-        require(std::isfinite(number) && number >= schema.at("minimum").get<double>() && number <= schema.at("maximum").get<double>(), "outside the allowed range");
+        require(path, std::isfinite(number) && number >= schema.at("minimum").get<double>() && number <= schema.at("maximum").get<double>(), "outside the allowed range");
     }
 }
 }

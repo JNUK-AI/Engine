@@ -7,90 +7,91 @@
 
 /// @file
 /// @brief Exercises public wire requests against live engine state, without a driver.
-using namespace Orion;
+
+namespace Orion::Tests {
 
 /// @brief Represent protocol fixtures as JSON.
 /// @details Tests serialize requests and parse replies at the same string boundary as a real client.
 using Json = nlohmann::json;
 
 namespace {
-/// @brief Exercise model control against live engine objects.
-/// @details Owns all state borrowed by the server for the lifetime of one test client.
-struct Client {
-    Registry registry; ///< Available project definitions.
-    Document document; ///< Shared authored state.
-    Simulation simulation; ///< Disposable preview.
-    Id selected { 0 }; ///< Selected draft entity.
-    View view; ///< Editor navigation state.
-    std::filesystem::path file; ///< Launch destination exposed to the server.
-    ModelControl server; ///< Protocol adapter bound to the fixture.
+    /// @brief Exercise model control against live engine objects.
+    /// @details Owns all state borrowed by the server for the lifetime of one test client.
+    struct Client {
+        Registry registry; ///< Available project definitions.
+        Document document; ///< Shared authored state.
+        Simulation simulation; ///< Disposable preview.
+        Id selected { 0 }; ///< Selected draft entity.
+        View view; ///< Editor navigation state.
+        std::filesystem::path file; ///< Launch destination exposed to the server.
+        ModelControl server; ///< Protocol adapter bound to the fixture.
 
-    /// @brief Construct a fresh model client.
-    /// @details Registers the shared project module and leaves graphics capture unbound.
-    /// @param path Optional path defining the initial save scope.
-    explicit Client(std::filesystem::path path = { })
-        : file(std::move(path))
-        , server({ registry, document, simulation, selected, view, file, { } })
+        /// @brief Construct a fresh model client.
+        /// @details Registers the shared project module and leaves graphics capture unbound.
+        /// @param path Optional path defining the initial save scope.
+        explicit Client(std::filesystem::path path = { })
+            : file(std::move(path))
+            , server({ registry, document, simulation, selected, view, file, { } })
+        {
+            registerProject(registry);
+        }
+
+        /// @brief Round-trip one JSON-RPC request.
+        /// @details Uses a fixed string ID and parses the server’s serialized reply.
+        /// @param method Protocol method name.
+        /// @param params Request parameters.
+        /// @param busy Simulate an editor gesture in progress.
+        /// @return Parsed response envelope including any protocol error.
+        Json request(std::string method, Json params = Json::object(), bool busy = false)
+        {
+            Json line = Json { { "jsonrpc", "2.0" }, { "id", "abc" }, { "method", method }, { "params", params } };
+            return Json::parse(server.request(line.dump(), busy));
+        }
+
+        /// @brief Complete protocol negotiation.
+        /// @details Checks the selected version and verifies the initialized notification has no response.
+        void connect()
+        {
+            Json result = request("initialize", { { "protocolVersion", "2025-06-18" }, { "clientInfo", { { "name", "test" }, { "version", "1" } } }, { "capabilities", Json::object() } });
+            EXPECT_EQ(result["result"]["protocolVersion"], "2025-06-18");
+            EXPECT_EQ(result["result"]["serverInfo"]["name"], "orion");
+            EXPECT_TRUE(server.request(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").empty());
+        }
+
+        /// @brief Invoke a discovered tool.
+        /// @details Unwraps the JSON-RPC result while retaining the MCP error indicator.
+        /// @param name Tool name.
+        /// @param args Tool arguments.
+        /// @param busy Whether the host should simulate busy input.
+        /// @return Tool content and error flag.
+        Json call(std::string name, Json args = Json::object(), bool busy = false)
+        {
+            return request("tools/call", { { "name", name }, { "arguments", args } }, busy).at("result");
+        }
+
+        /// @brief Require a successful tool call.
+        /// @details Asserts the error flag is clear and parses the first text block.
+        /// @param name Tool name.
+        /// @param args Tool arguments.
+        /// @return Decoded result fields.
+        Json success(std::string name, Json args = Json::object())
+        {
+            Json reply = call(name, args);
+            EXPECT_EQ(reply.at("isError"), false) << reply;
+            return Json::parse(reply.at("content")[0].at("text").get<std::string>());
+        }
+    };
+
+    /// @brief Wrap an edit for a single-operation transaction.
+    /// @details Uses the same array format as multi-operation requests.
+    /// @param op Edit object.
+    /// @return Arguments for the edit tool.
+    Json batch(Json op)
     {
-        registerProject(registry);
+        return { { "edits", Json::array({ op }) } };
     }
 
-    /// @brief Round-trip one JSON-RPC request.
-    /// @details Uses a fixed string ID and parses the server’s serialized reply.
-    /// @param method Protocol method name.
-    /// @param params Request parameters.
-    /// @param busy Simulate an editor gesture in progress.
-    /// @return Parsed response envelope including any protocol error.
-    Json request(std::string method, Json params = Json::object(), bool busy = false)
-    {
-        Json line = Json { { "jsonrpc", "2.0" }, { "id", "abc" }, { "method", method }, { "params", params } };
-        return Json::parse(server.request(line.dump(), busy));
-    }
-
-    /// @brief Complete protocol negotiation.
-    /// @details Checks the selected version and verifies the initialized notification has no response.
-    void connect()
-    {
-        Json result = request("initialize", { { "protocolVersion", "2025-06-18" }, { "clientInfo", { { "name", "test" }, { "version", "1" } } }, { "capabilities", Json::object() } });
-        EXPECT_EQ(result["result"]["protocolVersion"], "2025-06-18");
-        EXPECT_EQ(result["result"]["serverInfo"]["name"], "orion");
-        EXPECT_TRUE(server.request(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").empty());
-    }
-
-    /// @brief Invoke a discovered tool.
-    /// @details Unwraps the JSON-RPC result while retaining the MCP error indicator.
-    /// @param name Tool name.
-    /// @param args Tool arguments.
-    /// @param busy Whether the host should simulate busy input.
-    /// @return Tool content and error flag.
-    Json call(std::string name, Json args = Json::object(), bool busy = false)
-    {
-        return request("tools/call", { { "name", name }, { "arguments", args } }, busy).at("result");
-    }
-
-    /// @brief Require a successful tool call.
-    /// @details Asserts the error flag is clear and parses the first text block.
-    /// @param name Tool name.
-    /// @param args Tool arguments.
-    /// @return Decoded result fields.
-    Json success(std::string name, Json args = Json::object())
-    {
-        Json reply = call(name, args);
-        EXPECT_EQ(reply.at("isError"), false) << reply;
-        return Json::parse(reply.at("content")[0].at("text").get<std::string>());
-    }
-};
-
-/// @brief Wrap an edit for a single-operation transaction.
-/// @details Uses the same array format as multi-operation requests.
-/// @param op Edit object.
-/// @return Arguments for the edit tool.
-Json batch(Json op)
-{
-    return { { "edits", Json::array({ op }) } };
-}
-
-const Json cube { { "op", "create" }, { "name", "Box" }, { "mesh", "Cube" } }; ///< Reusable create operation for a registered cube.
+    const Json cube { { "op", "create" }, { "name", "Box" }, { "mesh", "Cube" } }; ///< Reusable create operation for a registered cube.
 }
 
 /// @brief Check the MCP session handshake.
@@ -373,4 +374,6 @@ TEST(ModelPreview, LookAndFastApplyOnlyToSteppedInput)
     client.success("orion_preview", { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "actions", 127 }, { "fast", true } });
     EXPECT_EQ(look, glm::vec2(6, -8));
     EXPECT_TRUE(client.simulation.paused());
+}
+
 }

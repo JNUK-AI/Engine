@@ -285,6 +285,35 @@ namespace {
         return { { "eye", vector(view.eye) }, { "target", vector(view.target) } };
     }
 
+    /// @brief Advance a paused preview with explicit controls.
+    /// @details Apply actions only on the first tick and discard the session on failure.
+    /// @param target Editor state supplying the draft and preview.
+    /// @param args Validated tick count and controls.
+    void stepPreview(ControlTarget& target, const Json& args)
+    {
+        Simulation& session = target.simulation;
+        glm::vec3 movement = args.contains("movement") ? coordinates(args["movement"]) : glm::vec3(0);
+        require(glm::length(movement) <= 1.f, "Movement length must be at most one");
+        Controls controls;
+        if (args.contains("look"))
+            controls.look = { args["look"][0].get<float>(), args["look"][1].get<float>() };
+        controls.fast = args.value("fast", false);
+        controls.actions = args.value("actions", 0u);
+        if (!session.active())
+            session.play(target.document.draft(), target.registry);
+        session.pause(true);
+        try {
+            int ticks = args.value("ticks", 1);
+            for (int i = 0; i < ticks; ++i) {
+                session.step(movement, controls);
+                controls.actions = 0;
+            }
+        } catch (...) {
+            session.stop();
+            throw;
+        }
+    }
+
     /// @brief Drive the disposable simulation.
     /// @details Explicit steps use a paused session. If a step throws, the failed preview is stopped before
     /// propagation.
@@ -298,28 +327,9 @@ namespace {
             require(!args.contains("ticks") && !args.contains("movement") && !args.contains("look") && !args.contains("fast") && !args.contains("actions"), "Input and ticks apply only to step");
         if (action == "play")
             session.play(target.document.draft(), target.registry);
-        else if (action == "step") {
-            glm::vec3 movement = args.contains("movement") ? coordinates(args["movement"]) : glm::vec3(0);
-            require(glm::length(movement) <= 1.f, "Movement length must be at most one");
-            Controls controls;
-            if (args.contains("look"))
-                controls.look = { args["look"][0].get<float>(), args["look"][1].get<float>() };
-            controls.fast = args.value("fast", false);
-            controls.actions = args.value("actions", 0u);
-            if (!session.active())
-                session.play(target.document.draft(), target.registry);
-            session.pause(true);
-            try {
-                int ticks = args.value("ticks", 1);
-                for (int i = 0; i < ticks; ++i) {
-                    session.step(movement, controls);
-                    controls.actions = 0;
-                }
-            } catch (...) {
-                session.stop();
-                throw;
-            }
-        } else {
+        else if (action == "step")
+            stepPreview(target, args);
+        else {
             require(session.active(), "No active preview");
             if (action == "stop")
                 session.stop();
