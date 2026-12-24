@@ -40,7 +40,23 @@ public:
     /// @param output Mono samples at 48 kHz to overwrite.
     void render(std::span<float> output);
 
+    /// @brief Fill an SDL device buffer with native mono floats.
+    /// @details No alignment is required. Silence the whole buffer without advancing
+    /// playback if its length is not a multiple of the sample size.
+    /// @param output Writable bytes borrowed for one callback at 48 kHz.
+    void renderDevice(std::span<Uint8> output);
+
 private:
+    /// @brief Mix a block under the existing device or host lock.
+    /// @details Advance active loops and finite cues once for each output sample.
+    /// @param output Mono float samples at 48 kHz.
+    void mix(std::span<float> output);
+
+    /// @brief Update loop ownership from a runtime snapshot.
+    /// @details Caller holds the mixer lock. A null snapshot releases all loop sources.
+    /// @param world Borrowed runtime state or null on stop.
+    void updateLoops(const World* world);
+
     /// @brief Pair a recording with its continuous playback state.
     /// @details The mixer retains a shared recording until the source disappears.
     struct Voice {

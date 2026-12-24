@@ -1,6 +1,8 @@
 #include <SDL_opengl.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <orion/Desktop.h>
 #include <orion/Renderer.h>
@@ -96,9 +98,13 @@ void Desktop::handleEvent(const SDL_Event& event)
             setMouseLook(false);
             m_motion = { };
         }
-    } else if (event.type == SDL_KEYDOWN && m_focused && !event.key.repeat && event.key.keysym.scancode >= SDL_SCANCODE_1 && event.key.keysym.scancode <= SDL_SCANCODE_7)
+        return;
+    }
+    if (!m_focused)
+        return;
+    if (event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.scancode >= SDL_SCANCODE_1 && event.key.keysym.scancode <= SDL_SCANCODE_7)
         m_actions |= 1u << (event.key.keysym.scancode - SDL_SCANCODE_1);
-    else if (event.type == SDL_MOUSEMOTION && m_focused && (m_mouseLook || (event.motion.state & SDL_BUTTON_RMASK)))
+    else if (event.type == SDL_MOUSEMOTION && (m_mouseLook || (event.motion.state & SDL_BUTTON_RMASK)))
         m_motion += glm::vec2(event.motion.xrel, -float(event.motion.yrel));
 }
 
@@ -126,9 +132,8 @@ void AmbientPlayer::render(std::span<const float> loop, AmbientMix target, std::
     }
 }
 
-bool AmbientMixer::sync(const World* world)
+void AmbientMixer::updateLoops(const World* world)
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
     for (auto& [id, voice] : m_voices)
         voice.active = false;
     auto activate = [&](Id id, const AmbientLayer& source) {
@@ -148,6 +153,12 @@ bool AmbientMixer::sync(const World* world)
         }
     }
     std::erase_if(m_voices, [](const std::pair<const Id, Voice>& entry) { return !entry.second.active; });
+}
+
+bool AmbientMixer::sync(const World* world)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    updateLoops(world);
     if (!world) {
         m_impacts.clear();
         m_lastCue = -1;
@@ -173,6 +184,28 @@ bool AmbientMixer::sync(const World* world)
 void AmbientMixer::render(std::span<float> output)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    mix(output);
+}
+
+void AmbientMixer::renderDevice(std::span<Uint8> output)
+{
+    if (output.size() % sizeof(float)) {
+        std::ranges::fill(output, Uint8 { 0 });
+        return;
+    }
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::array<float, 1024> samples;
+    while (!output.empty()) {
+        const size_t count = std::min(samples.size(), output.size() / sizeof(float));
+        mix(std::span<float>(samples).first(count));
+        const size_t bytes = count * sizeof(float);
+        std::memcpy(output.data(), samples.data(), bytes);
+        output = output.subspan(bytes);
+    }
+}
+
+void AmbientMixer::mix(std::span<float> output)
+{
     std::ranges::fill(output, 0.f);
     for (auto& [id, voice] : m_voices)
         voice.player.render(*voice.source.loop, voice.source.mix, output, true);
@@ -212,7 +245,8 @@ void Desktop::updateAmbience(const Simulation& session)
         spec.userdata = this;
         spec.callback = [](void* context, Uint8* buffer, int bytes) {
             Desktop& host = *static_cast<Desktop*>(context);
-            host.m_mixer.render({ reinterpret_cast<float*>(buffer), bytes / sizeof(float) });
+            if (bytes > 0)
+                host.m_mixer.renderDevice({ buffer, static_cast<size_t>(bytes) });
         };
         if (SDL_WasInit(SDL_INIT_AUDIO) || !SDL_InitSubSystem(SDL_INIT_AUDIO))
             m_audio = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);

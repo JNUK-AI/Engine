@@ -59,6 +59,8 @@ An inspector drag may update the draft over many frames. Committing a changed ge
 
 ### Simulation and extensions
 
+Both hosts use [AmbientMixer](include/orion/Desktop.h). The device callback renders into aligned float storage and copies complete samples into SDL’s byte buffer. If the byte count ends partway through a sample, the mixer silences the whole buffer and resumes at the same playback position on the next valid request.
+
 [MeshBuilder](include/orion/MeshBuilder.h) assembles coloured primitives into immutable meshes. The built-in cube uses the default paint. [Lettering](include/orion/Lettering.h) partitions glyphs into ink and background trapezoids. [Materials](include/orion/Materials.h) generates repeating surface maps and bakes rectangular interiors from project callbacks. These CPU utilities belong to `Orion::Core` and need no graphics context. [Courageous geometry](projects/Courageous/Geometry.cpp) extends the builder with ship fittings and supplies its own material layers and texture coordinates.
 
 [Character helpers](include/orion/Character.h) provide heading-relative walking, a biped with optional elbow, knee and ankle joints and a follow camera. Each project owns the runtime instances, input bindings, surfaces and collision rules. [Courageous](projects/Courageous/Sailor.cpp) restores the eye pose before machinery moves, poses the sailor after walking and limits camera reach using the ship layout.

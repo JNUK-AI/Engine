@@ -2596,7 +2596,9 @@ package OrionDesign {
                Play overlapping sound cues once, preserving the spacing of
                fixed-tick events received in one frame. Clear them on stop.
                Smooth changes to ambient gain, playback rate and high-frequency content without restarting playback.
-               Scale individual finite cues before mixing.
+               Scale individual finite cues before mixing. Deliver complete native float
+               samples to either host regardless of device buffer alignment. Silence a
+               partial-sample buffer without advancing playback.
                Accept the same sample selection at launch as the editor.
                Keep text input disabled so held WASD movement keys do not
                invoke character selection. */
@@ -4305,6 +4307,8 @@ package OrionDesign {
                Check ambient playback and pause with a dummy device.
                Check combined levels, limiting and continued playback after hiding a source.
                Check loop frequency at reduced speed, cue gain, timing, overlap, completion and stop.
+               Compare unaligned device bytes with the mixer across block boundaries
+               and check recovery after a partial-sample buffer.
                Compare low and high frequency output and check continuous gain transitions.
                Check that the player desktop starts with text input disabled.
                Check sample selection and invalid values. Remove the file
@@ -4317,8 +4321,8 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Saturating mixed audio preserves in-range samples and bounds output to the signed unit interval.";
             smtProof = "verification/smt/R10.py";
-            component = "player/Main.cpp, src/desktop/Desktop.cpp";
-            runtimeTest = "tests/HostTests.cpp";
+            component = "player/Main.cpp, include/orion/Desktop.h, src/desktop/Desktop.cpp";
+            runtimeTest = "tests/GraphicsTests.cpp";
         }
     }
     requirement <R57> roundaboutEntries {

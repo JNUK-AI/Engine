@@ -1,5 +1,8 @@
 #include "FrameProbe.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <gtest/gtest.h>
 #include <limits>
 #include <orion/Desktop.h>
@@ -10,7 +13,8 @@
 
 /// @file
 /// @brief Checks real OpenGL buffers. Run hidden with the desktop or SDL offscreen.
-using namespace Orion;
+
+namespace Orion::Tests {
 
 /// @brief Resolve partial colour coverage and the nearest integer ID independently.
 /// @details A red triangle ends at the centre of a pixel above a blue triangle.
@@ -958,16 +962,16 @@ TEST(MouseLook, OnlyTheFirstVisibleCameraMayRequestCapture)
     Registry registry;
     registry.addBehaviour("Look", { }, [](Entity&, const Parameters&, const Step&) { }, MouseMode::Relative);
     World world;
-    Id free = world.create("free camera");
-    world.at(free).camera = Lens { };
+    const Id freeCamera = world.create("free camera");
+    world.at(freeCamera).camera = Lens { };
     Id walker = world.create("walker");
     world.at(walker).scripts.push_back(registry.script("Look"));
     EXPECT_FALSE(registry.wantsMouseLook(world));
     world.at(walker).camera = Lens { };
     EXPECT_FALSE(registry.wantsMouseLook(world));
-    world.at(free).enabled = false;
+    world.at(freeCamera).enabled = false;
     EXPECT_TRUE(registry.wantsMouseLook(world));
-    ASSERT_TRUE(world.reparent(walker, free));
+    ASSERT_TRUE(world.reparent(walker, freeCamera));
     EXPECT_FALSE(registry.wantsMouseLook(world));
 }
 
@@ -1048,6 +1052,34 @@ TEST(Standalone, LayeredAmbience)
     mixer.sync(nullptr);
     mixer.render(block);
     EXPECT_EQ(block.back(), 0);
+}
+
+/// @brief Compare native device bytes with float output across block boundaries.
+/// @details A malformed buffer must be silenced without consuming the pending cue.
+/// Offset the valid output by a byte and guard both ends against stray writes.
+TEST(Standalone, DeviceBufferAlignmentAndRecovery)
+{
+    World world;
+    constexpr size_t count = 2051;
+    auto samples = std::make_shared<const std::vector<float>>(count - 2, .25f);
+    world.sounds = { { 0, samples } };
+    AmbientMixer mixer;
+    ASSERT_TRUE(mixer.sync(&world));
+    std::array<Uint8, sizeof(float) + 1> invalid;
+    invalid.fill(0xff);
+    mixer.renderDevice(invalid);
+    EXPECT_TRUE(std::ranges::all_of(invalid, [](Uint8 value) { return value == 0; }));
+
+    std::vector<Uint8> bytes(count * sizeof(float) + 2, 0xff);
+    mixer.renderDevice(std::span<Uint8>(bytes).subspan(1, count * sizeof(float)));
+    EXPECT_EQ(bytes.front(), 0xff);
+    EXPECT_EQ(bytes.back(), 0xff);
+    std::vector<float> decoded(count);
+    std::memcpy(decoded.data(), bytes.data() + 1, count * sizeof(float));
+    std::vector<float> expected(*samples);
+    expected.resize(count);
+    EXPECT_EQ(decoded, expected);
+    EXPECT_FALSE(mixer.sync(&world));
 }
 
 /// @brief Play batched impacts once and allow tails to overlap.
@@ -2063,4 +2095,6 @@ TEST(BuriedGeometry, InvalidProfiles)
     EXPECT_THROW(utilityView(network, { { 1, { 2, .1f } } }, { { 2, { 2, { 1, 1, 1 } } } }), std::invalid_argument);
     EXPECT_THROW(utilityView(network, { { 9, { 1, .1f } } }, { }), std::out_of_range);
     EXPECT_EQ(utilityView(network, { { 1, { 1, .1f } } }, { })->size(), 1u);
+}
+
 }

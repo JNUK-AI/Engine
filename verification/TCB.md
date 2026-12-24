@@ -10,7 +10,9 @@ Unless explicit, integers have no overflow and real arithmetic has no floating-p
 Check the source and the runtime suite when modifying a rule or its assumptions.
 
 R01 assumes decreasing ranks on existing parent paths. R04 treats time as exact real seconds. Callback tests check the manual flag separately.
-R08 covers distinct depths and abstract visibility. R19 models documentation sets with 32 bits.
+R08 covers distinct depths and abstract visibility. R10 assumes two real inputs in the signed unit interval and checks saturation of their sum.
+[Device tests](../tests/GraphicsTests.cpp) check byte alignment, block boundaries and recovery after an incomplete sample.
+R19 models documentation sets with 32 bits.
 R40 checks continuity at eight symbolic sample stations. R65 assumes a valid interior span sample.
 Other geometry proofs use local intervals, sections or samples. They do not certify a complete survey.
 Runtime tests check actual parsing, mesh construction, callbacks, host behaviour and rendering.
