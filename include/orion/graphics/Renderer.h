@@ -17,6 +17,25 @@ public:
     /// @details Deletes cached geometry and framebuffer objects on the current context.
     ~Renderer();
 
+    /// @brief Disable copy construction.
+    /// @details Context resources remain bound to the creating renderer.
+    /// @param other Source object.
+    Renderer(const Renderer& other) = delete;
+    /// @brief Disable copy assignment.
+    /// @details Context resources remain bound to the creating renderer.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    Renderer& operator=(const Renderer& other) = delete;
+    /// @brief Disable move construction.
+    /// @details Context resources remain bound to the creating renderer.
+    /// @param other Source object.
+    Renderer(Renderer&& other) = delete;
+    /// @brief Disable move assignment.
+    /// @details Context resources remain bound to the creating renderer.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    Renderer& operator=(Renderer&& other) = delete;
+
     /// @brief Select multisample anti-aliasing for subsequent frames.
     /// @details Applies at the next render, preserving the last resolved image and its IDs.
     /// Larger settings are capped at the device limit. Other values throw std::invalid_argument

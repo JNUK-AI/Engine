@@ -93,6 +93,25 @@ namespace {
             glClearDepth(1);
             glDepthFunc(GL_LESS);
         }
+
+        /// @brief Disable copy construction.
+        /// @details Only the original scope restores the depth state.
+        /// @param other Source object.
+        CameraDepth(const CameraDepth& other) = delete;
+        /// @brief Disable copy assignment.
+        /// @details Only the original scope restores the depth state.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        CameraDepth& operator=(const CameraDepth& other) = delete;
+        /// @brief Disable move construction.
+        /// @details Only the original scope restores the depth state.
+        /// @param other Source object.
+        CameraDepth(CameraDepth&& other) = delete;
+        /// @brief Disable move assignment.
+        /// @details Only the original scope restores the depth state.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        CameraDepth& operator=(CameraDepth&& other) = delete;
     };
 
     /// @brief Compile one OpenGL shader stage.
@@ -163,6 +182,16 @@ namespace {
         /// @param other Proposed source program.
         /// @return No result is available because assignment is deleted.
         Program& operator=(const Program& other) = delete;
+
+        /// @brief Disable move construction.
+        /// @details The linked program belongs to one OpenGL context.
+        /// @param other Source object.
+        Program(Program&& other) = delete;
+        /// @brief Disable move assignment.
+        /// @details The linked program belongs to one OpenGL context.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        Program& operator=(Program&& other) = delete;
 
         /// @brief Activate the linked program.
         /// @details Subsequent uniform updates and draws use this program until another is bound.
@@ -299,6 +328,16 @@ namespace {
         /// @param other Texture that would be duplicated.
         /// @return No result because assignment is deleted.
         DetailTexture& operator=(const DetailTexture& other) = delete;
+
+        /// @brief Disable move construction.
+        /// @details Only the original owner may delete the texture names.
+        /// @param other Source object.
+        DetailTexture(DetailTexture&& other) = delete;
+        /// @brief Disable move assignment.
+        /// @details Only the original owner may delete the texture names.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        DetailTexture& operator=(DetailTexture&& other) = delete;
     };
 
     /// @brief Own a GPU copy of a shared mesh.
@@ -345,7 +384,7 @@ namespace {
         /// @param field Member copied for contexts without separate binding.
         /// @param offset Byte displacement within an interleaved vertex.
         template <typename T>
-        void attribute(const Mesh& mesh, GLuint location, GLint components, T Vertex::* field, GLuint offset)
+        void attribute(const Mesh& mesh, GLuint location, GLint components, T Vertex::* field, GLuint offset) const
         {
             glEnableVertexAttribArray(location);
             if (m_interleaved) {
@@ -447,6 +486,16 @@ namespace {
         /// @param other Proposed source geometry.
         /// @return No result is available because assignment is deleted.
         Geometry& operator=(const Geometry& other) = delete;
+
+        /// @brief Disable move construction.
+        /// @details The cache owns the vertex array and its streams.
+        /// @param other Source object.
+        Geometry(Geometry&& other) = delete;
+        /// @brief Disable move assignment.
+        /// @details The cache owns the vertex array and its streams.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        Geometry& operator=(Geometry&& other) = delete;
 
         /// @brief Release uploaded geometry.
         /// @details Deletes the vertex array and buffer on the owning context.
@@ -589,6 +638,25 @@ namespace {
             glDeleteFramebuffers(1, &target);
             glDeleteTextures(3, textures);
         }
+
+        /// @brief Disable copy construction.
+        /// @details Framebuffer and texture names belong to one render target.
+        /// @param other Source object.
+        MultisampleTarget(const MultisampleTarget& other) = delete;
+        /// @brief Disable copy assignment.
+        /// @details Framebuffer and texture names belong to one render target.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        MultisampleTarget& operator=(const MultisampleTarget& other) = delete;
+        /// @brief Disable move construction.
+        /// @details Framebuffer and texture names belong to one render target.
+        /// @param other Source object.
+        MultisampleTarget(MultisampleTarget&& other) = delete;
+        /// @brief Disable move assignment.
+        /// @details Framebuffer and texture names belong to one render target.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        MultisampleTarget& operator=(MultisampleTarget&& other) = delete;
 
         /// @brief Select coverage positions for the requested quality.
         /// @details Drivers can round storage up, for example from two to four samples. In
@@ -809,6 +877,28 @@ namespace {
             glDeleteTextures(1, &maps);
             glDeleteTextures(maxLights, cubes.data());
         }
+
+        /// @brief Initialise empty shadow storage.
+        /// @details Allocate textures on demand in the current context.
+        ShadowMaps() = default;
+        /// @brief Disable copy construction.
+        /// @details The shadow pass owns its framebuffer and textures.
+        /// @param other Source object.
+        ShadowMaps(const ShadowMaps& other) = delete;
+        /// @brief Disable copy assignment.
+        /// @details The shadow pass owns its framebuffer and textures.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        ShadowMaps& operator=(const ShadowMaps& other) = delete;
+        /// @brief Disable move construction.
+        /// @details The shadow pass owns its framebuffer and textures.
+        /// @param other Source object.
+        ShadowMaps(ShadowMaps&& other) = delete;
+        /// @brief Disable move assignment.
+        /// @details The shadow pass owns its framebuffer and textures.
+        /// @param other Source object.
+        /// @return No result because assignment is deleted.
+        ShadowMaps& operator=(ShadowMaps&& other) = delete;
 
         /// @brief Configure comparison filtering on a depth texture.
         /// @details Linear filtering interpolates the results of four depth comparisons.
@@ -1086,11 +1176,30 @@ struct Renderer::Impl {
         glDeleteTextures(1, &rainTexture);
     }
 
+    /// @brief Disable copy construction.
+    /// @details All context resources belong to the same renderer.
+    /// @param other Source object.
+    Impl(const Impl& other) = delete;
+    /// @brief Disable copy assignment.
+    /// @details All context resources belong to the same renderer.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    Impl& operator=(const Impl& other) = delete;
+    /// @brief Disable move construction.
+    /// @details All context resources belong to the same renderer.
+    /// @param other Source object.
+    Impl(Impl&& other) = delete;
+    /// @brief Disable move assignment.
+    /// @details All context resources belong to the same renderer.
+    /// @param other Source object.
+    /// @return No result because assignment is deleted.
+    Impl& operator=(Impl&& other) = delete;
+
     /// @brief Resize visibility.
     /// @details Allocate depth and colour attachments for ambient passes.
     /// @param w Viewport width in pixels.
     /// @param h Viewport height in pixels.
-    void resizeVisibility(int w, int h)
+    void resizeVisibility(int w, int h) const
     {
         GLenum buffers[] { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
 
@@ -1117,7 +1226,7 @@ struct Renderer::Impl {
     /// @details Allocate scene colour and depth attachments.
     /// @param w Viewport width in pixels.
     /// @param h Viewport height in pixels.
-    void resizeViewport(int w, int h)
+    void resizeViewport(int w, int h) const
     {
         glBindFramebuffer(GL_FRAMEBUFFER, target);
         GLenum buffers[] { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
@@ -1375,7 +1484,7 @@ struct Renderer::Impl {
     /// @details Index each light into its neighbourhood of wrapped cells.
     /// @param group Input group.
     /// @return Nearby fixtures indexed by wrapped grid cell.
-    std::vector<std::vector<glm::vec4>> lightCells(const std::shared_ptr<const Downlights>& group)
+    static std::vector<std::vector<glm::vec4>> lightCells(const std::shared_ptr<const Downlights>& group)
     {
         std::vector<std::vector<glm::vec4>> cells(64 * 64);
         for (glm::vec3 position : group->positions) {
@@ -1432,7 +1541,7 @@ struct Renderer::Impl {
     /// @param hazeDistance Updated haze distance.
     /// @param fixed Updated fixed.
     /// @param field Updated field.
-    void selectSky(const Frame& frame, Weather& weather, float& hazeDistance, std::shared_ptr<const Downlights>& fixed, std::shared_ptr<const RainField>& field)
+    static void selectSky(const Frame& frame, Weather& weather, float& hazeDistance, std::shared_ptr<const Downlights>& fixed, std::shared_ptr<const RainField>& field)
     {
         for (const Draw& item : frame.draws) {
             const Surface& surface = item.surface;
@@ -1454,7 +1563,7 @@ struct Renderer::Impl {
     /// @param count Input count.
     /// @param fixed Input fixed.
     /// @return Lights ordered by shadow slot.
-    std::vector<PointLight> shadowLights(const Frame& frame, int count, const std::shared_ptr<const Downlights>& fixed)
+    static std::vector<PointLight> shadowLights(const Frame& frame, int count, const std::shared_ptr<const Downlights>& fixed)
     {
         std::vector<PointLight> lights(frame.lights.begin(), frame.lights.begin() + count);
         // Only occlusion uses the limited shadow pool. Fade shadows before
