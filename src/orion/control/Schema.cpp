@@ -185,7 +185,7 @@ void check(const Json& schema, const Json& value, const std::string& path)
     const Json& type = schema.at("type");
     if (type.is_array() && value.is_null())
         return;
-    auto kind = (type.is_array() ? type[0] : type).get<std::string>();
+    const std::string kind = (type.is_array() ? type[0] : type).get<std::string>();
     if (kind == "object")
         checkObject(schema, value, path);
     else if (kind == "array")

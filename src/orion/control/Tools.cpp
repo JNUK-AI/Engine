@@ -99,7 +99,7 @@ namespace {
             result["behaviours"][key] = entry.first;
         const World& world = current(target);
         const std::map<Id, Entity>& entities = world.entities();
-        auto it = entities.upper_bound(args.value("after", Id { 0 }));
+        decltype(entities.begin()) it = entities.upper_bound(args.value("after", Id { 0 }));
         size_t limit = args.value("limit", 32u);
         while (it != entities.end() && result["entities"].size() < limit) {
             result["entities"].push_back(describe(world, it->first, it->second));
@@ -123,7 +123,7 @@ namespace {
             if (edit["mesh"].is_null())
                 entity.surface.reset();
             else {
-                auto key = edit["mesh"].get<std::string>();
+                const std::string key = edit["mesh"].get<std::string>();
                 require(registry.meshes().contains(key), "Unregistered mesh: " + key);
                 if (!entity.surface)
                     entity.surface.emplace();
@@ -171,7 +171,7 @@ namespace {
             return;
         entity.scripts.clear();
         for (const Json& entry : edit["behaviours"]) {
-            auto key = entry.at("key").get<std::string>();
+            const std::string key = entry.at("key").get<std::string>();
             require(registry.behaviours().contains(key), "Unregistered behaviour: " + key);
             Script script = registry.script(key);
             if (entry.contains("parameters")) {
@@ -193,7 +193,7 @@ namespace {
     /// @return Affected identity, including the former ID on deletion.
     Id applyEdit(World& world, const Registry& registry, const Json& edit)
     {
-        auto op = edit.at("op").get<std::string>();
+        const std::string op = edit.at("op").get<std::string>();
         Id id = edit.value("id", Id { 0 });
         if (op == "create") {
             require(!id && edit.contains("name"), "Create needs a name and no id");
@@ -250,7 +250,7 @@ namespace {
         if (!dry) {
             doc.draft() = std::move(candidate);
             doc.commit();
-            auto last = ids.back().get<Id>();
+            const Id last = ids.back().get<Id>();
             target.selected = doc.draft().contains(last) ? last : 0;
         }
         return result;
@@ -322,7 +322,7 @@ namespace {
     void preview(ControlTarget& target, const Json& args)
     {
         Simulation& session = target.simulation;
-        auto action = args.at("action").get<std::string>();
+        const std::string action = args.at("action").get<std::string>();
         if (action != "step")
             require(!args.contains("ticks") && !args.contains("movement") && !args.contains("look") && !args.contains("fast") && !args.contains("actions"), "Input and ticks apply only to step");
         if (action == "play")
