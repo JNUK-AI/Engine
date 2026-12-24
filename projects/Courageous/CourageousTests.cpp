@@ -173,7 +173,7 @@ namespace {
         /// @param faces Input faces.
         /// @param ends Input ends.
         /// @param level Input level.
-        void checkBraceSeats(const std::vector<Orion::Vertex>& mesh, const std::vector<size_t>& faces, const std::vector<glm::vec3>& ends, float level)
+        static void checkBraceSeats(const std::vector<Orion::Vertex>& mesh, const std::vector<size_t>& faces, const std::vector<glm::vec3>& ends, float level)
         {
             // The post, beam or mounting plate must enclose the probe, with
             // a face just forward and just aft of it.
@@ -1956,7 +1956,7 @@ TEST_F(DeckWalk, LiftClearance)
 static void checkMachineBed(const Orion::Vertex& vertex, glm::vec3 p, bool& bed, bool reflective, glm::vec2 finish)
 {
     if (vertex.tint == Courageous::dark && p.y < .4f)
-        bed |= !reflective && finish.x > .6f;
+        bed = bed || (!reflective && finish.x > .6f);
 }
 
 /// @brief Average layer response.
@@ -1995,8 +1995,8 @@ static bool outsideMachine(glm::vec3 p, float extent, const Orion::Vertex& verte
 /// @param allowBrass Input allow brass.
 static void checkMachineMetals(const Orion::Vertex& vertex, bool& hasSteel, bool& hasBrass, float metal, bool allowBrass)
 {
-    hasSteel |= vertex.tint == Courageous::steel && metal > .6f;
-    hasBrass |= vertex.tint == Courageous::brass.tint && metal > .8f && allowBrass;
+    hasSteel = hasSteel || (vertex.tint == Courageous::steel && metal > .6f);
+    hasBrass = hasBrass || (vertex.tint == Courageous::brass.tint && metal > .8f && allowBrass);
 }
 
 /// @brief Inspect the finishes on each type of machinery.

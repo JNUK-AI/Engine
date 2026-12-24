@@ -103,7 +103,7 @@ namespace detail {
         /// @param x Horizontal coordinate.
         /// @param y Vertical coordinate.
         /// @return Seam mask at the requested texel.
-        float flapSeam(bool wing, float x, float y)
+        static float flapSeam(bool wing, float x, float y)
         {
             float seam = wing && x > 3.4f && (std::abs(y - .54f) < .009f || (y > .54f && std::abs(x - 3.45f) < .014f)) ? 1 : 0;
             return seam;
@@ -114,7 +114,7 @@ namespace detail {
         /// @param x Horizontal coordinate.
         /// @param y Vertical coordinate.
         /// @param seam Updated seam.
-        void slatSeam(float x, float y, float& seam)
+        void slatSeam(float x, float y, float& seam) const
         {
             // The outer slats sit along the upper wing's swept leading edge.
             if ((finish == Finish::UpperWing || finish == Finish::WingUnderside) && x > 3.35f
@@ -127,7 +127,7 @@ namespace detail {
         /// @param roundelRadius Input roundel radius.
         /// @param wing Destination for folding wing geometry.
         /// @param paint Updated paint.
-        void roundel(float roundelRadius, bool wing, Point& paint)
+        void roundel(float roundelRadius, bool wing, Point& paint) const
         {
             if (roundelRadius < 1 && finish != Finish::WingCamouflage && finish != Finish::WingUnderside) {
                 bool top = finish == Finish::UpperWing;
@@ -168,7 +168,7 @@ namespace detail {
         /// @brief Sky sample.
         /// @details Compute the sky finish from local texture coordinates.
         /// @return Tint, roughness and relief for the sky finish.
-        Orion::Texture::Sample skySample()
+        Orion::Texture::Sample skySample() const
         {
             // Shear the smaller clouds across the broad weather front. The low
             // cloud bank dissolves in haze and the top meets a plain zenith.
@@ -187,7 +187,7 @@ namespace detail {
         /// @brief Sea sample.
         /// @details Compute the sea finish from local texture coordinates.
         /// @return Tint, roughness and relief for the sea finish.
-        Orion::Texture::Sample seaSample()
+        Orion::Texture::Sample seaSample() const
         {
             // Cross two wind directions and break the crests into streaks.
             float x = u + .018f * Orion::Texture::noise(u, v, 12, 9);
@@ -203,7 +203,7 @@ namespace detail {
         /// @brief Timber sample.
         /// @details Compute the timber finish from local texture coordinates.
         /// @return Tint, roughness and relief for the timber finish.
-        Orion::Texture::Sample timberSample()
+        Orion::Texture::Sample timberSample() const
         {
             bool deck = finish == Finish::Deck;
             int count = deck ? 16 : 8;
@@ -225,7 +225,7 @@ namespace detail {
         /// @brief Chequer sample.
         /// @details Compute the chequer finish from local texture coordinates.
         /// @return Tint, roughness and relief for the chequer finish.
-        Orion::Texture::Sample chequerSample()
+        Orion::Texture::Sample chequerSample() const
         {
             bool smooth = finish == Finish::Worn;
             float a = std::remainder(u * 32, 1.f), b = std::remainder(v * 32, 1.f);
@@ -241,7 +241,7 @@ namespace detail {
         /// @brief Plate sample.
         /// @details Compute the plate finish from local texture coordinates.
         /// @return Tint, roughness and relief for the plate finish.
-        Orion::Texture::Sample plateSample()
+        Orion::Texture::Sample plateSample() const
         {
             // Butt joints with two rows of fasteners and streaks below the heads.
             float x = std::abs(glm::fract(u + .5f) - .5f) * size;
