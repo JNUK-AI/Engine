@@ -90,8 +90,8 @@ namespace {
             zs.insert(std::max(z, claim->z0));
             zs.insert(std::min(z + pitch, claim->z1));
         }
-        for (auto a = xs.begin(); std::next(a) != xs.end(); ++a)
-            for (auto b = zs.begin(); std::next(b) != zs.end(); ++b) {
+        for (decltype(xs.begin()) a = xs.begin(); std::next(a) != xs.end(); ++a)
+            for (decltype(zs.begin()) b = zs.begin(); std::next(b) != zs.end(); ++b) {
                 for (const CoverClaim* claim : claims) {
                     if (*a < claim->x0 || *a >= claim->x1 || *b < claim->z0 || *b >= claim->z1)
                         continue;
@@ -108,6 +108,8 @@ namespace {
                     case CoverKind::Permeable:
                         report.permeable += area;
                         break;
+                    default:
+                        throw std::invalid_argument("Unknown surface class");
                     }
                     break;
                 }
@@ -152,9 +154,9 @@ namespace {
         std::map<Id, std::vector<const CoverClaim*>> hits;
         auto start = [pitch](int64_t low) { return std::max(low, std::numeric_limits<int64_t>::min() + pitch) - pitch; };
         for (const CoverClaim* claim : order) {
-            for (auto row = rows.upper_bound(start(claim->z0)); row != rows.end() && row->first < claim->z1; ++row) {
+            for (decltype(rows.begin()) row = rows.upper_bound(start(claim->z0)); row != rows.end() && row->first < claim->z1; ++row) {
                 const std::map<int64_t, Id>& columns = row->second;
-                for (auto col = columns.upper_bound(start(claim->x0)); col != columns.end() && col->first < claim->x1; ++col)
+                for (decltype(columns.begin()) col = columns.upper_bound(start(claim->x0)); col != columns.end() && col->first < claim->x1; ++col)
                     hits[col->second].push_back(claim);
             }
         }

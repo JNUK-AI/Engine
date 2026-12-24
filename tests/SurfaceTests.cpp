@@ -57,6 +57,10 @@ namespace {
     {
         SurfacePlan p = yard();
         p.claims.push_back({ "a", CoverKind::Roof, 750, 0, 1250, 1000 });
+        const CoverKind saved = p.claims.front().kind;
+        p.claims.front().kind = static_cast<CoverKind>(99);
+        EXPECT_THROW(SurfaceSession { p }, std::invalid_argument);
+        p.claims.front().kind = saved;
         SurfaceReport r = SurfaceSession(p).report();
         EXPECT_EQ(r.roof, 1000000);
         EXPECT_EQ(r.hard, 500000);

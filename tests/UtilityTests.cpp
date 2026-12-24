@@ -67,6 +67,8 @@ TEST(UtilityValidation, TransactionalLoad)
         case 6:
             bad.nodes.back().initial = -1;
             break;
+        default:
+            FAIL() << "Unexpected fault index " << fault;
         }
         EXPECT_THROW(network.replace(bad), std::invalid_argument);
         EXPECT_EQ(network.stock(2), 15);
