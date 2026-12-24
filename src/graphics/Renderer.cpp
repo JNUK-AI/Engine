@@ -10,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 
 namespace Orion {
 namespace {
@@ -30,19 +31,21 @@ namespace {
         return *name == 0;
     }
 
-    /// @brief Detect native zero-to-one clip depth for this context.
-    /// @details Available in OpenGL 4.5 or through ARB_clip_control.
-    /// @return Whether camera passes can retain fixed-function depth writes.
-    bool hasClipControl()
+    /// @brief Check a feature promoted to core in OpenGL 4.x.
+    /// @details Older contexts may provide the equivalent ARB extension.
+    /// @param minor First supporting minor version in the 4.x series.
+    /// @param extension Exact extension identifier.
+    /// @return Whether the active context supports the feature.
+    bool supportsFeature(GLint minor, std::string_view extension)
     {
-        GLint major, minor, count;
+        GLint major, version, count;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
-        glGetIntegerv(GL_MINOR_VERSION, &minor);
-        if (major > 4 || (major == 4 && minor >= 5))
+        glGetIntegerv(GL_MINOR_VERSION, &version);
+        if (major > 4 || (major == 4 && version >= minor))
             return true;
         glGetIntegerv(GL_NUM_EXTENSIONS, &count);
         for (int i = 0; i < count; ++i) {
-            if (matchesExtension(glGetStringi(GL_EXTENSIONS, i), "GL_ARB_clip_control"))
+            if (matchesExtension(glGetStringi(GL_EXTENSIONS, i), extension))
                 return true;
         }
         return false;
@@ -332,43 +335,79 @@ namespace {
             }
         }
 
-        /// @brief Upload vertices.
-        /// @details Allocate GPU storage and configure the vertex layout.
-        /// @param mesh Geometry used for this operation.
-        /// @param count Input count.
-        void uploadVertices(const Mesh& mesh, const GLsizei& count)
+        /// @brief Configure one vertex input on the bound array.
+        /// @details Interleaved arrays share binding zero. On OpenGL 3.3 each
+        /// attribute starts at byte zero in a dedicated, tightly packed stream.
+        /// @tparam T Storage type of the vertex member.
+        /// @param mesh Source vertices for the separate streams.
+        /// @param location Shader input location.
+        /// @param components Scalar values per input.
+        /// @param field Member copied for contexts without separate binding.
+        /// @param offset Byte displacement within an interleaved vertex.
+        template <typename T>
+        void attribute(const Mesh& mesh, GLuint location, GLint components, T Vertex::* field, GLuint offset)
+        {
+            glEnableVertexAttribArray(location);
+            if (m_interleaved) {
+                glVertexAttribBinding(location, 0);
+                if constexpr (std::is_same_v<T, std::uint32_t>)
+                    glVertexAttribIFormat(location, components, GL_UNSIGNED_INT, offset);
+                else
+                    glVertexAttribFormat(location, components, GL_FLOAT, GL_FALSE, offset);
+                return;
+            }
+            std::vector<T> stream;
+            stream.reserve(mesh->size());
+            for (const Vertex& vertex : *mesh)
+                stream.push_back(vertex.*field);
+            glBindBuffer(GL_ARRAY_BUFFER, m_buffers[location]);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(stream.size() * sizeof(T)), stream.data(), GL_STATIC_DRAW);
+            if constexpr (std::is_same_v<T, std::uint32_t>)
+                glVertexAttribIPointer(location, components, GL_UNSIGNED_INT, sizeof(T), nullptr);
+            else
+                glVertexAttribPointer(location, components, GL_FLOAT, GL_FALSE, sizeof(T), nullptr);
+        }
+
+        /// @brief Upload and bind the mesh vertex inputs.
+        /// @details The bound vertex array retains the buffer associations.
+        /// @param mesh Immutable geometry borrowed during upload.
+        void uploadVertices(const Mesh& mesh)
         {
             glGenVertexArrays(1, &m_array);
-            glGenBuffers(1, &m_buffer);
+            glGenBuffers(m_interleaved ? 1 : GLsizei(m_buffers.size()), m_buffers.data());
             glBindVertexArray(m_array);
-            glBindBuffer(GL_ARRAY_BUFFER, m_buffer);
-            glBufferData(GL_ARRAY_BUFFER, count * sizeof(Vertex), mesh->data(), GL_STATIC_DRAW);
-            glEnableVertexAttribArray(0);
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
-            glEnableVertexAttribArray(1);
-            glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, normal)));
-            glEnableVertexAttribArray(2);
-            glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, tint)));
-            glEnableVertexAttribArray(3);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, unlit)));
-            glEnableVertexAttribArray(4);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, opacity)));
-            glEnableVertexAttribArray(5);
-            glVertexAttribPointer(5, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, uv)));
-            glEnableVertexAttribArray(6);
-            glVertexAttribIPointer(6, 1, GL_UNSIGNED_INT, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, detail)));
-            glEnableVertexAttribArray(7);
-            glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, retroreflection)));
-            glEnableVertexAttribArray(8);
-            glVertexAttribPointer(8, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, switched)));
+            if (m_interleaved) {
+                glBindBuffer(GL_ARRAY_BUFFER, m_buffers[0]);
+                glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(mesh->size() * sizeof(Vertex)), mesh->data(), GL_STATIC_DRAW);
+                glBindVertexBuffer(0, m_buffers[0], 0, sizeof(Vertex));
+            }
+            attribute(mesh, 0, 3, &Vertex::position, offsetof(Vertex, position));
+            attribute(mesh, 1, 3, &Vertex::normal, offsetof(Vertex, normal));
+            attribute(mesh, 2, 3, &Vertex::tint, offsetof(Vertex, tint));
+            attribute(mesh, 3, 1, &Vertex::unlit, offsetof(Vertex, unlit));
+            attribute(mesh, 4, 1, &Vertex::opacity, offsetof(Vertex, opacity));
+            attribute(mesh, 5, 2, &Vertex::uv, offsetof(Vertex, uv));
+            attribute(mesh, 6, 1, &Vertex::detail, offsetof(Vertex, detail));
+            attribute(mesh, 7, 1, &Vertex::retroreflection, offsetof(Vertex, retroreflection));
+            attribute(mesh, 8, 1, &Vertex::switched, offsetof(Vertex, switched));
             glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+
+        /// @brief Release the vertex array and its streams.
+        /// @details Unused buffer names stay zero and OpenGL ignores them.
+        void releaseBuffers()
+        {
+            glDeleteBuffers(GLsizei(m_buffers.size()), m_buffers.data());
+            glDeleteVertexArrays(1, &m_array);
         }
 
         /// @brief Upload and classify a mesh.
         /// @details Partitions fully opaque runs, records partly visible triangles and skips fully
         /// transparent faces.
         /// @param mesh Non-null CPU mesh borrowed for upload.
-        explicit Geometry(const Mesh& mesh)
+        /// @param separateBinding Whether this context accepts numeric vertex offsets.
+        Geometry(const Mesh& mesh, bool separateBinding)
+            : m_interleaved(separateBinding)
         {
             // Partition once on upload. An all-opaque mesh keeps its single draw.
             GLsizei count = static_cast<GLsizei>(mesh->size());
@@ -390,7 +429,12 @@ namespace {
             if (count > begin)
                 m_opaque.emplace_back(begin, count - begin);
 
-            uploadVertices(mesh, count);
+            try {
+                uploadVertices(mesh);
+            } catch (...) {
+                releaseBuffers();
+                throw;
+            }
         }
 
         /// @brief Disallow geometry copying.
@@ -408,8 +452,7 @@ namespace {
         /// @details Deletes the vertex array and buffer on the owning context.
         ~Geometry()
         {
-            glDeleteBuffers(1, &m_buffer);
-            glDeleteVertexArrays(1, &m_array);
+            releaseBuffers();
         }
 
         /// @brief Bind vertex attributes for drawing.
@@ -495,7 +538,8 @@ namespace {
         glm::vec3 m_high { std::numeric_limits<float>::lowest() }; ///< Maximum solid coordinates in mesh space.
         std::vector<Triangle> m_translucent; ///< Visible triangles requiring blending.
         GLuint m_array; ///< Vertex array name.
-        GLuint m_buffer; ///< Interleaved vertex buffer name.
+        std::array<GLuint, 9> m_buffers { }; ///< Shared vertex storage or one buffer per attribute.
+        bool m_interleaved; ///< Use a single binding with numeric member offsets.
     };
 
     /// @brief Validate the framebuffer under construction.
@@ -966,7 +1010,8 @@ namespace {
 /// @brief Manage context-local renderer resources.
 /// @details Keeps OpenGL types, shader programs and mesh caches inside the graphics implementation.
 struct Renderer::Impl {
-    const bool nativeDepth = hasClipControl(); ///< Native reversed camera projection available.
+    const bool separateBinding = supportsFeature(3, "GL_ARB_vertex_attrib_binding"); ///< Numeric vertex offsets available.
+    const bool nativeDepth = supportsFeature(5, "GL_ARB_clip_control"); ///< Native reversed camera projection available.
     /// Fullscreen fill and optional analytic grid.
     Program background { Shader::backgroundVertex, Shader::backgroundFragment };
     /// Shared lighting and object identity for both geometry passes.
@@ -1124,7 +1169,7 @@ struct Renderer::Impl {
             const Mesh& mesh = item.surface.mesh;
             if (!mesh)
                 continue;
-            const Geometry& geometry = cache.try_emplace(mesh, mesh).first->second;
+            const Geometry& geometry = cache.try_emplace(mesh, mesh, separateBinding).first->second;
             if (geometry.casts()) {
                 const std::shared_ptr<const DetailMaps>& maps = item.surface.details;
                 GLuint leaves = maps ? maps->foliageLayers : 0;
@@ -1268,26 +1313,21 @@ struct Renderer::Impl {
     /// @param layers Input layers.
     void submitLayers(const std::vector<Layer>& layers)
     {
-        // Multi-draw can expand to a hardware command per triangle. Stream
-        // the sorted order once so dense surfaces need only one draw per run.
+        // Keep one draw per consecutive instance run. Each upload starts
+        // at index zero so the draw never needs a pointer-shaped byte offset.
         std::vector<GLuint> indices;
-        indices.reserve(layers.size() * 3);
-        for (const Layer& layer : layers) {
-            GLuint first = static_cast<GLuint>(layer.first);
-            indices.insert(indices.end(), { first, first + 1, first + 2 });
-        }
-        glBindBuffer(GL_COPY_WRITE_BUFFER, layerBuffer);
-        glBufferData(GL_COPY_WRITE_BUFFER, GLsizeiptr(indices.size() * sizeof(GLuint)), indices.data(), GL_STREAM_DRAW);
-        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
         for (size_t i = 0; i < layers.size();) {
             const Layer& first = layers[i];
-            size_t begin = i++;
-            while (i < layers.size() && layers[i].item == first.item)
+            indices.clear();
+            do {
+                const GLuint index = static_cast<GLuint>(layers[i].first);
+                indices.insert(indices.end(), { index, index + 1, index + 2 });
                 ++i;
+            } while (i < layers.size() && layers[i].item == first.item);
             bindSurface(*first.item, *first.geometry);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, layerBuffer);
-            size_t offset = begin * 3 * sizeof(GLuint);
-            glDrawElements(GL_TRIANGLES, GLsizei((i - begin) * 3), GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset));
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(indices.size() * sizeof(GLuint)), indices.data(), GL_STREAM_DRAW);
+            glDrawElements(GL_TRIANGLES, GLsizei(indices.size()), GL_UNSIGNED_INT, nullptr);
             ++translucentDraws;
         }
         glDisablei(GL_BLEND, 0);
@@ -1561,7 +1601,7 @@ struct Renderer::Impl {
         if (inspecting) {
             for (const Draw& item : *frame.inspection) {
                 if (item.surface.mesh)
-                    cache.try_emplace(item.surface.mesh, item.surface.mesh);
+                    cache.try_emplace(item.surface.mesh, item.surface.mesh, separateBinding);
             }
             glDepthRange(split, 1);
             drawSurfaces(*frame.inspection, view);
