@@ -379,6 +379,19 @@ TEST(TransmissionScenery, SkyRange)
 /// @details Reuse the temporary project directory for each check.
 class TerrainPaging : public Persistence { };
 
+/// @brief Reject missing files and directories before mapping a raster.
+/// @details A later valid mapping and its shared copy must remain readable.
+TEST_F(TerrainPaging, FileRecovery)
+{
+    EXPECT_THROW(Terrain(file, { }, { 1, 1 }, 1), std::invalid_argument);
+    EXPECT_THROW(Terrain(root, { }, { 1, 1 }, 1), std::invalid_argument);
+    std::ofstream(file, std::ios::binary).write("\x64\0\x07\0\0\0\0\0\0\0\0\0", 12);
+    const Terrain grid(file, { }, { 1, 1 }, 1);
+    const Terrain copy = grid;
+    EXPECT_FLOAT_EQ(copy.height({ 0, 0 }), 1);
+    EXPECT_EQ(grid.cover({ 0, 0 }), 7u);
+}
+
 /// @brief Exercise projected sampling, tile selection and invalid input.
 /// @details A raised southeast vertex identifies the grid diagonal. The first
 /// vertex below sea level checks signed decoding and the negative origin.

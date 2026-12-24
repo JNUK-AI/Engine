@@ -9,6 +9,29 @@
 #include <unistd.h>
 
 namespace orion {
+/// @brief Map a complete immutable raster and share its lifetime.
+/// @details Close the descriptor after mapping. Reject non-regular files, incorrect
+/// lengths and mapping errors before exposing any samples.
+/// @param path Read-only terrain file.
+/// @param bytes Exact size required by the grid dimensions.
+/// @return Shared mapping released when the last terrain copy is destroyed.
+static std::shared_ptr<const unsigned char> mapRaster(const std::filesystem::path& path, size_t bytes)
+{
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        throw std::invalid_argument("Missing terrain grid: " + path.string());
+    struct stat info { };
+    if (fstat(fd, &info) || !S_ISREG(info.st_mode) || size_t(info.st_size) != bytes) {
+        close(fd);
+        throw std::invalid_argument("Invalid terrain grid: " + path.string());
+    }
+    void* const address = mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (address == MAP_FAILED)
+        throw std::invalid_argument("Invalid terrain grid: " + path.string());
+    return std::shared_ptr<unsigned char>(static_cast<unsigned char*>(address), [bytes](unsigned char* data) { munmap(data, bytes); });
+}
+
 Terrain::Terrain(const std::filesystem::path& path, glm::ivec2 origin, glm::ivec2 extent, int step)
     : m_origin(origin)
     , m_step(step)
@@ -16,18 +39,8 @@ Terrain::Terrain(const std::filesystem::path& path, glm::ivec2 origin, glm::ivec
     if (step <= 0 || extent.x <= 0 || extent.y <= 0 || extent.x % step || extent.y % step)
         throw std::invalid_argument("Misaligned terrain extent");
     m_last = extent / step;
-    size_t bytes = (size_t(m_last.x) + 1) * (size_t(m_last.y) + 1) * 3;
-    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0)
-        throw std::invalid_argument("Missing terrain grid: " + path.string());
-    struct stat info { };
-    void* address = MAP_FAILED;
-    if (!fstat(fd, &info) && S_ISREG(info.st_mode) && size_t(info.st_size) == bytes)
-        address = mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
-    close(fd);
-    if (address == MAP_FAILED)
-        throw std::invalid_argument("Invalid terrain grid: " + path.string());
-    m_data = std::shared_ptr<unsigned char>(static_cast<unsigned char*>(address), [bytes](unsigned char* data) { munmap(data, bytes); });
+    const size_t bytes = (size_t(m_last.x) + 1) * (size_t(m_last.y) + 1) * 3;
+    m_data = mapRaster(path, bytes);
 }
 
 std::optional<float> Terrain::fanHeight(glm::vec2 point, glm::vec3 apex, glm::vec2 first, glm::vec2 last, std::span<const float> levels)
