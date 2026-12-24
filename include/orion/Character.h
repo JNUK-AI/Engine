@@ -174,7 +174,7 @@ private:
     /// @brief Plan approach.
     /// @details Select a tread length only for travel along the flight.
     /// @param gait Walking geometry and swing state for this tick.
-    void planApproach(Gait& gait);
+    void planApproach(Gait& gait) const;
 
     /// @brief Plan stride.
     /// @details Limit level steps by heading change and switch running cadence.

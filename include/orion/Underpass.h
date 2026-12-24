@@ -75,7 +75,7 @@ public:
     /// @return Highest matching tread or no override for ordinary terrain.
     std::optional<float> support(glm::vec2 p, float feet) const
     {
-        auto it = m_index.find({ int(std::floor(p.x)), int(std::floor(p.y)) });
+        const decltype(m_index.cbegin()) it = m_index.find({ int(std::floor(p.x)), int(std::floor(p.y)) });
         if (it == m_index.end())
             return { };
         std::optional<float> result;

@@ -476,6 +476,20 @@ static bool invalidLift(const Lift& leg)
         || leg.bottom + leg.offset >= leg.top.y || leg.offset < 0 || leg.sections.empty();
 }
 
+/// @brief Validate the platform and connections of a lift route.
+/// @details Reject disconnected legs and inconsistent footprints before the first trip.
+/// @param legs Nonempty sequence from the highest landing to the lowest.
+static void validateLiftLegs(std::span<const Lift> legs)
+{
+    for (size_t i = 0; i < legs.size(); ++i) {
+        const Lift& leg = legs[i];
+        if (invalidLift(leg)
+            || leg.sections.data() != legs.front().sections.data() || leg.sections.size() != legs.front().sections.size()
+            || (i && (legs[i - 1].offset != 0 || leg.top.y != legs[i - 1].bottom || leg.top.x != legs.front().top.x || leg.top.z != legs.front().top.z)))
+            throw std::invalid_argument("Expected connected downward legs sharing a platform");
+    }
+}
+
 LiftRoute::LiftRoute(std::span<const Lift> legs, int ticks, size_t start)
     : m_legs(legs)
     , m_ticks(ticks)
@@ -484,13 +498,7 @@ LiftRoute::LiftRoute(std::span<const Lift> legs, int ticks, size_t start)
 {
     if (legs.empty() || start > legs.size())
         throw std::invalid_argument("Invalid lift landing");
-    for (size_t i = 0; i < legs.size(); ++i) {
-        const Lift& leg = legs[i];
-        if (invalidLift(leg)
-            || leg.sections.data() != legs.front().sections.data() || leg.sections.size() != legs.front().sections.size()
-            || (i && (legs[i - 1].offset != 0 || leg.top.y != legs[i - 1].bottom || leg.top.x != legs.front().top.x || leg.top.z != legs.front().top.z)))
-            throw std::invalid_argument("Expected connected downward legs sharing a platform");
-    }
+    validateLiftLegs(legs);
 }
 
 void LiftRoute::request(bool down)

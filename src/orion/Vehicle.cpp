@@ -210,7 +210,7 @@ LaneNetwork::LaneNetwork(std::vector<LaneNode> nodes, std::vector<std::pair<size
         size_t next = m_nodes[i].next;
         if (!m_nodes[next].circulating)
             next = i;
-        if (auto branchesAt = m_branches.find(i); branchesAt != m_branches.end()) {
+        if (decltype(m_branches.begin()) branchesAt = m_branches.find(i); branchesAt != m_branches.end()) {
             for (size_t branch : branchesAt->second) {
                 if (!m_nodes[branch].circulating)
                     continue;
@@ -248,7 +248,7 @@ std::vector<std::vector<size_t>> LaneNetwork::incomingLinks() const
     for (size_t i = 0; i < size(); ++i) {
         if (i != m_nodes[i].next)
             incoming[m_nodes[i].next].push_back(i);
-        if (auto it = m_branches.find(i); it != m_branches.end())
+        if (decltype(m_branches.begin()) it = m_branches.find(i); it != m_branches.end())
             for (size_t next : it->second)
                 incoming[next].push_back(i);
     }
@@ -373,7 +373,7 @@ void SharedTraffic::admit(std::span<LaneRequest> fleet)
         if (fresh)
             continue;
         size_t other = it->second;
-        auto prior = m_grants.find(key);
+        decltype(m_grants.begin()) prior = m_grants.find(key);
         auto rank = [&](size_t index) {
             float d = requests[index].second;
             return std::tuple(d > 0, prior == m_grants.end() || prior->second != index, d, index);
@@ -432,7 +432,7 @@ std::vector<size_t> LaneNetwork::search(size_t origin, std::optional<size_t> des
             }
         };
         visit(m_nodes[at].next);
-        if (auto found = m_branches.find(at); found != m_branches.end())
+        if (decltype(m_branches.begin()) found = m_branches.find(at); found != m_branches.end())
             for (size_t next : found->second)
                 visit(next);
     }
@@ -590,7 +590,7 @@ void SignalMemory::head(glm::vec2 position, glm::vec2 facing, bool red)
     float length = glm::length(facing);
     if (!(length > 0 && std::isfinite(length) && std::isfinite(glm::length(position))))
         throw std::invalid_argument("Invalid signal sighting");
-    auto seen = std::ranges::find(m_stops, position, &Face::position);
+    std::vector<Face>::iterator seen = std::ranges::find(m_stops, position, &Face::position);
     if (!red) {
         if (seen != m_stops.end())
             m_stops.erase(seen);
@@ -753,7 +753,7 @@ bool LaneNetwork::approachesOnRim(const LaneTraffic& other, glm::vec2 merge, flo
     for (size_t steps = 0; node != size() && remaining >= 0 && steps < m_rim.size(); ++steps) {
         if (m_nodes[node].point == merge)
             return true;
-        auto link = m_rim.find(node);
+        decltype(m_rim.begin()) link = m_rim.find(node);
         if (link == m_rim.end())
             break;
         remaining -= glm::distance(m_nodes[node].point, m_nodes[link->second].point);

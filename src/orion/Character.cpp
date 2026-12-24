@@ -346,7 +346,7 @@ bool Biped::beginMotion(const Gait& gait)
     return true;
 }
 
-void Biped::planApproach(Gait& gait)
+void Biped::planApproach(Gait& gait) const
 {
     gait.stride = std::lerp(stepLength, sideStep, gait.sideways);
     gait.advance = glm::dot(gait.direction, gait.axis);
