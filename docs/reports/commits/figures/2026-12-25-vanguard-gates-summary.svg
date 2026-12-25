@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 360" width="820" height="360" role="img" aria-labelledby="gates-title">
+  <title id="gates-title">Orion Vanguard Coverage and CTest Gate Metrics</title>
+  <rect x="0" y="0" width="820" height="360" fill="#ffffff" rx="8"/>
+  <text x="410" y="28" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#1f2937">Vanguard Coverage Thresholds and CTest Gate Durations</text>
+
+  <!-- Left Panel: gcov Coverage vs Floors -->
+  <text x="200" y="56" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#374151">gcov Coverage vs Configured Floors (%)</text>
+  <line x1="65" y1="265" x2="355" y2="265" stroke="#9ca3af" stroke-width="1"/>
+  <line x1="65" y1="80" x2="65" y2="265" stroke="#9ca3af" stroke-width="1"/>
+
+  <!-- Gridlines: 185px = 100%, so 1.85 px/% -->
+  <line x1="65" y1="218.75" x2="355" y2="218.75" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="222" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">25%</text>
+  <line x1="65" y1="172.5" x2="355" y2="172.5" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="176" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">50%</text>
+  <line x1="65" y1="126.25" x2="355" y2="126.25" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="130" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">75%</text>
+  <line x1="65" y1="80" x2="355" y2="80" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="84" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">100%</text>
+  <text x="58" y="269" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">0%</text>
+
+  <!-- Lines: actual 93.5% (h=172.98, y=92.02), floor 90% (y=98.5) -->
+  <rect x="92" y="92.0" width="46" height="173.0" fill="#2563eb" rx="2"/>
+  <line x1="87" y1="98.5" x2="143" y2="98.5" stroke="#dc2626" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="115" y="86" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="bold" fill="#1d4ed8">93.5%</text>
+  <text x="115" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#374151">Lines</text>
+  <text x="115" y="295" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#6b7280">(floor 90%)</text>
+
+  <!-- Functions: actual 96.0% (h=177.6, y=87.4), floor 95% (y=89.25) -->
+  <rect x="184" y="87.4" width="46" height="177.6" fill="#16a34a" rx="2"/>
+  <line x1="179" y1="89.25" x2="235" y2="89.25" stroke="#dc2626" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="207" y="82" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="bold" fill="#15803d">96.0%</text>
+  <text x="207" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#374151">Functions</text>
+  <text x="207" y="295" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#6b7280">(floor 95%)</text>
+
+  <!-- Branches: actual 55.9% (h=103.4, y=161.6), floor 50% (y=172.5) -->
+  <rect x="276" y="161.6" width="46" height="103.4" fill="#d97706" rx="2"/>
+  <line x1="271" y1="172.5" x2="327" y2="172.5" stroke="#dc2626" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="299" y="156" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="bold" fill="#b45309">55.9%</text>
+  <text x="299" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#374151">Branches</text>
+  <text x="299" y="295" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#6b7280">(floor 50%)</text>
+
+  <!-- Right Panel: Horizontal Bars for 9 CTest Vanguard Gate Durations (s) -->
+  <text x="595" y="56" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#374151">CTest Vanguard Gate Durations (s)</text>
+  <!-- Scale: max 100s -> 220px (x=545..765), 2.2 px/s -->
+  <line x1="545" y1="74" x2="545" y2="292" stroke="#9ca3af" stroke-width="1"/>
+  <line x1="545" y1="292" x2="765" y2="292" stroke="#9ca3af" stroke-width="1"/>
+  <line x1="655" y1="74" x2="655" y2="292" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="655" y="305" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#6b7280">50 s</text>
+  <line x1="765" y1="74" x2="765" y2="292" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="765" y="305" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#6b7280">100 s</text>
+  <text x="545" y="305" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#6b7280">0 s</text>
+
+  <text x="539" y="88" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">test_matrix_check</text>
+  <rect x="545" y="78" width="217.95" height="14" fill="#2563eb" rx="2"/>
+  <text x="767" y="88" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">99.1 s</text>
+
+  <text x="539" y="112" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">code_standards_check</text>
+  <rect x="545" y="102" width="165.5" height="14" fill="#4f46e5" rx="2"/>
+  <text x="715" y="112" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">75.2 s</text>
+
+  <text x="539" y="136" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">host_sanitisers_and_fuzz</text>
+  <rect x="545" y="126" width="141.7" height="14" fill="#7c3aed" rx="2"/>
+  <text x="691" y="136" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">64.4 s</text>
+
+  <text x="539" y="160" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">doxygen_coverage_check</text>
+  <rect x="545" y="150" width="67.2" height="14" fill="#0891b2" rx="2"/>
+  <text x="616" y="160" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">30.5 s</text>
+
+  <text x="539" y="184" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">host_coverage_check</text>
+  <rect x="545" y="174" width="35.8" height="14" fill="#16a34a" rx="2"/>
+  <text x="585" y="184" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">16.3 s</text>
+
+  <text x="539" y="208" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">ste100_style_check</text>
+  <rect x="545" y="198" width="5.9" height="14" fill="#ca8a04" rx="1"/>
+  <text x="555" y="208" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">2.7 s</text>
+
+  <text x="539" y="232" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">webkit_format_check</text>
+  <rect x="545" y="222" width="2.4" height="14" fill="#ea580c" rx="1"/>
+  <text x="552" y="232" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">1.1 s</text>
+
+  <text x="539" y="256" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">commit_report_check</text>
+  <rect x="545" y="246" width="1.2" height="14" fill="#0d9488" rx="1"/>
+  <text x="551" y="256" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">0.4 s</text>
+
+  <text x="539" y="280" text-anchor="end" font-family="sans-serif" font-size="9.5" fill="#374151">module_dag_check</text>
+  <rect x="545" y="270" width="1.0" height="14" fill="#64748b" rx="1"/>
+  <text x="551" y="280" text-anchor="start" font-family="sans-serif" font-size="9" fill="#111827">0.1 s</text>
+
+  <text x="410" y="336" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#6b7280">Source: ctest --preset headless (9/9 passed, 289.83 s total) and vanguard.py coverage on Orion dev build</text>
+</svg>

@@ -2373,6 +2373,8 @@ package OrionDesign {
         attribute textureDeps : String = "";
         attribute courageousDeps : String = "";
         attribute bmcDeps : String = "";
+        attribute doxygenDeps : String = "";
+        attribute fuzzDeps : String = "";
     }
     part moduleDag : ModuleDagSpec;
 

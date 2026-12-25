@@ -67,8 +67,8 @@ struct ContinuousInput {
     CollectionInput collection = { }; ///< Infiltration and intake budgets.
     CollectionInput transfer   = { }; ///< Regional controls.
     TreatmentInput treatment   = { }; ///< Dispatch controls without receipt writers.
-    std::optional<std::map<Id, Microlitres>> confirmations
-        = { }; ///< Optional check of local terminal grants before regional delay.
+    /// Optional check of local terminal grants before regional delay.
+    std::optional<std::map<Id, Microlitres>> confirmations = { };
 };
 /// @brief Retain one committed joint result.
 /// @details Snapshots remain readable after restart and replacement.
