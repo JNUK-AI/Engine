@@ -22,7 +22,7 @@ struct ControlTarget {
 class ModelControl {
 public:
     /// Input limit in bytes, excluding the stdio delimiter.
-    static constexpr size_t maxRequest = 256 * 1024;
+    static constexpr size_t maxRequest = static_cast<unsigned long>(256 * 1024);
 
     /// @brief Bind a session to an editor.
     /// @details Pins the initial project path for saves. An empty path disables model saves.
@@ -56,11 +56,11 @@ public:
     /// @details Enforces the request size limit and reports malformed messages as protocol errors.
     /// @param line UTF-8 input without the transport newline.
     /// @param busy Whether the host is handling a gesture and cannot accept tool calls.
-    /// @return Serialized response or an empty string for a notification.
+    /// @return Serialised response or an empty string for a notification.
     std::string request(std::string_view line, bool busy = false);
 
     /// @brief Read the latest tool status.
-    /// @details Messages exclude untrusted project labels and may change on the next request.
+    /// @details Messages exclude untrusted project labels and can change on the next request.
     /// @return Reference to the session’s status text.
     const std::string& status() const;
 

@@ -6,29 +6,31 @@ Follow [the engine workflow](AGENTS.md) when changing the model, implementation 
 
 Install the [build dependencies](README.md#dependencies) and GoogleTest. The `headless` preset uses Mesa software rendering. The format target requires clang-format.
 
-Use Python 3.11+ and a sibling Vanguard checkout with `vanguard_register_gtest`. To use another location, configure with `cmake --preset dev -DVANGUARD_DIR=/path/to/Vanguard`.
+Use Python 3.11+ and the Vanguard submodule at `tools/vanguard` (`git submodule update --init --recursive`) with `vanguard_register_gtest`. To use another location, configure with `cmake --preset dev -DVANGUARD_DIR=/path/to/Vanguard`.
 
 Vanguard reads the [project profile](vanguard.toml) and lists active suites from the built test programs. Run `cmake --build --preset dev --target trace` to check links and pinned declarations. The `check-format` target passes the same source list as `check-source` to Vanguard. CTest runs the behavioural tests separately.
 
 ### Formal verification
 
-Use [Vanguard](https://github.com/JNUK-AI/Vanguard.git) with the code-standards command and clang++ on PATH. Run `python3 ../Vanguard/vanguard.py code-standards . build/dev --json-out build/dev/standards.json` for file and line diagnostics. The same rules apply during sysml-verify. Check both file counts against the first-party source inventory. A successful trace alone establishes only the model links.
+Use [Vanguard](https://github.com/JNUK-AI/Vanguard.git) with the code-standards command and `clang++` on `PATH`. Run `python3 tools/vanguard/vanguard.py code-standards . build/dev --json-out build/dev/standards.json` for file and line diagnostics. The same rules apply during sysml-verify. Check both file counts against the first-party source inventory. A successful trace alone establishes only the model links.
 
 Run `cmake --build --preset dev --target verify_all` after configuration to check compiled links and run Vanguard’s formal pipeline. CTest also runs `sysml_verify`. The [verification boundary](verification/TCB.md) describes the proved transitions and assumptions. Every requirement needs a distinct `verification/smt/Rnn.py` module. Put the precise model property in both its docstring and the corresponding SysML `proofScope`. Keep the GoogleTest objective in the same verification definition.
 
-Define four Z3 Boolean expressions. The `domain` contains input assumptions, `claim` states the invariant, `witness` exercises a valid case and `mutant` checks a weakened or faulty rule against the same property. Vanguard requires no counterexample, a valid witness and a counterexample to the mutant. Missing evidence, unknown solver results and timeouts fail the gate. The JSON report includes both concrete models and all three SMT-LIB queries in each `smt2` record. Pipe a query to `z3 -in -smt2` for independent replay.
+Define four Z3 Boolean expressions. The `domain` holds input assumptions and `claim` states the invariant. The `witness` checks a valid case, and `mutant` tests a weakened rule. Vanguard requires no counterexample, a valid witness and a counterexample to the mutant.
+
+Missing evidence, unknown solver results and timeouts fail the gate. The JSON report includes both concrete models and all three `SMT-LIB` queries in each `smt2` record. Pipe a query to `z3 -in -smt2` for independent replay.
 
 Run individual obligations through the driver with the pinned interpreter. Running an obligation directly only constructs expressions.
 
 ```sh
-"${VANGUARD_TOOLS_DIR:-.cache/verify-tools}/z3-venv/bin/python" ../Vanguard/verification/check_obligation.py verification/smt/R01.py
+"${VANGUARD_TOOLS_DIR:-.cache/verify-tools}/z3-venv/bin/python" tools/vanguard/verification/check_obligation.py verification/smt/R01.py
 ```
 
-The [lock](verification/toolchain.lock) pins Syster, Z3, TLC and ESBMC. The current Linux lock uses the Python 3.14 Z3 environment. Use `VANGUARD_TOOLS_DIR` to point at a provisioned cache, or link `.cache/verify-tools` to it. For a new sibling setup, install the pinned Syster and ESBMC binaries on PATH, Java and Python 3.14. Set `SYSTER_STDLIB_PATH` to the `sysml.library` directory from `syster-base-0.5.1-alpha`. Set up the shared cache once from either project.
+The [lock](verification/toolchain.lock) pins Syster, Z3, TLC and ESBMC. The current Linux lock uses the Python 3.14 Z3 environment. Use `VANGUARD_TOOLS_DIR` to point at a provisioned cache, or link `.cache/verify-tools` to it. For a new sibling setup, install the pinned Syster and ESBMC binaries on `PATH`, Java and Python 3.14. Set `SYSTER_STDLIB_PATH` to the `sysml.library` directory from `syster-base-0.5.1-alpha`. Set up the shared cache once from either project.
 
 ```sh
-export VANGUARD_TOOLS_DIR="$(realpath ../Vanguard)/.cache/verify-tools"
-python3.14 ../Vanguard/scripts/provision_tools.py
+export VANGUARD_TOOLS_DIR="$(realpath tools/vanguard)/.cache/verify-tools"
+python3.14 tools/vanguard/scripts/provision_tools.py
 ln -s "$(command -v esbmc)" "$VANGUARD_TOOLS_DIR/bin/esbmc"
 ln -s "$SYSTER_STDLIB_PATH" "$VANGUARD_TOOLS_DIR/sysml.library"
 ```
@@ -37,7 +39,7 @@ Keep the environment variable set in subsequent shells or use the local cache li
 
 ### Planned utility requirements
 
-Run `python3 -B verification/check_utility_proposals.py` with the [SysML CLI](docs/Verification.md) and sibling Vanguard checkout. It checks the [promotion map](ARCHITECTURE.md#verification-map) for U01–U116 against 231 active utility requirements through Phase 26. All current proposals have been promoted.
+Run `python3 -B verification/check_utility_proposals.py` with the [SysML CLI](docs/Verification.md) and the `tools/vanguard` submodule. It checks the [promotion map](ARCHITECTURE.md#verification-map) for `U01`–`U116` against 231 active utility requirements through Phase 26. The repository promoted all current proposals.
 
 When implementing a proposal, map its U ID to the active R IDs in the [verification map](ARCHITECTURE.md#verification-map). Move its obligations into the active workflow, update the expected proposal IDs and check downstream project references. Only active requirements have host satisfaction claims and compiled test suites.
 
@@ -80,11 +82,24 @@ Separate the body from the subject with a blank line. Explain why the change mat
 
 ## Local setup
 
-Run these commands once from the root of a fresh clone to enable the [message check](.githooks/commit-msg) and [editor template](.gitmessage) in that repository.
+Run these commands once from the repository root to install Vanguard `v1.3.0`'s Git hooks (`pre-commit`, `commit-msg`, `pre-push`). Also configure the commit editor template.
 
 ```sh
-git config --local core.hooksPath .githooks
+git submodule update --init --recursive
+python3 tools/vanguard/vanguard.py install-hooks .
 git config --local commit.template .gitmessage
 ```
 
-The hook checks the type, optional scope, optional breaking-change marker and nonempty summary. It accepts Git's generated merge, revert and autosquash subjects. Review the staged changes with `git diff --cached --check` and `git diff --cached` before committing.
+The installed hooks dispatch `python3 tools/vanguard/vanguard.py hook-run <hook>` using the `[hooks]` policy in [vanguard.toml](vanguard.toml). Use the Vanguard CLI commands directly during development:
+
+```sh
+python3 tools/vanguard/vanguard.py format .
+python3 tools/vanguard/vanguard.py dag .
+python3 tools/vanguard/vanguard.py code-standards . build/dev
+python3 tools/vanguard/vanguard.py ste100 . build/dev
+python3 tools/vanguard/vanguard.py commit-report . --init --staged --slug <topic>
+python3 tools/vanguard/vanguard.py commit-report . --staged --commit-msg-file .git/COMMIT_EDITMSG
+python3 tools/vanguard/vanguard.py sysml-verify . build/dev
+```
+
+Review the staged changes with `git diff --cached --check` and `git diff --cached` before committing.

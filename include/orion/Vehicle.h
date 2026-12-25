@@ -29,19 +29,20 @@ struct CollisionPartner {
 /// @brief Optional conflict output and public road network.
 /// @details Values are supplied together for one vehicle operation.
 struct TrafficContext {
-    std::optional<glm::vec2>* conflict { }; ///< Optional output for the current centre of the conflicting vehicle, empty for queues or clear travel.
+    std::optional<glm::vec2>* conflict { }; ///< Optional output for the current centre of the conflicting vehicle,
+                                            ///< empty for queues or clear travel.
     const LaneNetwork* roads { }; ///< Public lane geometry for observed traffic. Defaults to this network.
 };
 
 /// @brief Fixed-tick head and geometric field of view for a seated driver.
 /// @details Local forward is negative Z. Positive gaze turns right.
 struct DriverVision {
-    float yaw = 0; ///< Head angle relative to the cabin in degrees.
+    float yaw        = 0; ///< Head angle relative to the cabin in degrees.
     float horizontal = 180; ///< Full horizontal field in degrees.
-    float vertical = 110; ///< Full vertical field in degrees.
-    float range = 120; ///< Maximum sight distance in metres.
-    float turnLimit = 70; ///< Maximum yaw on either side in degrees.
-    float turnRate = 150; ///< Head rotation speed in degrees per second.
+    float vertical   = 110; ///< Full vertical field in degrees.
+    float range      = 120; ///< Maximum sight distance in metres.
+    float turnLimit  = 70; ///< Maximum yaw on either side in degrees.
+    float turnRate   = 150; ///< Head rotation speed in degrees per second.
 
     /// @brief Turn toward an intended bearing.
     /// @details Advances one simulation tick and rejects nonfinite requests.
@@ -81,19 +82,25 @@ public:
     /// @details Reject nonfinite positions. Estimate horizontal velocity across actual
     /// observation intervals and project from the last sighting until expiry.
     /// @param sighting Observed world position in metres or null when unseen.
-    /// @param flash Visible illuminated direction lamp, if any.
+    /// @param flash Optional visible illuminated direction lamp.
     /// @return Observed or predicted centre, empty before first sight or after expiry.
     std::optional<glm::vec3> update(std::optional<glm::vec3> sighting, ObservedTurn flash = ObservedTurn::None);
 
     /// @brief Recall a recent visible direction indication.
     /// @details A dark lamp does not immediately cancel a blinking signal.
     /// @return Last observed side for up to one second.
-    ObservedTurn turn() const { return m_turn; }
+    ObservedTurn turn() const
+    {
+        return m_turn;
+    }
 
     /// @brief Read estimated travel in the horizontal plane.
     /// @details A single observation or expired track gives zero.
     /// @return X and Z velocity in metres per second.
-    glm::vec2 velocity() const { return m_velocity; }
+    glm::vec2 velocity() const
+    {
+        return m_velocity;
+    }
 
 private:
     ObservedTurn m_turn = ObservedTurn::None; ///< Most recent visible indication.
@@ -137,25 +144,25 @@ private:
     /// @param bearing Input bearing.
     void rememberGaze(const DriverVision& eyes, const std::optional<float>& bearing);
 
-    unsigned m_left = 0; ///< Remaining ticks of a recent left check.
-    unsigned m_right = 0; ///< Remaining ticks of a recent right check.
-    unsigned m_dwell = 0; ///< Consecutive observations at the intended side.
+    unsigned m_left    = 0; ///< Remaining ticks of a recent left check.
+    unsigned m_right   = 0; ///< Remaining ticks of a recent right check.
+    unsigned m_dwell   = 0; ///< Consecutive observations at the intended side.
     unsigned m_forward = 0; ///< Forward observations required before the next check.
-    int m_watch = 0; ///< Signed consecutive ticks tracking traffic to one side.
-    int m_side = 0; ///< Current glance, negative left or positive right.
+    int m_watch        = 0; ///< Signed consecutive ticks tracking traffic to one side.
+    int m_side         = 0; ///< Current glance, negative left or positive right.
 };
 
 /// @brief One directed route segment.
-/// @details A self-link ends a path. Other links may merge or form cycles.
+/// @details A self-link ends a path. Other links can merge or form cycles.
 struct LaneNode {
     glm::vec2 point; ///< Horizontal world coordinates in metres.
     size_t next; ///< Index of the downstream station.
     float limit; ///< Local cruise speed in metres per second.
-    float setback = 0; ///< Positive holding distance upstream of this junction link in metres.
+    float setback    = 0; ///< Positive holding distance upstream of this junction link in metres.
     bool circulating = false; ///< Station lies on a roundabout rim.
-    bool junction = false; ///< End of an approach to a multi-arm junction.
-    bool exit = false; ///< An outgoing road leaves the rim at this station.
-    unsigned shared = 0; ///< Common single-lane section, zero on independent lanes.
+    bool junction    = false; ///< End of an approach to a multi-arm junction.
+    bool exit        = false; ///< An outgoing road leaves the rim at this station.
+    unsigned shared  = 0; ///< Common single-lane section, zero on independent lanes.
 };
 
 /// @brief A direction change on an ordered route.
@@ -171,7 +178,7 @@ struct LaneManoeuvre {
 /// @brief A vehicle's location along a directed segment.
 /// @details Values belong to the network that created them.
 struct LanePosition {
-    size_t node = 0; ///< Start of current segment.
+    size_t node  = 0; ///< Start of current segment.
     float offset = 0; ///< Forward displacement in metres.
 };
 
@@ -209,7 +216,10 @@ public:
     /// @details A zero identifies ordinary lanes. Invalid indices throw.
     /// @param node Index in this graph or route.
     /// @return Shared identifier common to both travel directions.
-    unsigned shared(size_t node) const { return m_nodes.at(node).shared; }
+    unsigned shared(size_t node) const
+    {
+        return m_nodes.at(node).shared;
+    }
 
     /// @brief Find through journeys on a nearby shared road.
     /// @details Follow the straightest incoming connection and default exit.
@@ -229,7 +239,7 @@ public:
 
     /// @brief Extract a finite shortest path through directed branches.
     /// @details Validate both indices and retain limits and yield distances. The
-    /// returned network owns its stations and terminates at the requested goal.
+    /// returned network owns its stations and ends at the requested goal.
     /// @param origin Starting station in the shared network.
     /// @param destination Target station in the same network.
     /// @return Independent path or null for an unreachable or identical destination.
@@ -250,12 +260,18 @@ public:
     /// @brief Check whether this route still needs an exit.
     /// @details Use on an ordered route before scheduling its continuation.
     /// @return True when the final station lies on a circulating lane.
-    bool endsOnRoundabout() const { return m_nodes.back().circulating; }
+    bool endsOnRoundabout() const
+    {
+        return m_nodes.back().circulating;
+    }
 
     /// @brief Return the number of potential starting stations.
     /// @details Indices are stable for this network's lifetime.
     /// @return Number of nodes.
-    size_t size() const { return m_nodes.size(); }
+    size_t size() const
+    {
+        return m_nodes.size();
+    }
 
     /// @brief Advance along links, clamping at a path end.
     /// @details Reject invalid distances or offsets before walking the graph.
@@ -285,7 +301,7 @@ public:
     /// @param a First stop line endpoint in metres.
     /// @param b Second stop line endpoint in metres.
     /// @param facing Direction towards controlled traffic.
-    /// @return Route metres to the crossing or infinity if absent.
+    /// @return If absent, infinity; otherwise route metres to the crossing.
     float stopDistance(LanePosition at, glm::vec2 a, glm::vec2 b, glm::vec2 facing) const;
     /// @brief Anticipate a visible speed restriction on the planned route.
     /// @details Allow comfortable braking at 2 m/s². Ignore unrelated or receding signs.
@@ -312,7 +328,8 @@ public:
     /// @param others Nearby vehicles on the same level, excluding the caller.
     /// @param context Optional conflict output and public road network.
     /// @return Travel in metres to the holding point or the original clearance.
-    float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others, TrafficContext context = { }) const;
+    float giveWay(LanePosition at, float current, float clear, std::span<const LaneTraffic> others,
+        TrafficContext context = { }) const;
 
     /// @brief Advance along an ordered route at each segment's limit.
     /// @details Clamp at the destination. Reject invalid positions, times and traversed branches or loops.
@@ -375,7 +392,8 @@ private:
     /// @param others Input others.
     /// @param context Conflict output and optional public road geometry.
     /// @return Whether the driver must yield.
-    bool findConflict(const Crossing& crossing, const std::span<const LaneTraffic>& others, TrafficContext context) const;
+    bool findConflict(
+        const Crossing& crossing, const std::span<const LaneTraffic>& others, TrafficContext context) const;
 
     /// @brief Sweeps crossing.
     /// @details Sample both swept paths at metre intervals.
@@ -385,7 +403,8 @@ private:
     /// @param reach Input reach.
     /// @param crossing Path and time horizon through the junction.
     /// @return Whether paths overlap.
-    bool sweepsCrossing(const LaneTraffic& other, glm::vec2 start, glm::vec2 joint, float reach, const Crossing& crossing) const;
+    bool sweepsCrossing(
+        const LaneTraffic& other, glm::vec2 start, glm::vec2 joint, float reach, const Crossing& crossing) const;
 
     /// @brief Queued behind.
     /// @details Follow a lane vehicle to check for the same holding point.
@@ -403,7 +422,8 @@ private:
     /// @param reach Input reach.
     /// @param crossing Path and time horizon through the junction.
     /// @return Whether an indicated turn conflicts.
-    bool turnsAcross(const LaneTraffic& other, glm::vec2 start, glm::vec2 joint, float reach, const Crossing& crossing) const;
+    bool turnsAcross(
+        const LaneTraffic& other, glm::vec2 start, glm::vec2 joint, float reach, const Crossing& crossing) const;
 
     /// @brief Require ordered route.
     /// @details Reject branches before computing turn instructions.
@@ -514,7 +534,8 @@ private:
     /// @param fleet Input fleet.
     /// @param requests Input requests.
     /// @param grants Input grants.
-    void restrictApproaches(std::span<LaneRequest> fleet, const std::vector<std::pair<unsigned int, float>>& requests, const std::unordered_map<unsigned int, size_t>& grants) const;
+    void restrictApproaches(std::span<LaneRequest> fleet, const std::vector<std::pair<unsigned int, float>>& requests,
+        const std::unordered_map<unsigned int, size_t>& grants) const;
 
     /// @brief Locate passage.
     /// @details Measure the remaining approach to the next shared section.
@@ -561,7 +582,7 @@ public:
     /// @param intent Driver's intended path.
     /// @param at Driver's position along that path.
     /// @param decision Optional output for the driver’s assessment.
-    /// @return Metres to the nearest inferred stop or infinity if none applies.
+    /// @return If none applies, infinity; otherwise metres to the nearest inferred stop.
     float stop(const LaneNetwork& intent, LanePosition at, SignalDecision* decision = nullptr) const;
 
 private:
@@ -592,8 +613,8 @@ private:
 /// @brief Describe the ground directly below one tyre.
 /// @details Samples share a world height datum. Zero grip gives no tyre force.
 struct TyreContact {
-    float height = 0; ///< Support elevation in metres.
-    float grip = 1; ///< Nonnegative coefficient of friction.
+    float height     = 0; ///< Support elevation in metres.
+    float grip       = 1; ///< Nonnegative coefficient of friction.
     float resistance = .025f; ///< Nonnegative low-speed rolling resistance coefficient.
 };
 
@@ -602,25 +623,25 @@ struct TyreContact {
 struct WheelState {
     float load = 0; ///< Nonnegative normal reaction in newtons.
     glm::vec2 force { }; ///< Forward and right tyre force in newtons.
-    float steer = 0; ///< Steering angle in radians, positive right.
-    float spin = 0; ///< Rolling angle in radians, positive forward.
+    float steer       = 0; ///< Steering angle in radians, positive right.
+    float spin        = 0; ///< Rolling angle in radians, positive forward.
     float compression = 0; ///< Spring deflection relative to level rest in metres.
 };
 
 /// @brief Record cumulative mechanical wear as fractions from zero to one.
 /// @details Reset by value to repair all components without altering motion.
 struct MechanicalWear {
-    float drive = 0; ///< Loss of propulsion.
+    float drive    = 0; ///< Loss of propulsion.
     float steering = 0; ///< Reduction in available steering lock.
-    float brakes = 0; ///< Reduction in service brake force.
+    float brakes   = 0; ///< Reduction in service brake force.
 };
 
 /// @brief Express driver inputs for one physics tick.
 /// @details Positive steering is right. A service brake request overrides drive.
 struct CarControls {
     float throttle = 0; ///< Signed drive fraction.
-    float turn = 0; ///< Signed steering fraction.
-    float brake = 0; ///< Service brake fraction from zero to one.
+    float turn     = 0; ///< Signed steering fraction.
+    float brake    = 0; ///< Service brake fraction from zero to one.
 };
 
 /// @brief Simulate a 1200 kg compact car with four independent contacts.
@@ -640,19 +661,19 @@ class FourWheelCar {
     };
 
 public:
-    static constexpr float mass = 1200; ///< Chassis mass in kg.
+    static constexpr float mass       = 1200; ///< Chassis mass in kg.
     static constexpr float yawInertia = 1680; ///< Polar inertia in kg m².
     MechanicalWear damage; ///< Accumulated component wear.
-    static constexpr float halfBase = 1.25f; ///< Distance from centre to axle in metres.
+    static constexpr float halfBase  = 1.25f; ///< Distance from centre to axle in metres.
     static constexpr float halfTrack = .78f; ///< Lateral tyre offset in metres.
-    static constexpr float radius = .314f; ///< Rolling radius in metres.
+    static constexpr float radius    = .314f; ///< Rolling radius in metres.
     std::array<WheelState, 4> wheels { }; ///< Last resolved wheel forces and angles.
-    float speed = 0; ///< Forward speed in metres per second.
+    float speed   = 0; ///< Forward speed in metres per second.
     float lateral = 0; ///< Rightward speed in metres per second.
     float yawRate = 0; ///< Clockwise angular velocity in radians per second.
-    float height = 0; ///< Sprung reference elevation in world metres.
-    float pitch = 0; ///< Nose-up inclination in radians.
-    float roll = 0; ///< Right-side-up inclination in radians.
+    float height  = 0; ///< Sprung reference elevation in world metres.
+    float pitch   = 0; ///< Nose-up inclination in radians.
+    float roll    = 0; ///< Right-side-up inclination in radians.
 
     /// @brief Pursue a directed route using the measured rear axle pose.
     /// @details Convert curvature and planned acceleration into bounded inputs.
@@ -663,7 +684,8 @@ public:
     /// @param planned Nonnegative desired forward speed at the next tick in m/s.
     /// @param road Current tyre samples for slope and resistance compensation.
     /// @return Normalised steering, drive and brake requests.
-    CarControls pursue(const LaneNetwork& route, LanePosition at, CarPose pose, float planned, const std::array<TyreContact, 4>& road) const;
+    CarControls pursue(const LaneNetwork& route, LanePosition at, CarPose pose, float planned,
+        const std::array<TyreContact, 4>& road) const;
 
     /// @brief Advance the chassis and tyres by one fixed tick.
     /// @details Uses four substeps. Throws invalid_argument before mutation
@@ -733,9 +755,9 @@ private:
 
     bool fitted = false; ///< Whether the previous ground samples are valid.
     std::array<float, 4> previous { }; ///< Last support elevations in metres.
-    float steering = 0; ///< Centre steer in radians.
-    float rise = 0; ///< Vertical velocity in metres per second.
+    float steering  = 0; ///< Centre steer in radians.
+    float rise      = 0; ///< Vertical velocity in metres per second.
     float pitchRate = 0; ///< Pitch velocity in radians per second.
-    float rollRate = 0; ///< Roll velocity in radians per second.
+    float rollRate  = 0; ///< Roll velocity in radians per second.
 };
 }

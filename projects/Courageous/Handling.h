@@ -12,11 +12,11 @@ struct Aircraft {
     Orion::Id crew; ///< Seated crew attached to the fuselage, visible on the flight deck.
     Orion::Id propeller; ///< Rotor child centred on the shaft.
     Orion::Id store; ///< Detachable practice torpedo.
-    double running = 0; ///< Seconds since starting the deck run-up.
-    float rate = 0; ///< Shaft speed relative to the 900 rpm audio loops.
-    int fold = 0; ///< Elapsed hinge ticks from fully spread.
-    bool closing = false; ///< Requested folded state.
-    int aboard = -1; ///< Lift index, or -1 while off the lift.
+    double running                = 0; ///< Seconds since starting the deck run-up.
+    float rate                    = 0; ///< Shaft speed relative to the 900 rpm audio loops.
+    int fold                      = 0; ///< Elapsed hinge ticks from fully spread.
+    bool closing                  = false; ///< Requested folded state.
+    int aboard                    = -1; ///< Lift index, or -1 while off the lift.
     static constexpr int duration = 180; ///< Ticks for a three-second stroke.
 
     /// @brief Register the current footprint for the walker.
@@ -29,7 +29,8 @@ struct Aircraft {
 /// @brief Coordinate wing hinges, towing and lift cargo.
 /// @details One tow runs at a time. Only folded aircraft may cross a docked lift sill.
 struct Handling {
-    std::array<Orion::Surface, 9> parts; ///< Body, port and starboard panels, crew and rotor exposures, store and spray.
+    std::array<Orion::Surface, 9>
+        parts; ///< Body, port and starboard panels, crew and rotor exposures, store and spray.
     std::vector<Aircraft> planes { }; ///< Live aircraft in authored stand order.
     Orion::Id spray = 0; ///< Water entry effect in ship coordinates.
     Orion::Id ocean = 0; ///< Moving water surface.
@@ -46,7 +47,7 @@ struct Handling {
     bool sortie(Orion::World& world, Orion::Id camera, bool launch);
 
     glm::vec2 liftHeights { 0 }; ///< Current platform elevations in ship metres.
-    int towing = -1; ///< Aircraft index in transit or -1 when idle.
+    int towing      = -1; ///< Aircraft index in transit or -1 when idle.
     int destination = -1; ///< Locked lift index during loading or unloading, otherwise -1.
     Point target { 0 }; ///< Tow endpoint in ship metres.
 

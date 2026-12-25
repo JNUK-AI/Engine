@@ -74,7 +74,7 @@ TEST(Assets, PrimitivesContainFiniteNonzeroNormals)
         ASSERT_GT(mesh->size(), 0u);
         EXPECT_EQ(mesh->size() % 3, 0u);
         for (const Vertex& vertex : *mesh)
-            EXPECT_NEAR(glm::length(vertex.normal), 1, .0001);
+            EXPECT_NEAR(glm::length(vertex.normal), 1, 0.0001);
     }
 }
 
@@ -82,17 +82,24 @@ TEST(Assets, PrimitivesContainFiniteNonzeroNormals)
 /// @details Each test owns a temporary project directory and an independent registry.
 class Persistence : public testing::Test {
 protected:
-    std::filesystem::path root = std::filesystem::temp_directory_path() / ("orion-tests-" + std::to_string(getpid())); ///< Isolated test directory.
+    std::filesystem::path root = std::filesystem::temp_directory_path()
+        / ("orion-tests-" + std::to_string(getpid())); ///< Isolated test directory.
     std::filesystem::path file = root / "test.world"; ///< Default project destination.
     Registry registry; ///< Definitions used during reload.
 
     /// @brief Create the fixture directory.
     /// @details Fails the test if a new isolated directory cannot be created.
-    void SetUp() override { ASSERT_TRUE(std::filesystem::create_directory(root)); }
+    void SetUp() override
+    {
+        ASSERT_TRUE(std::filesystem::create_directory(root));
+    }
 
     /// @brief Clean up fixture files.
     /// @details Removes the temporary directory and the projects and linked assets created inside it.
-    void TearDown() override { std::filesystem::remove_all(root); }
+    void TearDown() override
+    {
+        std::filesystem::remove_all(root);
+    }
 };
 
 /// @brief Round-trip an authored scene.
@@ -102,16 +109,16 @@ TEST_F(Persistence, RoundTripHierarchyComponentsAndLinkedAssets)
     registry.addBehaviour("Drive", { { "speed", 3 } }, [](Entity&, const Parameters&, const Step&) { });
     World world;
     world.erase(world.create("removed"));
-    Id id = world.create("Box: 1");
-    Entity& original = world.at(id);
-    original.surface = registry.surface("Cube");
-    original.surface->roughness = .25f;
+    Id id                         = world.create("Box: 1");
+    Entity& original              = world.at(id);
+    original.surface              = registry.surface("Cube");
+    original.surface->roughness   = .25f;
     original.transform.rotation.x = 43;
-    original.camera = Lens { 77 };
-    original.light = Light { { 1, .2f, .1f }, 4, 25 };
+    original.camera               = Lens { 77 };
+    original.light                = Light { { 1, .2f, .1f }, 4, 25 };
     original.scripts.push_back(registry.script("Drive"));
     original.scripts.front().parameters.at("speed") = 19;
-    Id child = world.create("asset");
+    Id child                                        = world.create("asset");
     world.reparent(child, id);
     std::ofstream(root / "part.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     world.at(child).surface = importObj(root / "part.obj");
@@ -135,7 +142,8 @@ TEST_F(Persistence, InvalidFileCannotReplaceLiveWorld)
 {
     World live;
     Id id = live.create("keep");
-    for (const char* data : { "", "version: 97\nentities: []", "version: 1\nentities: [{}", "version: 1\nentities: [{id: 0}]", "version: 1\nentities: [{id: 1, name: A, parent: 1}]" }) {
+    for (const char* data : { "", "version: 97\nentities: []", "version: 1\nentities: [{}",
+             "version: 1\nentities: [{id: 0}]", "version: 1\nentities: [{id: 1, name: A, parent: 1}]" }) {
         std::ofstream(file) << data;
         EXPECT_THROW(live = loadProject(file, registry), std::exception);
         EXPECT_EQ(live.at(id).name, "keep");
@@ -185,7 +193,7 @@ TEST(Extraction, SurfaceReplacement)
 {
     World world;
     Registry registry;
-    Id id = world.create("Tile");
+    Id id        = world.create("Tile");
     Entity& tile = world.at(id);
     tile.surface = registry.surface("Plane");
     EXPECT_THROW(tile.replaceSurface({ }, -1), std::invalid_argument);
@@ -217,7 +225,7 @@ TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
     Id root = world.create("camera");
     world.at(root).camera.emplace();
     world.at(root).transform.position.z = 6;
-    Id box = world.create("box");
+    Id box                              = world.create("box");
     world.reparent(box, root);
     world.at(box).surface = registry.surface("Cube");
     world.at(box).light.emplace();
@@ -238,15 +246,15 @@ TEST(Extraction, ChoosesVisibleComponentsAndResolvesParents)
 TEST(Extraction, RotateAboutEye)
 {
     World world;
-    Entity& camera = world.at(world.create("Look"));
-    camera.transform.position = { 1, 2, 3 };
+    Entity& camera              = world.at(world.create("Look"));
+    camera.transform.position   = { 1, 2, 3 };
     camera.transform.rotation.y = 90;
     camera.camera.emplace();
     camera.camera->viewRotation = glm::mat3(0, 1, 0, -1, 0, 0, 0, 0, 1);
-    View view = extract(world, { }).view;
+    View view                   = extract(world, { }).view;
     EXPECT_EQ(view.eye, camera.transform.position);
-    EXPECT_NEAR(view.target.y, 1, .0001);
-    EXPECT_NEAR(view.up.x, -1, .0001);
+    EXPECT_NEAR(view.target.y, 1, 0.0001);
+    EXPECT_NEAR(view.up.x, -1, 0.0001);
     EXPECT_EQ(camera.transform.rotation.z, 0);
     EXPECT_EQ(extract(world, View(), false).view.up, View().up);
 }
@@ -256,22 +264,22 @@ TEST(Extraction, RotateAboutEye)
 TEST(Extraction, FrameRetainsGeometryAndUsesVerticalDegreesAndNegativeZ)
 {
     World world;
-    Id id = world.create("camera");
-    world.at(id).camera = Lens { 90 };
+    Id id                             = world.create("camera");
+    world.at(id).camera               = Lens { 90 };
     world.at(id).transform.rotation.y = 90;
-    Id second = world.create("second");
-    world.at(second).camera = Lens { 45 };
-    world.at(second).surface = Registry().surface("Cube");
-    Frame frame = extract(world, { });
+    Id second                         = world.create("second");
+    world.at(second).camera           = Lens { 45 };
+    world.at(second).surface          = Registry().surface("Cube");
+    Frame frame                       = extract(world, { });
     world.erase(second);
     ASSERT_EQ(frame.draws.size(), 1u);
     ASSERT_TRUE(frame.draws.front().surface.mesh);
     EXPECT_EQ(frame.draws.front().surface.mesh->size(), 36u);
-    EXPECT_NEAR(frame.view.target.x, -1, .0001);
-    EXPECT_NEAR(frame.view.target.z, 0, .0001);
+    EXPECT_NEAR(frame.view.target.x, -1, 0.0001);
+    EXPECT_NEAR(frame.view.target.z, 0, 0.0001);
     glm::mat4 projection = frame.view.projection(2);
-    EXPECT_NEAR(projection[0][0], .5f, .0001);
-    EXPECT_NEAR(projection[1][1], 1, .0001);
+    EXPECT_NEAR(projection[0][0], 0.5f, 0.0001);
+    EXPECT_NEAR(projection[1][1], 1, 0.0001);
     EXPECT_EQ(extract(world, View(), false).view.verticalFov, View().verticalFov);
 }
 
@@ -280,7 +288,7 @@ TEST(Extraction, FrameRetainsGeometryAndUsesVerticalDegreesAndNegativeZ)
 TEST_F(Persistence, RejectsCyclesMissingModulesAndBrokenLinks)
 {
     World world;
-    Id id = world.create("root");
+    Id id    = world.create("root");
     Id child = world.create("child");
     world.reparent(child, id);
     saveProject(file, world);
@@ -319,7 +327,7 @@ TEST_F(Persistence, SharedAssetStaysSharedAfterLoad)
     Id id = world.create("asset");
     std::ofstream(root / "mesh.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     world.at(id).surface = importObj(root / "mesh.obj");
-    Id other = world.duplicate(id);
+    Id other             = world.duplicate(id);
     saveProject(file, world);
     World loaded = loadProject(file, registry);
     EXPECT_EQ(loaded.at(id).surface->mesh, loaded.at(other).surface->mesh);
@@ -331,7 +339,7 @@ TEST(Extraction, Apertures)
 {
     World world;
     world.apertures = { .5f, .3f, 1 };
-    Frame frame = extract(world, { });
+    Frame frame     = extract(world, { });
     world.apertures = { };
     EXPECT_EQ(frame.apertures, glm::vec3(.5f, .3f, 1));
 }
@@ -341,12 +349,12 @@ TEST(Extraction, Apertures)
 TEST(Extraction, EyeLift)
 {
     World world;
-    Entity& camera = world.at(world.create("Walker"));
+    Entity& camera              = world.at(world.create("Walker"));
     camera.transform.rotation.x = 25;
     camera.camera.emplace();
-    View before = extract(world, { }).view;
+    View before            = extract(world, { }).view;
     camera.camera->eyeLift = .12f;
-    View after = extract(world, { }).view;
+    View after             = extract(world, { }).view;
     EXPECT_EQ(after.eye, before.eye + glm::vec3(0, .12f, 0));
     EXPECT_EQ(after.target, before.target + glm::vec3(0, .12f, 0));
     EXPECT_EQ(camera.transform.position, before.eye);
@@ -357,14 +365,14 @@ TEST(Extraction, EyeLift)
 TEST(TransmissionScenery, SkyRange)
 {
     World world;
-    Id sky = world.create("Distant sky");
-    auto details = std::make_shared<DetailMaps>();
+    Id sky        = world.create("Distant sky");
+    auto details  = std::make_shared<DetailMaps>();
     details->size = 1;
     details->layers.push_back({ { { 0, 0, 0, 255 } }, { { 128, 128, 0, 255 } } });
     details->skyLayer = 1;
     details->skyRange = 7500;
     Surface surface;
-    surface.details = details;
+    surface.details       = details;
     world.at(sky).surface = surface;
     EXPECT_EQ(extract(world, { }).view.clipDistance, 7500);
     world.at(sky).enabled = false;

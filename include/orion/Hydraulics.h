@@ -21,9 +21,9 @@ struct SupplyOffer {
     SupplyKind kind = SupplyKind::Import; ///< Origin of the offer.
     std::string fluid; ///< Required receiving class.
     Microlitres offered = 0; ///< Offered volume this tick.
-    Microlitres limit = 0; ///< Per-step project ceiling.
-    bool authorised = false; ///< Explicit project permission.
-    bool available = true; ///< Current feed state.
+    Microlitres limit   = 0; ///< Per-step project ceiling.
+    bool authorised     = false; ///< Explicit project permission.
+    bool available      = true; ///< Current feed state.
 };
 
 /// @brief Declare admissible source routes for a consumer.
@@ -48,12 +48,12 @@ enum class PressureBand {
 /// @brief Report the best reachable supply for a consumer.
 /// @details Missing routes or terrain leave source, residual and loss absent.
 struct DistrictReading {
-    PressureBand band = PressureBand::Isolated; ///< Compliance status.
-    double minimum = 0; ///< Required head in metres.
-    double maximum = 0; ///< Maximum head in metres.
-    std::optional<Id> source = { }; ///< Selected eligible source.
+    PressureBand band              = PressureBand::Isolated; ///< Compliance status.
+    double minimum                 = 0; ///< Required head in metres.
+    double maximum                 = 0; ///< Maximum head in metres.
+    std::optional<Id> source       = { }; ///< Selected eligible source.
     std::optional<double> residual = { }; ///< Pressure head in metres.
-    std::optional<double> loss = { }; ///< Selected route loss in metres.
+    std::optional<double> loss     = { }; ///< Selected route loss in metres.
 };
 
 /// @brief Compare single-link outages with current reachability.
@@ -67,16 +67,16 @@ struct IsolationReport {
 /// @details For a tank the base head is the empty surface elevation. Pressure uses the port elevation.
 struct HeadProfile {
     double base; ///< Prescribed hydraulic head in metres.
-    double minimum = 0; ///< Minimum pressure head in metres for external delivery.
+    double minimum             = 0; ///< Minimum pressure head in metres for external delivery.
     std::optional<double> area = { }; ///< Positive water surface area in square metres, if modelled.
     std::optional<bool> source = { }; ///< Present for service sources, true when eligible.
-    bool consumer = false; ///< Require source connectivity for delivery.
+    bool consumer              = false; ///< Require source connectivity for delivery.
 };
 
 /// @brief Set a pump's two independent operating permissions.
 /// @details Both must hold for the device to pass water.
 struct PumpState {
-    bool enabled = true; ///< Requested operation.
+    bool enabled   = true; ///< Requested operation.
     bool available = true; ///< External availability.
 };
 
@@ -84,7 +84,7 @@ struct PumpState {
 /// @details Leakage draws from the declared from-port even when through-flow stops.
 struct PipeCondition {
     double leakRate = 0; ///< Nonnegative loss in litres per second.
-    bool failed = false; ///< Block both directions until repaired.
+    bool failed     = false; ///< Block both directions until repaired.
 };
 
 /// @brief Configure a linear head-loss law, valve and optional inline pump.
@@ -92,11 +92,11 @@ struct PipeCondition {
 struct PipeProfile {
     double resistance; ///< Positive head loss in metres per litre per second.
     double rated; ///< Maximum litres per second when fully open.
-    double opening = 1; ///< Fraction of rated flow available in [0,1].
-    std::optional<double> gain = { }; ///< Nonnegative pump head in metres, only on directed links.
-    PumpState pump = { }; ///< Initial permissions when a pump is installed.
-    PipeCondition condition = { }; ///< Initial damage.
-    std::optional<Id> power = { }; ///< Required signal for through-flow, if any.
+    double opening                   = 1; ///< Fraction of rated flow available in [0,1].
+    std::optional<double> gain       = { }; ///< Nonnegative pump head in metres, only on directed links.
+    PumpState pump                   = { }; ///< Initial permissions when a pump is installed.
+    PipeCondition condition          = { }; ///< Initial damage.
+    std::optional<Id> power          = { }; ///< Required signal for through-flow, if any.
     std::optional<RisingMain> rising = { }; ///< Optional wet-well control for a directed wastewater pump.
 };
 
@@ -108,7 +108,7 @@ struct TreatmentStage {
     std::string feed; ///< Expected input class.
     std::string product; ///< Output class accepted by the destination.
     double rated; ///< Processing limit in litres per second.
-    bool enabled = true; ///< Initial operating state.
+    bool enabled            = true; ///< Initial operating state.
     std::optional<Id> power = { }; ///< Required signal for operation, if any.
 };
 
@@ -119,9 +119,9 @@ struct SurfaceInlet {
     Id to; ///< Receiving node.
     std::string fluid; ///< Project runoff class.
     double rated; ///< Capture limit in litres per second.
-    bool enabled = true; ///< Initial operating state.
+    bool enabled            = true; ///< Initial operating state.
     std::optional<Id> power = { }; ///< Required signal for operation, if any.
-    std::optional<Id> cell = { }; ///< Use this stable flood cell instead of R08 when set.
+    std::optional<Id> cell  = { }; ///< Use this stable flood cell instead of R08 when set.
 };
 
 /// @brief Declare a permitted return path for surcharged water.
@@ -138,8 +138,8 @@ struct DischargeOutlet {
     Id node; ///< Store or full receiving port.
     std::string fluid; ///< Permitted discharge class.
     double rated; ///< Outlet capacity in litres per second.
-    bool overflow = false; ///< Divert unaccepted inflow instead of drawing stock.
-    bool enabled = true; ///< Initial operating state.
+    bool overflow           = false; ///< Divert unaccepted inflow instead of drawing stock.
+    bool enabled            = true; ///< Initial operating state.
     std::optional<Id> power = { }; ///< Required signal for operation, if any.
 };
 
@@ -192,21 +192,24 @@ struct VolumeGrant {
     Microlitres requested; ///< Command or rated step volume before stock and space limits.
     Microlitres accepted; ///< Volume committed to the network.
     Microlitres diverted = 0; ///< Signed excess sent directly to eligible outlets.
-    UtilityBlock block = UtilityBlock::None; ///< Delivery or pipe acceptance limit.
+    UtilityBlock block   = UtilityBlock::None; ///< Delivery or pipe acceptance limit.
 
     /// @brief Measure the signed shortfall.
     /// @details Rejected volume remains at the sender.
     /// @return Unaccepted microlitres in the same direction as the request.
-    Microlitres rejected() const { return requested - accepted - diverted; }
+    Microlitres rejected() const
+    {
+        return requested - accepted - diverted;
+    }
 };
 
 /// @brief Report one outlet's total release for one tick.
 /// @details Includes one fluid class and counts each grant once.
 struct OutletRelease {
     std::string fluid; ///< Original discharge class.
-    Microlitres volume = 0; ///< Volume released outside the network.
+    Microlitres volume    = 0; ///< Volume released outside the network.
     Microlitres requested = 0; ///< Ordinary release request.
-    UtilityBlock block = UtilityBlock::None; ///< Outlet permission or ordinary grant limit.
+    UtilityBlock block    = UtilityBlock::None; ///< Outlet permission or ordinary grant limit.
 };
 
 /// @brief Report the last committed hydraulic step.
@@ -282,13 +285,17 @@ public:
     /// @param heads One profile per node ID.
     /// @param pipes One profile per link ID.
     /// @param processes Optional treatment, runoff and discharge devices.
-    HydraulicNetwork(const UtilityGraph& graph, std::map<Id, HeadProfile> heads, std::map<Id, PipeProfile> pipes, WaterProcesses processes = { });
+    HydraulicNetwork(const UtilityGraph& graph, std::map<Id, HeadProfile> heads, std::map<Id, PipeProfile> pipes,
+        WaterProcesses processes = { });
 
     /// @brief Read a store's single fluid class.
     /// @details Unknown nodes throw std::out_of_range.
     /// @param id Node identity.
     /// @return Reference owned by the network.
-    const std::string& fluidClass(Id id) const { return m_network.node(id).fluidClass(); }
+    const std::string& fluidClass(Id id) const
+    {
+        return m_network.node(id).fluidClass();
+    }
 
     /// @brief Rank declared supply routes against current hydraulic connectivity.
     /// @details Does not dispatch. Invalid roles, limits or losses throw invalid_argument,
@@ -296,7 +303,8 @@ public:
     /// @param sites Marked consumer IDs with their limits and losses.
     /// @param power Current power signals. Missing required signals are off.
     /// @return Selected source and pressure classification per requested site.
-    std::map<Id, DistrictReading> districts(const std::map<Id, PressureSite>& sites, const std::map<Id, bool>& power = { }) const;
+    std::map<Id, DistrictReading> districts(
+        const std::map<Id, PressureSite>& sites, const std::map<Id, bool>& power = { }) const;
 
     /// @brief Evaluate single closures against the current controls.
     /// @details Unknown link IDs throw out_of_range. The session remains unchanged.
@@ -315,7 +323,10 @@ public:
     /// @details Unknown IDs throw std::out_of_range.
     /// @param id Node identity.
     /// @return Committed microlitres.
-    Microlitres stock(Id id) const { return m_network.stock(id); }
+    Microlitres stock(Id id) const
+    {
+        return m_network.stock(id);
+    }
 
     /// @brief Inspect the most recent completed step.
     /// @details Throws logic_error before the first successful step. No dispatch occurs.
@@ -325,7 +336,10 @@ public:
     /// @brief Read the latest flow and delivery report.
     /// @details Empty until the first successful step.
     /// @return Borrowed report updated on successful steps.
-    const HydraulicResult& last() const { return m_last; }
+    const HydraulicResult& last() const
+    {
+        return m_last;
+    }
 
     /// @brief Plan and commit one 60 Hz step.
     /// @details Reserve leaks, then external requests, then pipes in ID order. Reject invalid
@@ -335,7 +349,7 @@ public:
     /// @return Borrowed report updated on successful steps.
     const HydraulicResult& step(const HydraulicCommands& commands = { });
 
-    /// @brief Advance with a published R08 surface snapshot.
+    /// @brief Advance with a published `R08` surface snapshot.
     /// @details Replace the snapshot only after a successful capture. Same errors as step without rain.
     /// @param commands Settings and requests for one step.
     /// @param rain Current field, possibly null. Prior snapshots remain immutable.
@@ -350,13 +364,14 @@ public:
     const HydraulicResult& step(const HydraulicCommands& commands, FloodField& field);
 
     /// @brief Dispatch a tick with optional independent surface sources.
-    /// @details Stable bindings never sample R08. Missing fields disable those
+    /// @details Stable bindings never sample `R08`. Missing fields disable those
     /// captures. Return requests require a field. Same failure rules as step.
     /// @param commands Current controls.
-    /// @param rain Optional R08 snapshot for unbound inlets.
+    /// @param rain Optional `R08` snapshot for unbound inlets.
     /// @param field Optional flood session for stable inlets and returns.
     /// @return Borrowed report updated on successful steps.
-    const HydraulicResult& step(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field);
+    const HydraulicResult& step(
+        const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field);
 
 private:
     friend class WaterOperation;
@@ -371,7 +386,8 @@ private:
     /// @param plan Validated operation policy or null for standalone dispatch.
     /// @param operation Mutable candidate accounting or null.
     /// @return Hydraulic grants borrowed until the next successful step.
-    const HydraulicResult& dispatch(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain, FloodField* field, const OperationPlan* plan, OperationReport* operation);
+    const HydraulicResult& dispatch(const HydraulicCommands& commands, std::shared_ptr<const RainField>& rain,
+        FloodField* field, const OperationPlan* plan, OperationReport* operation);
 
     /// @brief Reserve against one opening network state.
     /// @details Borrows transaction-local balances only during step.
@@ -388,12 +404,13 @@ private:
 /// @details References are valid only for the callback invocation.
 using HydraulicPlanner = std::function<HydraulicCommands(const HydraulicNetwork&, const Step&)>;
 
-/// @brief Create a copyable R04 system prototype.
+/// @brief Create a copyable `R04` system prototype.
 /// @details Each Play copy advances once per tick. Planner and step exceptions propagate.
 /// @param initial Network state to copy at Play start.
 /// @param planner Optional controls, captured by value.
 /// @param rainEntity Optional entity publishing a surface rain field, read after earlier systems.
 /// @param observer Optional post-commit callback. Exceptions propagate after commit.
 /// @return System suitable for Registry::addSystem.
-System hydraulicSystem(HydraulicNetwork initial, HydraulicPlanner planner = { }, std::optional<Id> rainEntity = { }, std::function<void(HydraulicSnapshot)> observer = { });
+System hydraulicSystem(HydraulicNetwork initial, HydraulicPlanner planner = { }, std::optional<Id> rainEntity = { },
+    std::function<void(HydraulicSnapshot)> observer = { });
 }

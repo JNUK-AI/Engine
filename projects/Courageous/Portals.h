@@ -17,7 +17,8 @@ struct Portals {
     std::array<Orion::Id, 2> doors { }; ///< Port and starboard leaf IDs in the runtime world.
     std::array<Orion::Id, 2> lifts { }; ///< Forward and aft lift instances.
     static constexpr int doorTicks = 180; ///< Ticks of full shutter travel.
-    Orion::TravelDrive shutters { doorTicks, arrangement() == Arrangement::Original || arrangement() == Arrangement::Bow }; ///< Paired bow leaves.
+    Orion::TravelDrive shutters { doorTicks,
+        (arrangement() == Arrangement::Original) || (arrangement() == Arrangement::Bow) }; ///< Paired bow leaves.
 
     /// @brief Locate the authored ship and add the two sliding leaves.
     /// @details Match registry keys and station positions rather than labels. Leave unrelated projects alone.

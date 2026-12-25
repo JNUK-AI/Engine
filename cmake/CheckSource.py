@@ -123,7 +123,7 @@ EXTRACT_ALL = YES
     return errors
 
 
-# Tokenize before checking declarations. Raw strings can contain entire shaders or C++ fixtures.
+# Tokenise before checking declarations. Raw strings can contain entire shaders or C++ fixtures.
 TOKEN = re.compile(r'''//[^\n]*|/\*.*?\*/|(?:u8|u|U|L)?R"([^\s()\\]{0,16})\(.*?\)\1"|
                       "(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])*'|\d[\w']*|\w+|::|->|[^\s]''', re.S | re.X)
 ITERATORS = {
@@ -135,7 +135,7 @@ TYPED = {"get", "make_unique", "make_shared", "make_optional", "static_cast",
          "dynamic_cast", "reinterpret_cast", "const_cast", "bit_cast", "any_cast"}
 
 
-## @brief Recognise opening delimiters in an initializer.
+## @brief Recognise opening delimiters in an initialiser.
 # @details Treat a less-than inside a non-template group as a comparison.
 # @param token Current source token.
 # @param stack Pending closing delimiters.
@@ -146,12 +146,12 @@ def closing_delimiter(token, stack):
     return {"(": ")", "[": "]", "{": "}", "<": ">"}.get(token)
 
 
-## @brief Collect the outer operations in one initializer.
+## @brief Collect the outer operations in one initialiser.
 # @details Collapse nested arguments, template arguments and lambda bodies to delimiter pairs.
 # @param tokens C++ source tokens without comments.
-# @param start Index immediately after the initializer's equals sign.
-# @return Tokens up to the end of the initializer, with nested groups collapsed.
-def initializer_shape(tokens, start):
+# @param start Index immediately after the initialiser's equals sign.
+# @return Tokens up to the end of the initialiser, with nested groups collapsed.
+def initialiser_shape(tokens, start):
     stack = []
     parts = []
     for i in range(start, len(tokens)):
@@ -171,13 +171,13 @@ def initializer_shape(tokens, start):
     return parts
 
 
-## @brief Classify a direct initializer for type deduction.
+## @brief Classify a direct initialiser for type deduction.
 # @details Remember iterator results and reject compound expressions with uncertain types.
-# @param rhs Outer tokens of the initializer.
+# @param rhs Outer tokens of the initialiser.
 # @param name Name being declared.
 # @param iterators Visible iterator names, updated for iterator results.
 # @return Whether the expression makes its type clear.
-def allows_initializer(rhs, name, iterators):
+def allows_initialiser(rhs, name, iterators):
     if not rhs:
         return False
     if rhs[0] == "[]":
@@ -198,7 +198,7 @@ def allows_initializer(rhs, name, iterators):
 
 ## @brief Recognise typed calls and braced construction.
 # @details A call result followed by braces does not name an explicit type.
-# @param rhs Outer tokens of a direct initializer.
+# @param rhs Outer tokens of a direct initialiser.
 # @return Whether the expression explicitly identifies its type.
 def explicitly_typed(rhs):
     if len(rhs) >= 3 and rhs[-2:] == ["<>", "()"] and rhs[-3] in TYPED:
@@ -207,10 +207,10 @@ def explicitly_typed(rhs):
 
 
 ## @brief Classify one use of type deduction.
-# @details Recognize direct typed initializers and record iterator names for later copies in scope.
+# @details Recognise direct typed initialisers and record iterator names for later copies in scope.
 # @param tokens C++ source tokens without comments.
 # @param index Position of the auto keyword.
-# @param iterators Visible iterator names, updated when a new iterator is recognized.
+# @param iterators Visible iterator names, updated when a new iterator is recognised.
 # @return True if this use meets a permitted source pattern.
 def allows_auto(tokens, index, iterators):
     i = index + 1
@@ -219,15 +219,15 @@ def allows_auto(tokens, index, iterators):
     if tokens[i] == "[":
         # Structured bindings require deduction. Remember both iterators of equal_range.
         if tokens[i + 2] == "," and tokens[i + 4:i + 6] == ["]", "="]:
-            if initializer_shape(tokens, i + 6)[-2:] == ["equal_range", "()"]:
+            if initialiser_shape(tokens, i + 6)[-2:] == ["equal_range", "()"]:
                 iterators.update((tokens[i + 1], tokens[i + 3]))
         return True
 
     name = tokens[i]
     if tokens[i + 1] != "=":
         return False
-    rhs = initializer_shape(tokens, i + 2)
-    return allows_initializer(rhs, name, iterators)
+    rhs = initialiser_shape(tokens, i + 2)
+    return allows_initialiser(rhs, name, iterators)
 
 
 ## @brief Index documentation while tokenising a C++ file.

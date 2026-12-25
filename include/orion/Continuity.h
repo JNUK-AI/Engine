@@ -20,7 +20,7 @@ struct RebuildPin {
     std::string transformation; ///< Versioned processing or direct acquisition.
     std::string policy; ///< Policy revision.
     Payloads parents; ///< Direct input keys and expected digests.
-    bool redistribute = false; ///< Explicit permission for these bytes.
+    bool redistribute        = false; ///< Explicit permission for these bytes.
     std::string instructions = { }; ///< Separately reviewed public text.
     bool instructionsCleared = false; ///< Permit this key and public text.
 };
@@ -62,12 +62,13 @@ using ContinuousDecoder = std::function<ContinuousPlan(const Payloads&)>;
 /// @brief Submit one complete tick.
 /// @details Weather and treatment ticks must agree. Only transfer settlement supplies receipts.
 struct ContinuousInput {
-    WeatherPulse weather = { }; ///< Consecutive 60 Hz forcing.
-    SupplyInterval supply = { }; ///< Demand and controls.
+    WeatherPulse weather       = { }; ///< Consecutive 60 Hz forcing.
+    SupplyInterval supply      = { }; ///< Demand and controls.
     CollectionInput collection = { }; ///< Infiltration and intake budgets.
-    CollectionInput transfer = { }; ///< Regional controls.
-    TreatmentInput treatment = { }; ///< Dispatch controls without receipt writers.
-    std::optional<std::map<Id, Microlitres>> confirmations = { }; ///< Optional check of local terminal grants before regional delay.
+    CollectionInput transfer   = { }; ///< Regional controls.
+    TreatmentInput treatment   = { }; ///< Dispatch controls without receipt writers.
+    std::optional<std::map<Id, Microlitres>> confirmations
+        = { }; ///< Optional check of local terminal grants before regional delay.
 };
 /// @brief Retain one committed joint result.
 /// @details Snapshots remain readable after restart and replacement.
@@ -112,12 +113,13 @@ public:
     /// @return Borrowed current flood field.
     const FloodField& field() const;
     /// @brief Advance all four sessions atomically.
-    /// @details Reject pending work or invalid input without committing. An idle paused session returns its previous frame.
+    /// @details Reject pending work or invalid input without committing. An idle paused session returns its previous
+    /// frame.
     /// @param input Complete next tick.
     /// @return Immutable result or null when paused before first success.
     ContinuousSnapshot step(const ContinuousInput& input);
     /// @brief Stage one interval on an independent worker.
-    /// @details Reject paused or busy sessions. Only the owner may submit, poll or restart.
+    /// @details Reject paused or busy sessions. Only the owner can submit, poll or restart.
     /// @param input Detached controls for the next interval.
     void submit(ContinuousInput input);
     /// @brief Stage one second on a bounded pool with a single publication.
@@ -134,11 +136,17 @@ public:
     /// @brief Inspect the last commit.
     /// @details No frame exists before a successful tick.
     /// @return Independently retained frame or null.
-    ContinuousSnapshot current() const { return m_frame; }
+    ContinuousSnapshot current() const
+    {
+        return m_frame;
+    }
     /// @brief Suspend or resume stepping.
     /// @details Keeps every posting and clock unchanged.
     /// @param value True to suspend.
-    void pause(bool value) { m_paused = value; }
+    void pause(bool value)
+    {
+        m_paused = value;
+    }
     /// @brief Restore the verified opening.
     /// @details Clears the latest frame and resumes execution.
     void restart();
@@ -193,7 +201,8 @@ public:
     /// @param data Exact local bytes.
     /// @param expected Independently approved digest.
     /// @param decode Trusted deterministic project reader.
-    void install(bool selected, const RebuildManifest& pins, const Payloads& data, std::string expected, const ContinuousDecoder& decode);
+    void install(bool selected, const RebuildManifest& pins, const Payloads& data, std::string expected,
+        const ContinuousDecoder& decode);
     /// @brief Start a new isolated execution.
     /// @details Throws logic_error without an installed opening.
     /// @return Session retaining its installation.

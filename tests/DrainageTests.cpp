@@ -5,39 +5,41 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Make a one-square-metre inlet with an optional surcharge ceiling.
-    /// @details All cells in this fixture collect stormwater.
-    /// @param limit Maximum surface volume for returns in microlitres.
-    /// @return Dry session.
-    FloodField basin(Microlitres limit = 1000000)
-    {
-        return FloodField({ { 7, { 0, DrainTarget::Inlet, 1000000, 0, 0, limit } } }, { }, "storm");
-    }
+/// @brief Make a one-square-metre inlet with an optional surcharge ceiling.
+/// @details All cells in this fixture collect stormwater.
+/// @param limit Maximum surface volume for returns in microlitres.
+/// @return Dry session.
+FloodField basin(Microlitres limit = 1000000)
+{
+    return FloodField({ { 7, { 0, DrainTarget::Inlet, 1000000, 0, 0, limit } } }, { }, "storm");
+}
 
-    /// @brief Bind two inlets and two spill points to one cell.
-    /// @details Both inlets share a receiver and each permits half a litre per tick.
-    /// @param initial Opening microlitres in the first node.
-    /// @param capacity First node capacity in microlitres.
-    /// @return Independent session with no pipes.
-    HydraulicNetwork drains(Microlitres initial = 0, Microlitres capacity = 2000000)
-    {
-        UtilityGraph graph { { { 1, { 0, 0, 0 }, "storm", initial, capacity },
-                                 { 2, { 0, 1, 0 }, "combined", 500000, 500000 } },
-            { } };
-        WaterProcesses devices;
-        devices.inlets[9] = { { 0, 0 }, 1, "storm", 30, true, { }, 7 };
-        devices.inlets[3] = devices.inlets[9];
-        devices.returns[4] = { 1, 7, "storm" };
-        devices.returns[5] = { 2, 7, "combined" };
-        return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, devices);
-    }
+/// @brief Bind two inlets and two spill points to one cell.
+/// @details Both inlets share a receiver and each permits half a litre per tick.
+/// @param initial Opening microlitres in the first node.
+/// @param capacity First node capacity in microlitres.
+/// @return Independent session with no pipes.
+HydraulicNetwork drains(Microlitres initial = 0, Microlitres capacity = 2000000)
+{
+    UtilityGraph graph {
+        { { 1, { 0, 0, 0 }, "storm", initial, capacity }, { 2, { 0, 1, 0 }, "combined", 500000, 500000 } }, { }
+    };
+    WaterProcesses devices;
+    devices.inlets[9]  = { { 0, 0 }, 1, "storm", 30, true, { }, 7 };
+    devices.inlets[3]  = devices.inlets[9];
+    devices.returns[4] = { 1, 7, "storm" };
+    devices.returns[5] = { 2, 7, "combined" };
+    return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, devices);
+}
 }
 
 /// @brief Check hydraulic barriers and slopes.
 /// @details A disconnected cell and a downhill hollow retain water.
 TEST(SurfacePartition, Wall)
 {
-    FloodField field({ { 1, { 5 } }, { 2, { 3 } }, { 3, { 4, DrainTarget::Inlet } }, { 4, { 6 } }, { 5, { 2, DrainTarget::Exit } } }, { { 1, 3 }, { 3, 2 }, { 4, 5 } }, "storm");
+    FloodField field(
+        { { 1, { 5 } }, { 2, { 3 } }, { 3, { 4, DrainTarget::Inlet } }, { 4, { 6 } }, { 5, { 2, DrainTarget::Exit } } },
+        { { 1, 3 }, { 3, 2 }, { 4, 5 } }, "storm");
     EXPECT_EQ(field.destination(1), 3);
     EXPECT_EQ(field.destination(4), 5);
     EXPECT_FALSE(field.destination(2));
@@ -49,7 +51,8 @@ TEST(SurfacePartition, Wall)
 /// @details Reversed and repeated seams do not alter the winning terminal.
 TEST(SurfaceFlats, Ties)
 {
-    std::map<Id, DrainageCell> cells { { 1, { 1, DrainTarget::Exit } }, { 2, { 1 } }, { 3, { 1, DrainTarget::Inlet } }, { 4, { 1 } }, { 5, { 1 } }, { 6, { 1 } } };
+    std::map<Id, DrainageCell> cells { { 1, { 1, DrainTarget::Exit } }, { 2, { 1 } }, { 3, { 1, DrainTarget::Inlet } },
+        { 4, { 1 } }, { 5, { 1 } }, { 6, { 1 } } };
     for (bool reverse : { false, true }) {
         std::vector<std::pair<Id, Id>> edges { { 3, 2 }, { 2, 1 }, { 2, 1 }, { 2, 4 }, { 3, 4 }, { 5, 6 } };
         if (reverse)
@@ -125,7 +128,7 @@ TEST(InletIdentity, Seam)
 {
     FloodField field = basin();
     field.rain({ { 7, 700000 } });
-    HydraulicNetwork water = drains();
+    HydraulicNetwork water                = drains();
     std::shared_ptr<const RainField> rain = std::make_shared<RainField>();
     water.step({ }, rain);
     field.remap({ });
@@ -141,10 +144,10 @@ TEST(InletIdentity, Seam)
 /// @details Only storm stock may re-enter the storm inlet.
 TEST(SurchargeExchange, Classes)
 {
-    FloodField field = basin(300000);
+    FloodField field       = basin(300000);
     HydraulicNetwork water = drains(200000);
     HydraulicCommands commands;
-    commands.returns = { { 4, 300000 }, { 5, 300000 } };
+    commands.returns       = { { 4, 300000 }, { 5, 300000 } };
     HydraulicResult report = water.step(commands, field);
     EXPECT_EQ(report.returns.at(4).accepted, 200000);
     EXPECT_EQ(report.returns.at(5).accepted, 100000);
@@ -158,14 +161,15 @@ TEST(SurchargeExchange, Classes)
     EXPECT_EQ(field.stock(7, "storm"), 0);
     WaterProcesses invalid;
     invalid.returns[1] = { 1, 7, "combined" };
-    EXPECT_THROW(HydraulicNetwork({ { { 1, { 0, 0, 0 }, "storm" } }, { } }, { { 1, { 0 } } }, { }, invalid), std::invalid_argument);
+    EXPECT_THROW(HydraulicNetwork({ { { 1, { 0, 0, 0 }, "storm" } }, { } }, { { 1, { 0 } } }, { }, invalid),
+        std::invalid_argument);
 }
 
 /// @brief Roll back capture on a failed return.
 /// @details The two directions draw from separate opening budgets.
 TEST(SurchargeTiming, Retry)
 {
-    FloodField field = basin();
+    FloodField field       = basin();
     HydraulicNetwork water = drains();
     field.rain({ { 7, 50 } });
     HydraulicCommands commands;
@@ -205,7 +209,9 @@ TEST(FloodContinuity, Windows)
 /// @details An inactive terminal still receives routed rain.
 TEST(SurfaceExits, Balance)
 {
-    FloodField field({ { 1, { 2 } }, { 2, { 1, DrainTarget::Exit } }, { 3, { 1, DrainTarget::Inlet } }, { 4, { 2 } }, { 5, { 0 } } }, { { 1, 2 }, { 4, 3 } }, "storm");
+    FloodField field(
+        { { 1, { 2 } }, { 2, { 1, DrainTarget::Exit } }, { 3, { 1, DrainTarget::Inlet } }, { 4, { 2 } }, { 5, { 0 } } },
+        { { 1, 2 }, { 4, 3 } }, "storm");
     field.remap({ 1, 4, 5 });
     RunoffReport report = field.rain({ { 1, 10 }, { 4, 20 }, { 5, 30 } });
     EXPECT_EQ(report.exports.at(2), 10);
@@ -222,11 +228,11 @@ TEST(InletIdentity, IndependentSources)
     devices.inlets[1] = { { 0, 0 }, 1, "storm", 30, true, 17, 7 };
     devices.inlets[2] = { { 0, 0 }, 1, "storm", 30 };
     HydraulicNetwork water(graph, { { 1, { 0 } } }, { }, devices);
-    auto opening = std::make_shared<RainField>();
-    opening->origin = { 0, 0 };
-    opening->cells[0].water = 4;
+    auto opening                          = std::make_shared<RainField>();
+    opening->origin                       = { 0, 0 };
+    opening->cells[0].water               = 4;
     std::shared_ptr<const RainField> rain = opening;
-    FloodField field = basin();
+    FloodField field                      = basin();
     field.rain({ { 7, 700000 } });
     HydraulicCommands commands;
     commands.power[17] = true;

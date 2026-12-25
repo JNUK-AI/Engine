@@ -8,11 +8,11 @@ Orion is a C++23 engine for building and exploring 3D worlds on Linux. Edit a sc
 
 [Quick start](#quick-start) · [HMS Courageous](#explore-hms-courageous) · [C++ extensions](docs/Extensions.md) · [Geography](docs/Geography.md) · [Water networks](docs/Water.md) · [MCP](docs/ModelControl.md)
 
-[![Orion editor showing HMS Courageous from the port quarter, sailors on the flight deck and a Swordfish with wings spread on the aft lift](docs/images/editor.png)](projects/Courageous/README.md)
+[![Orion editor showing HMS Courageous with sailors and a Swordfish aircraft](docs/images/editor.png)](projects/Courageous/README.md)
 
 ## Quick start
 
-Install the [dependencies](#dependencies), including a sibling Vanguard checkout. Run the commands below from the Orion repository root.
+Install the [dependencies](#dependencies) and initialise the `tools/vanguard` submodule (`git submodule update --init --recursive`). Run the commands below from the Orion repository root.
 
 ```sh
 cmake --preset release
@@ -63,11 +63,11 @@ The [geography guide](docs/Geography.md) covers elevation mosaics, road grading,
 
 Start with a [two-node water network](docs/Water.md#register-a-network) or [generate a candidate](docs/Water.md#evidence-and-network-generation) from project data. Orion tracks source observations and inferred routes separately from simulated readings. Projects supply the data, permissions and operating assumptions.
 
-An [integrated session](docs/Water.md#continuous-publication) connects potable supply, delayed foul returns, storm drainage, pumping, regional transfers and treatment. Use individual ticks for inspection or publish at 1 Hz with up to eight workers. Each second preserves all 60 internal steps. The host controls when to publish, and the previous snapshot stays available if a calculation fails. [Commissioning checks](docs/Water.md#regional-commissioning) assess coverage and performance separately.
+An [integrated session](docs/Water.md#continuous-publication) connects potable supply, delayed foul returns, storm drainage, pumping, regional transfers and treatment. Use individual ticks for inspection or publish at 1 Hz with up to eight workers. Each second preserves all 60 internal steps. The host controls when to publish. When a calculation fails, the previous snapshot stays available. [Commissioning checks](docs/Water.md#regional-commissioning) assess coverage and performance separately.
 
 ## Dependencies
 
-For a standalone build, place **Vanguard** beside **Orion** or pass `-DVANGUARD_DIR=/path/to/Vanguard` when configuring. [Embedded library builds](docs/Extensions.md#embed-the-libraries) skip the top-level verification gates.
+For a standalone build, initialise the **Vanguard** submodule with `git submodule update --init --recursive` or pass `-DVANGUARD_DIR=/path/to/Vanguard` when configuring. [Embedded library builds](docs/Extensions.md#embed-the-libraries) skip the top-level verification gates.
 
 - **Tools** — C++23 compiler, CMake 3.25+, Ninja, Python 3.11+ and Doxygen. The release preset uses `/usr/bin/g++`.
 - **Development libraries** — OpenGL 3.3+, SDL2, yaml-cpp, OpenSSL Crypto, zlib and GoogleTest. To skip GoogleTest, add `-DBUILD_TESTING=OFF` to the configure command.
@@ -76,7 +76,7 @@ The first configure downloads and verifies pinned versions of GLM, Dear ImGui, I
 
 ## Testing and verification
 
-[Build and test instructions](CONTRIBUTING.md) cover development builds, Mesa software rendering, sanitizers and the pinned formal tools. After [setting up the verification tools](CONTRIBUTING.md#formal-verification), run the development checks from the repository root.
+[Build and test instructions](CONTRIBUTING.md) cover development builds, Mesa software rendering, sanitisers and the pinned formal tools. After [setting up the verification tools](CONTRIBUTING.md#formal-verification), run the development checks from the repository root.
 
 ```sh
 cmake --preset dev
@@ -85,7 +85,7 @@ ctest --preset headless
 cmake --build --preset dev --target verify_all
 ```
 
-The [SysML model](model/Orion.sysml) links 317 active requirements to GoogleTest suites and individual Z3 obligations. R02 also checks edit history transitions. See the [verification record](docs/Verification.md) and [proof assumptions](verification/TCB.md) for what those checks establish.
+The [SysML model](model/Orion.sysml) links 317 active requirements to GoogleTest suites and individual Z3 obligations. `R02` also checks edit history transitions. See the [verification record](docs/Verification.md) and [proof assumptions](verification/TCB.md) for what those checks establish.
 
 [Architecture](ARCHITECTURE.md) · [Design decisions](docs/Design.md) · [Contributing](CONTRIBUTING.md) · [MIT licence](LICENSE)
 

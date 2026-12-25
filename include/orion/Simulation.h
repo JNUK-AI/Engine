@@ -38,7 +38,7 @@ struct Step {
 using Tick = std::function<void(Entity&, const Parameters&, const Step&)>;
 
 /// @brief Update the entire runtime world.
-/// @details The callback receives the mutable world and current step before entity dispatch, so it may change
+/// @details The callback receives the mutable world and current step before entity dispatch, so it can change
 /// the hierarchy.
 using System = std::function<void(World&, const Step&)>;
 
@@ -139,7 +139,8 @@ private:
     std::map<std::string, Mesh> m_meshes; ///< Shared immutable mesh library.
     std::map<std::string, std::shared_ptr<const DetailMaps>> m_details; ///< Optional tiles by mesh key.
     std::set<std::string> m_mouseLookBehaviours; ///< Keys requesting relative pointer input.
-    std::map<std::string, std::pair<Parameters, Tick>> m_behaviours; ///< Defaults and tick prototypes indexed by script key.
+    std::map<std::string, std::pair<Parameters, Tick>>
+        m_behaviours; ///< Defaults and tick prototypes indexed by script key.
 };
 
 /// @brief Install the optional project extension.

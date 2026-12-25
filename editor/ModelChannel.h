@@ -16,7 +16,7 @@ std::string capturePng(Orion::Renderer& renderer, const Orion::Frame& frame);
 class ModelChannel {
 public:
     /// @brief Attach the protocol session to the editor.
-    /// @details Ignores broken-pipe signals so a disconnected client cannot terminate the host.
+    /// @details Ignores broken-pipe signals so a disconnected client cannot stop the host.
     /// @param target Live bindings that must outlast the channel.
     explicit ModelChannel(Orion::ControlTarget target);
 

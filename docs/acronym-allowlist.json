@@ -1,0 +1,53 @@
+{
+  "graphics_and_coordinates": [
+    "GPU",
+    "SDL",
+    "SDL2",
+    "GL",
+    "GLSL",
+    "GLM",
+    "RGB",
+    "RGBA",
+    "RGBA8",
+    "MSAA",
+    "OBJ",
+    "PNG",
+    "HDR",
+    "DPI",
+    "UV",
+    "XY",
+    "XZ",
+    "ZY",
+    "XYZ",
+    "ZYX",
+    "NVIDIA"
+  ],
+  "protocols_and_formats": [
+    "MCP",
+    "RPC",
+    "UI",
+    "SHA",
+    "CSV",
+    "EOF",
+    "LF",
+    "LLM",
+    "README",
+    "PC",
+    "F5",
+    "F6",
+    "WASD"
+  ],
+  "geospatial_and_platform": [
+    "CRS",
+    "EPSG",
+    "OSM",
+    "GEOS",
+    "NW",
+    "SE",
+    "HMS"
+  ],
+  "formal_and_testing": [
+    "Z3",
+    "RSS"
+  ]
+}

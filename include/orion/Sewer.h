@@ -7,8 +7,8 @@ namespace orion {
 struct InvertSample {
     glm::dvec3 terrain; ///< Ground position in world metres.
     std::optional<double> observed = { }; ///< Fixed recorded invert.
-    std::optional<double> minimum = { }; ///< Additional inclusive lower bound.
-    std::optional<double> maximum = { }; ///< Additional inclusive upper bound.
+    std::optional<double> minimum  = { }; ///< Additional inclusive lower bound.
+    std::optional<double> maximum  = { }; ///< Additional inclusive upper bound.
 };
 
 /// @brief Return a full profile or one conflict.
@@ -18,7 +18,7 @@ struct GravityDesign {
     std::vector<EvidenceClass> bases; ///< Support for each invert alone.
     GeometryPath centreline; ///< Ordered points in world metres.
     std::optional<size_t> failedSample = { }; ///< Local cover or elevation conflict.
-    std::optional<size_t> failedSpan = { }; ///< Impossible downstream fall.
+    std::optional<size_t> failedSpan   = { }; ///< Impossible downstream fall.
 };
 
 /// @brief Fit the highest feasible downstream gravity profile.
@@ -30,7 +30,8 @@ struct GravityDesign {
 /// @param maximumCover Maximum ground-to-crown depth in metres.
 /// @param minimumGrade Nonnegative required fall per horizontal metre.
 /// @return Independent solution or the first conflict.
-GravityDesign fitGravity(const std::vector<InvertSample>& samples, double diameter, double minimumCover, double maximumCover, double minimumGrade);
+GravityDesign fitGravity(const std::vector<InvertSample>& samples, double diameter, double minimumCover,
+    double maximumCover, double minimumGrade);
 
 /// @brief Declare one canonical service demand.
 /// @details Identical repeated rows count once.
@@ -52,9 +53,9 @@ struct CollectorLink {
 /// @brief Compare sizing demand with capacity-constrained throughput.
 /// @details Rates are litres per second at the common design point.
 struct CollectorReach {
-    double peak = 0; ///< Full upstream load ignoring all restrictions.
+    double peak     = 0; ///< Full upstream load ignoring all restrictions.
     double accepted = 0; ///< Admitted rate after upstream and local limits.
-    double excess = 0; ///< Rate rejected here alone.
+    double excess   = 0; ///< Rate rejected here alone.
 };
 
 /// @brief Account for collector design flows.
@@ -62,9 +63,9 @@ struct CollectorReach {
 struct CollectorStudy {
     std::map<std::string, CollectorReach> reaches; ///< Per-link load and grant.
     std::map<std::string, double> received; ///< Litres per second at each destination.
-    double total = 0; ///< Unique service litres per second.
+    double total        = 0; ///< Unique service litres per second.
     double disconnected = 0; ///< Flow lacking access or a declared destination.
-    double unmatched = 0; ///< Disconnected and rejected litres per second.
+    double unmatched    = 0; ///< Disconnected and rejected litres per second.
 };
 
 /// @brief Accumulate a converging gravity network in topological order.
@@ -74,7 +75,8 @@ struct CollectorStudy {
 /// @param pipes Directed collector links.
 /// @param destinations Explicit compatible terminal junction keys.
 /// @return Design peaks and capacity balance.
-CollectorStudy collectLoads(const std::vector<CollectorService>& services, const std::vector<CollectorLink>& pipes, const std::set<std::string>& destinations);
+CollectorStudy collectLoads(const std::vector<CollectorService>& services, const std::vector<CollectorLink>& pipes,
+    const std::set<std::string>& destinations);
 
 /// @brief Name three distinct project fluid classes.
 /// @details Use effective fluid keys rather than guessing from geometry.
@@ -117,5 +119,6 @@ struct ClearanceConflict {
 /// @param diameters Positive outside diameters in metres by link ID.
 /// @param clearance Minimum wall-to-wall gap in metres, inclusive.
 /// @return Conflicts in deterministic link and span order.
-std::vector<ClearanceConflict> sewerConflicts(const UtilityGraph& graph, const SewerClasses& classes, const std::map<Id, double>& diameters, double clearance);
+std::vector<ClearanceConflict> sewerConflicts(
+    const UtilityGraph& graph, const SewerClasses& classes, const std::map<Id, double>& diameters, double clearance);
 }

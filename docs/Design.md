@@ -27,10 +27,16 @@ flowchart TD
 
 1. Construct a registry, install built-ins and link-time modules, then load a candidate world. Reject unknown keys. Treat project data as data only.
 2. Keep entities in ID order. The World owns parent links. Zero means no parent or no selection. Never keep pointers across structural changes, history operations or file loads. Meshes are immutable and shared across snapshots.
-3. The editor owns the Document. A gesture can mutate its draft over many frames. Commit once on release. Saved state is a value comparison. Undo or redo replaces the draft. Reparenting keeps local coordinates.
-4. Starting Play copies the World and makes one callback instance per attached behaviour. Play from pause resumes those instances. On each fixed tick run the registered world systems, reconcile attachments, then dispatch in ID order and attachment order. Give callbacks the current entity, parameters, movement axes, look displacement, fast-travel request, the world-to-parent linear transform and elapsed time. Reserve structural changes for the world systems before dispatch. Stop discards all runtime state.
+3. The editor owns the Document. A gesture can mutate its draft over many frames. Commit once on release. Saved state is a value comparison.
+
+   Undo or redo replaces the draft. Reparenting keeps local coordinates.
+4. Starting Play copies the World and makes one callback instance per attached behaviour. Play from pause resumes those instances. On each fixed tick run the registered world systems, reconcile attachments, then dispatch in ID order and attachment order. Give callbacks the current entity, parameters, movement axes, look displacement, fast-travel request, the world-to-parent linear transform and elapsed time.
+
+   Reserve structural changes for the world systems before dispatch. Stop discards all runtime state.
 5. Extract a GPU-independent frame. Resolve parent transforms and visibility together. Pick the first enabled camera by ID at runtime. Editor navigation uses a separate view. Use a studio key light even without lamps.
-6. The renderer owns the resizable offscreen colour, integer identity and depth target, the directional shadow array, point-light depth cubemaps and screen-space ambient occlusion buffers. The editor samples colour in its viewport. The player presents colour directly. Release cached GPU buffers on eviction and destroy the renderer before its GL context. All graphics calls belong to the host thread.
+6. The renderer owns the resizable colour, identity and depth targets. It also owns directional shadows, point-light cubemaps and ambient occlusion buffers. The editor samples colour in its viewport.
+
+   The player presents colour directly. Release cached GPU buffers on eviction and destroy the renderer before its GL context. All graphics calls belong to the host thread.
 
 ## Utility generation and playback
 
@@ -38,7 +44,7 @@ Project tools use [Core routing](../ARCHITECTURE.md#demand-and-routing) to evalu
 
 [Surface drainage](../ARCHITECTURE.md#surface-drainage) uses stable project cells because a moving weather grid cannot identify stored water after a tile leaves view. Rain remains a separate input. The project assigns intercepted depth to one contributing surface. A typed field preserves combined surcharge independently of runoff, and the network commits both directions of exchange together.
 
-[Continuous operation](../ARCHITECTURE.md#continuous-water-operation) stages a private copy of the network and any persistent flood field per tick. This allows a late accounting failure to roll back earlier hydraulic grants and rainfall. Copy cost grows with the entire field, including inactive cells. Projects should measure their intended network and terrain sizes before selecting a simulation budget.
+[Continuous operation](../ARCHITECTURE.md#continuous-water-operation) stages a private copy of the network and any persistent flood field per tick. This allows a late accounting failure to roll back earlier hydraulic grants and rainfall. Copy cost grows with the entire field, including inactive cells. Projects must measure intended network and terrain sizes before selecting a simulation budget.
 
 In Play, the editor and player can share immutable demand weights across sites. Each consumer has a separate budget, slot and carry. Advance a copy of its cycle when preparing a step and retain the copy only when the step commits. Record actual grants separately from requests so an unmet request never appears as a stock withdrawal.
 

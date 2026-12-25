@@ -50,7 +50,8 @@ public:
     /// @param last End XZ of the subdivided edge.
     /// @param levels Evenly spaced elevations including both ends.
     /// @return Supporting height in metres within the fan.
-    static std::optional<float> fanHeight(glm::vec2 point, glm::vec3 apex, glm::vec2 first, glm::vec2 last, std::span<const float> levels);
+    static std::optional<float> fanHeight(
+        glm::vec2 point, glm::vec3 apex, glm::vec2 first, glm::vec2 last, std::span<const float> levels);
 
 private:
     std::shared_ptr<const unsigned char> m_data; ///< Shared read-only mapping.

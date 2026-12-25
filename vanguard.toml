@@ -1,6 +1,9 @@
 [project]
 name = "Orion"
 
+[toolchain]
+lock_file = "verification/toolchain.lock"
+
 [gtest]
 model = "model/Orion.sysml"
 single_host = true
@@ -30,6 +33,8 @@ roots = ["model"]
 include_vanguard_normative = true
 stdlib_mode = "path"
 stdlib_path = "${VANGUARD_TOOLS_DIR}/sysml.library"
+require_direct_doc = true
+require_wired_defs = true
 strict_hygiene = true
 
 [traceability]
@@ -41,6 +46,7 @@ tcb_path_regex = 'TCB_FILE:\s*`([^`]+)`'
 
 [traceability.exclude_under]
 "." = ["build", ".git", ".cache", "prototype", "verification", "assets", "data"]
+tools = ["vanguard", "__pycache__"]
 
 [[abi.enums]]
 sysml_file = "model/Orion.sysml"
@@ -61,11 +67,148 @@ per_requirement = true
 smt_dirs = ["verification/smt"]
 tla_dirs = ["verification/tla"]
 bmc_dirs = ["verification/bmc"]
+bmc_linkage_prefixes = ["src/orion"]
+
+[format]
+style = "file"
+forbid_using_namespace = true
+targets = [
+    { dir = "include", extensions = [".h", ".hpp"] },
+    { dir = "src", extensions = [".h", ".hpp", ".cpp"] },
+    { dir = "editor", extensions = [".h", ".cpp"] },
+    { dir = "player", extensions = [".cpp"] },
+    { dir = "extensions", extensions = [".cpp"] },
+    { dir = "examples", extensions = [".cpp"] },
+    { dir = "tools", extensions = [".h", ".cpp"] },
+    { dir = "tests", extensions = [".h", ".cpp"] },
+    { dir = "projects/Courageous", extensions = [".h", ".cpp"] },
+    { dir = "verification/bmc", extensions = [".cpp"] },
+]
+
+[dag]
+sysml_file = "model/Orion.sysml"
+scan_roots = ["include", "src"]
+extensions = [".h", ".hpp", ".cpp"]
+include_regex = '^\s*#\s*include\s+[<"]orion/([^/<\">]+)/[^<\">]+[>"]'
+module_path_regex = "(?:^|/)(?:include|src)/orion/([a-z0-9_]+)/"
+
+[[dag.library_isolation]]
+lib_dir = "include/orion/lettering"
+extensions = [".h", ".hpp"]
+forbidden_prefixes = ["SDL", "GL/", "imgui", "nlohmann/", "orion/control/", "orion/desktop/", "orion/graphics/"]
+forbidden_substrings = ["SDL", "imgui", "nlohmann"]
+
+[[dag.library_isolation]]
+lib_dir = "src/orion/lettering"
+extensions = [".h", ".hpp", ".cpp"]
+forbidden_prefixes = ["SDL", "GL/", "imgui", "nlohmann/", "orion/control/", "orion/desktop/", "orion/graphics/"]
+forbidden_substrings = ["SDL", "imgui", "nlohmann"]
+
+[[dag.library_isolation]]
+lib_dir = "include/orion/texture"
+extensions = [".h", ".hpp"]
+forbidden_prefixes = ["SDL", "GL/", "imgui", "nlohmann/", "orion/control/", "orion/desktop/", "orion/graphics/"]
+forbidden_substrings = ["SDL", "imgui", "nlohmann"]
+
+[[dag.library_isolation]]
+lib_dir = "src/orion/texture"
+extensions = [".h", ".hpp", ".cpp"]
+forbidden_prefixes = ["SDL", "GL/", "imgui", "nlohmann/", "orion/control/", "orion/desktop/", "orion/graphics/"]
+forbidden_substrings = ["SDL", "imgui", "nlohmann"]
 
 [code_standards]
 python_roots = ["cmake", "tools", "tests", "verification", "projects", "examples", "extensions", "src", "include", "editor", "player"]
 cpp_roots = ["cmake", "tools", "tests", "verification", "projects", "examples", "extensions", "src", "include", "editor", "player"]
-exclude_globs = ["**/build/**", "**/__pycache__/**", "**/.cache/**"]
+include_dirs = ["include"]
+exclude_globs = ["**/build/**", "**/__pycache__/**", "**/.cache/**", "tools/vanguard/*"]
+py_max_file_lines = 800
+cpp_max_file_lines = 800
+py_max_function_lines = 50
+cpp_max_function_lines = 50
+py_max_parameters = 5
+cpp_max_parameters = 5
+py_max_nesting_depth = 4
+cpp_max_nesting_depth = 4
+py_max_cyclomatic_complexity = 12
+cpp_max_cyclomatic_complexity = 12
+enforce_assignment_alignment = true
+cpp_assignment_align_min_run = 3
 cpp_standard = "c++23"
 use_clang_ast = true
+enforce_namespace_matches_directory = true
+namespace_strip_prefix = "orion"
+architecture_sysml = "model/Orion.sysml"
 enforce_in_sysml_verify = true
+
+[ste100]
+markdown_files = ["README.md", "AGENTS.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "verification/TCB.md"]
+markdown_dirs = ["docs"]
+acronym_allowlist = "docs/acronym-allowlist.json"
+british_english_allowlist = ["color", "baseColor", "center", "normalized", "normalize"]
+project_identifiers = ["Orion"]
+enforce_british_english = true
+enforce_metric_si_units = true
+sysml_doc_roots = ["model"]
+python_roots = [
+    "cmake",
+    "tests",
+    "verification",
+    "tools/orion_boundaries.py",
+    "tools/orion_bridges.py",
+    "tools/orion_bridges_geom.py",
+    "tools/orion_buildings.py",
+    "tools/orion_calming.py",
+    "tools/orion_crossings.py",
+    "tools/orion_environment.py",
+    "tools/orion_environment_layout.py",
+    "tools/orion_geography.py",
+    "tools/orion_geography_io.py",
+    "tools/orion_geography_mesh.py",
+    "tools/orion_junctions.py",
+    "tools/orion_junctions_layout.py",
+    "tools/orion_plots.py",
+    "tools/orion_power.py",
+    "tools/orion_returns.py",
+    "tools/orion_roads.py",
+    "tools/orion_roads_mesh.py",
+    "tools/orion_roadside.py",
+    "tools/orion_roadside_items.py",
+    "tools/orion_roofs.py",
+    "tools/orion_roundabouts.py",
+    "tools/orion_subways.py",
+    "tools/orion_validation.py",
+    "tools/orion_vegetation.py",
+]
+comment_targets = [
+    { dir = "include", extensions = [".h", ".hpp"] },
+    { dir = "src", extensions = [".h", ".hpp", ".cpp"] },
+    { dir = "editor", extensions = [".h", ".cpp"] },
+    { dir = "player", extensions = [".cpp"] },
+    { dir = "extensions", extensions = [".cpp"] },
+    { dir = "examples", extensions = [".cpp"] },
+    { dir = "tools", extensions = [".h", ".cpp"] },
+]
+
+[commit_report]
+report_dir = "docs/reports/commits"
+require_iso_date_prefix = true
+require_commit_date_match = true
+require_executive_summary_first = true
+min_visual_aides = 2
+require_math_expressions = true
+reject_placeholders = true
+enforce_british_english = true
+enforce_metric_si_units = true
+enforce_in_sysml_verify = true
+
+[hooks]
+build_dir = "build/dev"
+
+[hooks.pre_commit]
+gates = ["format", "ste100", "code-standards", "dag"]
+
+[hooks.commit_msg]
+gates = ["commit-report"]
+
+[hooks.pre_push]
+gates = ["sysml-verify"]

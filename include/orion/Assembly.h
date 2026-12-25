@@ -3,11 +3,11 @@
 
 namespace orion {
 /// @brief Specify one required input.
-/// @details Only authorised survey adapters may supply observations.
+/// @details Only authorised survey adapters can supply observations.
 struct StudyRule {
     std::string schema; ///< Expected adapter schema.
     std::set<std::string> parents; ///< Required direct dependencies.
-    bool survey = false; ///< May introduce measurements.
+    bool survey       = false; ///< May introduce measurements.
     bool privateInput = false; ///< Requires local permission.
 };
 
@@ -20,7 +20,7 @@ struct AssemblyPolicy {
     std::string units; ///< Common measurement convention including request interval.
     std::string version; ///< Project policy revision.
     bool allowPrivate = false; ///< Local use permission.
-    Id highest = std::numeric_limits<Id>::max(); ///< Inclusive end of the nonzero ID space.
+    Id highest        = std::numeric_limits<Id>::max(); ///< Inclusive end of the nonzero ID space.
     std::map<std::string, std::pair<std::string, std::string>> recipes; ///< Allowed input and output fluids by recipe.
 };
 
@@ -28,7 +28,7 @@ struct AssemblyPolicy {
 /// @details Direction applies to ordinary pipes and conversions.
 struct AssemblyPort {
     GeneratedPort port; ///< Storage and service definition.
-    bool inlet = true; ///< Accept incoming flow.
+    bool inlet  = true; ///< Accept incoming flow.
     bool outlet = true; ///< Permit outgoing flow.
 };
 
@@ -37,12 +37,12 @@ struct AssemblyPort {
 struct AssemblyJoin {
     std::string from; ///< Sending port.
     std::string to; ///< Receiving port.
-    bool reversible = false; ///< Also permit the opposite direction.
+    bool reversible    = false; ///< Also permit the opposite direction.
     std::string recipe = { }; ///< Empty for ordinary pipes.
 };
 
 /// @brief Identify one service obligation.
-/// @details A consumer may have several independent obligations.
+/// @details A consumer can have several independent obligations.
 struct ServiceKey {
     std::string consumer; ///< Stable consumer identity.
     std::string service; ///< Requested service family.
@@ -115,8 +115,8 @@ struct AssetBinding {
 /// @brief Summarise a service outcome.
 /// @details Known zero contributes to count and leaves unknown unchanged.
 struct AssemblyTotals {
-    size_t count = 0; ///< All requests.
-    size_t unknown = 0; ///< Requests without quantities.
+    size_t count      = 0; ///< All requests.
+    size_t unknown    = 0; ///< Requests without quantities.
     Microlitres known = 0; ///< Known volume per interval.
 };
 
@@ -148,9 +148,13 @@ public:
     /// @brief Inspect the latest accepted assembly.
     /// @details Initially empty.
     /// @return Shared immutable candidate.
-    AssemblySnapshot current() const { return m_current; }
+    AssemblySnapshot current() const
+    {
+        return m_current;
+    }
     /// @brief Validate and replace the current candidate.
-    /// @details Invalid inputs throw invalid_argument and quantity overflow throws overflow_error. Failure preserves current().
+    /// @details Invalid inputs throw invalid_argument and quantity overflow throws overflow_error. Failure preserves
+    /// current().
     /// @param plan Complete study set and consumer register.
     /// @param policy Independent project context and permissions.
     void publish(AssemblyPlan plan, const AssemblyPolicy& policy);

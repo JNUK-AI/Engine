@@ -5,26 +5,25 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Build two delivery paths and a backwards branch.
-    /// @details Equal head isolates connectivity from actual movement unless a drop is requested.
-    /// @param drop Supply head above other ports in metres.
-    /// @return Independent network with a powered pump and gravity bypass.
-    HydraulicNetwork loop(double drop = 0)
-    {
-        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 },
-                                 { 2, { 1, 0, 0 }, "water", 500000, 1000000 },
-                                 { 3, { 2, 0, 0 }, "water", 500000, 1000000 },
-                                 { 4, { 3, 0, 0 }, "water", 500000, 1000000 } },
-            { { 10, 1, 3, { } }, { 11, 1, 2, { } }, { 12, 3, 2, { }, true }, { 13, 4, 3, { } } } };
-        PipeProfile pump { 1, .6, 1, 0 };
-        pump.power = 7;
-        HeadProfile source { drop };
-        source.source = true;
-        HeadProfile customer { 0 };
-        customer.consumer = true;
-        return HydraulicNetwork(graph, { { 1, source }, { 2, { 0 } }, { 3, customer }, { 4, customer } },
-            { { 10, pump }, { 11, { 1, .6 } }, { 12, { 1, .6 } }, { 13, { 1, .6 } } });
-    }
+/// @brief Build two delivery paths and a backwards branch.
+/// @details Equal head isolates connectivity from actual movement unless a drop is requested.
+/// @param drop Supply head above other ports in metres.
+/// @return Independent network with a powered pump and gravity bypass.
+HydraulicNetwork loop(double drop = 0)
+{
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 }, { 2, { 1, 0, 0 }, "water", 500000, 1000000 },
+                             { 3, { 2, 0, 0 }, "water", 500000, 1000000 },
+                             { 4, { 3, 0, 0 }, "water", 500000, 1000000 } },
+        { { 10, 1, 3, { } }, { 11, 1, 2, { } }, { 12, 3, 2, { }, true }, { 13, 4, 3, { } } } };
+    PipeProfile pump { 1, .6, 1, 0 };
+    pump.power = 7;
+    HeadProfile source { drop };
+    source.source = true;
+    HeadProfile customer { 0 };
+    customer.consumer = true;
+    return HydraulicNetwork(graph, { { 1, source }, { 2, { 0 } }, { 3, customer }, { 4, customer } },
+        { { 10, pump }, { 11, { 1, .6 } }, { 12, { 1, .6 } }, { 13, { 1, .6 } } });
+}
 }
 
 /// @brief Account for two leaks and a simultaneous break.
@@ -33,11 +32,11 @@ TEST(PipeFailures, SharedStockAndRepair)
 {
     HydraulicNetwork water = loop(2);
     HydraulicCommands c;
-    c.power[7] = true;
-    c.conditions[10] = { 24, true };
-    c.conditions[11] = { 12, false };
-    c.demand[1] = 1;
-    c.input[1] = 100000;
+    c.power[7]                   = true;
+    c.conditions[10]             = { 24, true };
+    c.conditions[11]             = { 12, false };
+    c.demand[1]                  = 1;
+    c.input[1]                   = 100000;
     const HydraulicResult& first = water.step(c);
     EXPECT_EQ(first.loss.at(10).accepted, 400000);
     EXPECT_EQ(first.loss.at(11).accepted, 100000);
@@ -67,7 +66,7 @@ TEST(PipeFailures, AtomicIncident)
     c.conditions[11] = { -1, true };
     EXPECT_THROW(water.step(c), std::invalid_argument);
     c.conditions[11] = { 1, true };
-    c.releases[99] = 1;
+    c.releases[99]   = 1;
     EXPECT_THROW(water.step(c), std::out_of_range);
     EXPECT_EQ(water.stock(1), 500000);
     EXPECT_TRUE(water.last().loss.empty());
@@ -97,26 +96,27 @@ TEST(UtilityPower, RestorationAndManualStop)
 /// @details A blackout leaves surface water untouched and isolates the product port.
 TEST(UtilityPower, ProcessSupply)
 {
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 }, { 2, { 1, 0, 0 }, "water", 500000, 1000000 } }, { } };
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 }, { 2, { 1, 0, 0 }, "water", 500000, 1000000 } },
+        { } };
     WaterProcesses devices;
-    devices.stages[3] = { 1, 2, "water", "water", .6, true, 8 };
-    devices.inlets[4] = { { 0, 0 }, 1, "water", .6, true, 8 };
+    devices.stages[3]  = { 1, 2, "water", "water", .6, true, 8 };
+    devices.inlets[4]  = { { 0, 0 }, 1, "water", .6, true, 8 };
     devices.outlets[5] = { 2, "water", .6, false, true, 8 };
     HydraulicNetwork water(graph, { { 1, { 0, 0, { }, true } }, { 2, { 0, 0, { }, { }, true } } }, { }, devices);
-    auto field = std::make_shared<RainField>();
-    field->origin = { 0, 0 };
-    field->cells[0].water = 4;
+    auto field                            = std::make_shared<RainField>();
+    field->origin                         = { 0, 0 };
+    field->cells[0].water                 = 4;
     std::shared_ptr<const RainField> rain = field;
     HydraulicCommands c;
-    c.releases[5] = 10000;
-    c.demand[2] = 1;
+    c.releases[5]              = 10000;
+    c.demand[2]                = 1;
     const HydraulicResult& off = water.step(c, rain);
     EXPECT_EQ(off.treatment.at(3).accepted, 0);
     EXPECT_EQ(off.capture.at(4).accepted, 0);
     EXPECT_EQ(off.discharge.at(5).volume, 0);
     EXPECT_EQ(off.delivery.at(2).accepted, 0);
     EXPECT_EQ(rain, field);
-    c.power[8] = true;
+    c.power[8]                = true;
     const HydraulicResult& on = water.step(c, rain);
     EXPECT_EQ(on.treatment.at(3).accepted, 10000);
     EXPECT_EQ(on.capture.at(4).accepted, 10000);
@@ -130,8 +130,8 @@ TEST(UtilityIsolation, AlternatePathsAndSources)
 {
     HydraulicNetwork water = loop();
     HydraulicCommands c;
-    c.power[7] = true;
-    c.demand = { { 3, 1 }, { 4, 1 } };
+    c.power[7]     = true;
+    c.demand       = { { 3, 1 }, { 4, 1 } };
     c.openings[10] = 0;
     EXPECT_EQ(water.step(c).delivery.at(3).accepted, 1);
     EXPECT_FALSE(water.last().connected.at(4));
@@ -143,7 +143,7 @@ TEST(UtilityIsolation, AlternatePathsAndSources)
     EXPECT_EQ(water.step(c).delivery.at(3).accepted, 1);
     c.power.clear();
     EXPECT_FALSE(water.step(c).connected.at(3));
-    c.power[7] = true;
+    c.power[7]   = true;
     c.sources[1] = false;
     EXPECT_FALSE(water.step(c).connected.at(3));
     c.sources[3] = true;
@@ -159,7 +159,8 @@ TEST(UtilityIsolation, AlternatePathsAndSources)
 TEST(PipeFailures, CounterOverflow)
 {
     constexpr Microlitres full = 5000000000000000000LL;
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", full, full }, { 2, { 1, 0, 0 }, "water", 0, 1 } }, { { 10, 1, 2, { } } } };
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", full, full }, { 2, { 1, 0, 0 }, "water", 0, 1 } },
+        { { 10, 1, 2, { } } } };
     HydraulicNetwork water(graph, { { 1, { 0 } }, { 2, { 0 } } }, { { 10, { 1, 1 } } });
     HydraulicCommands c;
     c.conditions[10] = { 3e14, true };
@@ -176,22 +177,22 @@ TEST(PipeFailures, CounterOverflow)
 /// @details Retained values survive unknown IDs, a rejected command and a successful repair.
 TEST(UtilityDiagnostics, StableRead)
 {
-    HydraulicNetwork water = loop(2);
+    HydraulicNetwork water   = loop(2);
     HydraulicNetwork control = water;
     EXPECT_THROW(water.snapshot(), std::logic_error);
     HydraulicCommands c;
     c.conditions[11] = { .6, true };
-    c.demand[3] = 50000;
+    c.demand[3]      = 50000;
     water.step(c);
     control.step(c);
     HydraulicSnapshot first = water.snapshot();
     EXPECT_EQ(first->step, 1u);
-    EXPECT_DOUBLE_EQ(first->nodes.at(3).requested, .05);
+    EXPECT_DOUBLE_EQ(first->nodes.at(3).requested, 0.05);
     EXPECT_DOUBLE_EQ(first->nodes.at(3).delivered, 0);
     EXPECT_EQ(first->nodes.at(3).block, UtilityBlock::Isolated);
     EXPECT_EQ(first->links.at(10).block, UtilityBlock::Power);
     EXPECT_EQ(first->links.at(11).block, UtilityBlock::Failed);
-    EXPECT_DOUBLE_EQ(first->links.at(11).lost, .01);
+    EXPECT_DOUBLE_EQ(first->links.at(11).lost, 0.01);
     EXPECT_EQ(first->links.at(11).fluid, "water");
     EXPECT_DOUBLE_EQ(first->nodes.at(1).pressure, 2);
     EXPECT_THROW(first->links.at(999), std::out_of_range);
@@ -199,18 +200,18 @@ TEST(UtilityDiagnostics, StableRead)
     c.openings[10] = -1;
     EXPECT_THROW(water.step(c), std::invalid_argument);
     EXPECT_EQ(water.snapshot()->step, 1u);
-    c.openings[10] = 1;
-    c.power[7] = true;
+    c.openings[10]   = 1;
+    c.power[7]       = true;
     c.conditions[11] = { };
     water.step(c);
     control.step(c);
     HydraulicSnapshot next = water.snapshot();
     EXPECT_EQ(next->step, 2u);
-    EXPECT_DOUBLE_EQ(next->nodes.at(3).delivered, .05);
-    EXPECT_DOUBLE_EQ(next->links.at(10).delivered, .01);
+    EXPECT_DOUBLE_EQ(next->nodes.at(3).delivered, 0.05);
+    EXPECT_DOUBLE_EQ(next->links.at(10).delivered, 0.01);
     EXPECT_DOUBLE_EQ(first->nodes.at(3).delivered, 0);
-    EXPECT_DOUBLE_EQ(next->links.at(11).totalLost, .01);
-    for (Id id : { 1, 2, 3, 4 })
+    EXPECT_DOUBLE_EQ(next->links.at(11).totalLost, 0.01);
+    for (Id id : { 1u, 2u, 3u, 4u })
         EXPECT_EQ(water.stock(id), control.stock(id));
 }
 
@@ -224,11 +225,16 @@ TEST(UtilityDiagnostics, PlaySnapshots)
     HydraulicNetwork water(graph, { { 1, { 0, 1, 1 } } }, { }, devices);
     Registry registry;
     std::vector<HydraulicSnapshot> events;
-    registry.addSystem("water", hydraulicSystem(water, [](const HydraulicNetwork&, const Step&) {
-        HydraulicCommands c;
-        c.releases[5] = 200000;
-        c.demand[1] = 1;
-        return c; }, { }, [&](HydraulicSnapshot snapshot) { events.push_back(snapshot); }));
+    registry.addSystem("water",
+        hydraulicSystem(
+            water,
+            [](const HydraulicNetwork&, const Step&) {
+                HydraulicCommands c;
+                c.releases[5] = 200000;
+                c.demand[1]   = 1;
+                return c;
+            },
+            { }, [&](HydraulicSnapshot snapshot) { events.push_back(snapshot); }));
     World world;
     Simulation play;
     play.play(world, registry);

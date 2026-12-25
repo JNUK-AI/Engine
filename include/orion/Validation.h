@@ -8,8 +8,8 @@ namespace orion {
 struct BalanceProfile {
     std::map<Id, Microlitres> changes; ///< Signed closing less opening targets.
     double volumeTolerance = 1; ///< Absolute junction tolerance in microlitres.
-    double headTolerance = .0001; ///< Absolute link tolerance in metres.
-    unsigned iterations = 200; ///< Maximum trial dispatches.
+    double headTolerance   = 0.0001; ///< Absolute link tolerance in metres.
+    unsigned iterations    = 200; ///< Maximum trial dispatches.
 };
 
 /// @brief Describe the result of an optional solve.
@@ -26,7 +26,7 @@ enum class SolveStatus {
 /// @details Residuals are present when dispatch produced a candidate.
 struct BalanceReport {
     SolveStatus status = SolveStatus::Invalid; ///< Commit outcome.
-    unsigned trials = 0; ///< Number of attempted dispatches.
+    unsigned trials    = 0; ///< Number of attempted dispatches.
     std::map<Id, long double> volume; ///< Signed excess over target in microlitres.
     std::map<Id, long double> head; ///< Signed rate mismatch times resistance in metres.
     std::set<Id> nodes; ///< Invalid, unanchored or out-of-tolerance junctions.
@@ -39,10 +39,11 @@ struct BalanceReport {
 /// @param profile Storage targets and residual limits.
 /// @param commands One tick of controls with optional starting head estimates.
 /// @return Outcome and latest residuals.
-BalanceReport balanceStep(HydraulicNetwork& network, const BalanceProfile& profile, const HydraulicCommands& commands = { });
+BalanceReport balanceStep(
+    HydraulicNetwork& network, const BalanceProfile& profile, const HydraulicCommands& commands = { });
 
 /// @brief Solve a scheduled operating tick.
-/// @details Trials include remapping, effective rain and accounting. Legacy R08
+/// @details Trials include remapping, effective rain and accounting. Legacy `R08`
 /// snapshots are external to this overload.
 /// @param operation Session committed only on convergence.
 /// @param profile Storage targets and residual limits.
@@ -111,7 +112,7 @@ ScenarioReport assessScenario(std::string name, const std::map<Id, SiteSample>& 
 struct Workload {
     std::string version; ///< Versioned workload key.
     std::string hardware; ///< Machine description.
-    size_t warmup = 0; ///< Untimed steps.
+    size_t warmup  = 0; ///< Untimed steps.
     size_t samples = 0; ///< Timed steps.
 };
 
@@ -150,7 +151,8 @@ struct PerformanceReport {
 /// @param tick Invoked per step.
 /// @param enabled Collect timing and resident memory when true.
 /// @return Raw measurements or empty metrics when disabled.
-Measurements measureWorkload(const Workload& work, const std::function<void()>& generate, const std::function<void()>& tick, bool enabled = true);
+Measurements measureWorkload(const Workload& work, const std::function<void()>& generate,
+    const std::function<void()>& tick, bool enabled = true);
 
 /// @brief Compare a recorded run with its budget.
 /// @details Leaves raw sample order unchanged. Invalid metadata throws invalid_argument.
@@ -216,5 +218,6 @@ struct EvidenceTrace {
 /// @param filter Service and evidence restrictions.
 /// @param frame Optional simulation data for this run.
 /// @return Detached trace records keyed by original pick ID.
-std::map<Id, EvidenceTrace> selectEvidence(GenerationSnapshot run, const std::map<Id, FeaturePick>& picks, const std::string& field, const EvidenceFilter& filter = { }, const InspectionFrame& frame = { });
+std::map<Id, EvidenceTrace> selectEvidence(GenerationSnapshot run, const std::map<Id, FeaturePick>& picks,
+    const std::string& field, const EvidenceFilter& filter = { }, const InspectionFrame& frame = { });
 }

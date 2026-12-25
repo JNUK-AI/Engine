@@ -15,83 +15,86 @@ namespace orion::Tests {
 using Json = nlohmann::json;
 
 namespace {
-    /// @brief Exercise model control against live engine objects.
-    /// @details Owns all state borrowed by the server for the lifetime of one test client.
-    struct Client {
-        Registry registry; ///< Available project definitions.
-        Document document; ///< Shared authored state.
-        Simulation simulation; ///< Disposable preview.
-        Id selected { 0 }; ///< Selected draft entity.
-        View view; ///< Editor navigation state.
-        std::filesystem::path file; ///< Launch destination exposed to the server.
-        ModelControl server; ///< Protocol adapter bound to the fixture.
+/// @brief Exercise model control against live engine objects.
+/// @details Owns all state borrowed by the server for the lifetime of one test client.
+struct Client {
+    Registry registry; ///< Available project definitions.
+    Document document; ///< Shared authored state.
+    Simulation simulation; ///< Disposable preview.
+    Id selected { 0 }; ///< Selected draft entity.
+    View view; ///< Editor navigation state.
+    std::filesystem::path file; ///< Launch destination exposed to the server.
+    ModelControl server; ///< Protocol adapter bound to the fixture.
 
-        /// @brief Construct a fresh model client.
-        /// @details Registers the shared project module and leaves graphics capture unbound.
-        /// @param path Optional path defining the initial save scope.
-        explicit Client(std::filesystem::path path = { })
-            : file(std::move(path))
-            , server({ registry, document, simulation, selected, view, file, { } })
-        {
-            registerProject(registry);
-        }
-
-        /// @brief Round-trip one JSON-RPC request.
-        /// @details Uses a fixed string ID and parses the server’s serialized reply.
-        /// @param method Protocol method name.
-        /// @param params Request parameters.
-        /// @param busy Simulate an editor gesture in progress.
-        /// @return Parsed response envelope including any protocol error.
-        Json request(std::string method, Json params = Json::object(), bool busy = false)
-        {
-            Json line = Json { { "jsonrpc", "2.0" }, { "id", "abc" }, { "method", method }, { "params", params } };
-            return Json::parse(server.request(line.dump(), busy));
-        }
-
-        /// @brief Complete protocol negotiation.
-        /// @details Checks the selected version and verifies the initialized notification has no response.
-        void connect()
-        {
-            Json result = request("initialize", { { "protocolVersion", "2025-06-18" }, { "clientInfo", { { "name", "test" }, { "version", "1" } } }, { "capabilities", Json::object() } });
-            EXPECT_EQ(result["result"]["protocolVersion"], "2025-06-18");
-            EXPECT_EQ(result["result"]["serverInfo"]["name"], "orion");
-            EXPECT_TRUE(server.request(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").empty());
-        }
-
-        /// @brief Invoke a discovered tool.
-        /// @details Unwraps the JSON-RPC result while retaining the MCP error indicator.
-        /// @param name Tool name.
-        /// @param args Tool arguments.
-        /// @param busy Whether the host should simulate busy input.
-        /// @return Tool content and error flag.
-        Json call(std::string name, Json args = Json::object(), bool busy = false)
-        {
-            return request("tools/call", { { "name", name }, { "arguments", args } }, busy).at("result");
-        }
-
-        /// @brief Require a successful tool call.
-        /// @details Asserts the error flag is clear and parses the first text block.
-        /// @param name Tool name.
-        /// @param args Tool arguments.
-        /// @return Decoded result fields.
-        Json success(std::string name, Json args = Json::object())
-        {
-            Json reply = call(name, args);
-            EXPECT_EQ(reply.at("isError"), false) << reply;
-            return Json::parse(reply.at("content")[0].at("text").get<std::string>());
-        }
-    };
-
-    /// @brief Wrap an edit for a single-operation transaction.
-    /// @details Uses the same array format as multi-operation requests.
-    /// @param op Edit object.
-    /// @return Arguments for the edit tool.
-    Json batch(Json op)
+    /// @brief Construct a fresh model client.
+    /// @details Registers the shared project module and leaves graphics capture unbound.
+    /// @param path Optional path defining the initial save scope.
+    explicit Client(std::filesystem::path path = { })
+        : file(std::move(path))
+        , server({ registry, document, simulation, selected, view, file, { } })
     {
-        return { { "edits", Json::array({ op }) } };
+        registerProject(registry);
     }
 
-    const Json cube { { "op", "create" }, { "name", "Box" }, { "mesh", "Cube" } }; ///< Reusable create operation for a registered cube.
+    /// @brief Round-trip one JSON-RPC request.
+    /// @details Uses a fixed string ID and parses the server’s serialized reply.
+    /// @param method Protocol method name.
+    /// @param params Request parameters.
+    /// @param busy Simulate an editor gesture in progress.
+    /// @return Parsed response envelope including any protocol error.
+    Json request(std::string method, Json params = Json::object(), bool busy = false)
+    {
+        Json line = Json { { "jsonrpc", "2.0" }, { "id", "abc" }, { "method", method }, { "params", params } };
+        return Json::parse(server.request(line.dump(), busy));
+    }
+
+    /// @brief Complete protocol negotiation.
+    /// @details Checks the selected version and verifies the initialized notification has no response.
+    void connect()
+    {
+        Json result = request("initialize",
+            { { "protocolVersion", "2025-06-18" }, { "clientInfo", { { "name", "test" }, { "version", "1" } } },
+                { "capabilities", Json::object() } });
+        EXPECT_EQ(result["result"]["protocolVersion"], "2025-06-18");
+        EXPECT_EQ(result["result"]["serverInfo"]["name"], "orion");
+        EXPECT_TRUE(server.request(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").empty());
+    }
+
+    /// @brief Invoke a discovered tool.
+    /// @details Unwraps the JSON-RPC result while retaining the MCP error indicator.
+    /// @param name Tool name.
+    /// @param args Tool arguments.
+    /// @param busy Whether the host should simulate busy input.
+    /// @return Tool content and error flag.
+    Json call(std::string name, Json args = Json::object(), bool busy = false)
+    {
+        return request("tools/call", { { "name", name }, { "arguments", args } }, busy).at("result");
+    }
+
+    /// @brief Require a successful tool call.
+    /// @details Asserts the error flag is clear and parses the first text block.
+    /// @param name Tool name.
+    /// @param args Tool arguments.
+    /// @return Decoded result fields.
+    Json success(std::string name, Json args = Json::object())
+    {
+        Json reply = call(name, args);
+        EXPECT_EQ(reply.at("isError"), false) << reply;
+        return Json::parse(reply.at("content")[0].at("text").get<std::string>());
+    }
+};
+
+/// @brief Wrap an edit for a single-operation transaction.
+/// @details Uses the same array format as multi-operation requests.
+/// @param op Edit object.
+/// @return Arguments for the edit tool.
+Json batch(Json op)
+{
+    return { { "edits", Json::array({ op }) } };
+}
+
+const Json cube { { "op", "create" }, { "name", "Box" },
+    { "mesh", "Cube" } }; ///< Reusable create operation for a registered cube.
 }
 
 /// @brief Check the MCP session handshake.
@@ -132,12 +135,14 @@ TEST(ModelEditing, OneBatchOneUndoAndDryRunIsPure)
     EXPECT_FALSE(client.document.dirty());
     EXPECT_FALSE(client.document.undo());
     args["dryRun"] = false;
-    Json result = client.success("orion_edit", args);
+    Json result    = client.success("orion_edit", args);
     EXPECT_EQ(result["count"], 2);
     EXPECT_EQ(client.document.draft().at(2).light->intensity, 20);
     EXPECT_EQ(client.success("orion_history", { { "action", "undo" } })["count"], 0);
     EXPECT_EQ(client.success("orion_history", { { "action", "redo" } })["count"], 2);
-    client.success("orion_edit", batch({ { "op", "update" }, { "id", 1 }, { "parent", 2 }, { "position", { 1, 2, 3 } }, { "color", { 1, 0, 0 } } }));
+    client.success("orion_edit",
+        batch({ { "op", "update" }, { "id", 1 }, { "parent", 2 }, { "position", { 1, 2, 3 } },
+            { "color", { 1, 0, 0 } } }));
     Json state = client.success("orion_inspect");
     EXPECT_EQ(state["entities"][0]["parent"], 2);
     EXPECT_EQ(state["entities"][0]["position"], Json::array({ 1, 2, 3 }));
@@ -156,11 +161,14 @@ TEST(ModelEditing, BusyStaleInvalidOrPartialRequestsNeverPublish)
     EXPECT_EQ(client.call("orion_edit", batch(cube), true)["isError"], true);
     client.document.draft().create("Human");
     client.document.commit();
-    Json stale = batch(cube);
+    Json stale                = batch(cube);
     stale["expectedRevision"] = revision;
     EXPECT_EQ(client.call("orion_edit", stale)["isError"], true);
     World before = client.document.draft();
-    for (const char* bad : { R"({"scale":[0,1,1]})", R"({"position":[1,2]})", R"({"mesh":"Nope"})", R"({"enabled":"false"})", R"({"parent":1})", R"({"parent":-1})", R"({"id":4294967297})", R"({"camera":{"verticalFov":190}})", R"({"camera":{"unknown":4}})", R"({"behaviours":[{"key":"Spin","parameters":{"unknown":5}}]})", R"({"filepath":"elsewhere"})" }) {
+    for (const char* bad : { R"({"scale":[0,1,1]})", R"({"position":[1,2]})", R"({"mesh":"Nope"})",
+             R"({"enabled":"false"})", R"({"parent":1})", R"({"parent":-1})", R"({"id":4294967297})",
+             R"({"camera":{"verticalFov":190}})", R"({"camera":{"unknown":4}})",
+             R"({"behaviours":[{"key":"Spin","parameters":{"unknown":5}}]})", R"({"filepath":"elsewhere"})" }) {
         Json update { { "op", "update" }, { "id", 1 } };
         update.update(Json::parse(bad));
         Json args = batch(cube);
@@ -178,7 +186,7 @@ TEST(ModelPreview, ControlsTheRuntimeAndLeavesDraftUnchanged)
 {
     Client client;
     client.connect();
-    Json moving = cube;
+    Json moving          = cube;
     moving["behaviours"] = Json::array({ { { "key", "Move" }, { "parameters", { { "Metres per second", 6 } } } } });
     client.success("orion_edit", batch(moving));
     client.success("orion_view", { { "select", 1 }, { "eye", { 0, 0, 5 } }, { "target", { 0, 0, 0 } } });
@@ -190,7 +198,7 @@ TEST(ModelPreview, ControlsTheRuntimeAndLeavesDraftUnchanged)
     client.success("orion_preview", { { "action", "step" }, { "ticks", 30 }, { "movement", { 1, 0, 0 } } });
     Json state = client.success("orion_inspect");
     EXPECT_EQ(state["mode"], "paused");
-    EXPECT_NEAR(state["entities"][0]["position"][0].get<float>(), 3, .0001);
+    EXPECT_NEAR(state["entities"][0]["position"][0].get<float>(), 3, 0.0001);
     EXPECT_EQ(client.call("orion_edit", batch(cube))["isError"], true);
     client.success("orion_preview", { { "action", "resume" } });
     EXPECT_FALSE(client.simulation.paused());
@@ -205,25 +213,25 @@ TEST(ModelPreview, WorldMovementSurvivesParentTransformAndPlayResumes)
 {
     Client client;
     client.connect();
-    World& draft = client.document.draft();
-    Id parent = draft.create("parent");
+    World& draft               = client.document.draft();
+    Id parent                  = draft.create("parent");
     draft.at(parent).transform = { { 4, 1, 0 }, { 0, 90, 0 }, { 2, 3, 4 } };
-    Id child = draft.create("child");
+    Id child                   = draft.create("child");
     ASSERT_TRUE(draft.reparent(child, parent));
     draft.at(child).scripts.push_back(client.registry.script("Move"));
     client.document.markSaved();
     World original = draft;
     EXPECT_TRUE(client.call("orion_preview", { { "action", "step" }, { "movement", { 1, 1, 0 } } })["isError"]);
-    EXPECT_TRUE(client.call("orion_preview", { { "action", "step" }, { "movement", { 1, .003, 0 } } })["isError"]);
+    EXPECT_TRUE(client.call("orion_preview", { { "action", "step" }, { "movement", { 1, 0.003, 0 } } })["isError"]);
     EXPECT_FALSE(client.simulation.active());
     client.success("orion_preview", { { "action", "step" }, { "ticks", 60 }, { "movement", { 1, 0, 0 } } });
-    Json state = client.success("orion_inspect");
+    Json state    = client.success("orion_inspect");
     Json position = state.at("entities").at(1).at("worldPosition");
-    EXPECT_NEAR(position[0].get<float>(), 7, .0001);
-    EXPECT_NEAR(position[1].get<float>(), 1, .0001);
-    EXPECT_NEAR(position[2].get<float>(), 0, .0001);
+    EXPECT_NEAR(position[0].get<float>(), 7, 0.0001);
+    EXPECT_NEAR(position[1].get<float>(), 1, 0.0001);
+    EXPECT_NEAR(position[2].get<float>(), 0, 0.0001);
     World paused = client.simulation.world();
-    Json reply = client.call("orion_preview", { { "action", "play" } });
+    Json reply   = client.call("orion_preview", { { "action", "play" } });
     EXPECT_EQ(reply["isError"], false) << reply;
     EXPECT_FALSE(client.simulation.paused());
     EXPECT_EQ(client.simulation.world(), paused);
@@ -274,7 +282,8 @@ TEST(ModelEditing, PreservesMaterialLightAndCameraUnitsAtTheBounds)
     EXPECT_EQ(client.document.draft().at(1).camera->verticalFov, 150);
     World before = client.document.draft();
     for (const char* fields : { R"({"color":[-0.1,0,1]})", R"({"metallic":1.01})", R"({"roughness":-0.01})",
-             R"({"camera":{"verticalFov":4.99}})", R"({"camera":{"verticalFov":150.01}})", R"({"light":{"color":[0,0,2]}})" }) {
+             R"({"camera":{"verticalFov":4.99}})", R"({"camera":{"verticalFov":150.01}})",
+             R"({"light":{"color":[0,0,2]}})" }) {
         Json update { { "op", "update" }, { "id", 1 } };
         update.update(Json::parse(fields));
         EXPECT_EQ(client.call("orion_edit", batch(update))["isError"], true);
@@ -288,13 +297,13 @@ TEST(ModelEditing, ValidateTheEntireCandidateBeforeDryRunOrCommit)
 {
     Client client;
     client.connect();
-    World& draft = client.document.draft();
-    Id existing = draft.create("existing");
+    World& draft                         = client.document.draft();
+    Id existing                          = draft.create("existing");
     draft.at(existing).transform.scale.z = 0;
     client.document.commit();
     World before = draft;
     for (bool dry : { true, false }) {
-        Json request = batch(cube);
+        Json request      = batch(cube);
         request["dryRun"] = dry;
         EXPECT_EQ(client.call("orion_edit", request)["isError"], true);
         EXPECT_EQ(draft, before);
@@ -316,7 +325,8 @@ TEST(ModelHost, SaveIsBoundToTheLaunchPath)
     Client unauthorised;
     unauthorised.connect();
     EXPECT_EQ(unauthorised.call("orion_save")["isError"], true);
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-llm-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path
+        = std::filesystem::temp_directory_path() / ("orion-llm-" + std::to_string(getpid()) + ".world");
     Client client(path);
     client.connect();
     client.success("orion_edit", batch(cube));
@@ -348,7 +358,8 @@ TEST(ModelProtocol, RejectsDeepOrOversizedRequestsAndRecovers)
     Client client;
     client.connect();
     EXPECT_EQ(Json::parse(client.server.request(std::string(40, '[') + std::string(40, ']')))["error"]["code"], -32700);
-    EXPECT_EQ(Json::parse(client.server.request(std::string(ModelControl::maxRequest + 1, ' ')))["error"]["code"], -32600);
+    EXPECT_EQ(
+        Json::parse(client.server.request(std::string(ModelControl::maxRequest + 1, ' ')))["error"]["code"], -32600);
     EXPECT_EQ(client.request("ping")["result"], Json::object());
 }
 
@@ -368,10 +379,11 @@ TEST(ModelPreview, LookAndFastApplyOnlyToSteppedInput)
     glm::vec2 look { 0 };
     client.registry.addSystem("Observe", [&](World&, const Step& step) {
         EXPECT_TRUE(step.controls.fast);
-        EXPECT_EQ(step.controls.actions, step.time == 0 ? 127u : 0u);
+        EXPECT_EQ(step.controls.actions, orion::exactEqual(step.time, 0) ? 127u : 0u);
         look += step.controls.look;
     });
-    client.success("orion_preview", { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "actions", 127 }, { "fast", true } });
+    client.success("orion_preview",
+        { { "action", "step" }, { "ticks", 2 }, { "look", { 3, -4 } }, { "actions", 127 }, { "fast", true } });
     EXPECT_EQ(look, glm::vec2(6, -8));
     EXPECT_TRUE(client.simulation.paused());
 }

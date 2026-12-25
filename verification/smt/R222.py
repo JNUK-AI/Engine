@@ -1,4 +1,4 @@
-"""Matching membership cannot authorize changed bytes."""
+"""Matching membership cannot authorise changed bytes."""
 
 from z3 import And, BoolVal, Bools, Implies
 

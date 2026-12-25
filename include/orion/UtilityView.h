@@ -26,5 +26,6 @@ struct EquipmentView {
 /// @param pipes Selected diameters and styling by link ID.
 /// @param equipment Selected envelopes by node ID.
 /// @return Immutable draws ordered by link then node ID for Frame::inspection.
-InspectionLayer utilityView(const UtilityNetwork& network, const std::map<Id, PipeView>& pipes, const std::map<Id, EquipmentView>& equipment);
+InspectionLayer utilityView(
+    const UtilityNetwork& network, const std::map<Id, PipeView>& pipes, const std::map<Id, EquipmentView>& equipment);
 }

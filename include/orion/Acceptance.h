@@ -15,8 +15,8 @@ struct ReplayPlan {
     std::string name; ///< Versioned scenario key.
     uint64_t seed; ///< Input to the forcing generator.
     uint64_t ticks; ///< Required horizon.
-    std::vector<ReplayEvent> events = { }; ///< Sparse changes.
-    std::set<Id> powerSignals = { }; ///< Declared external power inputs.
+    std::vector<ReplayEvent> events                           = { }; ///< Sparse changes.
+    std::set<Id> powerSignals                                 = { }; ///< Declared external power inputs.
     std::function<OperationInput(uint64_t, uint64_t)> forcing = { }; ///< Seed and one-based tick to inputs.
 };
 
@@ -34,7 +34,8 @@ struct ReplayResult {
 /// @param plan Explicit replay schedule.
 /// @param observe Synchronous observer borrowing each committed tick.
 /// @return Complete session and replay identity.
-ReplayResult replayScenario(const WaterOperation& opening, const ReplayPlan& plan, const std::function<void(const WaterOperation&)>& observe = { });
+ReplayResult replayScenario(const WaterOperation& opening, const ReplayPlan& plan,
+    const std::function<void(const WaterOperation&)>& observe = { });
 
 /// @brief Group service IDs by district.
 /// @details Each registered service has one independent identity.
@@ -57,7 +58,8 @@ struct DistrictAudit {
 /// @param samples Observations by interval and service.
 /// @param limits Inclusive district limits in metres and microlitres.
 /// @return Joint assessment with all measurements.
-DistrictAudit auditDistricts(const DistrictRegister& sites, uint64_t count, const IntervalSamples& samples, const ScenarioLimits& limits);
+DistrictAudit auditDistricts(
+    const DistrictRegister& sites, uint64_t count, const IntervalSamples& samples, const ScenarioLimits& limits);
 
 /// @brief Describe stock and external flows.
 /// @details Whole microlitres include stored water and pending queues.
@@ -70,7 +72,11 @@ struct ClassAccount {
     /// @details Exact integer comparison.
     /// @param other Restarted observation.
     /// @return True for equal accounts.
-    bool operator==(const ClassAccount& other) const = default;
+    bool operator==(const ClassAccount& other) const
+    {
+        return (opening == other.opening) && (credits == other.credits) && (debits == other.debits)
+            && (closing == other.closing);
+    }
 };
 /// @brief Record an internal class change.
 /// @details Both postings derive from a single event.
@@ -83,7 +89,10 @@ struct ClassTransfer {
     /// @details Includes the transfer ID.
     /// @param other Restarted transfer.
     /// @return Exact match.
-    bool operator==(const ClassTransfer& other) const = default;
+    bool operator==(const ClassTransfer& other) const
+    {
+        return (id == other.id) && (from == other.from) && (to == other.to) && (volume == other.volume);
+    }
 };
 /// @brief Reconcile independent inventories.
 /// @details Callers provide deterministic transfer order on replay.
@@ -95,7 +104,10 @@ struct BalanceTick {
     /// @details Includes ordered transfer identities.
     /// @param other Restarted record.
     /// @return Exact match.
-    bool operator==(const BalanceTick& other) const = default;
+    bool operator==(const BalanceTick& other) const
+    {
+        return (classes == other.classes) && (transfers == other.transfers) && (total == other.total);
+    }
 };
 /// @brief Validate class and combined balances.
 /// @details Rejects negative quantities, duplicate IDs and unrepresentable sums.
@@ -115,7 +127,8 @@ struct EnduranceReport {
 /// @param periods Number of periods, at least two.
 /// @param read One-based tick and restart flag to observation, empty for missing data.
 /// @return First detected discrepancy or complete pass.
-EnduranceReport auditEndurance(uint64_t period, uint64_t periods, const std::function<std::optional<BalanceTick>(uint64_t, bool)>& read);
+EnduranceReport auditEndurance(
+    uint64_t period, uint64_t periods, const std::function<std::optional<BalanceTick>(uint64_t, bool)>& read);
 
 /// @brief Label a repeatable workload.
 /// @details Renderer identifies headless, software or the actual hardware configuration.
@@ -132,7 +145,12 @@ struct TrialSpec {
     /// @details Includes warm-up and measured counts.
     /// @param other Observed workload.
     /// @return Exact match.
-    bool operator==(const TrialSpec& other) const = default;
+    bool operator==(const TrialSpec& other) const
+    {
+        return (version == other.version) && (build == other.build) && (machine == other.machine)
+            && (renderer == other.renderer) && (nodes == other.nodes) && (links == other.links)
+            && (warmup == other.warmup) && (samples == other.samples);
+    }
 };
 /// @brief Store one isolated measurement series.
 /// @details No timing samples are discarded.
@@ -151,7 +169,8 @@ struct RegionalTrial {
 /// @param load Load the generated candidate in the child.
 /// @param step Execute one coupled tick.
 /// @return Child timings and memory.
-RegionalTrial measureTrial(const TrialSpec& spec, const std::function<void()>& generate, const std::function<void()>& load, const std::function<void()>& step);
+RegionalTrial measureTrial(const TrialSpec& spec, const std::function<void()>& generate,
+    const std::function<void()>& load, const std::function<void()>& step);
 
 /// @brief Keep raw series and derived percentiles.
 /// @details Incomparable evidence has no accepted timing report.
@@ -167,7 +186,8 @@ struct TrialAudit {
 /// @param trials Collected trial evidence.
 /// @param limits Generation and latency nanoseconds and memory bytes.
 /// @return Assessment and owned evidence.
-TrialAudit assessTrials(const TrialSpec& expected, size_t count, std::vector<RegionalTrial> trials, const PerformanceLimits& limits);
+TrialAudit assessTrials(
+    const TrialSpec& expected, size_t count, std::vector<RegionalTrial> trials, const PerformanceLimits& limits);
 
 /// @brief Pin a release context.
 /// @details Candidate and source manifest identities are SHA-256 digests.
@@ -179,7 +199,10 @@ struct AcceptanceIdentity {
     /// @details Including the policy revision.
     /// @param other Supplied context.
     /// @return Exact match.
-    bool operator==(const AcceptanceIdentity& other) const = default;
+    bool operator==(const AcceptanceIdentity& other) const
+    {
+        return (policy == other.policy) && (candidate == other.candidate) && (sources == other.sources);
+    }
 };
 /// @brief Separate workload and scenario evidence.
 /// @details A release requires both categories.
@@ -225,5 +248,6 @@ struct AcceptanceRecord {
 /// @param mandatory Exact scenario and workload pins.
 /// @param evidence Reports for review.
 /// @return Combined verdict and original evidence.
-AcceptanceRecord decideAcceptance(const AcceptanceIdentity& identity, const ReportPins& mandatory, EvidenceSet evidence);
+AcceptanceRecord decideAcceptance(
+    const AcceptanceIdentity& identity, const ReportPins& mandatory, EvidenceSet evidence);
 }

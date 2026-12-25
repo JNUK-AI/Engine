@@ -8,9 +8,9 @@ namespace orion {
 struct FoulAlternative {
     std::string key; ///< Stable candidate identity.
     std::vector<GravityReach> gravity; ///< Entire gravity chain after any rising reach.
-    std::optional<Id> rising = { }; ///< Directed first arc for a lift.
+    std::optional<Id> rising            = { }; ///< Directed first arc for a lift.
     std::optional<TransferStation> lift = { }; ///< Wet well controls and installed profile.
-    bool authorised = false; ///< Explicit operating permission for the proposed lift.
+    bool authorised                     = false; ///< Explicit operating permission for the proposed lift.
 };
 /// @brief Review one incomplete collector.
 /// @details Projects supply finite candidate chains and local limits in metres.
@@ -33,8 +33,8 @@ enum class FoulStatus {
 /// @brief Keep a single design review.
 /// @details The first reach follows flow order.
 struct FoulReview {
-    FoulStatus status = FoulStatus::Deferred; ///< Evaluation outcome.
-    std::optional<Id> failedReach = { }; ///< First identifiable obstruction.
+    FoulStatus status                     = FoulStatus::Deferred; ///< Evaluation outcome.
+    std::optional<Id> failedReach         = { }; ///< First identifiable obstruction.
     std::optional<GravityReview> geometry = { }; ///< Profiles and measurement evidence when evaluated.
 };
 /// @brief Retain the preferred route and alternatives.

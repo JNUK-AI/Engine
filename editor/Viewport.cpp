@@ -9,13 +9,13 @@ namespace UI = ImGui;
 // Frame bounds in world space, including off-centre OBJ meshes.
 void Editor::focus()
 {
-    if (!m_selected) {
+    if (!static_cast<bool>(m_selected)) {
         m_view = { };
         return;
     }
-    glm::mat4 model = world().matrix(m_selected);
+    glm::mat4 model       = world().matrix(m_selected);
     Orion::Entity& entity = world().at(m_selected);
-    glm::vec3 direction = glm::normalize(m_view.eye - m_view.target);
+    glm::vec3 direction   = glm::normalize(m_view.eye - m_view.target);
     glm::vec3 center(model[3]);
     float distance = 4;
     if (entity.surface) {
@@ -25,33 +25,34 @@ void Editor::focus()
         for (const Orion::Vertex& v : vertices) {
             glm::vec3 p(model * glm::vec4(v.position, 1));
             high = glm::max(high, p);
-            low = glm::min(low, p);
+            low  = glm::min(low, p);
         }
-        center = (low + high) * .5f;
+        center   = (low + high) * .5f;
         distance = glm::clamp(glm::length(high - low) * 1.6f, .2f, 1500.f);
     }
     m_view.target = center;
-    m_view.eye = center + direction * distance;
+    m_view.eye    = center + direction * distance;
 }
 
 // Preserve a stable up vector at grazing angles. Pan speed follows orbit distance.
 void Editor::navigate(double seconds, glm::vec3 movement)
 {
-    ImGuiIO& io = UI::GetIO();
-    glm::vec3& eye = m_view.eye;
+    ImGuiIO& io       = UI::GetIO();
+    glm::vec3& eye    = m_view.eye;
     glm::vec3& target = m_view.target;
-    float distance = glm::clamp(glm::length(eye - target) * std::exp(-io.MouseWheel * .14f), .08f, 1800.f);
+    float distance    = glm::clamp(glm::length(eye - target) * std::exp(-io.MouseWheel * .14f), .08f, 1800.f);
     glm::vec3 forward = glm::normalize(target - eye);
-    glm::vec3 right = glm::normalize(glm::cross(forward, m_view.up));
-    glm::vec3 up = glm::cross(right, forward);
-    bool fly = UI::IsMouseDown(ImGuiMouseButton_Right);
+    glm::vec3 right   = glm::normalize(glm::cross(forward, m_view.up));
+    glm::vec3 up      = glm::cross(right, forward);
+    bool fly          = UI::IsMouseDown(ImGuiMouseButton_Right);
     if (fly || (io.KeyAlt && UI::IsMouseDown(ImGuiMouseButton_Left))) {
-        float yaw = std::atan2(forward.x, -forward.z) + io.MouseDelta.x * .005f;
+        float yaw   = std::atan2(forward.x, -forward.z) + io.MouseDelta.x * .005f;
         float pitch = std::clamp(std::asin(forward.y) - io.MouseDelta.y * .005f, -1.55f, 1.55f);
-        forward = { std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch) };
+        forward     = { std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch) };
     }
     if (fly) {
-        eye += (right * movement.x + m_view.up * movement.y - forward * movement.z) * float(std::min(seconds, .1)) * (io.KeyShift ? 15.f : 4.f);
+        eye += (right * movement.x + m_view.up * movement.y - forward * movement.z) * float(std::min(seconds, .1))
+            * (io.KeyShift ? 15.f : 4.f);
         target = eye + forward * distance;
     } else {
         if (UI::IsMouseDown(ImGuiMouseButton_Middle))
@@ -62,23 +63,23 @@ void Editor::navigate(double seconds, glm::vec3 movement)
 
 void Editor::manipulate(ImVec2 origin, ImVec2 size)
 {
-    glm::mat4 model = world().matrix(m_selected);
-    glm::mat4 view = m_view.view();
+    glm::mat4 model      = world().matrix(m_selected);
+    glm::mat4 view       = m_view.view();
     glm::mat4 projection = m_view.projection(size.x / size.y);
     ImGuizmo::SetDrawlist();
     ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
-    float increment = m_tool == ImGuizmo::ROTATE ? 15.f : m_tool == ImGuizmo::SCALE ? .1f
-                                                                                    : .25f;
+    float increment = m_tool == ImGuizmo::ROTATE ? 15.f : m_tool == ImGuizmo::SCALE ? .1f : .25f;
     glm::vec3 snap(increment);
     if (!ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), m_tool,
-            m_local || m_tool == ImGuizmo::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
-            glm::value_ptr(model), nullptr, m_snap ? glm::value_ptr(snap) : nullptr))
+            m_local || (m_tool == ImGuizmo::SCALE) ? ImGuizmo::LOCAL : ImGuizmo::WORLD, glm::value_ptr(model), nullptr,
+            m_snap ? glm::value_ptr(snap) : nullptr))
         return;
 
     // Project only the edited channel back into the local TRS representation.
     glm::mat4 local = glm::inverse(world().matrix(world().parent(m_selected))) * model;
     Orion::Transform candidate;
-    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(local), glm::value_ptr(candidate.position), glm::value_ptr(candidate.rotation), glm::value_ptr(candidate.scale));
+    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(local), glm::value_ptr(candidate.position),
+        glm::value_ptr(candidate.rotation), glm::value_ptr(candidate.scale));
     Orion::Transform& pose = world().at(m_selected).transform;
     if (m_tool == ImGuizmo::TRANSLATE)
         pose.position = candidate.position;
@@ -91,10 +92,10 @@ void Editor::manipulate(ImVec2 origin, ImVec2 size)
 // Show non-renderable components without adding any geometry to the project.
 void Editor::markers(const Orion::Frame& frame, ImVec2 origin, ImVec2 size)
 {
-    glm::mat4 vp = frame.view.projection(size.x / size.y) * frame.view.view();
+    glm::mat4 vp     = frame.view.projection(size.x / size.y) * frame.view.view();
     ImDrawList* draw = UI::GetWindowDrawList();
     for (auto& [id, entity] : world().entities()) {
-        if (entity.surface || !world().visible(id))
+        if (entity.surface.has_value() || !world().visible(id))
             continue;
         glm::vec4 clip = vp * world().matrix(id)[3];
         if (clip.w <= 0)
@@ -110,7 +111,8 @@ void Editor::markers(const Orion::Frame& frame, ImVec2 origin, ImVec2 size)
 void Editor::viewportToolbar(bool playing)
 {
     if (!playing) {
-        for (auto [tool, name] : { std::pair(ImGuizmo::TRANSLATE, "Move"), std::pair(ImGuizmo::ROTATE, "Rotate"), std::pair(ImGuizmo::SCALE, "Scale") }) {
+        for (auto [tool, name] : { std::pair(ImGuizmo::TRANSLATE, "Move"), std::pair(ImGuizmo::ROTATE, "Rotate"),
+                 std::pair(ImGuizmo::SCALE, "Scale") }) {
             if (tool == m_tool)
                 UI::PushStyleColor(ImGuiCol_Button, ImVec4(.10f, .39f, .35f, 1));
             bool clicked = UI::Button(name);
@@ -125,12 +127,13 @@ void Editor::viewportToolbar(bool playing)
         UI::Checkbox("Snap", &m_snap);
         UI::SameLine();
         UI::Checkbox("Grid", &m_grid);
-    } else if (m_simulation.paused())
+    } else if (m_simulation.paused()) {
         UI::TextDisabled("Paused    /    F6 to resume    /    Esc to stop");
-    else if (m_registry.wantsMouseLook(m_simulation.world()))
+    } else if (m_registry.wantsMouseLook(m_simulation.world())) {
         UI::TextDisabled("WASD to move    /    Mouse to look    /    F6 to release mouse    /    Esc to stop");
-    else
+    } else {
         UI::TextDisabled("Playing    /    WASD + Q/E    /    Esc to stop");
+    }
 }
 
 void Editor::pickSelection(ImVec2 origin, ImVec2 size, glm::ivec2 pixels, bool handles)
@@ -149,7 +152,7 @@ bool Editor::drawHandles(const Orion::Frame& frame, ImVec2 origin, ImVec2 size)
 {
     UI::PushClipRect(origin, { origin.x + size.x, origin.y + size.y }, true);
     markers(frame, origin, size);
-    bool handles = m_selected && !UI::GetIO().KeyAlt && world().visible(m_selected);
+    bool handles = static_cast<bool>(m_selected) && !UI::GetIO().KeyAlt && world().visible(m_selected);
     if (handles)
         manipulate(origin, size);
     UI::PopClipRect();
@@ -158,7 +161,9 @@ bool Editor::drawHandles(const Orion::Frame& frame, ImVec2 origin, ImVec2 size)
 
 void Editor::viewport(double seconds, glm::vec3 movement)
 {
-    if (!UI::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+    if (!UI::Begin("Viewport", nullptr,
+            static_cast<ImGuiWindowFlags>(static_cast<unsigned>(ImGuiWindowFlags_NoScrollbar)
+                | static_cast<unsigned>(ImGuiWindowFlags_NoScrollWithMouse)))) {
         UI::End();
         return;
     }
@@ -167,14 +172,14 @@ void Editor::viewport(double seconds, glm::vec3 movement)
 
     ImVec2 size = UI::GetContentRegionAvail();
     size.y -= UI::GetTextLineHeightWithSpacing();
-    if (size.x > 1 && size.y > 1) {
-        ImVec2 origin = UI::GetCursorScreenPos();
-        m_center = { origin.x + size.x * .5f, origin.y + size.y * .5f };
-        ImGuiIO& io = UI::GetIO();
-        int width = std::max(1, int(size.x * io.DisplayFramebufferScale.x));
-        int height = std::max(1, int(size.y * io.DisplayFramebufferScale.y));
+    if ((size.x > 1) && (size.y > 1)) {
+        ImVec2 origin      = UI::GetCursorScreenPos();
+        m_center           = { origin.x + size.x * .5f, origin.y + size.y * .5f };
+        ImGuiIO& io        = UI::GetIO();
+        int width          = std::max(1, int(size.x * io.DisplayFramebufferScale.x));
+        int height         = std::max(1, int(size.y * io.DisplayFramebufferScale.y));
         Orion::Frame frame = playing ? extract(m_simulation.world(), Orion::View()) : extract(world(), m_view, false);
-        m_triangles = 0;
+        m_triangles        = 0;
         for (Orion::Draw& draw : frame.draws)
             m_triangles += draw.surface.mesh->size() / 3;
         m_renderer.render(frame, width, height, m_grid && !playing, playing ? 0 : m_selected);

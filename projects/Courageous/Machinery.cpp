@@ -7,7 +7,7 @@
 
 namespace Courageous {
 constexpr float turbineStations[] = { 18, 32 }; ///< Engine room centres along Z in metres.
-constexpr float turbineOffset = 4.8f; ///< Port and starboard bed offsets in metres.
+constexpr float turbineOffset     = 4.8f; ///< Port and starboard bed offsets in metres.
 
 /// @brief Synthesize the propulsion plant running at cruising speed.
 /// @details Slightly different shaft harmonics beat against one another.
@@ -17,26 +17,27 @@ constexpr float turbineOffset = 4.8f; ///< Port and starboard bed offsets in met
 static std::shared_ptr<const std::vector<float>> propulsionLoop()
 {
     constexpr int count = 12 * 48000;
-    auto samples = std::make_shared<std::vector<float>>(count);
-    uint32_t seed = 78675;
+    auto samples        = std::make_shared<std::vector<float>>(count);
+    uint32_t seed       = 78675;
     for (float& sample : *samples) {
-        seed = 1664525u * seed + 1013904223u;
-        sample = float(seed >> 8) / 8388608.f - 1;
+        seed   = 1664525u * seed + 1013904223u;
+        sample = float(seed >> 8u) / 8388608.f - 1;
     }
-    float vibration = 0, steam = 0;
+    float vibration = 0;
+    float steam     = 0;
     for (int i = -4096; i < count; ++i) {
-        float noise = (*samples)[i < 0 ? count + i : i];
+        float noise = (*samples)[static_cast<unsigned long>(i < 0 ? count + i : i)];
         vibration += .018f * (noise - vibration);
         steam += .27f * (noise - steam);
         if (i < 0)
             continue;
-        double phase = glm::two_pi<double>() * i / count;
-        double shaft = 555 * phase + .18 * std::sin(3 * phase);
-        double rumble = .085 * std::sin(shaft) + .033 * std::sin(558 * phase)
-            + .045 * std::sin(2 * shaft) + .028 * std::sin(3 * shaft + .6);
-        double gears = .014 * std::sin(9 * shaft) + .007 * std::sin(18 * shaft);
-        double pulse = 1 + .12 * std::sin(37 * phase);
-        (*samples)[i] = float(rumble + pulse * (gears + .57 * vibration + .09 * steam));
+        double phase  = glm::two_pi<double>() * i / count;
+        double shaft  = 555 * phase + .18 * std::sin(3 * phase);
+        double rumble = 0.085 * std::sin(shaft) + 0.033 * std::sin(558 * phase) + 0.045 * std::sin(2 * shaft)
+            + .028 * std::sin(3 * shaft + .6);
+        double gears                              = 0.014 * std::sin(9 * shaft) + 0.007 * std::sin(18 * shaft);
+        double pulse                              = 1 + .12 * std::sin(37 * phase);
+        (*samples)[static_cast<unsigned long>(i)] = float(rumble + pulse * (gears + .57 * vibration + .09 * steam));
     }
     return samples;
 }
@@ -71,7 +72,8 @@ static void galleryRails(Passage& path, Geometry& g)
     for (float side : { -1.f, 1.f }) {
         // Keep the service mains below the gallery edge, above the walking envelope.
         for (float offset : { 0.f, .38f })
-            g.tube(offset == 0 ? grey : teal, { side * (7.16f + offset), gallery - .51f, -26 }, { side * (7.16f + offset), gallery - .51f, 39 }, .14f);
+            g.tube(orion::exactEqual(offset, 0) ? grey : teal, { side * (7.16f + offset), gallery - .51f, -26 },
+                { side * (7.16f + offset), gallery - .51f, 39 }, .14f);
         for (float z = -24; z < 39; z += 6) {
             g.box(steel, { side * 7.5f, gallery - .69f, z }, { 1, .09f, .13f });
             g.box(steel, { side * 7.94f, gallery - .48f, z }, { .12f, .4f, .13f });
@@ -87,9 +89,10 @@ static void galleryRails(Passage& path, Geometry& g)
 static void machineryDecks(Geometry& g, Passage& path)
 {
     for (float level : { mainDeck, gallery, machineryFloor }) {
-        plating(g, level == machineryFloor ? steel : grey, level, machineryArea);
-        float above = level == mainDeck ? mess : level == gallery ? mainDeck
-                                                                  : gallery;
+        plating(g, orion::exactEqual(level, machineryFloor) ? steel : grey, level, machineryArea);
+        float above   = orion::exactEqual(level, mainDeck) ? mess
+            : orion::exactEqual(level, gallery)            ? mainDeck
+                                                           : gallery;
         float ceiling = above - .3f;
         for (float side : { -1.f, 1.f }) {
             bulkhead(g, path, { level, side * 10.96f, -1, .16f, 86, ceiling - level });
@@ -97,7 +100,7 @@ static void machineryDecks(Geometry& g, Passage& path)
             for (float z = -41; z < 42; z += 6) {
                 if (!belowOpening(side * 9.5f, z, level))
                     g.ceilingLamp({ side * 9.5f, ceiling, z }, .38f, 1);
-                if (level != machineryFloor)
+                if (!orion::exactEqual(level, machineryFloor))
                     g.ceilingLamp({ side * 3, ceiling, z }, .38f, 1);
             }
         }
@@ -114,14 +117,16 @@ static void machineryDecks(Geometry& g, Passage& path)
 /// @param aft Room entered walking towards the stern.
 static void machineryDoor(Geometry& g, Passage& path, float z, const char* fore, const char* aft)
 {
-    float height = (z == machineryWell.minZ || z == machineryWell.maxZ ? gallery : mainDeck) - machineryFloor - .3f;
+    float height = ((orion::exactEqual(z, machineryWell.minZ)) || (orion::exactEqual(z, machineryWell.maxZ)) ? gallery
+                                                                                                             : mainDeck)
+        - machineryFloor - .3f;
     bulkhead(g, path, { machineryFloor, 0, z, 14, .18f, height });
     for (float side : { -1.f, 1.f }) {
         bulkhead(g, path, { machineryFloor, side * 10.29f, z, 1.18f, .18f, 2.8f });
         g.box(steel, { side * 8.35f, machineryFloor + 2.5f, z }, { 2.7f, .6f, .2f });
         for (float edge : { 7.f, 9.7f })
             g.box(grey, { side * edge, machineryFloor + 1.1f, z }, { .09f, 2.2f, .24f });
-        if (!*fore)
+        if (!static_cast<bool>(*fore))
             continue;
         Point head(side * 8.69f, machineryFloor + 2.44f, z);
         g.sign(fore, head + Point(0, 0, .11f), .055f);
@@ -175,9 +180,9 @@ static void boilerBank(Geometry& g, Passage& path, float z)
 /// @param turbine Select the large propulsion set instead of an auxiliary dynamo.
 static void machineSet(Geometry& g, Passage& path, Point base, bool turbine)
 {
-    float r = turbine ? 1.52f : .77f;
+    float r         = turbine ? 1.52f : .77f;
     float bedLength = turbine ? 9.f : 4.6f;
-    float width = 2 * r + .54f;
+    float width     = 2 * r + .54f;
     path.block(base.y, base.x, base.z, width, bedLength);
     g.raised({ dark, Finish::Plate }, base, { width, .36f, bedLength });
     auto axis = [&](float fraction) { return base + Point(0, r + .34f, bedLength * fraction); };
@@ -194,7 +199,7 @@ static void machineSet(Geometry& g, Passage& path, Point base, bool turbine)
         // Stop the split flange 50 mm short of each circular end plate.
         g.box(casing, axis(-.18f), { 2.14f * r, .16f, bedLength * .52f - .1f });
         g.tube(casing, axis(-.34f), axis(-.34f) + Point(0, 2.34f, 0), .37f);
-        Point inlet = axis(-.34f) + Point(0, 2.32f, 0);
+        Point inlet  = axis(-.34f) + Point(0, 2.32f, 0);
         Point outlet = inlet + Point(0, 0, bedLength * .62f);
         g.tube(casing, inlet, outlet, .34f);
         g.tube(casing, outlet, axis(.28f), .37f);
@@ -219,7 +224,8 @@ static void fuelPump(Geometry& g, Passage& path, float x)
     path.block(machineryFloor, x, -34.5f, 1.45f, 2.4f);
     g.raised(dark, { x, machineryFloor, -34.5f }, { 1.45f, .32f, 2.4f });
     Point hub(x, machineryFloor + 1.1f, -35);
-    g.disc(casing, hub - Point(0, 0, .28f), hub + Point(0, 0, .42f), .64f, 16, { { .5f, machined }, { .24f, polished } });
+    g.disc(
+        casing, hub - Point(0, 0, .28f), hub + Point(0, 0, .42f), .64f, 16, { { .5f, machined }, { .24f, polished } });
     g.tube(machined, hub, hub + Point(0, 0, 2.1f), .22f);
     g.tube(drivePaint, hub, hub + Point(0, 1.7f, 0), .16f);
     Point valve = hub + Point(0, .9f, 0);
@@ -249,7 +255,8 @@ void machinery(Geometry& g, Passage& path)
     constexpr float sources[] = { -21, -21, -12, -12, -3, 6 };
     static_assert(std::size(sources) == std::size(uptakeStations));
     for (size_t i = 0; i < std::size(sources); ++i) {
-        float z = uptakeStations[i], bank = sources[i];
+        float z    = uptakeStations[i];
+        float bank = sources[i];
         g.tube(steel, { 0, -17.36f, bank }, { 0, mainDeck, z }, .72f);
         path.block(mainDeck, 3.1f, z, 8, 1.9f);
         g.tube(grey, { 0, mainDeck, z }, { 2.8f, mess - .95f, z }, .87f);

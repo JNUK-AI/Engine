@@ -13,7 +13,7 @@ public:
     explicit Document(World world = { });
 
     /// @brief Access the editable world.
-    /// @details Changes take effect immediately and can be grouped by commit().
+    /// @details Changes take effect immediately and commit() groups them.
     /// @return Mutable reference to the current draft.
     World& draft();
 

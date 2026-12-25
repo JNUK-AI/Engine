@@ -6,7 +6,7 @@ namespace Launcher {
 std::array<std::string, 2> settings(const std::filesystem::path& executable, const std::filesystem::path& project)
 {
     std::filesystem::path editor = executable.parent_path() / "editor";
-    nlohmann::json args = nlohmann::json::array({ "--mcp" });
+    nlohmann::json args          = nlohmann::json::array({ "--mcp" });
     if (!project.empty()) {
         if (project.extension() != ".world")
             throw std::invalid_argument("Choose a .world project file");

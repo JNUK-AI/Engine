@@ -50,13 +50,15 @@ void services(Geometry& g, float level, float side, float door)
 void stands(Geometry& g, float level)
 {
     for (Point p : aircraftPositions) {
-        if (p.y != level)
+        if (!orion::exactEqual(p.y, level))
             continue;
         p += Point(0, .003f, -1.95f);
         for (int i = 0; i < 36; ++i) {
             auto edge = [&](int k) {
                 float a = k * glm::two_pi<float>() / 36;
-                return p + Point(.88f * std::cos(a), 0, 1.3f * std::sin(a)) * (1 + .2f * Orion::Texture::grain(k % 36, 13));
+                return p
+                    + Point(.88f * std::cos(a), 0, 1.3f * std::sin(a))
+                    * (1 + .2f * Orion::Texture::grain(static_cast<unsigned int>(k % 36), 13));
             };
             g.triangle({ rgb(0x292723), Finish::Oil }, p, edge(i + 1), edge(i));
         }
@@ -66,7 +68,8 @@ void stands(Geometry& g, float level)
     for (float x : { -5.4f, -2.f, 2.f, 5.4f })
         for (float z = -64; z < 101; z += 4) {
             Point p(x, level, z);
-            if (level == upper && (aircraftLifts[0].contains(p, -.12f) || aircraftLifts[1].contains(p, -.12f)))
+            if ((orion::exactEqual(level, upper))
+                && (aircraftLifts[0].contains(p, -.12f) || aircraftLifts[1].contains(p, -.12f)))
                 continue;
             g.disc(steel, p - Point(0, .012f, 0), p + Point(0, .004f, 0), .115f, 10, { { .088f, black } });
             g.raised(grey, p, { .18f, .012f, .025f });

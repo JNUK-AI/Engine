@@ -1,6 +1,6 @@
 # The demonstration owns its content tests, independently of the extension linked into the hosts.
 include(Library.cmake)
-add_executable(courageous_tests CourageousTests.cpp)
+add_executable(courageous_tests CourageousTests.cpp CourageousHullTests.cpp CourageousHangarTests.cpp CourageousSortieTests.cpp CourageousCrewTests.cpp)
 target_compile_definitions(courageous_tests PRIVATE COURAGEOUS_WORLD="${CMAKE_CURRENT_SOURCE_DIR}/Courageous.world")
 target_link_libraries(courageous_tests PRIVATE courageous GTest::gtest_main orion_options)
 if(ORION_BUILD_HOSTS)

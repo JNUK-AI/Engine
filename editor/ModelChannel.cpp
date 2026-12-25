@@ -9,21 +9,21 @@
 
 namespace Studio {
 namespace {
-    /// @brief Poll a transport descriptor.
-    /// @details Hangups can still leave readable bytes. Interruptions are retryable and other poll failures
-    /// throw std::runtime_error.
-    /// @param fd File descriptor to check.
-    /// @param events Requested poll event mask.
-    /// @param waitMs Timeout in milliseconds, negative for an unlimited wait.
-    /// @return True when poll reports an event, including hangup.
-    bool ready(int fd, short events, int waitMs)
-    {
-        pollfd descriptor { fd, events, 0 };
-        int count = poll(&descriptor, 1, waitMs);
-        if (count < 0 && errno != EINTR)
-            throw std::runtime_error("MCP stdio poll failed");
-        return count > 0;
-    }
+/// @brief Poll a transport descriptor.
+/// @details Hangups can still leave readable bytes. Interruptions are retryable and other poll failures
+/// throw std::runtime_error.
+/// @param fd File descriptor to check.
+/// @param events Requested poll event mask.
+/// @param waitMs Timeout in milliseconds, negative for an unlimited wait.
+/// @return True when poll reports an event, including hangup.
+bool ready(int fd, short events, int waitMs)
+{
+    pollfd descriptor { fd, events, 0 };
+    int count = poll(&descriptor, 1, waitMs);
+    if ((count < 0) && (errno != EINTR))
+        throw std::runtime_error("MCP stdio poll failed");
+    return count > 0;
+}
 }
 
 ModelChannel::ModelChannel(Orion::ControlTarget target)
@@ -40,7 +40,7 @@ bool ModelChannel::flush(int waitMs)
             return true;
         size_t bytes = std::min<size_t>(4096, m_output.size() - m_written);
         ssize_t sent = write(STDOUT_FILENO, m_output.data() + m_written, bytes);
-        if (sent < 0 && (errno == EAGAIN || errno == EINTR))
+        if ((sent < 0) && (errno == EAGAIN || errno == EINTR))
             return true;
         if (sent <= 0)
             return false;
@@ -61,7 +61,7 @@ bool ModelChannel::pump(bool busy, int waitMs)
             return true;
         std::array<char, 16384> buffer;
         ssize_t count = read(STDIN_FILENO, buffer.data(), buffer.size());
-        if (count < 0 && (errno == EINTR || errno == EAGAIN))
+        if ((count < 0) && (errno == EINTR || errno == EAGAIN))
             return true;
         if (count <= 0)
             return false;
@@ -87,5 +87,8 @@ bool ModelChannel::pump(bool busy, int waitMs)
     return flush(0);
 }
 
-const std::string& ModelChannel::status() const { return m_server.status(); }
+const std::string& ModelChannel::status() const
+{
+    return m_server.status();
+}
 }

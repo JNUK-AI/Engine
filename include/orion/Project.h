@@ -24,7 +24,7 @@ void validateEntity(const Entity& e);
 /// @brief Save a project atomically on Linux.
 /// @details Validates components and writes a temporary sibling before renaming it over the destination.
 /// @param path Destination project file.
-/// @param world Authored state to serialize.
+/// @param world Authored state to serialise.
 void saveProject(const std::filesystem::path& path, const World& world);
 
 /// @brief Load a complete project.

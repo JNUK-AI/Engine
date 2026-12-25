@@ -5,16 +5,15 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Build two crossing pipes with independent node identities.
-    /// @details The first store starts with ten litres and one node shares a position with another.
-    /// @return Editable synthetic data in metres and microlitres.
-    UtilityGraph crossing()
-    {
-        return { { { 1, { -2, 0, 0 }, "supply", 10000000 }, { 2, { 2, 0, 0 }, "supply" },
-                     { 3, { 0, 0, -2 }, "supply" }, { 4, { 0, 0, 2 }, "supply" },
-                     { 5, { 2, 0, 0 }, "supply" } },
-            { { 1, 1, 2, { } }, { 2, 3, 4, { } } } };
-    }
+/// @brief Build two crossing pipes with independent node identities.
+/// @details The first store starts with ten litres and one node shares a position with another.
+/// @return Editable synthetic data in metres and microlitres.
+UtilityGraph crossing()
+{
+    return { { { 1, { -2, 0, 0 }, "supply", 10000000 }, { 2, { 2, 0, 0 }, "supply" }, { 3, { 0, 0, -2 }, "supply" },
+                 { 4, { 0, 0, 2 }, "supply" }, { 5, { 2, 0, 0 }, "supply" } },
+        { { 1, 1, 2, { } }, { 2, 3, 4, { } } } };
+}
 }
 
 /// @brief Require explicit directed connections.
@@ -69,12 +68,13 @@ TEST(UtilityValidation, TransactionalLoad)
             break;
         default:
             FAIL() << "Unexpected fault index " << fault;
+            break;
         }
         EXPECT_THROW(network.replace(bad), std::invalid_argument);
         EXPECT_EQ(network.stock(2), 15);
         EXPECT_TRUE(network.reachable(1, 2));
     }
-    UtilityGraph fixed = crossing();
+    UtilityGraph fixed         = crossing();
     fixed.nodes.back().service = "drain";
     network.replace(fixed);
     EXPECT_EQ(network.stock(2), 0);
@@ -85,7 +85,7 @@ TEST(UtilityValidation, TransactionalLoad)
 /// @details Include a repeated interior vertex, zero length, nonfinite geometry and overflow.
 TEST(PipeGeometry, Profile)
 {
-    UtilityGraph graph = crossing();
+    UtilityGraph graph      = crossing();
     graph.nodes[1].position = { 1, 4, 0 };
     UtilityNetwork network(graph);
     EXPECT_DOUBLE_EQ(network.length(1), 5);
@@ -97,13 +97,13 @@ TEST(PipeGeometry, Profile)
     EXPECT_EQ(network.link(1).bends.size(), 2u);
     graph.links.front().bends[0].x = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(network.replace(graph), std::invalid_argument);
-    graph = crossing();
+    graph                         = crossing();
     graph.nodes.back().position.z = std::numeric_limits<double>::infinity();
     EXPECT_THROW(network.replace(graph), std::invalid_argument);
-    graph = crossing();
+    graph                    = crossing();
     graph.links.front().from = 5;
     EXPECT_THROW(network.replace(graph), std::invalid_argument);
-    graph = crossing();
+    graph                     = crossing();
     graph.nodes[0].position.x = -std::numeric_limits<double>::max();
     graph.nodes[1].position.x = std::numeric_limits<double>::max();
     EXPECT_THROW(network.replace(graph), std::invalid_argument);
@@ -147,7 +147,7 @@ TEST(FluidBalance, InvalidRequests)
     batch.external.clear();
     batch.external[2].leak = -1;
     EXPECT_THROW(network.apply(batch), std::invalid_argument);
-    batch.external[2] = { std::numeric_limits<Microlitres>::max(), 0, 0, 0 };
+    batch.external[2]  = { std::numeric_limits<Microlitres>::max(), 0, 0, 0 };
     batch.transfers[1] = 1;
     EXPECT_THROW(network.apply(batch), std::overflow_error);
     EXPECT_EQ(network.stock(1), 10000000);
@@ -164,11 +164,13 @@ TEST(UtilityLifecycle, IndependentSessions)
     Registry registry;
     UtilityGraph graph = crossing();
     std::vector<Microlitres> openings;
-    registry.addSystem("utilities", utilitySystem(graph, [&openings, amount = 0](const UtilityNetwork& network, const Step&) mutable {
-        openings.push_back(network.stock(2));
-        return UtilityBatch { { { 1, ++amount } }, { } };
-    }));
-    Simulation editor, player;
+    registry.addSystem(
+        "utilities", utilitySystem(graph, [&openings, amount = 0](const UtilityNetwork& network, const Step&) mutable {
+            openings.push_back(network.stock(2));
+            return UtilityBatch { { { 1, ++amount } }, { } };
+        }));
+    Simulation editor;
+    Simulation player;
     World authored;
     editor.play(authored, registry);
     player.play(authored, registry);
@@ -195,8 +197,8 @@ TEST(FluidBalance, NoSameStepRelay)
 {
     for (Id first : { 1u, 2u }) {
         UtilityGraph graph = crossing();
-        Id second = 3 - first;
-        graph.links = { { first, 1, 2, { } }, { second, 2, 3, { } } };
+        Id second          = 3 - first;
+        graph.links        = { { first, 1, 2, { } }, { second, 2, 3, { } } };
         UtilityNetwork network(graph);
         UtilityBatch relay { { { first, 100 }, { second, 100 } }, { } };
         EXPECT_THROW(network.apply(relay), std::invalid_argument);

@@ -8,10 +8,28 @@
 #include <optional>
 #include <orion/Namespace.h>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 /// Public model, authoring, simulation and graphics interfaces.
 namespace orion {
+/// @brief Compare two arithmetic values for exact IEEE-754 equality.
+/// @details Uses ordered comparisons on the common type so NaN compares false and signed zeroes compare equal without
+/// direct floating-point equality operators.
+/// @tparam A Left operand arithmetic type.
+/// @tparam B Right operand arithmetic type.
+/// @param lhs Left operand value.
+/// @param rhs Right operand value.
+/// @return True when lhs and rhs represent the same numeric value.
+template <typename A, typename B>
+    requires(std::is_arithmetic_v<A> && std::is_arithmetic_v<B>)
+constexpr bool exactEqual(A lhs, B rhs) noexcept
+{
+    const std::common_type_t<A, B> a = static_cast<std::common_type_t<A, B>>(lhs);
+    const std::common_type_t<A, B> b = static_cast<std::common_type_t<A, B>>(rhs);
+    return (a <= b) && (b <= a);
+}
+
 /// @brief Identify an entity within a world.
 /// @details Zero denotes the hierarchy root or a pixel with no entity.
 using Id = std::uint32_t;
@@ -35,7 +53,7 @@ struct Transform {
     /// @details History uses exact component values, without a geometric tolerance.
     /// @param other Pose to compare.
     /// @return True if translation, rotation and scale match.
-    bool operator==(const Transform& other) const = default;
+    bool operator==(const Transform& other) const;
 };
 
 /// @brief Describe one triangle corner.
@@ -138,10 +156,10 @@ struct RainCell {
 /// @details Each cell represents a half-metre square in row-major XZ order.
 /// Publish an immutable snapshot on the sky for visualisation.
 struct RainField {
-    static constexpr int side = 128; ///< Cells per edge.
+    static constexpr int side      = 128; ///< Cells per edge.
     static constexpr float spacing = .5f; ///< Cell width in metres.
     glm::vec2 origin { 0 }; ///< Minimum XZ corner in world metres.
-    std::array<RainCell, side * side> cells { }; ///< Equal-area columns.
+    std::array<RainCell, static_cast<unsigned long>(side* side)> cells { }; ///< Equal-area columns.
 
     /// @brief Advance runoff by a quarter second with closed outer edges.
     /// @details Transfer at most the available water to lower neighbours.
@@ -186,7 +204,7 @@ struct Weather {
     /// @details Compare all fractions exactly.
     /// @param other Snapshot to compare.
     /// @return True for identical states.
-    bool operator==(const Weather& other) const = default;
+    bool operator==(const Weather& other) const;
 };
 
 /// @brief Drive shallow foam and wakes on a runtime water surface.
@@ -200,7 +218,7 @@ struct Whitewater {
     /// @details Exact equality for runtime snapshots.
     /// @param other Snapshot to compare.
     /// @return True if the settings match.
-    bool operator==(const Whitewater& other) const = default;
+    bool operator==(const Whitewater& other) const;
 };
 
 /// @brief Pair geometry with its material.
@@ -242,7 +260,7 @@ struct Surface {
     /// @details Mesh identity avoids a scan of the shared vertex data.
     /// @param other Surface to compare.
     /// @return True if geometry identity, source and material match.
-    bool operator==(const Surface& other) const = default;
+    bool operator==(const Surface& other) const;
 };
 
 /// @brief Emit light in every direction.
@@ -259,7 +277,7 @@ struct Light {
     /// @details Entity position is stored separately in the transform.
     /// @param other Light to compare.
     /// @return True for equal colour and intensity.
-    bool operator==(const Light& other) const = default;
+    bool operator==(const Light& other) const;
 };
 
 /// @brief Define a perspective camera.
@@ -277,7 +295,7 @@ struct Lens {
     /// @details The owning entity supplies the pose separately.
     /// @param other Lens to compare.
     /// @return True for equal vertical fields of view.
-    bool operator==(const Lens& other) const = default;
+    bool operator==(const Lens& other) const;
 };
 
 /// @brief Store editable behaviour settings by name.
@@ -296,7 +314,7 @@ struct Script {
     /// @details Runtime callback state has no bearing on document history.
     /// @param other Attachment to compare.
     /// @return True if keys and parameter maps match.
-    bool operator==(const Script& other) const = default;
+    bool operator==(const Script& other) const;
 };
 
 /// @brief Control runtime ambience without replacing the sample loop.
@@ -310,7 +328,7 @@ struct AmbientMix {
     /// @details All controls participate in snapshot equality.
     /// @param other Settings to compare.
     /// @return True when both controls match.
-    bool operator==(const AmbientMix& other) const = default;
+    bool operator==(const AmbientMix& other) const;
 };
 
 /// @brief Attach a runtime sound to a visible entity.
@@ -323,7 +341,7 @@ struct AmbientLayer {
     /// @details Samples are compared by shared identity.
     /// @param other Source to compare.
     /// @return True if both the loop and controls match.
-    bool operator==(const AmbientLayer& other) const = default;
+    bool operator==(const AmbientLayer& other) const;
 };
 
 /// @brief Group the editable components of a scene node.
@@ -367,7 +385,7 @@ struct Entity {
     /// @details Identity and parent links are compared separately by World.
     /// @param other Entity to compare.
     /// @return True when all fields and ordered attachments match.
-    bool operator==(const Entity& other) const = default;
+    bool operator==(const Entity& other) const;
 };
 
 /// @brief Play a finite mono recording once.
@@ -382,7 +400,7 @@ struct SoundCue {
     /// @details Uses shared sample identity.
     /// @param other Cue to compare.
     /// @return True for identical time, recording and gain.
-    bool operator==(const SoundCue& other) const = default;
+    bool operator==(const SoundCue& other) const;
 };
 
 /// @brief Own an ordered forest of scene entities.
@@ -391,7 +409,7 @@ class World {
 public:
     /// @brief Create an entity at the root.
     /// @details Throws std::invalid_argument for zero, the maximum ID or an ID already in use.
-    /// @param name Display name, which may repeat.
+    /// @param name Display name, which can repeat.
     /// @param restored Unused identity to restore, or empty for automatic allocation.
     /// @return The new entity ID.
     Id create(std::string name, std::optional<Id> restored = { });
@@ -459,7 +477,7 @@ public:
     /// Runtime opening fractions supplied by systems. Not persisted with authored entities.
     glm::vec3 apertures { 0 };
 
-    /// Optional runtime loop of normalized mono samples at 48 kHz, shared with the desktop.
+    /// Optional runtime loop of normalised mono samples at 48 kHz, shared with the desktop.
     std::shared_ptr<const std::vector<float>> ambience;
 
     std::vector<SoundCue> sounds; ///< One-shot cues collected during the latest advance or single step.
@@ -469,7 +487,7 @@ public:
     /// @details History includes the identity allocator so future creation remains deterministic.
     /// @param other Snapshot to compare.
     /// @return True if components, parent links and the next ID agree.
-    bool operator==(const World& other) const = default;
+    bool operator==(const World& other) const;
 
 private:
     /// @brief Collect a subtree in breadth-first order.

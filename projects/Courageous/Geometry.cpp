@@ -18,7 +18,8 @@ Paint::Paint(Colour colour, Finish material)
 
 Orion::Vertex Paint::vertex(glm::vec3 position, glm::vec3 normal, glm::vec3 projection, float unlit) const
 {
-    return { position, normal, tint, unlit, 1, coordinates(finish, position, projection), unlit > 0 ? 0u : unsigned(finish) };
+    return { position, normal, tint, unlit, 1, coordinates(finish, position, projection),
+        unlit > 0 ? 0u : unsigned(finish) };
 }
 
 void Geometry::publish(Orion::Registry& registry, std::string key)
@@ -29,12 +30,15 @@ void Geometry::publish(Orion::Registry& registry, std::string key)
 void Geometry::publishExterior(Orion::Registry& registry, std::string key)
 {
     for (Orion::Vertex& vertex : m_vertices) {
-        if (vertex.detail == unsigned(Finish::Paint))
+        if (vertex.detail == unsigned(Finish::Paint)) {
             vertex.detail = unsigned(Finish::OutsidePaint);
-        else if (vertex.detail == unsigned(Finish::Plate))
+        } else if (vertex.detail == unsigned(Finish::Plate)) {
             vertex.detail = unsigned(Finish::OutsidePlate);
-        else if (vertex.detail == unsigned(Finish::Deck))
+        } else if (vertex.detail == unsigned(Finish::Deck)) {
             vertex.detail = unsigned(Finish::FlightBoards);
+        } else {
+            // Other finishes keep their existing detail layer.
+        }
     }
     publish(registry, std::move(key));
 }
@@ -43,16 +47,16 @@ void Geometry::pane(Point corner, Point across, float height, float offset)
 {
     Point up(0, height, 0);
     Point normal = glm::normalize(glm::cross(across, up));
-    auto edge = [&](float bottom, float top, float shine) {
+    auto edge    = [&](float bottom, float top, float shine) {
         Colour highlight = rgb(0xeafaff);
-        float opacity = .26f + shine * .18f;
+        float opacity    = .26f + shine * .18f;
         return std::array<Orion::Vertex, 2> { {
             { corner + across * bottom, normal, glm::mix(rgb(0x38677a), highlight, shine), shine, opacity },
             { corner + across * top + up, normal, glm::mix(rgb(0x6495aa), highlight, shine), shine, opacity + .08f },
         } };
     };
     std::array<Orion::Vertex, 2> left = edge(0, 0, 0);
-    auto strip = [&](float bottom, float top, float shine) {
+    auto strip                        = [&](float bottom, float top, float shine) {
         std::array<Orion::Vertex, 2> right = edge(bottom, top, shine);
         m_vertices.insert(m_vertices.end(), { left[0], right[0], right[1], right[1], left[1], left[0] });
         left = right;
@@ -80,15 +84,16 @@ void Geometry::rail(Point a, Point b, Paint cap)
         box(steel, post + Point(0, .51f, 0), { .06f, 1.02f, .06f });
     }
     for (float h : { .48f, 1.f })
-        tube(h == 1 ? cap : steel, a + Point(0, h, 0), b + Point(0, h, 0), h == 1 ? handrailRadius : .018f, 6);
+        tube(orion::exactEqual(h, 1) ? cap : steel, a + Point(0, h, 0), b + Point(0, h, 0),
+            orion::exactEqual(h, 1) ? handrailRadius : .018f, 6);
 }
 
 void Geometry::sign(std::string_view text, Point centre, float unit, Point right)
 {
-    float half = (4 * text.size() + 1) * unit * .5f;
+    float half   = (4 * text.size() + 1) * unit * .5f;
     float height = unit * 3.5f;
-    auto point = [&](float x, float y) { return centre + right * x + Point(0, y, 0); };
-    auto tile = [&](Paint col, float left, float bottom, float r, float top) {
+    auto point   = [&](float x, float y) { return centre + right * x + Point(0, y, 0); };
+    auto tile    = [&](Paint col, float left, float bottom, float r, float top) {
         quad(col, point(left, bottom), point(r, bottom), point(r, top), point(left, top), .8f);
     };
     constexpr float rim = .02f;
@@ -109,14 +114,17 @@ void Geometry::sign(std::string_view text, Point centre, float unit, Point right
         width += letters.back().width + gap;
     }
     float scale = 2 * (half - unit) / (width - gap);
-    float x = unit - half;
+    float x     = unit - half;
     float start = -half;
     for (const Orion::Lettering::Glyph& letter : letters) {
         tile(dark, start, -cap, x, cap);
         letter.fill([&](glm::vec2 left, glm::vec2 end, float bottom, float top, bool ink) {
-            float low = (bottom - 50) * cap / 50, high = (top - 50) * cap / 50;
-            Point a = point(x + scale * left.x, low), b = point(x + scale * end.x, low);
-            Point c = point(x + scale * end.y, high), d = point(x + scale * left.y, high);
+            float low  = (bottom - 50) * cap / 50;
+            float high = (top - 50) * cap / 50;
+            Point a    = point(x + scale * left.x, low);
+            Point b    = point(x + scale * end.x, low);
+            Point c    = point(x + scale * end.y, high);
+            Point d    = point(x + scale * left.y, high);
             // At a curved extremum or pointed tip one edge can collapse.
             if (a != b)
                 triangle(ink ? white : dark, a, b, c, .8f);
@@ -124,7 +132,7 @@ void Geometry::sign(std::string_view text, Point centre, float unit, Point right
                 triangle(ink ? white : dark, c, d, a, .8f);
         });
         start = x + scale * letter.width;
-        x = start + scale * gap;
+        x     = start + scale * gap;
     }
     tile(dark, start, -cap, half, cap);
 }

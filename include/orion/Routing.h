@@ -17,7 +17,7 @@ struct ConsumerLoad {
 struct DemandInventory {
     std::map<std::string, ConsumerLoad> consumers; ///< Representative row with least supplied alias.
     std::map<std::string, std::string> owners; ///< Identity to canonical key.
-    Microlitres total = 0; ///< All requests.
+    Microlitres total        = 0; ///< All requests.
     Microlitres disconnected = 0; ///< Requests lacking access.
 };
 
@@ -53,16 +53,22 @@ public:
     /// @brief Inspect playback phase.
     /// @details Zero denotes the first slot.
     /// @return Index of the next weight.
-    size_t slot() const { return m_slot; }
+    size_t slot() const
+    {
+        return m_slot;
+    }
     /// @brief Inspect fractional carry.
     /// @details The denominator is the weight sum.
     /// @return Remaining numerator in microlitres times weight.
-    std::uint64_t carry() const { return m_carry; }
+    std::uint64_t carry() const
+    {
+        return m_carry;
+    }
 
 private:
     std::shared_ptr<const std::vector<std::int64_t>> m_weights; ///< Validated relative shares.
     std::uint64_t m_budget; ///< Nonnegative cycle microlitres.
-    std::uint64_t m_sum = 0; ///< Bounded denominator.
+    std::uint64_t m_sum   = 0; ///< Bounded denominator.
     std::uint64_t m_carry = 0; ///< Remainder below the denominator.
     size_t m_repeat; ///< Committed ticks per stored weight.
     size_t m_slot = 0; ///< Next weight index.
@@ -73,7 +79,7 @@ private:
 struct CorridorJunction {
     std::string key; ///< Unique junction identity.
     glm::dvec3 position; ///< XYZ metres with Y up.
-    int level = 0; ///< Project level identifier.
+    int level      = 0; ///< Project level identifier.
     bool generated = false; ///< True for a validated insertion.
 };
 
@@ -83,9 +89,9 @@ struct CorridorSegment {
     std::string key; ///< Stable tie breaker, unique across segments.
     std::string from; ///< First junction key.
     std::string to; ///< Second junction key.
-    int level = 0; ///< Required endpoint level.
-    double penalty = 0; ///< Additional nonnegative cost in equivalent metres.
-    bool barrier = false; ///< Impassable barrier.
+    int level               = 0; ///< Required endpoint level.
+    double penalty          = 0; ///< Additional nonnegative cost in equivalent metres.
+    bool barrier            = false; ///< Impassable barrier.
     bool forbiddenFootprint = false; ///< Prohibited area intersection.
     bool prohibitedCrossing = false; ///< Unsupported crossing.
 };
@@ -93,7 +99,7 @@ struct CorridorSegment {
 /// @brief Configure the same constraints for all candidate paths in a search.
 /// @details Both coefficients must be finite and nonnegative.
 struct RoutePolicy {
-    double gradeWeight = 0; ///< Cost per metre of absolute rise.
+    double gradeWeight  = 0; ///< Cost per metre of absolute rise.
     double maximumGrade = std::numeric_limits<double>::max(); ///< Inclusive absolute rise over run.
 };
 
@@ -138,7 +144,7 @@ struct CatchmentReport {
     std::map<std::string, CatchmentDecision> decisions; ///< One result per canonical identity.
     std::map<std::string, Microlitres> assigned; ///< Per-destination totals including unused sinks.
     Microlitres unmatched = 0; ///< Volume without assignment.
-    Microlitres total = 0; ///< All distinct requests.
+    Microlitres total     = 0; ///< All distinct requests.
 };
 
 /// @brief Route over explicit project corridors.
@@ -153,21 +159,27 @@ public:
     /// @brief Inspect generated junctions.
     /// @details The set belongs to this network.
     /// @return Keys of all validated insertions.
-    const std::set<std::string>& generated() const { return m_generated; }
+    const std::set<std::string>& generated() const
+    {
+        return m_generated;
+    }
     /// @brief Select a minimum cost route.
-    /// @details Throws invalid_argument for unknown keys or invalid policy and overflow_error for unrepresentable costs.
+    /// @details Throws invalid_argument for unknown keys or invalid policy and overflow_error for unrepresentable
+    /// costs.
     /// @param start Origin key.
     /// @param finish Destination key.
     /// @param policy Grade and cost settings.
     /// @return Ordered path or absence when isolated.
-    std::optional<CorridorPath> route(const std::string& start, const std::string& finish, RoutePolicy policy = { }) const;
+    std::optional<CorridorPath> route(
+        const std::string& start, const std::string& finish, RoutePolicy policy = { }) const;
     /// @brief Assign whole loads in ascending consumer order.
     /// @details Uses the same validation as demandInventory and route. Invalid sinks throw invalid_argument.
     /// @param loads Alias records for a common service and cycle.
     /// @param destinations Eligible sinks and capacities.
     /// @param policy Shared constraints.
     /// @return Independent decisions and reconciled totals.
-    CatchmentReport partition(const std::vector<ConsumerLoad>& loads, const std::vector<Destination>& destinations, RoutePolicy policy = { }) const;
+    CatchmentReport partition(const std::vector<ConsumerLoad>& loads, const std::vector<Destination>& destinations,
+        RoutePolicy policy = { }) const;
 
 private:
     /// @brief Store one oriented traversal.
@@ -185,7 +197,8 @@ private:
     /// @param targets Least available destination key per eligible junction.
     /// @param policy Validated search constraints.
     /// @return Inferred path or unmatched reason.
-    CatchmentDecision search(const std::string& start, const std::map<std::string, std::string>& targets, RoutePolicy policy) const;
+    CatchmentDecision search(
+        const std::string& start, const std::map<std::string, std::string>& targets, RoutePolicy policy) const;
     std::map<std::string, std::vector<Edge>> m_edges; ///< Includes isolated junctions.
     std::set<std::string> m_generated; ///< Validated project insertions.
 };

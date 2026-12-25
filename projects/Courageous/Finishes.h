@@ -47,14 +47,14 @@ glm::vec2 coordinates(Finish finish, Point p, Point n);
 
 namespace detail {
 
-    /// @brief Supply the machinery spaces with a below-deck reflection environment.
-    /// @details Shares the ship's layer numbering through the plant room panorama.
-    /// @return Immutable tiles and reflection settings for the plant.
-    std::shared_ptr<const Orion::DetailMaps> machineryLibrary();
+/// @brief Supply the machinery spaces with a below-deck reflection environment.
+/// @details Shares the ship's layer numbering through the plant room panorama.
+/// @return Immutable tiles and reflection settings for the plant.
+std::shared_ptr<const Orion::DetailMaps> machineryLibrary();
 
-    /// @brief Build the common library for the ship and its surroundings.
-    /// @details Generate in layer order once per process, independently of the GL context.
-    /// @return Shared immutable material tiles.
-    std::shared_ptr<const Orion::DetailMaps> library();
+/// @brief Build the common library for the ship and its surroundings.
+/// @details Generate in layer order once per process, independently of the GL context.
+/// @return Shared immutable material tiles.
+std::shared_ptr<const Orion::DetailMaps> library();
 }
 }

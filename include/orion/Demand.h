@@ -6,14 +6,17 @@ namespace orion {
 /// @brief Bound a daily service volume.
 /// @details All three scenarios use whole microlitres per day.
 struct DemandBand {
-    Microlitres low = 0; ///< Lower estimate.
+    Microlitres low     = 0; ///< Lower estimate.
     Microlitres central = 0; ///< Reference estimate.
-    Microlitres high = 0; ///< Upper estimate.
+    Microlitres high    = 0; ///< Upper estimate.
     /// @brief Compare all daily quantities.
     /// @details Includes both endpoints.
     /// @param other Second band.
     /// @return True for identical amounts.
-    bool operator==(const DemandBand& other) const = default;
+    bool operator==(const DemandBand& other) const
+    {
+        return (low == other.low) && (central == other.central) && (high == other.high);
+    }
 };
 /// @brief Declare one project assumption.
 /// @details Classification is checked against the consumer field before use.
@@ -37,11 +40,12 @@ struct DemandSource {
 };
 /// @brief Collect a demand candidate before aggregation.
 /// @details Supply classification as text in category units. Direct daily observations
-/// use numeric demand/SERVICE fields in uL/day on the same consumer.
+/// use numeric `demand/SERVICE` fields in uL/day on the same consumer.
 struct DemandStudy {
     GenerationPlan plan; ///< Source records and supporting field lineage.
     std::map<std::string, DemandSource> sources; ///< Measurement context by dataset.
-    std::map<FieldKey, std::set<std::string>> alternatives; ///< Considered alternatives per inferred field, possibly empty.
+    std::map<FieldKey, std::set<std::string>>
+        alternatives; ///< Considered alternatives per inferred field, possibly empty.
     std::vector<DemandRequest> requests; ///< Includes all unresolved services.
 };
 /// @brief Retain observations and estimates separately.
@@ -60,8 +64,8 @@ struct DemandRegister {
     std::map<ServiceKey, ServiceDemand> entries; ///< All requested services.
     std::map<std::string, DemandBand> totals; ///< Known quantities only, per service.
     size_t positive = 0; ///< Positive reference amounts.
-    size_t zero = 0; ///< Known zero reference amounts.
-    size_t unknown = 0; ///< Unresolved requests.
+    size_t zero     = 0; ///< Known zero reference amounts.
+    size_t unknown  = 0; ///< Unresolved requests.
 };
 /// @brief Validate and classify a complete register.
 /// @details Throws invalid_argument for malformed evidence or duplicate identities and
@@ -97,5 +101,6 @@ enum class DemandCase {
 /// @param scenario Selected daily band.
 /// @param weights Relative per-tick weights for consecutive equal intervals.
 /// @return New zero-phase cursors for known services only.
-std::map<ServiceKey, LoadCycle> dailyPulses(const DemandRegister& census, DemandCase scenario, std::vector<std::int64_t> weights);
+std::map<ServiceKey, LoadCycle> dailyPulses(
+    const DemandRegister& census, DemandCase scenario, std::vector<std::int64_t> weights);
 }

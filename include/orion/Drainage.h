@@ -17,10 +17,10 @@ enum class DrainTarget {
 /// @details Area is in square millimetres. Both fractions are in basis points.
 struct DrainageCell {
     double elevation; ///< Terrain height in metres.
-    DrainTarget target = DrainTarget::None; ///< Fixed terminal or contributing cell.
-    std::int64_t area = 1000000; ///< Positive area through UINT32_MAX.
-    int infiltration = 0; ///< Share removed before retention.
-    int retention = 0; ///< Immobile share of remaining water.
+    DrainTarget target      = DrainTarget::None; ///< Fixed terminal or contributing cell.
+    std::int64_t area       = 1000000; ///< Positive area through UINT32_MAX.
+    int infiltration        = 0; ///< Share removed before retention.
+    int retention           = 0; ///< Immobile share of remaining water.
     Microlitres returnLimit = 0; ///< Maximum combined surface stock for accepting surcharge.
 };
 
@@ -28,8 +28,8 @@ struct DrainageCell {
 /// @details Stored mobile gain equals precipitation less infiltration, retention and exports.
 struct RunoffReport {
     Microlitres precipitation = 0; ///< Whole input including released carry.
-    Microlitres infiltrated = 0; ///< Removed from the field.
-    Microlitres retained = 0; ///< Added to immobile storage.
+    Microlitres infiltrated   = 0; ///< Removed from the field.
+    Microlitres retained      = 0; ///< Added to immobile storage.
     std::map<Id, Microlitres> exports; ///< Mobile volume by boundary terminal.
 };
 
@@ -95,11 +95,11 @@ private:
     /// @details Total includes immobile water. Carries stay with the contributing patch.
     struct Balance {
         std::map<std::string, Microlitres> mobile; ///< Stock by fluid.
-        Microlitres total = 0; ///< Occupied volume.
-        Microlitres held = 0; ///< Immobile volume.
-        std::uint64_t depthCarry = 0; ///< Millionths of one microlitre.
+        Microlitres total               = 0; ///< Occupied volume.
+        Microlitres held                = 0; ///< Immobile volume.
+        std::uint64_t depthCarry        = 0; ///< Millionths of one microlitre.
         std::uint64_t infiltrationCarry = 0; ///< Ten-thousandths of one microlitre.
-        std::uint64_t retentionCarry = 0; ///< Ten-thousandths of one microlitre.
+        std::uint64_t retentionCarry    = 0; ///< Ten-thousandths of one microlitre.
     };
     /// @brief Stage a pulse without publishing stocks or fractional carries.
     /// @details Uses the validation and units of rain. Discard the batch on error.

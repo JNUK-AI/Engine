@@ -2,10 +2,10 @@
 
 from z3 import And, BoolVal, Bools, Implies
 
-connected, compatible, authorized = Bools("connected compatible authorized")
-accepted = And(connected, compatible, authorized)
+connected, compatible, authorised = Bools("connected compatible authorised")
+accepted = And(connected, compatible, authorised)
 
 domain = BoolVal(True)
 claim = Implies(accepted, connected)
 witness = accepted
-mutant = Implies(And(compatible, authorized), connected)
+mutant = Implies(And(compatible, authorised), connected)

@@ -14,7 +14,8 @@ namespace orion {
 static void validatePortStock(const UtilityNode& port)
 {
     const glm::dvec3 p = port.position;
-    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || port.service.empty() || port.initial < 0 || port.initial > port.capacity)
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || port.service.empty() || (port.initial < 0)
+        || (port.initial > port.capacity))
         throw std::invalid_argument("Invalid utility node " + std::to_string(port.id));
 }
 
@@ -27,8 +28,8 @@ static void validatePortStock(const UtilityNode& port)
 static double measurePipe(glm::dvec3 start, const UtilityLink& pipe, glm::dvec3 end)
 {
     glm::dvec3 previous = start;
-    double metres = 0;
-    auto extend = [&](glm::dvec3 position) {
+    double metres       = 0;
+    auto extend         = [&](glm::dvec3 position) {
         glm::dvec3 delta = position - previous;
         metres += std::hypot(delta.x, delta.y, delta.z);
         previous = position;
@@ -50,8 +51,8 @@ UtilityNetwork::UtilityNetwork(const UtilityGraph& graph)
     }
     for (const UtilityLink& pipe : graph.links) {
         decltype(m_nodes.begin()) start = m_nodes.find(pipe.from);
-        decltype(m_nodes.begin()) end = m_nodes.find(pipe.to);
-        if (start == m_nodes.end() || end == m_nodes.end())
+        decltype(m_nodes.begin()) end   = m_nodes.find(pipe.to);
+        if ((start == m_nodes.end()) || (end == m_nodes.end()))
             throw std::invalid_argument("Missing endpoint on utility link " + std::to_string(pipe.id));
         if (start->second.definition.service != end->second.definition.service)
             throw std::invalid_argument("Incompatible utility ports on link " + std::to_string(pipe.id));
@@ -72,10 +73,22 @@ void UtilityNetwork::replace(const UtilityGraph& graph)
     *this = UtilityNetwork(graph);
 }
 
-const UtilityNode& UtilityNetwork::node(Id id) const { return m_nodes.at(id).definition; }
-const UtilityLink& UtilityNetwork::link(Id id) const { return m_links.at(id).definition; }
-double UtilityNetwork::length(Id id) const { return m_links.at(id).metres; }
-Microlitres UtilityNetwork::stock(Id id) const { return m_nodes.at(id).available; }
+const UtilityNode& UtilityNetwork::node(Id id) const
+{
+    return m_nodes.at(id).definition;
+}
+const UtilityLink& UtilityNetwork::link(Id id) const
+{
+    return m_links.at(id).definition;
+}
+double UtilityNetwork::length(Id id) const
+{
+    return m_links.at(id).metres;
+}
+Microlitres UtilityNetwork::stock(Id id) const
+{
+    return m_nodes.at(id).available;
+}
 
 double UtilityNetwork::rise(Id id) const
 {
@@ -109,7 +122,7 @@ bool UtilityNetwork::reachable(Id from, Id to) const
 /// @param id Identity of the item being processed.
 static void validateReverseTransfer(Microlitres amount, const UtilityLink& pipe, Id id)
 {
-    if (amount < 0 && (!pipe.reversible || amount == std::numeric_limits<Microlitres>::min()))
+    if ((amount < 0) && (!pipe.reversible || (amount == std::numeric_limits<Microlitres>::min())))
         throw std::invalid_argument("Invalid reverse transfer on link " + std::to_string(id));
 }
 
@@ -120,7 +133,8 @@ static void validateReverseTransfer(Microlitres amount, const UtilityLink& pipe,
 /// @param id Identity of the item being processed.
 static void validateInputClass(const UtilityExchange& exchange, const UtilityNode& target, Id id)
 {
-    if (exchange.input && (!target.fluid.empty() || !exchange.inputClass.empty()) && target.fluidClass() != exchange.inputClass)
+    if (static_cast<bool>(exchange.input) && (!target.fluid.empty() || !exchange.inputClass.empty())
+        && target.fluidClass() != exchange.inputClass)
         throw std::invalid_argument("Invalid input class at node " + std::to_string(id));
 }
 
@@ -129,7 +143,7 @@ void UtilityNetwork::apply(const UtilityBatch& batch)
     std::map<Id, Microlitres> pending;
     auto debit = [&](Id id, Microlitres amount) {
         Microlitres& balance = pending.try_emplace(id, stock(id)).first->second;
-        if (amount < 0 || amount > balance)
+        if ((amount < 0) || (amount > balance))
             throw std::invalid_argument("Invalid utility withdrawal at node " + std::to_string(id));
         balance -= amount;
     };
@@ -168,8 +182,7 @@ System utilitySystem(const UtilityGraph& graph, UtilityPlanner planner)
 {
     if (!planner)
         throw std::invalid_argument("Missing utility planner");
-    return [network = UtilityNetwork(graph), planner = std::move(planner)](World&, const Step& step) mutable {
-        network.apply(planner(network, step));
-    };
+    return [network = UtilityNetwork(graph), planner = std::move(planner)](
+               World&, const Step& step) mutable { network.apply(planner(network, step)); };
 }
 }

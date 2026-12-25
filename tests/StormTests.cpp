@@ -4,39 +4,39 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Build a single square metre with two possible inlets.
-    /// @details The observed feature is indicative. Only the inferred gully is commissioned.
-    /// @param opening Initial runoff in microlitres.
-    /// @return Independent storm configuration.
-    StormPlan yard(Microlitres opening = 0)
-    {
-        StormPlan plan;
-        plan.classes = { "foul", "mixed", "rain" };
-        plan.patches[1] = { 10, 1, { 1, DrainTarget::Inlet, 1000000, 0, 0, 10 } };
-        plan.ports = { { 7, { 0, 0, 0 }, "rain", opening, 10 } };
-        plan.inlets[2] = { 1, 7, EvidenceClass::Surveyed, false, 0 };
-        plan.inlets[3] = { 1, 7, EvidenceClass::Inferred, true, 6 };
-        plan.returns[8] = { 7, 1 };
-        return plan;
-    }
+/// @brief Build a single square metre with two possible inlets.
+/// @details The observed feature is indicative. Only the inferred gully is commissioned.
+/// @param opening Initial runoff in microlitres.
+/// @return Independent storm configuration.
+StormPlan yard(Microlitres opening = 0)
+{
+    StormPlan plan;
+    plan.classes    = { "foul", "mixed", "rain" };
+    plan.patches[1] = { 10, 1, { 1, DrainTarget::Inlet, 1000000, 0, 0, 10 } };
+    plan.ports      = { { 7, { 0, 0, 0 }, "rain", opening, 10 } };
+    plan.inlets[2]  = { 1, 7, EvidenceClass::Surveyed, false, 0 };
+    plan.inlets[3]  = { 1, 7, EvidenceClass::Inferred, true, 6 };
+    plan.returns[8] = { 7, 1 };
+    return plan;
+}
 
-    /// @brief Supply one scenario depth to the yard.
-    /// @details Zero explicitly represents a dry tick.
-    /// @param depth Nanometres.
-    /// @return Mutable tick commands.
-    StormInput pulse(std::int64_t depth)
-    {
-        StormInput input;
-        input.scenario[1] = depth;
-        return input;
-    }
+/// @brief Supply one scenario depth to the yard.
+/// @details Zero explicitly represents a dry tick.
+/// @param depth Nanometres.
+/// @return Mutable tick commands.
+StormInput pulse(std::int64_t depth)
+{
+    StormInput input;
+    input.scenario[1] = depth;
+    return input;
+}
 }
 
 /// @brief Count only top surfaces even with covered ground mounted alone.
 /// @details Ambiguity in the projected partition blocks construction.
 TEST(StormOwnership, Roof)
 {
-    StormPlan plan = yard();
+    StormPlan plan  = yard();
     plan.patches[4] = { 10, 2, { 5 } };
     plan.patches[5] = { 11, 1, { 1 } };
     StormSession storm(plan);
@@ -50,7 +50,7 @@ TEST(StormOwnership, Roof)
     plan.patches[4].terrain.elevation = 1;
     EXPECT_THROW(StormSession { plan }, std::invalid_argument);
     plan.patches[4].terrain.elevation = 5;
-    plan.patches[4].terrain.area = 5;
+    plan.patches[4].terrain.area      = 5;
     EXPECT_THROW(StormSession { plan }, std::invalid_argument);
 }
 
@@ -58,10 +58,10 @@ TEST(StormOwnership, Roof)
 /// @details Equal paths resolve independently of input order.
 TEST(StormConnectivity, Sealed)
 {
-    StormPlan plan = yard();
+    StormPlan plan  = yard();
     plan.patches[2] = { 20, 1, { 1 } };
     plan.patches[3] = { 30, 1, { 1, DrainTarget::Exit } };
-    plan.edges = { { 2, 3 }, { 1, 2 } };
+    plan.edges      = { { 2, 3 }, { 1, 2 } };
     EXPECT_THROW(StormSession { plan }, std::invalid_argument);
     plan.exits.insert(3);
     EXPECT_EQ(StormSession(plan).field().destination(2), 1);
@@ -79,7 +79,7 @@ TEST(StormSources, Exclusive)
 {
     StormSession a(yard()), b(yard());
     StormInput rain = pulse(7);
-    rain.live[1] = 7;
+    rain.live[1]    = 7;
     EXPECT_THROW(a.step(rain), std::invalid_argument);
     EXPECT_THROW(a.step({ }), std::invalid_argument);
     rain.scenario.clear();
@@ -95,13 +95,13 @@ TEST(StormSources, Exclusive)
 /// @details The patch receives eight half-unit pulses with half loss and half retention.
 TEST(StormCarry, Window)
 {
-    StormPlan plan = yard();
+    StormPlan plan          = yard();
     plan.patches[1].terrain = { 0, DrainTarget::None, 500000, 5000, 5000 };
     plan.inlets.clear();
     StormSession split(plan), whole(plan);
     for (int i = 0; i < 8; ++i) {
         StormInput rain;
-        (i % 2 ? rain.live : rain.scenario)[1] = 1;
+        (static_cast<bool>(i % 2) ? rain.live : rain.scenario)[1] = 1;
         split.step(rain);
         split.remap({ });
         split.step({ });
@@ -127,9 +127,9 @@ TEST(StormBindings, Permission)
     plan.inlets[2].commissioned = true;
     EXPECT_THROW(StormSession { plan }, std::invalid_argument);
     plan.inlets[2].rating = 4;
-    plan.inlets[2].cell = 99;
+    plan.inlets[2].cell   = 99;
     EXPECT_THROW(StormSession { plan }, std::out_of_range);
-    plan.inlets[2].cell = 1;
+    plan.inlets[2].cell   = 1;
     plan.ports[0].service = "foul";
     plan.returns.clear();
     EXPECT_THROW(StormSession { plan }, std::invalid_argument);
@@ -161,10 +161,10 @@ TEST(StormReturns, TypedDelay)
 {
     StormPlan plan = yard();
     plan.ports.push_back({ 9, { 0, 0, 0 }, "mixed", 4, 10 });
-    plan.inlets[5] = { 1, 9, EvidenceClass::Inferred, true, 10 };
+    plan.inlets[5]  = { 1, 9, EvidenceClass::Inferred, true, 10 };
     plan.returns[6] = { 9, 1 };
     StormInput rain = pulse(8);
-    rain.returns = { { 6, 9 }, { 8, 9 } };
+    rain.returns    = { { 6, 9 }, { 8, 9 } };
     StormSession storm(plan);
     storm.step(rain);
     EXPECT_EQ(storm.stock(7), 6);
@@ -180,12 +180,12 @@ TEST(StormReturns, TypedDelay)
 /// @details Two devices compete with retention and inactive cells.
 TEST(StormBackpressure, Retry)
 {
-    StormPlan plan = yard(10);
-    plan.returns[9] = { 7, 1 };
+    StormPlan plan                    = yard(10);
+    plan.returns[9]                   = { 7, 1 };
     plan.patches[1].terrain.retention = 5000;
     StormSession storm(plan);
     StormInput rain = pulse(8);
-    rain.returns = { { 8, 1 }, { 9, -1 } };
+    rain.returns    = { { 8, 1 }, { 9, -1 } };
     EXPECT_THROW(storm.step(rain), std::invalid_argument);
     EXPECT_EQ(storm.field().volume(), 0);
     EXPECT_EQ(storm.stock(7), 10);
@@ -212,15 +212,15 @@ TEST(StormBackpressure, Retry)
 /// @details A separate exit receives its own named export.
 TEST(StormBalance, Transfers)
 {
-    StormPlan plan = yard(3);
+    StormPlan plan                       = yard(3);
     plan.patches[1].terrain.infiltration = 5000;
-    plan.patches[1].terrain.retention = 5000;
-    plan.patches[4] = { 40, 1, { 0, DrainTarget::Exit } };
+    plan.patches[1].terrain.retention    = 5000;
+    plan.patches[4]                      = { 40, 1, { 0, DrainTarget::Exit } };
     plan.exits.insert(4);
     StormSession storm(plan);
-    StormInput rain = pulse(16);
-    rain.live[4] = 7;
-    rain.returns[8] = 2;
+    StormInput rain           = pulse(16);
+    rain.live[4]              = 7;
+    rain.returns[8]           = 2;
     const StormLedger& ledger = storm.step(rain);
     EXPECT_EQ(ledger.precipitation, 23);
     EXPECT_EQ(ledger.infiltrated, 8);
@@ -238,7 +238,7 @@ TEST(StormBalance, Transfers)
 /// @details A failed sum must preserve the last report and allow a retry.
 TEST(StormRollover, Continuity)
 {
-    StormPlan plan = yard(1);
+    StormPlan plan  = yard(1);
     plan.patches[2] = { 20, 1, { 0, DrainTarget::None, 500000 } };
     StormSession storm(plan);
     storm.remap({ 2 });
@@ -265,11 +265,11 @@ TEST(StormRollover, Continuity)
 /// @details A full millimetre over one square metre must give exactly one litre.
 TEST(StormOwnership, PartialOverlap)
 {
-    StormPlan plan = yard();
+    StormPlan plan               = yard();
     plan.patches[1].terrain.area = 750000;
-    plan.patches[2] = { 10, 2, { 3, DrainTarget::None, 750000 } };
-    plan.patches[3] = { 11, 1, { 1, DrainTarget::None, 250000 } };
-    plan.edges = { { 1, 3 } };
+    plan.patches[2]              = { 10, 2, { 3, DrainTarget::None, 750000 } };
+    plan.patches[3]              = { 11, 1, { 1, DrainTarget::None, 250000 } };
+    plan.edges                   = { { 1, 3 } };
     StormSession storm(plan);
     StormInput input;
     input.scenario = { { 2, 1000000 }, { 3, 1000000 } };
@@ -285,10 +285,10 @@ TEST(StormOwnership, PartialOverlap)
 /// @details An interval close and a dry remap must preserve the remaining half-unit.
 TEST(StormSources, Rollback)
 {
-    StormPlan plan = yard();
+    StormPlan plan               = yard();
     plan.patches[1].terrain.area = 500000;
     StormSession storm(plan);
-    StormInput bad = pulse(1);
+    StormInput bad   = pulse(1);
     bad.returns[100] = 1;
     EXPECT_THROW(storm.step(bad), std::out_of_range);
     EXPECT_THROW(storm.step(pulse(-1)), std::invalid_argument);

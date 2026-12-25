@@ -15,7 +15,8 @@ struct Facility {
     std::string kind; ///< Model or surface selector.
     glm::vec2 centre; ///< Object centre, first triangle corner or first pole.
     glm::vec2 axis; ///< Unit horizontal axis, second triangle corner or second pole.
-    glm::vec2 size; ///< Width and depth, pole width and height, sag and conductor count or third triangle corner in metres.
+    glm::vec2
+        size; ///< Width and depth, pole width and height, sag and conductor count or third triangle corner in metres.
     std::string origin; ///< Mapped, adjusted or inferred.
     std::string source; ///< Survey object key.
 

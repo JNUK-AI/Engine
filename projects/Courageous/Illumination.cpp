@@ -19,15 +19,15 @@ static Point daylightTransfer(float x, float y, float z, int face, float distanc
     // The overhanging flight deck shades the flying-off deck seen through
     // the bow doors. Its reflection and diffuse spill share that exposure.
     gain.x = .12f / (1 + distance * distance * .12f + x * x * .045f);
-    if (face == 4 && distance < .01f && std::abs(x) < 4 && y < 4)
+    if ((face == 4) && (distance < .01f) && (std::abs(x) < 4) && (y < 4))
         gain.x = .26f;
     for (int index = 0; index < 2; ++index) {
         float along = z - liftStations[index];
-        float edge = std::max(0.f, std::abs(along) - 4);
+        float edge  = std::max(0.f, std::abs(along) - 4);
         // This is diffuse skylight. Direct sunlight is shadowed and
         // blended separately as geometry crosses the open shaft.
         gain[index + 1] = .36f / (1 + .24f * edge * edge + .04f * x * x);
-        if (face == 3 && aircraftLifts[index].contains({ x, 0, z }))
+        if ((face == 3) && aircraftLifts[index].contains({ x, 0, z }))
             gain[index + 1] = .85f;
     }
     return gain;
@@ -45,7 +45,7 @@ static bool sternAperture(float x, float y, int face, float distance)
     // The wide stern admits more skylight than the bow doors, but the
     // overhang still shades the floor. Include room for the baked bounce.
     constexpr float aperture = 7.f;
-    return (face == 5 && distance < .01f && std::abs(x) < aperture && y < 4);
+    return ((face == 5) && (distance < .01f) && (std::abs(x) < aperture) && (y < 4));
 }
 
 /// @brief Lamp pool.
@@ -58,11 +58,11 @@ static bool sternAperture(float x, float y, int face, float distance)
 /// @return Local tungsten contribution.
 static float lampPool(bool workshop, float x, float y, float z, int face)
 {
-    float dz = std::remainder(z - (workshop ? 1 : 3), 4.f);
-    float dx = std::abs(x) - (workshop ? 10.f : 3.45f);
-    float dy = 4.4f - y;
+    float dz     = std::remainder(z - (workshop ? 1 : 3), 4.f);
+    float dx     = std::abs(x) - (workshop ? 10.f : 3.45f);
+    float dy     = 4.4f - y;
     float square = dx * dx + dz * dz + dy * dy;
-    float pool = (workshop ? 1.8f : 3.8f) / (1.8f + square);
+    float pool   = (workshop ? 1.8f : 3.8f) / (1.8f + square);
     if (face == 3)
         pool *= .035f;
     if (face == 3)
@@ -82,37 +82,37 @@ static void blendCeiling(Orion::Interior& room, const int& n, const Bounds& boun
 {
     // Use the same XZ texel centres as the +Y lightmap. Reach full interior
     // shading four metres below the opening, clear of the bottom landing.
-    room.ceilingBlend.resize(n * n);
+    room.ceilingBlend.resize(static_cast<unsigned long>(n * n));
     for (int j = 0; j < n; ++j) {
         float z = std::lerp(bounds.minZ, bounds.maxZ, (j + .5f) / n);
         for (int i = 0; i < n; ++i) {
             float x = std::lerp(bounds.left, bounds.right, (i + .5f) / n);
             for (const Orion::Lift& lift : aircraftLifts)
                 if (lift.contains({ x, 0, z }))
-                    room.ceilingBlend[j * n + i] = 4 / height;
+                    room.ceilingBlend[static_cast<unsigned long>(j * n + i)] = 4 / height;
         }
     }
 }
 
 Orion::Interior lighting(float level, Bounds bounds, bool workshop)
 {
-    constexpr int n = 256;
+    constexpr int n        = 256;
     constexpr float height = 4.88f;
     Orion::Interior room;
-    room.low = { bounds.left, level - .002f, bounds.minZ };
-    room.high = { bounds.right, level + height + .002f, bounds.maxZ };
+    room.low        = { bounds.left, level - .002f, bounds.minZ };
+    room.high       = { bounds.right, level + height + .002f, bounds.maxZ };
     room.resolution = n;
     // Keep the ventilated upper hangar clear across the lift-to-aircraft sightline.
-    room.extinction = level == upper && !workshop ? .0015f : .007f;
+    room.extinction = (orion::exactEqual(level, upper)) && !workshop ? .0015f : .007f;
 
     constexpr Point tungsten(1, .61f, .32f), daylight(.73f, .87f, 1);
-    bool bow = level == upper;
-    bool open = !bow && arrangement() == Arrangement::Original;
+    bool bow         = orion::exactEqual(level, upper);
+    bool open        = !bow && (arrangement() == Arrangement::Original);
     const bool stern = open && !workshop;
     // Linearity lets us solve for all three independent sky sources in one
     // extra pass, storing one scalar per source instead of three RGB cubes.
     bool transfer = false;
-    auto direct = [&](float x, float y, float z, int face) {
+    auto direct   = [&](float x, float y, float z, int face) {
         float distance = bow ? z - hangarFore : hangarAft - z;
         if (transfer) {
             return daylightTransfer(x, y, z, face, distance);
@@ -127,8 +127,8 @@ Orion::Interior lighting(float level, Bounds bounds, bool workshop)
     Orion::LightBake bake { bounds, height, n, Point(.81f, .78f, .72f), Point(.035f), 3 };
     room.faces = bake.bake(direct);
     if (bow && !workshop) {
-        transfer = true;
-        bake.walls = Point(.77f);
+        transfer      = true;
+        bake.walls    = Point(.77f);
         room.daylight = bake.bake(direct);
         blendCeiling(room, n, bounds, height);
     }

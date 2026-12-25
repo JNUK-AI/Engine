@@ -9,7 +9,7 @@
 namespace Studio {
 namespace UI = ImGui;
 namespace {
-    constexpr ImVec4 accent { .33f, .87f, .74f, 1 }; ///< Highlight colour for the editor toolbar.
+constexpr ImVec4 accent { .33f, .87f, .74f, 1 }; ///< Highlight colour for the editor toolbar.
 }
 
 Editor::Editor(const Orion::Registry& registry, int samples)
@@ -39,7 +39,7 @@ void Editor::serveHidden()
 {
     /// @brief Measure hidden preview time.
     /// @details Monotonic timestamps prevent wall-clock changes from affecting simulation advances.
-    using Clock = std::chrono::steady_clock;
+    using Clock            = std::chrono::steady_clock;
     Clock::time_point last = Clock::now();
     for (;;) {
         bool running = m_simulation.active() && !m_simulation.paused();
@@ -61,11 +61,11 @@ void Editor::serveHidden()
 void Editor::open(const fs::path& path)
 {
     Orion::World candidate = loadProject(path, m_registry);
-    m_document = Orion::Document(std::move(candidate));
-    m_selected = 0;
-    m_view = { };
-    m_file = path;
-    m_status = "Opened " + path.filename().string();
+    m_document             = Orion::Document(std::move(candidate));
+    m_selected             = 0;
+    m_view                 = { };
+    m_file                 = path;
+    m_status               = "Opened " + path.filename().string();
 }
 
 void Editor::saveAs(const fs::path& path)
@@ -91,8 +91,8 @@ void Editor::save()
 
 void Editor::import(const fs::path& path)
 {
-    Orion::Surface surface = Orion::importObj(path);
-    m_selected = world().create(path.stem().string());
+    Orion::Surface surface         = Orion::importObj(path);
+    m_selected                     = world().create(path.stem().string());
     world().at(m_selected).surface = std::move(surface);
     m_document.commit();
     focus();
@@ -106,9 +106,9 @@ void Editor::requestClose()
 
 void Editor::drop(const fs::path& path)
 {
-    if (m_simulation.active() || m_action != Action::None)
+    if (m_simulation.active() || (m_action != Action::None))
         return;
-    if (path.extension() == ".obj" || path.extension() == ".OBJ") {
+    if ((path.extension() == ".obj") || (path.extension() == ".OBJ")) {
         try {
             import(path);
         } catch (const std::exception& error) {
@@ -125,27 +125,27 @@ void Editor::request(Action action)
 {
     if (action == Action::Close)
         m_simulation.stop();
-    if (m_document.dirty() && (action == Action::Close || action == Action::Open || action == Action::New)) {
+    if (m_document.dirty() && ((action == Action::Close) || (action == Action::Open) || (action == Action::New))) {
         m_confirmDiscard = true;
-        m_action = action;
+        m_action         = action;
     } else
         execute(action);
 }
 
 void Editor::execute(Action action)
 {
-    m_action = Action::None;
+    m_action         = Action::None;
     m_confirmReplace = false;
     m_confirmDiscard = false;
     if (action == Action::Close)
         m_closed = true;
     else if (action == Action::New) {
         m_document = Orion::Document();
-        m_view = { };
+        m_view     = { };
         m_selected = 0;
         m_file.clear();
         m_status = "New project";
-    } else if (action == Action::Open && !m_drop.empty()) {
+    } else if ((action == Action::Open) && !m_drop.empty()) {
         std::filesystem::path file = std::exchange(m_drop, { });
         try {
             open(file);
@@ -154,7 +154,7 @@ void Editor::execute(Action action)
         }
     } else {
         m_action = action;
-        m_path = action == Action::SaveAs ? (m_file.empty() ? "Untitled.world" : m_file.string()) : "";
+        m_path   = action == Action::SaveAs ? (m_file.empty() ? "Untitled.world" : m_file.string()) : "";
     }
 }
 
@@ -182,10 +182,9 @@ void Editor::submitPath(bool saving, bool importing)
 
 bool Editor::pathPrompt()
 {
-    bool saving = m_action == Action::SaveAs;
-    bool importing = m_action == Action::Import;
-    const char* title = saving ? "Save project" : importing ? "Link OBJ mesh"
-                                                            : "Open project";
+    bool saving       = m_action == Action::SaveAs;
+    bool importing    = m_action == Action::Import;
+    const char* title = saving ? "Save project" : importing ? "Link OBJ mesh" : "Open project";
     UI::Text("%s   /   %s", title, importing ? ".obj" : ".world");
     UI::TextDisabled("Working directory   %s", fs::current_path().c_str());
     UI::SetNextItemWidth(-1);
@@ -203,9 +202,14 @@ bool Editor::pathPrompt()
     return UI::Button("Cancel");
 }
 
+bool Editor::hasDialog() const
+{
+    return (m_action != Action::None) || !m_error.empty();
+}
+
 void Editor::dialogs()
 {
-    if (m_action == Action::None && m_error.empty())
+    if (!hasDialog())
         return;
     UI::OpenPopup("Project");
     UI::SetNextWindowSize({ 540, 0 });
@@ -221,16 +225,16 @@ void Editor::dialogs()
         if (UI::Button("Discard changes"))
             execute(m_action);
         UI::SameLine();
-        cancel |= UI::Button("Cancel");
+        cancel = cancel || UI::Button("Cancel");
     } else {
-        cancel |= pathPrompt();
+        cancel = cancel || pathPrompt();
     }
     if (cancel) {
         m_error.clear();
         m_drop.clear();
         execute(Action::None);
     }
-    if (m_action == Action::None && m_error.empty())
+    if (!hasDialog())
         UI::CloseCurrentPopup();
     UI::EndPopup();
 }
@@ -260,14 +264,14 @@ void Editor::history(bool redo)
 }
 
 namespace {
-    /// @brief Check the initial key press.
-    /// @details Suppresses autorepeat for editor commands.
-    /// @param key ImGui key to query.
-    /// @return True on the first pressed frame.
-    bool pressed(ImGuiKey key)
-    {
-        return UI::IsKeyPressed(key, false);
-    }
+/// @brief Check the initial key press.
+/// @details Suppresses autorepeat for editor commands.
+/// @param key ImGui key to query.
+/// @return True on the first pressed frame.
+bool pressed(ImGuiKey key)
+{
+    return UI::IsKeyPressed(key, false);
+}
 }
 
 void Editor::controlShortcuts()
@@ -326,6 +330,8 @@ void Editor::shortcuts()
         controlShortcuts();
     } else if (!UI::IsMouseDown(ImGuiMouseButton_Right)) {
         selectionShortcuts();
+    } else {
+        // Right-button camera drag suppresses selection shortcuts.
     }
 }
 
@@ -356,9 +362,9 @@ void Editor::editMenu(bool active)
             history(false);
         if (UI::MenuItem("Redo", "Ctrl+Y"))
             history(true);
-        if (UI::MenuItem("Duplicate", "Ctrl+D", false, m_selected))
+        if (UI::MenuItem("Duplicate", "Ctrl+D", false, static_cast<bool>(m_selected)))
             duplicate();
-        if (UI::MenuItem("Delete", "Del", false, m_selected))
+        if (UI::MenuItem("Delete", "Del", false, static_cast<bool>(m_selected)))
             erase();
         UI::EndMenu();
     }
@@ -377,7 +383,8 @@ void Editor::viewMenu()
         if (UI::BeginMenu("MSAA")) {
             for (int count : { 2, 4, 8 }) {
                 std::string label = std::to_string(count) + "×";
-                if (UI::MenuItem(label.c_str(), nullptr, m_renderer.samples() == count, count <= m_renderer.maxSamples()))
+                if (UI::MenuItem(
+                        label.c_str(), nullptr, m_renderer.samples() == count, count <= m_renderer.maxSamples()))
                     m_renderer.setSamples(count);
             }
             UI::EndMenu();
@@ -401,13 +408,17 @@ void Editor::playControls(bool active)
 
 void Editor::statusBar()
 {
-    if (UI::BeginViewportSideBar("##status", UI::GetMainViewport(), ImGuiDir_Down, UI::GetFrameHeight(), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar)) {
+    if (UI::BeginViewportSideBar("##status", UI::GetMainViewport(), ImGuiDir_Down, UI::GetFrameHeight(),
+            static_cast<ImGuiWindowFlags>(static_cast<unsigned>(ImGuiWindowFlags_NoScrollbar)
+                | static_cast<unsigned>(ImGuiWindowFlags_NoSavedSettings)
+                | static_cast<unsigned>(ImGuiWindowFlags_MenuBar)))) {
         if (UI::BeginMenuBar()) {
             if (m_channel)
                 UI::TextColored(accent, "%s   |   ", m_channel->status().c_str());
             UI::TextColored(accent, "%s", m_status.c_str());
             UI::SetCursorPosX(std::max(UI::GetCursorPosX(), UI::GetWindowWidth() - 340));
-            UI::TextDisabled("%zu %s     %u triangles     %.0f fps", world().entities().size(), world().entities().size() == 1 ? "entity" : "entities", m_triangles, UI::GetIO().Framerate);
+            UI::TextDisabled("%zu %s     %u triangles     %.0f fps", world().entities().size(),
+                world().entities().size() == 1 ? "entity" : "entities", m_triangles, UI::GetIO().Framerate);
             UI::EndMenuBar();
         }
     }
@@ -442,9 +453,9 @@ void Editor::layout()
         UI::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
         UI::DockBuilderSetNodeSize(id, UI::GetMainViewport()->WorkSize);
         ImGuiID center = id;
-        ImGuiID right = UI::DockBuilderSplitNode(center, ImGuiDir_Right, .225f, nullptr, &center);
-        ImGuiID left = UI::DockBuilderSplitNode(center, ImGuiDir_Left, .225f, nullptr, &center);
-        ImGuiID lower = UI::DockBuilderSplitNode(left, ImGuiDir_Down, .48f, nullptr, &left);
+        ImGuiID right  = UI::DockBuilderSplitNode(center, ImGuiDir_Right, .225f, nullptr, &center);
+        ImGuiID left   = UI::DockBuilderSplitNode(center, ImGuiDir_Left, .225f, nullptr, &center);
+        ImGuiID lower  = UI::DockBuilderSplitNode(left, ImGuiDir_Down, .48f, nullptr, &left);
         UI::DockBuilderDockWindow("Hierarchy", left);
         UI::DockBuilderDockWindow("Create", lower);
         UI::DockBuilderDockWindow("Inspector", right);
@@ -458,7 +469,8 @@ void Editor::layout()
 void Editor::pumpChannel()
 {
     if (m_channel) {
-        bool busy = UI::IsAnyItemActive() || ImGuizmo::IsUsing() || m_action != Action::None || !m_error.empty() || UI::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+        bool busy = UI::IsAnyItemActive() || ImGuizmo::IsUsing() || (m_action != Action::None) || !m_error.empty()
+            || UI::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
         if (!m_channel->pump(busy, 0)) {
             m_channel.reset();
             m_status = "MCP disconnected";
@@ -473,7 +485,7 @@ void Editor::draw(double seconds, Orion::Desktop& desktop)
     shortcuts();
     menu();
     layout();
-    glm::vec3 movement = desktop.movement();
+    glm::vec3 movement       = desktop.movement();
     Orion::Controls controls = desktop.controls(seconds, m_registry, m_simulation);
     if (m_simulation.active()) {
         try {
@@ -499,9 +511,18 @@ void Editor::draw(double seconds, Orion::Desktop& desktop)
     dialogs();
 }
 
-bool Editor::closed() const { return m_closed; }
+bool Editor::closed() const
+{
+    return m_closed;
+}
 
-ImVec2 Editor::viewportCenter() const { return m_center; }
+ImVec2 Editor::viewportCenter() const
+{
+    return m_center;
+}
 
-Orion::World& Editor::world() { return m_document.draft(); }
+Orion::World& Editor::world()
+{
+    return m_document.draft();
+}
 }

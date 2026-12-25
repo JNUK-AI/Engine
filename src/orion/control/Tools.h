@@ -31,7 +31,7 @@ void check(const Json& schema, const Json& value, const std::string& path = "arg
 /// @return Tool-specific fields before session metadata is added.
 Json execute(ControlTarget& target, const std::string& name, const Json& args, bool canSave);
 
-/// @brief Summarize the shared editor state.
+/// @brief Summarise the shared editor state.
 /// @details Reports the visible world’s count and mode alongside authored selection and dirty state.
 /// @param target Live host bindings to inspect.
 /// @param canSave Whether the file matches the initial save scope.

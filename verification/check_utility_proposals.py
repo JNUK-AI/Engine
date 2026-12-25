@@ -7,7 +7,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-VANGUARD = ROOT.parent / "Vanguard"
+VANGUARD = ROOT / "tools" / "vanguard"
 TOOLS = Path(os.environ.get("VANGUARD_TOOLS_DIR", ROOT / ".cache/verify-tools"))
 
 

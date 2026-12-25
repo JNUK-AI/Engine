@@ -8,7 +8,7 @@ class Renderer {
 public:
     static constexpr int defaultSamples = 4; ///< Requested samples per pixel on a new renderer.
 
-    /// @brief Initialize the rendering pipeline.
+    /// @brief Initialise the rendering pipeline.
     /// @details Creates context-local programs and framebuffer resources. Shader errors throw
     /// std::runtime_error.
     Renderer();
@@ -86,7 +86,7 @@ public:
     glm::u8vec4 pixel(int x, int y) const;
 
     /// @brief Access the rendered colour texture.
-    /// @details The caller may sample the borrowed texture until resize or destruction.
+    /// @details The caller can sample the borrowed texture until resize or destruction.
     /// @return OpenGL texture name.
     unsigned texture() const;
 

@@ -46,12 +46,12 @@ public:
     /// @details Stops preview and prompts for unsaved authoring changes where necessary.
     void requestClose();
 
-    /// @brief Check whether shutdown has been accepted.
+    /// @brief Check whether the host accepted shutdown.
     /// @details A pending discard prompt keeps the editor open.
     /// @return True when the host can tear down the UI.
     bool closed() const;
 
-    /// @brief Initialize the project at launch.
+    /// @brief Initialise the project at launch.
     /// @details Opening loads the existing file. Creating reserves a destination and rejects an existing
     /// file.
     /// @param path Initial project location.
@@ -89,7 +89,7 @@ private:
     /// @brief Dispatch a cleared command.
     /// @details Resets confirmation flags and either performs the operation or opens the appropriate path
     /// prompt.
-    /// @param action Command authorized by the current UI flow.
+    /// @param action Command authorised by the current UI flow.
     void execute(Action action);
 
     /// @brief Replace the document from disk.
@@ -112,10 +112,15 @@ private:
     void import(const fs::path& path);
 
     /// @brief Apply a submitted file path.
-    /// @details Keep the dialog open for overwrite confirmation or an operation error.
+    /// @details Keep the dialogue open for overwrite confirmation or an operation error.
     /// @param saving True for Save As.
     /// @param importing True for an OBJ link.
     void submitPath(bool saving, bool importing);
+
+    /// @brief Check whether a modal dialogue action or error message is active.
+    /// @details Returns true when an action is pending or an error string is non-empty.
+    /// @return True to keep the modal dialogue open.
+    bool hasDialog() const;
 
     /// @brief Draw the pending file operation.
     /// @details Editing the path clears prior replacement consent.
@@ -164,7 +169,7 @@ private:
     /// @brief Edit mesh, light and camera components.
     /// @details Allow removal without retaining references to removed components.
     /// @param entity Selected draft entity for this frame.
-    void visualComponents(Orion::Entity& entity);
+    void visualComponents(Orion::Entity& entity) const;
 
     /// @brief Draw viewport controls or runtime hints.
     /// @details Only the authoring view allows transform mode changes.
@@ -190,13 +195,13 @@ private:
     /// @brief Verify creation, picking and focus.
     /// @details Throw on unexpected draft size or a missed selection or focus target.
     /// @param frame Zero-based replay frame.
-    /// @param hasCube Whether a cube should be present.
+    /// @param hasCube Whether to require a cube.
     void checkSmokeSelection(int frame, bool hasCube) const;
 
     /// @brief Verify preview and history state.
     /// @details Throw on unexpected dirty, play or pause state outside the drag gesture.
     /// @param frame Zero-based replay frame.
-    /// @param hasCube Whether the draft should contain a cube.
+    /// @param hasCube Whether the draft must contain a cube.
     void checkSmokeState(int frame, bool hasCube) const;
 
     /// @brief Draw and process modal prompts.
@@ -211,7 +216,7 @@ private:
     /// @details Routes file, editing and simulation commands through the shared action handlers.
     void menu();
 
-    /// @brief Initialize the dock layout.
+    /// @brief Initialise the dock layout.
     /// @details Builds the default dock tree on request and preserves manual arrangements on later frames.
     void layout();
 
@@ -232,12 +237,12 @@ private:
     /// @brief Offer components for attachment.
     /// @details Populates the menu from built-in components and registered behaviours.
     /// @param entity Selected draft entity to modify.
-    void componentMenu(Orion::Entity& entity);
+    void componentMenu(Orion::Entity& entity) const;
 
     /// @brief Edit a renderable surface.
     /// @details Exposes material controls and registered geometry in the inspector.
     /// @param surface Draft material and mesh binding to edit.
-    void material(Orion::Surface& surface);
+    void material(Orion::Surface& surface) const;
 
     /// @brief Edit behaviour attachments.
     /// @details Presents named numeric fields for each slot and supports removing attachments.

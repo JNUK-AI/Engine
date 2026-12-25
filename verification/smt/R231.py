@@ -1,4 +1,4 @@
-"""Passing evidence from a different candidate cannot authorize release."""
+"""Passing evidence from a different candidate cannot authorise release."""
 
 from z3 import And, BoolVal, Bools, Implies
 

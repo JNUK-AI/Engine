@@ -10,7 +10,7 @@ namespace Texture = texture;
 /// @brief Bake the six faces of a rectangular interior.
 /// @details Approximates diffuse transport at each Z station with crossed-string
 /// form factors between side walls, floor and ceiling. End faces use the adjacent
-/// station's wall bounce. Direct and daylight fields can be baked independently.
+/// station's wall bounce. Callers can bake direct and daylight fields independently.
 struct LightBake {
     Footprint bounds; ///< Floor limits in metres.
     float height; ///< Positive ceiling height in metres above the floor.

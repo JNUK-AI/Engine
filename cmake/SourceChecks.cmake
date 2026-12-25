@@ -9,6 +9,7 @@ foreach(directory IN ITEMS include src editor player extensions examples tools p
     endforeach()
 endforeach()
 file(GLOB_RECURSE orion_sources CONFIGURE_DEPENDS ${patterns})
+list(FILTER orion_sources EXCLUDE REGEX "/tools/vanguard/")
 
 # A manifest also invalidates the stamp on a deletion or an added file with an old timestamp.
 set(manifest "${CMAKE_CURRENT_BINARY_DIR}/source-files.txt")

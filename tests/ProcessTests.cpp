@@ -5,31 +5,31 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Construct one raw store and one product store.
-    /// @details The stores share a service but only an explicit conversion can connect them.
-    /// @param processes Authored devices and routes.
-    /// @param raw Opening intake volume in microlitres.
-    /// @param capacity Product store capacity in microlitres.
-    /// @return A network with no passive connections.
-    HydraulicNetwork works(WaterProcesses processes, Microlitres raw = 1000000, Microlitres capacity = 1000000)
-    {
-        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", raw, 1000000, "raw" },
-                                 { 2, { 1, 0, 0 }, "water", 0, capacity, "product" } },
-            { } };
-        return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, processes);
-    }
+/// @brief Construct one raw store and one product store.
+/// @details The stores share a service but only an explicit conversion can connect them.
+/// @param processes Authored devices and routes.
+/// @param raw Opening intake volume in microlitres.
+/// @param capacity Product store capacity in microlitres.
+/// @return A network with no passive connections.
+HydraulicNetwork works(WaterProcesses processes, Microlitres raw = 1000000, Microlitres capacity = 1000000)
+{
+    UtilityGraph graph {
+        { { 1, { 0, 0, 0 }, "water", raw, 1000000, "raw" }, { 2, { 1, 0, 0 }, "water", 0, capacity, "product" } }, { }
+    };
+    return HydraulicNetwork(graph, { { 1, { 1 } }, { 2, { 1 } } }, { }, processes);
+}
 
-    /// @brief Supply a half-metre cell containing one litre.
-    /// @details The selected site lies in column one of row zero at a nonzero origin.
-    /// @return Mutable fixture to publish as an immutable field.
-    std::shared_ptr<RainField> puddle()
-    {
-        auto field = std::make_shared<RainField>();
-        field->origin = { -7, 12 };
-        field->cells[1].water = 4;
-        field->cells[1].loss = .2f;
-        return field;
-    }
+/// @brief Supply a half-metre cell containing one litre.
+/// @details The selected site lies in column one of row zero at a nonzero origin.
+/// @return Mutable fixture to publish as an immutable field.
+std::shared_ptr<RainField> puddle()
+{
+    auto field            = std::make_shared<RainField>();
+    field->origin         = { -7, 12 };
+    field->cells[1].water = 4;
+    field->cells[1].loss  = .2f;
+    return field;
+}
 }
 
 /// @brief Exercise throughput, inlet stock and output space independently.
@@ -37,7 +37,7 @@ namespace {
 TEST(TreatmentRate, LimitsAndRestart)
 {
     WaterProcesses processes;
-    processes.stages[4] = { 1, 2, "raw", "product", 30 };
+    processes.stages[4]    = { 1, 2, "raw", "product", 30 };
     HydraulicNetwork water = works(processes, 600000, 650000);
     HydraulicCommands controls;
     controls.stages[4] = false;
@@ -46,7 +46,7 @@ TEST(TreatmentRate, LimitsAndRestart)
     controls.stages[4] = true;
     EXPECT_EQ(water.step(controls).treatment.at(4).accepted, 500000);
     EXPECT_EQ(water.step().treatment.at(4).accepted, 100000);
-    controls.input[1] = 400000;
+    controls.input[1]        = 400000;
     controls.inputClasses[1] = "raw";
     EXPECT_EQ(water.step(controls).treatment.at(4).accepted, 0);
     EXPECT_EQ(water.step().treatment.at(4).accepted, 50000);
@@ -60,8 +60,8 @@ TEST(TreatmentRate, LimitsAndRestart)
 TEST(TreatmentRate, SharedInput)
 {
     WaterProcesses processes;
-    processes.stages[8] = { 1, 2, "raw", "product", 60 };
-    processes.stages[3] = { 1, 2, "raw", "product", 18 };
+    processes.stages[8]    = { 1, 2, "raw", "product", 60 };
+    processes.stages[3]    = { 1, 2, "raw", "product", 18 };
     HydraulicNetwork water = works(processes, 400000);
     water.step();
     EXPECT_EQ(water.last().treatment.at(3).accepted, 300000);
@@ -85,7 +85,7 @@ TEST(FluidClassification, BypassAndRejection)
     processes.stages[4] = { 1, 2, "raw", "product", 30 };
     HydraulicNetwork water(graph, { { 1, { 60 } }, { 2, { 0 } }, { 3, { 0 } } }, { { 9, { 1, 15 } } }, processes);
     HydraulicCommands bad;
-    bad.input[2] = 4;
+    bad.input[2]  = 4;
     bad.stages[4] = false;
     EXPECT_THROW(water.step(bad), std::invalid_argument);
     bad.inputClasses[2] = "raw";
@@ -109,9 +109,9 @@ TEST(FluidClassification, BypassAndRejection)
 TEST(SurfaceCapture, HalfMetreCell)
 {
     WaterProcesses processes;
-    processes.inlets[2] = { { -6.25, 12.25 }, 1, "raw", 30 };
-    HydraulicNetwork water = works(processes, 0);
-    std::shared_ptr<const RainField> field = puddle();
+    processes.inlets[2]                             = { { -6.25, 12.25 }, 1, "raw", 30 };
+    HydraulicNetwork water                          = works(processes, 0);
+    std::shared_ptr<const RainField> field          = puddle();
     const std::shared_ptr<const RainField> original = field;
     EXPECT_EQ(water.step({ }, field).capture.at(2).accepted, 500000);
     EXPECT_FLOAT_EQ(original->cells[1].water, 4);
@@ -127,11 +127,11 @@ TEST(SurfaceCapture, HalfMetreCell)
     field = puddle();
     EXPECT_EQ(water.step({ }, field).capture.at(2).accepted, 0);
     EXPECT_FLOAT_EQ(field->cells[1].water, 4);
-    processes.inlets[3] = { { -6.3, 12.1 }, 1, "raw", 60 };
-    HydraulicNetwork limited = works(processes, 300000);
+    processes.inlets[3]              = { { -6.3, 12.1 }, 1, "raw", 60 };
+    HydraulicNetwork limited         = works(processes, 300000);
     std::shared_ptr<RainField> moved = puddle();
-    moved->origin.x = 20;
-    field = moved;
+    moved->origin.x                  = 20;
+    field                            = moved;
     EXPECT_EQ(limited.step({ }, field).capture.at(2).accepted, 0);
     field = puddle();
     limited.step({ }, field);
@@ -144,11 +144,11 @@ TEST(SurfaceCapture, HalfMetreCell)
 TEST(SurfaceCapture, AtomicSnapshot)
 {
     WaterProcesses processes;
-    processes.inlets[2] = { { -6.25, 12.25 }, 1, "raw", 30 };
-    processes.inlets[3] = { { -6.75, 12.25 }, 1, "raw", 30 };
-    HydraulicNetwork water = works(processes, 0);
-    std::shared_ptr<RainField> invalid = puddle();
-    invalid->cells[0].water = std::numeric_limits<float>::quiet_NaN();
+    processes.inlets[2]                    = { { -6.25, 12.25 }, 1, "raw", 30 };
+    processes.inlets[3]                    = { { -6.75, 12.25 }, 1, "raw", 30 };
+    HydraulicNetwork water                 = works(processes, 0);
+    std::shared_ptr<RainField> invalid     = puddle();
+    invalid->cells[0].water                = std::numeric_limits<float>::quiet_NaN();
     std::shared_ptr<const RainField> field = invalid;
     EXPECT_THROW(water.step({ }, field), std::invalid_argument);
     EXPECT_EQ(field, invalid);
@@ -164,13 +164,13 @@ TEST(SurfaceCapture, AtomicSnapshot)
 TEST(OverflowDischarge, ExcessAndRecovery)
 {
     WaterProcesses processes;
-    processes.outlets[6] = { 1, "raw", 12, true };
-    processes.outlets[5] = { 1, "raw", 6, true };
+    processes.outlets[6]   = { 1, "raw", 12, true };
+    processes.outlets[5]   = { 1, "raw", 6, true };
     HydraulicNetwork water = works(processes, 900000);
     HydraulicCommands offer;
-    offer.input[1] = 500000;
-    offer.inputClasses[1] = "raw";
-    offer.outlets[6] = false;
+    offer.input[1]               = 500000;
+    offer.inputClasses[1]        = "raw";
+    offer.outlets[6]             = false;
     const HydraulicResult& first = water.step(offer);
     EXPECT_EQ(first.input.at(1).accepted, 100000);
     EXPECT_EQ(first.input.at(1).diverted, 100000);
@@ -189,8 +189,8 @@ TEST(OverflowDischarge, ExcessAndRecovery)
 TEST(OverflowDischarge, TreatedOutlet)
 {
     WaterProcesses processes;
-    processes.stages[1] = { 1, 2, "raw", "product", 30 };
-    processes.outlets[2] = { 2, "product", 15, false };
+    processes.stages[1]    = { 1, 2, "raw", "product", 30 };
+    processes.outlets[2]   = { 2, "product", 15, false };
     HydraulicNetwork water = works(processes);
     HydraulicCommands release;
     release.releases[2] = 500000;
@@ -209,7 +209,7 @@ TEST(SurfaceCapture, PlayBinding)
     WaterProcesses devices;
     devices.inlets[8] = { { -6.25, 12.25 }, 1, "raw", 30 };
     World world;
-    Id sky = world.create("test catchment");
+    Id sky                                    = world.create("test catchment");
     world.at(sky).surface.emplace().rainField = puddle();
     Registry registry;
     registry.addSystem("rain capture", hydraulicSystem(works(devices, 0), { }, sky));
@@ -233,14 +233,13 @@ TEST(SurfaceCapture, PlayBinding)
 /// @details External inflow and a reverse pipe compete for a single overflow budget.
 TEST(OverflowDischarge, SharedOutletAndReverseFlow)
 {
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "foul", 900000, 1000000 },
-                             { 2, { 1, 0, 0 }, "foul", 500000, 500000 } },
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "foul", 900000, 1000000 }, { 2, { 1, 0, 0 }, "foul", 500000, 500000 } },
         { { 9, 1, 2, { }, true } } };
     WaterProcesses devices;
     devices.outlets[1] = { 1, "foul", 15, true };
     HydraulicNetwork water(graph, { { 1, { 0 } }, { 2, { 30 } } }, { { 9, { 1, 30 } } }, devices);
     HydraulicCommands commands;
-    commands.input[1] = 200000;
+    commands.input[1]             = 200000;
     const HydraulicResult& result = water.step(commands);
     EXPECT_EQ(result.input.at(1).accepted, 100000);
     EXPECT_EQ(result.input.at(1).diverted, 100000);
@@ -252,7 +251,7 @@ TEST(OverflowDischarge, SharedOutletAndReverseFlow)
     commands.releases[1] = 1;
     EXPECT_THROW(water.step(commands), std::invalid_argument);
     EXPECT_EQ(water.stock(2), 350000);
-    commands = { };
+    commands           = { };
     commands.demand[1] = 250000;
     EXPECT_EQ(water.step(commands).discharge.at(1).volume, 0);
     EXPECT_EQ(water.stock(2), 350000);

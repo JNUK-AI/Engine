@@ -2223,7 +2223,7 @@ package OrionDesign {
     }
     item def CommissionReview {
         doc /* The acceptance record retains identities, pins, failed and missing outcomes.
-               A review cannot install or authorize a project. */
+               A review cannot install or authorise a project. */
         attribute status : ScalarValues::String;
         attribute residualRisks : ScalarValues::String[0..*];
         attribute optionalKeys : ScalarValues::String[0..*];
@@ -2332,7 +2332,7 @@ package OrionDesign {
         item waterSessions : OperatingPlay[0..*];
         item sourcePermissions : DistributionRecord[0..*];
         item generatedUtilities : GenerationRun[0..*];
-        part catalog : Registry;
+        part catalogue : Registry;
         part files : ProjectStore;
         part workspace : Document[0..1];
         part runtime : Simulation;
@@ -2363,6 +2363,18 @@ package OrionDesign {
         attribute Capacity : ScalarValues::Integer = 8;
     }
     part utilityCodes : UtilityBlockCodes;
+
+    part def ModuleDagSpec {
+        doc /* Allowed C++23 module directories and include dependency edges for ARCH-001 and DAG checks. */
+        attribute controlDeps : String = "";
+        attribute desktopDeps : String = "";
+        attribute graphicsDeps : String = "";
+        attribute letteringDeps : String = "";
+        attribute textureDeps : String = "";
+        attribute courageousDeps : String = "";
+        attribute bmcDeps : String = "";
+    }
+    part moduleDag : ModuleDagSpec;
 
     requirement <R01> hierarchy {
         subject system : Orion;
@@ -2670,7 +2682,7 @@ package OrionDesign {
                Keep swing motion continuous and stance reach bounded when switching
                between straight and diagonal travel. Bound foot twist during sustained
                moving turns. When turning in place, alternate small steps while keeping
-               the supporting shoe fixed, then settle both feet without translating the
+               the supporting shoe fixed, then settle both soles without translating the
                walker. */
         @NormativeRef {
             'standard' = "Orion Architecture";
@@ -3579,7 +3591,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Reversing a directed road swaps turn sense at fixed outgoing direction.";
             smtProof = "verification/smt/R45.py";
-            component = "tools/orion_roadside.py";
+            component = "tools/orion_roadside.py, tools/orion_roadside_items.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3594,7 +3606,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A repeated dash and gap pattern preserves the specified clear interval.";
             smtProof = "verification/smt/R44.py";
-            component = "tools/orion_roadside.py";
+            component = "tools/orion_roadside.py, tools/orion_roadside_items.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3610,7 +3622,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A symmetric width adjustment preserves the centreline of a connected approach.";
             smtProof = "verification/smt/R36.py";
-            component = "tools/orion_roads.py, tools/orion_geography.py";
+            component = "tools/orion_roads.py, tools/orion_roads_mesh.py, tools/orion_geography.py, tools/orion_geography_mesh.py, tools/orion_geography_io.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3626,7 +3638,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "The centred second difference vanishes on a constant road grade.";
             smtProof = "verification/smt/R37.py";
-            component = "tools/orion_roads.py, tools/orion_geography.py";
+            component = "tools/orion_roads.py, tools/orion_roads_mesh.py, tools/orion_geography.py, tools/orion_geography_mesh.py, tools/orion_geography_io.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3642,7 +3654,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Centimetre rounding changes a measured height difference by at most one centimetre.";
             smtProof = "verification/smt/R38.py";
-            component = "tools/orion_roads.py, tools/orion_geography.py";
+            component = "tools/orion_roads.py, tools/orion_roads_mesh.py, tools/orion_geography.py, tools/orion_geography_mesh.py, tools/orion_geography_io.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3658,7 +3670,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Roadside wall correction cannot move protected cells or samples beyond one metre.";
             smtProof = "verification/smt/R39.py";
-            component = "tools/orion_roads.py, tools/orion_geography.py";
+            component = "tools/orion_roads.py, tools/orion_roads_mesh.py, tools/orion_geography.py, tools/orion_geography_mesh.py, tools/orion_geography_io.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3674,7 +3686,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A continuous sampled lower route is necessary for suppressing a deck railing return.";
             smtProof = "verification/smt/R40.py";
-            component = "tools/orion_bridges.py";
+            component = "tools/orion_bridges.py, tools/orion_bridges_geom.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3757,7 +3769,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Weighted blending of two coincident road grades preserves their common height.";
             smtProof = "verification/smt/R32.py";
-            component = "tools/orion_geography.py";
+            component = "tools/orion_geography.py, tools/orion_geography_mesh.py, tools/orion_geography_io.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -3934,7 +3946,7 @@ package OrionDesign {
     }
     verification def BipedMotion {
         subject sut : Orion;
-        doc /* Check heading, joint angles, footfall events, planted feet, running
+        doc /* Check heading, joint angles, footfall events, planted shoes, running
                cadence, turns, diagonal transitions, stair approaches and single or double
                tread contacts. */
         objective { verify bipedMotion; }
@@ -4010,7 +4022,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Scaling combined tyre demand to the friction circle bounds contact force.";
             smtProof = "verification/smt/R29.py";
-            component = "include/orion/Vehicle.h, src/orion/Vehicle.cpp";
+            component = "include/orion/Vehicle.h, src/orion/Vehicle.cpp, src/orion/VehicleDynamics.cpp";
             runtimeTest = "tests/CoreTests.cpp";
         }
     }
@@ -4072,7 +4084,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Equal and opposite contact impulses conserve pair momentum.";
             smtProof = "verification/smt/R30.py";
-            component = "include/orion/Vehicle.h, src/orion/Vehicle.cpp";
+            component = "include/orion/Vehicle.h, src/orion/Vehicle.cpp, src/orion/VehicleDynamics.cpp";
             runtimeTest = "tests/CoreTests.cpp";
         }
     }
@@ -4087,7 +4099,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Capped impact wear stays bounded and cannot increase available drive.";
             smtProof = "verification/smt/R31.py";
-            component = "include/orion/Vehicle.h, src/orion/Vehicle.cpp";
+            component = "include/orion/Vehicle.h, src/orion/Vehicle.cpp, src/orion/VehicleDynamics.cpp";
             runtimeTest = "tests/CoreTests.cpp";
         }
     }
@@ -4279,7 +4291,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Nearest visible depth selection is independent of submission order for distinct depths.";
             smtProof = "verification/smt/R08.py";
-            component = "include/orion/Renderer.h, include/orion/graphics/Renderer.h, src/orion/graphics/Renderer.cpp, src/orion/graphics/Shaders.cpp, src/orion/graphics/Shaders.h, include/orion/Environment.h, src/orion/Environment.cpp";
+            component = "include/orion/Renderer.h, include/orion/graphics/Renderer.h, src/orion/graphics/Renderer.cpp, src/orion/graphics/RendererSupport.h, src/orion/graphics/RendererTargets.h, src/orion/graphics/RendererImpl.h, src/orion/graphics/Shaders.cpp, src/orion/graphics/ShadersLighting.cpp, src/orion/graphics/Shaders.h, include/orion/Environment.h, src/orion/Environment.cpp, src/orion/EnvironmentRead.cpp";
             runtimeTest = "tests/GraphicsTests.cpp";
         }
     }
@@ -4402,7 +4414,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Multiple qualifying priority pairs cannot select a unique junction winner.";
             smtProof = "verification/smt/R59.py";
-            component = "tools/orion_junctions.py, tools/orion_returns.py";
+            component = "tools/orion_junctions.py, tools/orion_junctions_layout.py, tools/orion_returns.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -4429,7 +4441,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A transverse give-way row fits inside its assigned lane with equal end margins.";
             smtProof = "verification/smt/R60.py";
-            component = "tools/orion_junctions.py, tools/orion_returns.py";
+            component = "tools/orion_junctions.py, tools/orion_junctions_layout.py, tools/orion_returns.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -4456,7 +4468,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Explicit facility classification takes precedence over inference.";
             smtProof = "verification/smt/R61.py";
-            component = "tools/orion_environment.py";
+            component = "tools/orion_environment.py, tools/orion_environment_layout.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -4483,7 +4495,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A measured bowl profile retains relative elevation under vertical translation.";
             smtProof = "verification/smt/R62.py";
-            component = "tools/orion_environment.py";
+            component = "tools/orion_environment.py, tools/orion_environment_layout.py";
             runtimeTest = "tests/HostTests.cpp";
         }
     }
@@ -4510,7 +4522,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Edge furniture leaves the minimum clear pedestrian width.";
             smtProof = "verification/smt/R63.py";
-            component = "tools/orion_environment.py";
+            component = "tools/orion_environment.py, tools/orion_environment_layout.py";
             runtimeTest = "tests/CoreTests.cpp";
         }
     }
@@ -4564,7 +4576,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A directed lane handoff cannot cross a disconnected or vertically separated endpoint.";
             smtProof = "verification/smt/R64.py";
-            component = "src/orion/Vehicle.cpp, tools/orion_roads.py";
+            component = "src/orion/Vehicle.cpp, src/orion/VehicleDynamics.cpp, tools/orion_roads.py";
             runtimeTest = "tests/CoreTests.cpp";
         }
     }
@@ -4828,7 +4840,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "At the minimum pressure head the pressure gate admits demand.";
             smtProof = "verification/smt/R72.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/Utility.h, src/orion/Utility.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/Utility.h, src/orion/Utility.cpp";
             runtimeTest = "tests/HydraulicTests.cpp";
         }
     }
@@ -4863,7 +4875,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Doubling positive resistance cannot increase the magnitude of a capped linear request.";
             smtProof = "verification/smt/R73.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/Utility.h, src/orion/Utility.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/Utility.h, src/orion/Utility.cpp";
             runtimeTest = "tests/HydraulicTests.cpp";
         }
     }
@@ -4894,7 +4906,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Nonpositive head difference closes a gravity gate.";
             smtProof = "verification/smt/R74.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/Utility.h, src/orion/Utility.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/Utility.h, src/orion/Utility.cpp";
             runtimeTest = "tests/HydraulicTests.cpp";
         }
     }
@@ -4928,7 +4940,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Free-space admission cannot overfill a bounded store.";
             smtProof = "verification/smt/R75.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/Utility.h, src/orion/Utility.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/Utility.h, src/orion/Utility.cpp";
             runtimeTest = "tests/HydraulicTests.cpp";
         }
     }
@@ -4961,7 +4973,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Pump grants respect source, receiving space and rating, and vanish without permission or positive net head.";
             smtProof = "verification/smt/R76.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/Utility.h, src/orion/Utility.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/Utility.h, src/orion/Utility.cpp";
             runtimeTest = "tests/HydraulicTests.cpp";
         }
     }
@@ -4994,7 +5006,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An invalid opening leaves the last valid setting unchanged.";
             smtProof = "verification/smt/R77.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/Utility.h, src/orion/Utility.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/Utility.h, src/orion/Utility.cpp";
             runtimeTest = "tests/HydraulicTests.cpp";
         }
     }
@@ -5027,7 +5039,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Treatment grants respect both stores and throughput, conserve volume and vanish when disabled.";
             smtProof = "verification/smt/R78.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/ProcessTests.cpp";
         }
     }
@@ -5060,7 +5072,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Only an explicit conversion can credit a class different from the source.";
             smtProof = "verification/smt/R79.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/Utility.h, src/orion/Utility.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/Utility.h, src/orion/Utility.cpp";
             runtimeTest = "tests/ProcessTests.cpp";
         }
     }
@@ -5094,7 +5106,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Two inlets sharing a half-metre square cannot overdraw it and remove four millimetres per litre credited.";
             smtProof = "verification/smt/R80.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, include/orion/World.h";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, include/orion/World.h";
             runtimeTest = "tests/ProcessTests.cpp";
         }
     }
@@ -5130,7 +5142,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Sequential outlet grants cannot duplicate excess or discharge a blocked or non-full receiver's offer.";
             smtProof = "verification/smt/R81.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/ProcessTests.cpp";
         }
     }
@@ -5163,7 +5175,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Repair without input cannot replenish a previous loss.";
             smtProof = "verification/smt/R82.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/IncidentTests.cpp";
         }
     }
@@ -5196,7 +5208,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Restored capacity excludes missed steps.";
             smtProof = "verification/smt/R83.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/IncidentTests.cpp";
         }
     }
@@ -5230,7 +5242,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "One surviving parallel path preserves reachability.";
             smtProof = "verification/smt/R84.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/IncidentTests.cpp";
         }
     }
@@ -5267,7 +5279,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Two distinct pipe depths at one surface elevation remain vertically distinct.";
             smtProof = "verification/smt/R85.py";
-            component = "include/orion/Frame.h, include/orion/UtilityView.h, src/orion/UtilityView.cpp, src/orion/graphics/Renderer.cpp, src/orion/graphics/Shaders.cpp";
+            component = "include/orion/Frame.h, include/orion/UtilityView.h, src/orion/UtilityView.cpp, src/orion/graphics/Renderer.cpp, src/orion/graphics/RendererSupport.h, src/orion/graphics/RendererTargets.h, src/orion/graphics/RendererImpl.h, src/orion/graphics/Shaders.cpp, src/orion/graphics/ShadersLighting.cpp";
             runtimeTest = "tests/GraphicsTests.cpp";
         }
     }
@@ -5302,7 +5314,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An inspection with no advance keeps the completed step number unchanged.";
             smtProof = "verification/smt/R86.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/IncidentTests.cpp";
         }
     }
@@ -5970,7 +5982,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An unauthorised abstraction cannot admit a positive offer.";
             smtProof = "verification/smt/R107.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SupplyTests.cpp";
         }
     }
@@ -6001,7 +6013,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Insufficient opening space caps admission.";
             smtProof = "verification/smt/R108.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SupplyTests.cpp";
         }
     }
@@ -6033,7 +6045,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Greater route loss reduces residual pressure head.";
             smtProof = "verification/smt/R109.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SupplyTests.cpp";
         }
     }
@@ -6065,7 +6077,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An exact upper pressure limit is inside the permitted interval.";
             smtProof = "verification/smt/R110.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SupplyTests.cpp";
         }
     }
@@ -6257,7 +6269,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An installed directed booster excludes reverse traversal while disabled.";
             smtProof = "verification/smt/R116.py";
-            component = "include/orion/Supply.h, src/orion/Supply.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Supply.h, src/orion/Supply.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SupplyTests.cpp";
         }
     }
@@ -6289,7 +6301,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An active backup retains connectivity after a primary closure.";
             smtProof = "verification/smt/R117.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SupplyTests.cpp";
         }
     }
@@ -6320,7 +6332,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A previously disconnected consumer is absent from the incremental outage set.";
             smtProof = "verification/smt/R118.py";
-            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SupplyTests.cpp";
         }
     }
@@ -6478,7 +6490,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Inside the hysteresis band the prior running command persists.";
             smtProof = "verification/smt/R123.py";
-            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SewerTests.cpp";
         }
     }
@@ -6510,7 +6522,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A retained running command without power cannot grant flow.";
             smtProof = "verification/smt/R124.py";
-            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SewerTests.cpp";
         }
     }
@@ -6543,7 +6555,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Positive static lift consumes part of the available gain.";
             smtProof = "verification/smt/R125.py";
-            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SewerTests.cpp";
         }
     }
@@ -6576,7 +6588,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A receiving space limit leaves the unaccepted lift volume upstream.";
             smtProof = "verification/smt/R126.py";
-            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/SewerTests.cpp";
         }
     }
@@ -6607,7 +6619,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A cross-class flow without a declared converter is barred.";
             smtProof = "verification/smt/R127.py";
-            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/Utility.cpp";
+            component = "include/orion/Sewer.h, src/orion/Sewer.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Utility.cpp";
             runtimeTest = "tests/SewerTests.cpp";
         }
     }
@@ -6795,7 +6807,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Two bounded captures cannot overdraw the cell.";
             smtProof = "verification/smt/R133.py";
-            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/DrainageTests.cpp";
         }
     }
@@ -6826,7 +6838,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A second tile cannot increase the shared capture budget.";
             smtProof = "verification/smt/R134.py";
-            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/DrainageTests.cpp";
         }
     }
@@ -6860,7 +6872,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A return to the surface cancels the corresponding storage debit.";
             smtProof = "verification/smt/R135.py";
-            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/DrainageTests.cpp";
         }
     }
@@ -6891,7 +6903,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Returned stock cannot increase opening capture availability.";
             smtProof = "verification/smt/R136.py";
-            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Drainage.h, src/orion/Drainage.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/DrainageTests.cpp";
         }
     }
@@ -6986,7 +6998,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An empty intermediate store supplies no same-step feed.";
             smtProof = "verification/smt/R139.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7016,7 +7028,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An opening-full buffer has no space for new product despite a debit.";
             smtProof = "verification/smt/R140.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7047,7 +7059,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A remaining boundary allowance limits overflow after ordinary release.";
             smtProof = "verification/smt/R141.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7078,7 +7090,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A diverted volume already credited to an outlet cannot increase its total again.";
             smtProof = "verification/smt/R142.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7108,7 +7120,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Retrying the same successful tick preserves the duty slot.";
             smtProof = "verification/smt/R143.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7139,7 +7151,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A scheduled permission cannot override a failed device.";
             smtProof = "verification/smt/R144.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7172,7 +7184,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A consumed share and its pending remainder exhaust delivery.";
             smtProof = "verification/smt/R145.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7204,7 +7216,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A full receiver rejects the entire pending offer.";
             smtProof = "verification/smt/R146.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/OperationTests.cpp";
         }
     }
@@ -7362,7 +7374,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Equal parallel branches each carry half the imposed demand.";
             smtProof = "verification/smt/R151.py";
-            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/Operation.cpp";
+            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Operation.cpp";
             runtimeTest = "tests/ValidationTests.cpp";
         }
     }
@@ -7394,7 +7406,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A positive storage change reduces the through-flow needed for continuity.";
             smtProof = "verification/smt/R152.py";
-            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/Operation.cpp";
+            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Operation.cpp";
             runtimeTest = "tests/ValidationTests.cpp";
         }
     }
@@ -7426,7 +7438,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An excessive residual bars commit and unchanged effective heads repeat the same deterministic residual.";
             smtProof = "verification/smt/R153.py";
-            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/Operation.cpp";
+            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Operation.cpp";
             runtimeTest = "tests/ValidationTests.cpp";
         }
     }
@@ -7458,7 +7470,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An exhausted unsuccessful trial preserves opening stock.";
             smtProof = "verification/smt/R154.py";
-            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/Operation.cpp";
+            component = "include/orion/Validation.h, src/orion/Validation.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Operation.cpp";
             runtimeTest = "tests/ValidationTests.cpp";
         }
     }
@@ -8053,7 +8065,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An unavailable supply boundary cannot grant an offer.";
             smtProof = "verification/smt/R173.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8084,7 +8096,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A raw feed cannot reach potable storage by an ordinary transfer.";
             smtProof = "verification/smt/R174.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8115,7 +8127,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A duplicated consumer contributes once to the combined slot.";
             smtProof = "verification/smt/R175.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8146,7 +8158,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A simultaneous peak cannot exceed the sum of separate peaks.";
             smtProof = "verification/smt/R176.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8177,7 +8189,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An accepted refill fits the opening space.";
             smtProof = "verification/smt/R177.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8208,7 +8220,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A repeated net deficit cannot restore the opening stock.";
             smtProof = "verification/smt/R178.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8239,7 +8251,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Delivery at excessive pressure cannot pass the joint check.";
             smtProof = "verification/smt/R179.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8270,7 +8282,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A pressure exactly on the lower bound is in band.";
             smtProof = "verification/smt/R180.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8301,7 +8313,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "An alternate feed cannot deliver beyond spare capacity.";
             smtProof = "verification/smt/R181.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8332,7 +8344,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "The baseline retains its opening stock after an isolated trial.";
             smtProof = "verification/smt/R182.py";
-            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/Validation.cpp";
+            component = "include/orion/Distribution.h, src/orion/Distribution.cpp, src/orion/HydraulicInternal.h, src/orion/Supply.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h, src/orion/Validation.cpp";
             runtimeTest = "tests/DistributionTests.cpp";
         }
     }
@@ -8363,7 +8375,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A cyclic extension cannot complete a collector.";
             smtProof = "verification/smt/R183.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8393,7 +8405,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A settled count at the search limit cannot admit another junction.";
             smtProof = "verification/smt/R184.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8424,7 +8436,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Unknown clearance prevents a confirmed gravity profile.";
             smtProof = "verification/smt/R185.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8456,7 +8468,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A fixed joint with unequal invert elevations cannot be continuous.";
             smtProof = "verification/smt/R186.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8490,7 +8502,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A level request cannot energize an unpowered transfer.";
             smtProof = "verification/smt/R187.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8521,7 +8533,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Installed gain equal to rise plus rated loss meets the required head.";
             smtProof = "verification/smt/R188.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8552,7 +8564,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Reserved and remaining capacity sum to the terminal limit.";
             smtProof = "verification/smt/R189.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8583,7 +8595,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Dispatch and path limits partition opening stock without double counting.";
             smtProof = "verification/smt/R190.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8614,7 +8626,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A failed collection tick retains opening stock.";
             smtProof = "verification/smt/R191.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8645,7 +8657,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Surcharge and rejection partition overflow after available space is filled.";
             smtProof = "verification/smt/R192.py";
-            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp";
+            component = "include/orion/Collection.h, src/orion/Collection.cpp, src/orion/Sewer.cpp, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/CollectionTests.cpp";
         }
     }
@@ -8988,7 +9000,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A treatment stage needs an explicit recipe.";
             smtProof = "verification/smt/R203.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9019,7 +9031,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Any missing treatment interlock prevents processing.";
             smtProof = "verification/smt/R204.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9050,7 +9062,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Product reservation cannot exceed opening headroom.";
             smtProof = "verification/smt/R205.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9081,7 +9093,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "New product cannot fund a downstream opening withdrawal.";
             smtProof = "verification/smt/R206.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9113,7 +9125,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "One fractional share belongs to either a queue or a disconnection.";
             smtProof = "verification/smt/R207.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9144,7 +9156,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "One due offer partitions into admission and expiry with no residual.";
             smtProof = "verification/smt/R208.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9176,7 +9188,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A mapped route with capacity still requires release permission.";
             smtProof = "verification/smt/R209.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9207,7 +9219,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Two outlet classes share the remaining boundary capacity.";
             smtProof = "verification/smt/R210.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9239,7 +9251,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Conversion and accepted returns cancel when pending water is included.";
             smtProof = "verification/smt/R211.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9270,7 +9282,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A rejected trial preserves both return carry and clock.";
             smtProof = "verification/smt/R212.py";
-            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp";
+            component = "include/orion/Operation.h, src/orion/Operation.cpp, src/orion/Works.cpp, include/orion/Hydraulics.h, src/orion/Hydraulics.cpp, src/orion/HydraulicsValidate.cpp, src/orion/HydraulicsGraph.h";
             runtimeTest = "tests/WorksTests.cpp";
         }
     }
@@ -9575,7 +9587,7 @@ package OrionDesign {
             subsystem = "sourceRecovery";
             status = "verified";
             targetPhase = "Model invariant";
-            proofScope = "Matching membership cannot authorize changed bytes.";
+            proofScope = "Matching membership cannot authorise changed bytes.";
             smtProof = "verification/smt/R222.py";
             component = "include/orion/OperatingBundle.h, src/orion/OperatingBundle.cpp";
             runtimeTest = "tests/OperatingBundleTests.cpp";
@@ -9855,7 +9867,7 @@ package OrionDesign {
             subsystem = "acceptanceIdentity";
             status = "verified";
             targetPhase = "Model invariant";
-            proofScope = "Passing evidence from a different candidate cannot authorize release.";
+            proofScope = "Passing evidence from a different candidate cannot authorise release.";
             smtProof = "verification/smt/R231.py";
             component = "include/orion/Acceptance.h, src/orion/Acceptance.cpp";
             runtimeTest = "tests/AcceptanceTests.cpp";
@@ -9865,7 +9877,7 @@ package OrionDesign {
     requirement <R232> acceptanceDecision {
         subject system : Orion;
         doc /* Require a nonempty mandatory register including scenario and benchmark evidence.
-               Preserve supplied reports, missing checks and measured failures. Authorize only
+               Preserve supplied reports, missing checks and measured failures. Authorise only
                complete passing mandatory evidence. */
         @NormativeRef {
             'standard' = "Orion Architecture";
@@ -10302,7 +10314,7 @@ package OrionDesign {
 
     requirement <R246> mainPaths {
         subject system : Orion;
-        doc /* Retain each requested key with a directed source path or explicit hold. Minimize
+        doc /* Retain each requested key with a directed source path or explicit hold. Minimise
                positive integer cost with stable source and corridor identity ties. Preserve route
                decisions under input permutation. */
         @NormativeRef {
@@ -10542,7 +10554,7 @@ package OrionDesign {
             subsystem = "foulGrants";
             status = "verified";
             targetPhase = "Model invariant";
-            proofScope = "A partial delivery cannot authorize returns on the full request.";
+            proofScope = "A partial delivery cannot authorise returns on the full request.";
             smtProof = "verification/smt/R253.py";
             component = "include/orion/Foul.h, src/orion/Foul.cpp, include/orion/Collection.h, src/orion/Collection.cpp, include/orion/Operation.h, src/orion/Operation.cpp";
             runtimeTest = "tests/FoulTests.cpp";
@@ -10666,7 +10678,7 @@ package OrionDesign {
             subsystem = "foulLiftOrder";
             status = "verified";
             targetPhase = "Model invariant";
-            proofScope = "Head below required lift cannot authorize a powered transfer.";
+            proofScope = "Head below required lift cannot authorise a powered transfer.";
             smtProof = "verification/smt/R257.py";
             component = "include/orion/Foul.h, src/orion/Foul.cpp, include/orion/Collection.h, src/orion/Collection.cpp, include/orion/Operation.h, src/orion/Operation.cpp";
             runtimeTest = "tests/FoulTests.cpp";
@@ -11801,7 +11813,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A proxy cannot complete the direct incident count.";
             smtProof = "verification/smt/R293.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Continuity.cpp, src/orion/Potable.cpp, src/orion/Surface.cpp, src/orion/Foul.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Continuity.cpp, src/orion/Potable.cpp, src/orion/Surface.cpp, src/orion/Foul.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -11834,7 +11846,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Recovery after the inclusive deadline misses the target.";
             smtProof = "verification/smt/R294.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Continuity.cpp, src/orion/Potable.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Continuity.cpp, src/orion/Potable.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -11866,7 +11878,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A shared observation reduces independent sample count.";
             smtProof = "verification/smt/R295.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -11898,7 +11910,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A worse fitting error cannot win by improving validation alone.";
             smtProof = "verification/smt/R296.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -11929,7 +11941,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A shortened run cannot meet two complete daily periods.";
             smtProof = "verification/smt/R297.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -11962,7 +11974,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Opposite class errors cancel regionally while violating both classes.";
             smtProof = "verification/smt/R298.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp, src/orion/Storm.cpp, src/orion/Drainage.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp, src/orion/Storm.cpp, src/orion/Drainage.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -11995,7 +12007,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A single missing measurement prevents a complete series.";
             smtProof = "verification/smt/R299.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -12026,7 +12038,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A single unit over a performance limit fails the inclusive check.";
             smtProof = "verification/smt/R300.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Acceptance.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Acceptance.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -12058,7 +12070,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Any mandatory failure prevents unanimous acceptance.";
             smtProof = "verification/smt/R301.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Continuity.cpp, src/orion/Acceptance.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -12090,7 +12102,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A measured failure remains decisive alongside missing reports.";
             smtProof = "verification/smt/R302.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/Acceptance.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp, src/orion/Acceptance.cpp";
             runtimeTest = "tests/CommissioningTests.cpp";
         }
     }
@@ -12398,7 +12410,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "Moving a grant into transit preserves total stock.";
             smtProof = "verification/smt/R313.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp";
             runtimeTest = "tests/TransferTests.cpp";
         }
     }
@@ -12426,7 +12438,7 @@ package OrionDesign {
             targetPhase = "Model invariant";
             proofScope = "A disabled station keeps its opening inventory.";
             smtProof = "verification/smt/R314.py";
-            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp";
+            component = "include/orion/Commissioning.h, src/orion/Commissioning.cpp, src/orion/CommissioningReport.cpp";
             runtimeTest = "tests/TransferTests.cpp";
         }
     }

@@ -5,14 +5,14 @@
 
 namespace orion {
 namespace {
-    /// @brief Check a position converted to graphics precision.
-    /// @details Reject coordinates outside the finite float range.
-    /// @param value Local or world position in metres.
-    /// @return True if each component is finite.
-    bool finitePosition(glm::vec3 value)
-    {
-        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-    }
+/// @brief Check a position converted to graphics precision.
+/// @details Reject coordinates outside the finite float range.
+/// @param value Local or world position in metres.
+/// @return True if each component is finite.
+bool finitePosition(glm::vec3 value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
 }
 
 /// @brief Inspection vertices.
@@ -23,9 +23,10 @@ namespace {
 /// @param colour Input colour.
 /// @param mesh Geometry used for this operation.
 /// @return Vertices owned by the inspection layer.
-static std::shared_ptr<std::vector<Vertex>> inspectionVertices(Id pick, std::set<Id>& picks, glm::vec3 anchor, glm::vec3 colour, const Mesh& mesh)
+static std::shared_ptr<std::vector<Vertex>> inspectionVertices(
+    Id pick, std::set<Id>& picks, glm::vec3 anchor, glm::vec3 colour, const Mesh& mesh)
 {
-    if (!pick || !picks.insert(pick).second || !finitePosition(anchor) || !finitePosition(colour)
+    if (!static_cast<bool>(pick) || !picks.insert(pick).second || !finitePosition(anchor) || !finitePosition(colour)
         || glm::any(glm::lessThan(colour, glm::vec3(0))) || glm::any(glm::greaterThan(colour, glm::vec3(1))))
         throw std::invalid_argument("Invalid inspection key, anchor or colour");
     auto vertices = std::make_shared<std::vector<Vertex>>(*mesh);
@@ -37,7 +38,8 @@ static std::shared_ptr<std::vector<Vertex>> inspectionVertices(Id pick, std::set
     return vertices;
 }
 
-InspectionLayer utilityView(const UtilityNetwork& network, const std::map<Id, PipeView>& pipes, const std::map<Id, EquipmentView>& equipment)
+InspectionLayer utilityView(
+    const UtilityNetwork& network, const std::map<Id, PipeView>& pipes, const std::map<Id, EquipmentView>& equipment)
 {
     auto layer = std::make_shared<std::vector<Draw>>();
     std::set<Id> picks;
@@ -45,17 +47,17 @@ InspectionLayer utilityView(const UtilityNetwork& network, const std::map<Id, Pi
         std::shared_ptr<std::vector<Vertex>> vertices = inspectionVertices(pick, picks, anchor, colour, mesh);
         Surface surface;
         surface.color = colour;
-        surface.mesh = vertices;
+        surface.mesh  = vertices;
         Transform transform;
         transform.position = anchor;
         layer->push_back({ pick, transform.matrix(), surface });
     };
     for (const auto& [id, style] : pipes) {
         const UtilityLink& link = network.link(id);
-        glm::dvec3 anchor = network.node(link.from).position;
-        glm::dvec3 previous = anchor;
+        glm::dvec3 anchor       = network.node(link.from).position;
+        glm::dvec3 previous     = anchor;
         MeshBuilder<> builder;
-        if (!std::isfinite(style.diameter) || style.diameter <= 0)
+        if (!std::isfinite(style.diameter) || (style.diameter <= 0))
             throw std::invalid_argument("Invalid pipe diameter");
         auto extend = [&](glm::dvec3 end) {
             if (previous == end)

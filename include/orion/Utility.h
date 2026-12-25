@@ -8,7 +8,7 @@
 
 namespace orion {
 /// @brief Store exact fluid quantities.
-/// @details One litre equals one million units. Only reversible transfers may be negative.
+/// @details One litre equals one million units. Only reversible transfers can be negative.
 using Microlitres = std::int64_t;
 
 /// @brief Define one network port with optional opening stock.
@@ -17,14 +17,17 @@ struct UtilityNode {
     Id id; ///< Stable node identity.
     glm::dvec3 position; ///< Metres in world coordinates, positive Y up.
     std::string service; ///< Nonempty project-defined connection class.
-    Microlitres initial = 0; ///< Authored stock before the first step.
+    Microlitres initial  = 0; ///< Authored stock before the first step.
     Microlitres capacity = std::numeric_limits<Microlitres>::max(); ///< Maximum stock.
-    std::string fluid = { }; ///< Single stored class. Empty inherits the service key.
+    std::string fluid    = { }; ///< Single stored class. Empty inherits the service key.
 
     /// @brief Read the effective class for storage and ordinary transfers.
     /// @details A legacy service defines its own class unless the project specifies one.
     /// @return Reference valid for this node's lifetime.
-    const std::string& fluidClass() const { return fluid.empty() ? service : fluid; }
+    const std::string& fluidClass() const
+    {
+        return fluid.empty() ? service : fluid;
+    }
 };
 
 /// @brief Define a directed pipe between compatible ports.
@@ -38,7 +41,7 @@ struct UtilityLink {
 };
 
 /// @brief Supply topology and opening balances to a new network.
-/// @details The input may include isolated nodes and parallel pipes.
+/// @details The input can include isolated nodes and parallel pipes.
 struct UtilityGraph {
     std::vector<UtilityNode> nodes; ///< Project-defined ports.
     std::vector<UtilityLink> links; ///< Explicit directed paths.
@@ -47,10 +50,10 @@ struct UtilityGraph {
 /// @brief Account for one node's exchange with the outside world.
 /// @details All quantities are nonnegative volumes per fixed step.
 struct UtilityExchange {
-    Microlitres input = 0; ///< External addition.
-    Microlitres delivery = 0; ///< Consumer withdrawal.
-    Microlitres leak = 0; ///< Lost stock.
-    Microlitres discharge = 0; ///< Other external release.
+    Microlitres input      = 0; ///< External addition.
+    Microlitres delivery   = 0; ///< Consumer withdrawal.
+    Microlitres leak       = 0; ///< Lost stock.
+    Microlitres discharge  = 0; ///< Other external release.
     std::string inputClass = { }; ///< Required for explicitly classified inflow.
 };
 

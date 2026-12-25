@@ -34,7 +34,8 @@ struct MainSizing {
 };
 
 /// @brief Size shared mains from coincident demand.
-/// @details Reject inconsistent identities, intervals or measurements with invalid_argument and overflow with overflow_error.
+/// @details Reject inconsistent identities, intervals or measurements with invalid_argument and overflow with
+/// overflow_error.
 /// @param shares District submissions.
 /// @param policy Common design limits.
 /// @return Designs keyed by physical identity.
@@ -72,7 +73,8 @@ StorageDesign sizeReserve(const std::vector<ReserveDemand>& slots);
 /// @param opening Initial microlitres.
 /// @param cycles Positive repetition count.
 /// @return One record per slot including reserve breaches.
-std::vector<ReserveSlot> replayReserve(const std::vector<ReserveDemand>& slots, Microlitres capacity, Microlitres opening, size_t cycles);
+std::vector<ReserveSlot> replayReserve(
+    const std::vector<ReserveDemand>& slots, Microlitres capacity, Microlitres opening, size_t cycles);
 
 /// @brief Specify a terminal consumer.
 /// @details Reporting bounds are independent of the hydraulic withdrawal threshold.
@@ -94,7 +96,7 @@ struct DistributionPlan {
     std::map<Id, bool> power; ///< Available signals.
     BalanceProfile balance; ///< Optional free nodes and solver tolerances.
     std::string potable = "water"; ///< Project potable class.
-    std::string raw = "raw"; ///< Distinct untreated class.
+    std::string raw     = "raw"; ///< Distinct untreated class.
 };
 
 /// @brief Override controls for one independent trial.
@@ -108,12 +110,12 @@ struct DistributionOutage {
 /// @brief Report one consumer at the final tick.
 /// @details Unsolved components omit pressure and delivery.
 struct DistributionReading {
-    bool reachable = false; ///< Active directed supply path.
+    bool reachable                       = false; ///< Active directed supply path.
     std::optional<Microlitres> requested = { }; ///< Demand per tick.
     std::optional<Microlitres> delivered = { }; ///< Actual withdrawal per tick.
     std::optional<Microlitres> shortfall = { }; ///< Known unmet demand per tick.
-    std::optional<double> pressure = { }; ///< Closing pressure head in metres.
-    std::optional<PressureBand> band = { }; ///< Independent pressure check.
+    std::optional<double> pressure       = { }; ///< Closing pressure head in metres.
+    std::optional<PressureBand> band     = { }; ///< Independent pressure check.
 };
 
 /// @brief Report final-tick service and exceptional outcomes.

@@ -59,7 +59,10 @@ public:
     /// @brief Inspect the latest settlement.
     /// @details Tick zero precedes all grants.
     /// @return Session-owned snapshot.
-    const TransferFrame& last() const { return m_last; }
+    const TransferFrame& last() const
+    {
+        return m_last;
+    }
 
 private:
     /// @brief Measure free wet well storage.

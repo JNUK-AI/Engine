@@ -21,7 +21,7 @@ TEST(FlightDeck, DetailAcrossUnbrokenSurfaces)
     auto check = [&](const char* key, Orion::View view) {
         SCOPED_TRACE(key);
         Orion::Surface surface = registry.surface(key);
-        surface.color = glm::vec3(1);
+        surface.color          = glm::vec3(1);
         Orion::Frame frame { view, { { 42, glm::mat4(1), surface } }, { } };
         renderer.render(frame, 128, 128);
         int variation = 0;
@@ -56,7 +56,7 @@ TEST(FlightDeck, MovingCubeShadowBudget)
     auto measure = [&] { return probe.measure(renderer, frame, 640, 360); };
     measure();
     // Before culling, each of 52 shadow views submitted 421,629 solid triangles.
-    constexpr GLuint baseline = 52 * 421629;
+    constexpr GLuint baseline = static_cast<unsigned int>(52 * 421629);
     std::array<double, 7> stationary, moving;
     for (size_t i = 0; i < stationary.size(); ++i) {
         FrameProbe::Sample still = measure();
@@ -65,9 +65,9 @@ TEST(FlightDeck, MovingCubeShadowBudget)
         EXPECT_GT(moved.triangles, still.triangles);
         EXPECT_LE(moved.triangles - still.triangles, baseline / 4);
         stationary[i] = still.milliseconds;
-        moving[i] = moved.milliseconds;
-        std::cout << "Stationary " << still.triangles << " triangles, " << still.milliseconds
-                  << " ms. Moving " << moved.triangles << " triangles, " << moved.milliseconds << " ms.\n";
+        moving[i]     = moved.milliseconds;
+        std::cout << "Stationary " << still.triangles << " triangles, " << still.milliseconds << " ms. Moving "
+                  << moved.triangles << " triangles, " << moved.milliseconds << " ms.\n";
     }
     std::ranges::sort(stationary);
     std::ranges::sort(moving);
@@ -100,7 +100,7 @@ TEST(FlightDeck, LowerLiftLighting)
             float y = Courageous::lowerLifts[z < 0 ? 0 : 1].height(drive.fraction());
             drive.advance();
             lift.model[3].y = y;
-            frame.view = Orion::View { { 1, y + 1.65f, z }, { 1, y, z }, { 0, 0, -1 } };
+            frame.view      = Orion::View { { 1, y + 1.65f, z }, { 1, y, z }, { 0, 0, -1 } };
             renderer.render(frame, 65, 65);
             ASSERT_EQ(renderer.pick(32, 32), lift.id);
             int total = 0;
@@ -122,7 +122,7 @@ TEST(FlightDeck, BowReflectionDuringDescent)
     Orion::Desktop desktop("Bow reflection", true);
     Orion::Registry registry;
     extendProject(registry);
-    Orion::World draft = loadProject(COURAGEOUS_WORLD, registry);
+    Orion::World draft             = loadProject(COURAGEOUS_WORLD, registry);
     draft.at(1).transform.position = { 0, 1.65f, -18 };
     Orion::Simulation session;
     session.play(draft, registry);
@@ -131,7 +131,7 @@ TEST(FlightDeck, BowReflectionDuringDescent)
     Orion::Renderer renderer;
     auto brightness = [&] {
         Orion::Frame frame = extract(session.world(), { });
-        frame.view.target = frame.view.eye + glm::vec3(0, -.12f, -1);
+        frame.view.target  = frame.view.eye + glm::vec3(0, -.12f, -1);
         renderer.render(frame, 480, 270);
         int total = 0;
         for (int x = 220; x < 230; ++x)
@@ -160,8 +160,8 @@ TEST(FlightDeck, OpenSternReflection)
     session.pause(true);
     session.step({ });
     Orion::Frame frame = extract(session.world(), { });
-    frame.view.eye = { 0, -8.71f, 85 };
-    frame.view.target = frame.view.eye + glm::vec3(0, -.12f, 1);
+    frame.view.eye     = { 0, -8.71f, 85 };
+    frame.view.target  = frame.view.eye + glm::vec3(0, -.12f, 1);
     Orion::Renderer renderer;
     renderer.render(frame, 480, 270);
     auto brightness = [&](int y) {

@@ -4,65 +4,67 @@
 
 namespace orion {
 namespace {
-    /// @brief Frame independent variable length keys.
-    /// @details Payload length follows from the pinned assembly suffix.
-    /// @param key Versioned format key.
-    /// @return Canonical header.
-    std::string header(std::string_view key)
-    {
-        return "ORION-OPERATING 1\n" + std::to_string(key.size()) + "\n" + std::string(key) + "\n";
-    }
+/// @brief Frame independent variable length keys.
+/// @details Payload length follows from the pinned assembly suffix.
+/// @param key Versioned format key.
+/// @return Canonical header.
+std::string header(std::string_view key)
+{
+    return "ORION-OPERATING 1\n" + std::to_string(key.size()) + "\n" + std::string(key) + "\n";
+}
 
-    /// @brief Resolve distribution rights.
-    /// @details Propagate permission through every parent and reject cycles.
-    /// @param ready Updated ready.
-    /// @param pins Input pins.
-    /// @param children Updated children.
-    /// @param pending Updated pending.
-    /// @return Keys eligible for redistribution.
-    static std::set<std::string> resolveDistributionRights(std::vector<std::string>& ready, const SourceManifest& pins, std::map<std::string, std::vector<std::string>>& children, std::map<std::string, size_t>& pending)
-    {
-        std::set<std::string> allowed;
-        for (size_t i = 0; i < ready.size(); ++i) {
-            const std::string key = ready[i];
-            const DistributionRecord& pin = pins.at(key);
-            bool grant = pin.redistribute;
-            for (const std::string& parent : pin.parents)
-                grant &= allowed.contains(parent);
-            if (grant)
-                allowed.insert(key);
-            for (const std::string& child : children[key])
-                if (!--pending.at(child))
-                    ready.push_back(child);
+/// @brief Resolve distribution rights.
+/// @details Propagate permission through every parent and reject cycles.
+/// @param ready Updated ready.
+/// @param pins Input pins.
+/// @param children Updated children.
+/// @param pending Updated pending.
+/// @return Keys eligible for redistribution.
+static std::set<std::string> resolveDistributionRights(std::vector<std::string>& ready, const SourceManifest& pins,
+    std::map<std::string, std::vector<std::string>>& children, std::map<std::string, size_t>& pending)
+{
+    std::set<std::string> allowed;
+    for (size_t i = 0; i < ready.size(); ++i) {
+        const std::string key         = ready[i];
+        const DistributionRecord& pin = pins.at(key);
+        bool grant                    = pin.redistribute;
+        for (const std::string& parent : pin.parents) {
+            grant = grant && allowed.contains(parent);
         }
-        if (ready.size() != pins.size())
-            throw std::invalid_argument("Missing or cyclic source ancestry");
-        return allowed;
+        if (grant)
+            allowed.insert(key);
+        for (const std::string& child : children[key])
+            if (!static_cast<bool>(--pending.at(child)))
+                ready.push_back(child);
     }
+    if (ready.size() != pins.size())
+        throw std::invalid_argument("Missing or cyclic source ancestry");
+    return allowed;
+}
 
-    /// @brief Validate content and propagate ancestor permissions.
-    /// @details Process each edge once after validating the associated hash.
-    /// @param pins Independent dependency declarations.
-    /// @param data Complete local payloads.
-    /// @return Shareable keys in stable order.
-    std::set<std::string> eligible(const SourceManifest& pins, const Payloads& data)
-    {
-        if (pins.size() != data.size())
-            throw std::invalid_argument("Unexpected source set");
-        std::map<std::string, size_t> pending;
-        std::map<std::string, std::vector<std::string>> children;
-        std::vector<std::string> ready;
-        for (const auto& [key, pin] : pins) {
-            if (key.empty() || !data.contains(key) || generationDigest(data.at(key)) != pin.digest)
-                throw std::invalid_argument("Missing or stale source");
-            pending[key] = pin.parents.size();
-            if (pin.parents.empty())
-                ready.push_back(key);
-            for (const std::string& parent : pin.parents)
-                children[parent].push_back(key);
-        }
-        return resolveDistributionRights(ready, pins, children, pending);
+/// @brief Validate content and propagate ancestor permissions.
+/// @details Process each edge once after validating the associated hash.
+/// @param pins Independent dependency declarations.
+/// @param data Complete local payloads.
+/// @return Shareable keys in stable order.
+std::set<std::string> eligible(const SourceManifest& pins, const Payloads& data)
+{
+    if (pins.size() != data.size())
+        throw std::invalid_argument("Unexpected source set");
+    std::map<std::string, size_t> pending;
+    std::map<std::string, std::vector<std::string>> children;
+    std::vector<std::string> ready;
+    for (const auto& [key, pin] : pins) {
+        if (key.empty() || !data.contains(key) || generationDigest(data.at(key)) != pin.digest)
+            throw std::invalid_argument("Missing or stale source");
+        pending[key] = pin.parents.size();
+        if (pin.parents.empty())
+            ready.push_back(key);
+        for (const std::string& parent : pin.parents)
+            children[parent].push_back(key);
     }
+    return resolveDistributionRights(ready, pins, children, pending);
+}
 }
 
 Payloads recoverOperatingData(const SourceManifest& pins, Payloads data)
@@ -97,10 +99,13 @@ std::string encodeOperatingBundle(AssemblySnapshot assembly, std::string_view ke
 /// @param bytes Input bytes.
 /// @param assembly Input assembly.
 /// @return Decoded profile settings.
-static OperatingSettings decodeOperatingSettings(const ProfilePin& pin, const std::string& bytes, const AssemblySnapshot& assembly)
+static OperatingSettings decodeOperatingSettings(
+    const ProfilePin& pin, const std::string& bytes, const AssemblySnapshot& assembly)
 {
     const std::string prefix = header(pin.key);
-    if (!assembly || !assembly->evidence || !pin.decode || pin.key.empty() || !bytes.starts_with(prefix) || bytes.size() - prefix.size() <= assembly->bytes.size() || !bytes.ends_with(assembly->bytes) || generationDigest(assembly->bytes) != assembly->digest)
+    if (!assembly || !assembly->evidence || !pin.decode || pin.key.empty() || !bytes.starts_with(prefix)
+        || (bytes.size() - prefix.size() <= assembly->bytes.size()) || !bytes.ends_with(assembly->bytes)
+        || generationDigest(assembly->bytes) != assembly->digest)
         throw std::invalid_argument("Incompatible operating bundle");
     const std::string_view payload(bytes.data() + prefix.size(), bytes.size() - prefix.size() - assembly->bytes.size());
     if (generationDigest(payload) != pin.digest)
@@ -146,7 +151,8 @@ static void validateOperatingRoutes(const OperatingSettings& settings, const Res
 /// @param reserve Input reserve.
 /// @param settings Input settings.
 template <typename ReserveFn>
-static void validateOperatingStages(const AssemblySnapshot& assembly, const ReserveFn& reserve, const OperatingSettings& settings)
+static void validateOperatingStages(
+    const AssemblySnapshot& assembly, const ReserveFn& reserve, const OperatingSettings& settings)
 {
     size_t converters = 0;
     for (const auto& [name, binding] : assembly->bindings) {
@@ -154,26 +160,30 @@ static void validateOperatingStages(const AssemblySnapshot& assembly, const Rese
         if (binding.kind != AssemblyKind::Converter)
             continue;
         ++converters;
-        const AssemblyJoin& join = assembly->joins.at(name);
+        const AssemblyJoin& join                        = assembly->joins.at(name);
         decltype(settings.devices.stages.begin()) stage = settings.devices.stages.find(binding.id);
-        if (stage == settings.devices.stages.end() || stage->second.from != assembly->bindings.at(join.from).id || stage->second.to != assembly->bindings.at(join.to).id)
+        if ((stage == settings.devices.stages.end()) || (stage->second.from != assembly->bindings.at(join.from).id)
+            || (stage->second.to != assembly->bindings.at(join.to).id))
             throw std::invalid_argument("Invalid converter binding");
     }
-    if (converters != settings.devices.stages.size() || ((converters || !settings.devices.outlets.empty()) && !settings.plan.works))
+    if ((converters != settings.devices.stages.size())
+        || ((static_cast<bool>(converters) || !settings.devices.outlets.empty()) && !settings.plan.works))
         throw std::invalid_argument("Incomplete works policy");
 }
 
-void OperatingStore::install(std::string bytes, AssemblySnapshot assembly, const ProfilePin& pin, const BaseIdentities& base)
+void OperatingStore::install(
+    std::string bytes, AssemblySnapshot assembly, const ProfilePin& pin, const BaseIdentities& base)
 {
     OperatingSettings settings = decodeOperatingSettings(pin, bytes, assembly);
     std::set<Id> assigned;
     auto reserve = [&](Id id) {
-        if (!id || base.graph.contains(id) || base.scene.contains(id) || !assigned.insert(id).second)
+        if (!static_cast<bool>(id) || base.graph.contains(id) || base.scene.contains(id) || !assigned.insert(id).second)
             throw std::invalid_argument("Reserved operating identity");
     };
     validateOperatingRoutes(settings, reserve);
     validateOperatingStages(assembly, reserve, settings);
-    HydraulicNetwork network(assembly->evidence->graph, std::move(settings.heads), std::move(settings.pipes), std::move(settings.devices));
+    HydraulicNetwork network(
+        assembly->evidence->graph, std::move(settings.heads), std::move(settings.pipes), std::move(settings.devices));
     WaterOperation opening(std::move(network), std::move(settings.plan), std::move(settings.field));
     m_current = std::make_shared<const InstalledOperation>(std::move(assembly), std::move(bytes), std::move(opening));
 }
@@ -196,8 +206,8 @@ void OperatingPlay::restart()
 {
     static std::atomic_uint64_t next { 0 };
     auto fresh = std::make_unique<WaterOperation>(m_installed->opening);
-    m_session = std::to_string(++next);
-    m_live = std::move(fresh);
+    m_session  = std::to_string(++next);
+    m_live     = std::move(fresh);
     m_snapshot.reset();
     m_paused = false;
 }
@@ -221,18 +231,19 @@ void OperatingPlay::step(const OperationInput& input)
 
 InspectionFrame OperatingPlay::frame(const OperatingSnapshot& current) const
 {
-    if (!m_live || current != m_installed || !m_live->last().ticks)
+    if (!m_live || current != m_installed || !static_cast<bool>(m_live->last().ticks))
         return { };
     if (!m_snapshot)
         m_snapshot = m_live->network().snapshot();
     return { current->assembly->evidence, m_session, m_snapshot };
 }
 
-SourceObservation OperatingStore::original(const FieldKey& key, std::string_view dataset, std::string_view feature) const
+SourceObservation OperatingStore::original(
+    const FieldKey& key, std::string_view dataset, std::string_view feature) const
 {
     if (m_current)
         for (const SourceObservation& source : m_current->assembly->evidence->plan.observations)
-            if (source.key == key && source.dataset == dataset && source.feature == feature)
+            if ((source.key == key) && (source.dataset == dataset) && (source.feature == feature))
                 return source;
     throw std::invalid_argument("Unknown observation");
 }
@@ -244,7 +255,9 @@ EvidenceTrace OperatingStore::generated(const FieldKey& key, AssemblyKind kind, 
     const AssetBinding& binding = m_current->assembly->bindings.at(key.asset);
     if (binding.kind != kind)
         throw std::invalid_argument("Wrong asset kind");
-    return selectEvidence(m_current->assembly->evidence, { { binding.id, { key.asset, binding.service } } }, key.field, { }, play.frame(m_current)).at(binding.id);
+    return selectEvidence(m_current->assembly->evidence, { { binding.id, { key.asset, binding.service } } }, key.field,
+        { }, play.frame(m_current))
+        .at(binding.id);
 }
 
 std::optional<SimulatedValue> OperatingStore::reading(const EvidenceTrace& trace, const OperatingPlay& play) const

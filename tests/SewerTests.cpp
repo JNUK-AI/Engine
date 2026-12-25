@@ -6,58 +6,65 @@
 
 namespace orion::Tests {
 namespace {
-    /// @brief Define project-specific fluid keys for a synthetic sewer.
-    /// @details None of the keys carries engine-specific geographic meaning.
-    /// @return Independent fluid declarations.
-    SewerClasses classes() { return { "waste", "mixed", "rain" }; }
+/// @brief Define project-specific fluid keys for a synthetic sewer.
+/// @details None of the keys carries engine-specific geographic meaning.
+/// @return Independent fluid declarations.
+SewerClasses classes()
+{
+    return { "waste", "mixed", "rain" };
+}
 
-    /// @brief Create a five-metre directed lift with hysteresis.
-    /// @details The design rate is 0.0002 litres per second, requiring two metres of resistance loss.
-    /// @return Profile requiring signal 42.
-    PipeProfile lift()
-    {
-        PipeProfile pipe { 10000, 0.0003, 1, 7 };
-        pipe.power = 42;
-        pipe.rising = RisingMain { classes(), 2, 8, 0.0002, 8 };
-        return pipe;
-    }
+/// @brief Create a five-metre directed lift with hysteresis.
+/// @details The design rate is 0.0002 litres per second, requiring two metres of resistance loss.
+/// @return Profile requiring signal 42.
+PipeProfile lift()
+{
+    PipeProfile pipe { 10000, 0.0003, 1, 7 };
+    pipe.power  = 42;
+    pipe.rising = RisingMain { classes(), 2, 8, 0.0002, 8 };
+    return pipe;
+}
 
-    /// @brief Build a wet well beside an independent gravity branch.
-    /// @details The receiver has an overflow to expose any unintended diversion.
-    /// @param pipe Lift settings.
-    /// @param stock Initial wet-well microlitres.
-    /// @param space Receiver space in microlitres.
-    /// @param reversible Test invalid reverse permission.
-    /// @param fluid Project fluid key.
-    /// @return A fresh network.
-    HydraulicNetwork well(PipeProfile pipe, Microlitres stock = 8, Microlitres space = 100, bool reversible = false, std::string fluid = "waste")
-    {
-        UtilityGraph graph { { { 1, { 0, 0, 0 }, fluid, stock, 20 }, { 2, { 1, 5, 0 }, fluid, 0, space }, { 3, { 4, 2, 0 }, "mixed", 100, 100 }, { 4, { 4, 1, 0 }, "mixed", 0, 100 } },
-            { { 10, 1, 2, { }, reversible }, { 11, 3, 4, { } } } };
-        WaterProcesses devices;
-        devices.outlets[8] = { 2, fluid, 1, true };
-        return HydraulicNetwork(graph, { { 1, { 0 } }, { 2, { 5 } }, { 3, { 2 } }, { 4, { 1 } } }, { { 10, pipe }, { 11, { 10000, 1 } } }, devices);
-    }
+/// @brief Build a wet well beside an independent gravity branch.
+/// @details The receiver has an overflow to expose any unintended diversion.
+/// @param pipe Lift settings.
+/// @param stock Initial wet-well microlitres.
+/// @param space Receiver space in microlitres.
+/// @param reversible Test invalid reverse permission.
+/// @param fluid Project fluid key.
+/// @return A fresh network.
+HydraulicNetwork well(PipeProfile pipe, Microlitres stock = 8, Microlitres space = 100, bool reversible = false,
+    std::string fluid = "waste")
+{
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, fluid, stock, 20 }, { 2, { 1, 5, 0 }, fluid, 0, space },
+                             { 3, { 4, 2, 0 }, "mixed", 100, 100 }, { 4, { 4, 1, 0 }, "mixed", 0, 100 } },
+        { { 10, 1, 2, { }, reversible }, { 11, 3, 4, { } } } };
+    WaterProcesses devices;
+    devices.outlets[8] = { 2, fluid, 1, true };
+    return HydraulicNetwork(graph, { { 1, { 0 } }, { 2, { 5 } }, { 3, { 2 } }, { 4, { 1 } } },
+        { { 10, pipe }, { 11, { 10000, 1 } } }, devices);
+}
 
-    /// @brief Declare a powered step.
-    /// @details No other device state changes.
-    /// @return Commands for one tick.
-    HydraulicCommands powered()
-    {
-        HydraulicCommands commands;
-        commands.power[42] = true;
-        return commands;
-    }
+/// @brief Declare a powered step.
+/// @details No other device state changes.
+/// @return Commands for one tick.
+HydraulicCommands powered()
+{
+    HydraulicCommands commands;
+    commands.power[42] = true;
+    return commands;
+}
 
-    /// @brief Cross two separate pipes at a specified elevation difference.
-    /// @details Both have the same service but explicitly distinct fluids.
-    /// @param height Second centreline elevation in metres.
-    /// @return Foul and surface paths without a shared node.
-    UtilityGraph crossing(double height)
-    {
-        return { { { 1, { -2, 0, 0 }, "sewer", 10, 10, "waste" }, { 2, { 2, 0, 0 }, "sewer", 0, 10, "waste" }, { 3, { 0, height, -2 }, "sewer", 0, 10, "rain" }, { 4, { 0, height, 2 }, "sewer", 0, 10, "rain" } },
-            { { 10, 1, 2, { } }, { 20, 3, 4, { } } } };
-    }
+/// @brief Cross two separate pipes at a specified elevation difference.
+/// @details Both have the same service but explicitly distinct fluids.
+/// @param height Second centreline elevation in metres.
+/// @return Foul and surface paths without a shared node.
+UtilityGraph crossing(double height)
+{
+    return { { { 1, { -2, 0, 0 }, "sewer", 10, 10, "waste" }, { 2, { 2, 0, 0 }, "sewer", 0, 10, "waste" },
+                 { 3, { 0, height, -2 }, "sewer", 0, 10, "rain" }, { 4, { 0, height, 2 }, "sewer", 0, 10, "rain" } },
+        { { 10, 1, 2, { } }, { 20, 3, 4, { } } } };
+}
 }
 
 /// @brief Preserve surveyed inverts and label fitted values.
@@ -72,7 +79,7 @@ TEST(GravityProfiles, Observations)
     EXPECT_EQ(fit.bases[1], EvidenceClass::Derived);
     EXPECT_EQ(fit.centreline[1], glm::dvec3(3, 7.75, 4));
     sites[1].observed = 6;
-    fit = fitGravity(sites, 0.5, 1, 3, 0.1);
+    fit               = fitGravity(sites, 0.5, 1, 3, 0.1);
     EXPECT_EQ(fit.failedSample, 1u);
     EXPECT_TRUE(fit.inverts.empty());
     EXPECT_EQ(sites[1].observed, 6);
@@ -87,9 +94,9 @@ TEST(GravitySpans, Hump)
     std::vector<InvertSample> sites { { { 0, 10, 0 }, 8 }, { { 5, 12, 0 } }, { { 10, 9, 0 }, 7 } };
     EXPECT_EQ(fitGravity(sites, 1, 1, 3, 0.1).failedSpan, 0u);
     sites[1].terrain.y = 10;
-    sites[1].observed = 8;
+    sites[1].observed  = 8;
     EXPECT_EQ(fitGravity(sites, 1, 1, 3, 0.1).failedSpan, 0u);
-    sites[1].observed = 7.5;
+    sites[1].observed  = 7.5;
     sites[1].terrain.x = 0;
     EXPECT_THROW(fitGravity(sites, 1, 1, 3, 0.1), std::invalid_argument);
     sites[1].terrain.x = 5;
@@ -122,7 +129,8 @@ TEST(CollectorLoads, Merge)
 /// @details Charge each overload exactly where it first occurs.
 TEST(CollectorBalance, Bottlenecks)
 {
-    CollectorStudy study = collectLoads({ { "a", "a", 5 }, { "b", "b", 3 }, { "off", "", 2 }, { "dead", "x", 1 } }, { { "one", "a", "b", 4 }, { "two", "b", "end", 6 }, { "three", "x", "z", 2 } }, { "end" });
+    CollectorStudy study = collectLoads({ { "a", "a", 5 }, { "b", "b", 3 }, { "off", "", 2 }, { "dead", "x", 1 } },
+        { { "one", "a", "b", 4 }, { "two", "b", "end", 6 }, { "three", "x", "z", 2 } }, { "end" });
     EXPECT_EQ(study.reaches.at("two").peak, 8);
     EXPECT_EQ(study.reaches.at("one").excess, 1);
     EXPECT_EQ(study.reaches.at("two").excess, 1);
@@ -136,7 +144,7 @@ TEST(CollectorBalance, Bottlenecks)
 /// @details The opening level governs dispatch and copies retain independent state.
 TEST(LiftControl, Levels)
 {
-    PipeProfile pipe = lift();
+    PipeProfile pipe   = lift();
     pipe.rising->start = 2;
     EXPECT_THROW(well(pipe), std::invalid_argument);
     pipe.rising->start = 21;
@@ -150,7 +158,7 @@ TEST(LiftControl, Levels)
     EXPECT_FALSE(network.step(powered()).liftRunning.at(10));
     EXPECT_EQ(copy.stock(1), 5);
     HydraulicCommands refill = powered();
-    refill.input[1] = 6;
+    refill.input[1]          = 6;
     EXPECT_FALSE(network.step(refill).liftRunning.at(10));
     EXPECT_TRUE(network.step(powered()).liftRunning.at(10));
 }
@@ -164,7 +172,7 @@ TEST(LiftPermissions, Interrupted)
     EXPECT_TRUE(network.step().liftRunning.at(10));
     EXPECT_EQ(network.stock(1), 5);
     HydraulicCommands command = powered();
-    command.pumps[10] = { false, true };
+    command.pumps[10]         = { false, true };
     EXPECT_EQ(network.step(command).flow.at(10).accepted, 0);
     command.pumps[10] = { true, true };
     EXPECT_EQ(network.step(command).flow.at(10).accepted, 3);
@@ -180,7 +188,7 @@ TEST(LiftPermissions, Interrupted)
 TEST(RisingMains, Design)
 {
     PipeProfile pipe = lift();
-    pipe.gain = 6.99;
+    pipe.gain        = 6.99;
     EXPECT_THROW(well(pipe), std::invalid_argument);
     pipe.gain = 9;
     EXPECT_THROW(well(pipe), std::invalid_argument);
@@ -197,7 +205,7 @@ TEST(RisingMains, Design)
 /// @details The downstream overflow cannot bypass space and other gravity pipes still operate.
 TEST(LiftGrants, Receiver)
 {
-    HydraulicNetwork network = well(lift(), 8, 1);
+    HydraulicNetwork network      = well(lift(), 8, 1);
     const HydraulicResult& report = network.step(powered());
     EXPECT_EQ(report.flow.at(10).accepted, 1);
     EXPECT_EQ(report.flow.at(10).diverted, 0);
@@ -205,7 +213,7 @@ TEST(LiftGrants, Receiver)
     EXPECT_EQ(network.stock(1), 7);
     EXPECT_GT(report.flow.at(11).accepted, 0);
     HydraulicCommands command = powered();
-    command.heads[2] = 12;
+    command.heads[2]          = 12;
     EXPECT_EQ(network.step(command).rates.at(10), 0);
     command.heads[2] = -5;
     EXPECT_DOUBLE_EQ(network.step(command).rates.at(10), 0.0002);
@@ -237,7 +245,7 @@ TEST(SewerClearance, Geometry)
 {
     std::map<Id, double> diameters { { 10, 1 }, { 20, 1 } };
     EXPECT_TRUE(sewerConflicts(crossing(2), classes(), diameters, 1).empty());
-    UtilityGraph graph = crossing(1.5);
+    UtilityGraph graph                       = crossing(1.5);
     std::vector<ClearanceConflict> conflicts = sewerConflicts(graph, classes(), diameters, 1);
     ASSERT_EQ(conflicts.size(), 1u);
     EXPECT_DOUBLE_EQ(conflicts.front().gap, 0.5);
@@ -245,7 +253,7 @@ TEST(SewerClearance, Geometry)
     graph.links.back().bends.push_back({ 0, 1, 0 });
     EXPECT_EQ(sewerConflicts(graph, classes(), diameters, 1).size(), 2u);
     EXPECT_THROW(sewerConflicts(graph, classes(), { { 10, 1 } }, 1), std::invalid_argument);
-    graph = crossing(0);
+    graph                   = crossing(0);
     graph.nodes[2].position = { -1, 0, 1 };
     graph.nodes[3].position = { 1, 0, 1 };
     EXPECT_EQ(sewerConflicts(graph, classes(), diameters, 1).size(), 1u);
@@ -283,7 +291,7 @@ TEST(SewerClearance, IncidentAndReturn)
 /// @details At z zero the second pipe is two metres above the first, with unit slope along Z.
 TEST(SewerClearance, Skew)
 {
-    UtilityGraph graph = crossing(2);
+    UtilityGraph graph      = crossing(2);
     graph.nodes[2].position = { -1, 0, -2 };
     graph.nodes[3].position = { 1, 4, 2 };
     std::ranges::reverse(graph.links);
@@ -297,15 +305,15 @@ TEST(SewerClearance, Skew)
 /// @details Existing withdrawals have priority and no opening volume can be spent twice.
 TEST(LiftGrants, Limits)
 {
-    HydraulicNetwork network = well(lift());
+    HydraulicNetwork network   = well(lift());
     HydraulicCommands commands = powered();
-    commands.openings[10] = 0.25;
+    commands.openings[10]      = 0.25;
     EXPECT_EQ(network.step(commands).flow.at(10).accepted, 1);
     commands.conditions[10] = { 0, true };
     EXPECT_EQ(network.step(commands).flow.at(10).block, UtilityBlock::Failed);
     commands.conditions[10] = { };
-    commands.openings[10] = 1;
-    commands.demand[1] = 6;
+    commands.openings[10]   = 1;
+    commands.demand[1]      = 6;
     EXPECT_EQ(network.step(commands).flow.at(10).accepted, 1);
     EXPECT_EQ(network.stock(1), 0);
     EXPECT_FALSE(network.step(powered()).liftRunning.at(10));

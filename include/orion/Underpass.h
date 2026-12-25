@@ -36,20 +36,21 @@ public:
         std::ifstream in(path);
         if (!in)
             throw std::runtime_error("Missing pedestrian layer");
-        char kind;
+        char kind { };
         while (in >> kind) {
             if (kind == 'X') {
-                int x, z;
+                int x { 0 };
+                int z { 0 };
                 if (!(in >> x >> z))
                     throw std::runtime_error("Invalid pedestrian cut");
                 m_cut.emplace(x, z);
                 continue;
             }
             const Face f = readFace(in, kind);
-            if (kind == 'F' || kind == 'T') {
+            if ((kind == 'F') || (kind == 'T')) {
                 glm::vec3 lo = glm::floor(glm::min(f.a, glm::min(f.b, f.c)));
                 glm::vec3 hi = glm::floor(glm::max(f.a, glm::max(f.b, f.c)));
-                if (glm::length(hi - lo) > 160 || glm::length(lo) > 1.e7f)
+                if ((glm::length(hi - lo) > 160) || (glm::length(lo) > 1.e7f))
                     throw std::runtime_error("Invalid pedestrian extent");
                 for (int x = int(lo.x); x <= int(hi.x); ++x)
                     for (int z = int(lo.z); z <= int(hi.z); ++z)
@@ -61,13 +62,19 @@ public:
     /// @brief Expose the compiled mesh for rendering and barrier registration.
     /// @details The layer retains ownership for its lifetime.
     /// @return All triangles in file order.
-    const std::vector<Face>& faces() const { return m_faces; }
+    const std::vector<Face>& faces() const
+    {
+        return m_faces;
+    }
     /// @brief Test for replacement terrain.
     /// @details A cut includes partial cells restored with G triangles.
     /// @param x West edge in metres.
     /// @param z North edge in metres.
     /// @return Whether to suppress the original cell.
-    bool cut(int x, int z) const { return m_cut.contains({ x, z }); }
+    bool cut(int x, int z) const
+    {
+        return m_cut.contains({ x, z });
+    }
     /// @brief Resolve a floor using projected triangle weights.
     /// @details A covered floor is reachable only from its lower level.
     /// @param p Horizontal position in metres.
@@ -81,24 +88,34 @@ public:
         std::optional<float> result;
         for (std::size_t i : it->second) {
             const auto& [kind, a, b, c] = m_faces[i];
-            if (kind == 'T' && feet > a.y + 1.5f)
+            if ((kind == 'T') && (feet > a.y + 1.5f))
                 continue;
             glm::vec3 d = glm::vec3(p.x, a.y, p.y) - a;
-            float area = glm::cross(b - a, c - a).y;
+            float area  = glm::cross(b - a, c - a).y;
             if (std::abs(area) < 1.e-7f)
                 continue;
             float u = glm::cross(d, c - a).y / area;
             float v = glm::cross(b - a, d).y / area;
-            if (u < -.0001f || v < -.0001f || u + v > 1.0001f)
+            if ((u < -.0001f) || (v < -.0001f) || (u + v > 1.0001f))
                 continue;
             float h = a.y + u * (b.y - a.y) + v * (c.y - a.y);
-            if (!result || h > *result)
+            if (!result || (h > *result))
                 result = h;
         }
         return result;
     }
 
 private:
+    /// @brief Validate upright railing coordinates and span.
+    /// @details Guarantees railing endpoints share horizontal X/Z and span positive height within 160 m.
+    /// @param f Candidate railing face.
+    /// @return True when the railing geometry is valid.
+    static bool validRailing(const Face& f)
+    {
+        return ((f.a.x <= f.c.x) && (f.c.x <= f.a.x)) && ((f.a.z <= f.c.z) && (f.c.z <= f.a.z)) && (f.c.y > f.a.y)
+            && (glm::distance(f.a, f.b) <= 160);
+    }
+
     /// @brief Read a pedestrian triangle or railing.
     /// @details Reject unknown kinds, nonfinite coordinates and invalid upright spans.
     /// @param in Survey stream positioned after the kind.
@@ -110,9 +127,9 @@ private:
         if (std::string_view("FTGCWRLPBH").find(kind) == std::string_view::npos)
             throw std::runtime_error("Unknown pedestrian face");
         for (glm::vec3* v : { &f.a, &f.b, &f.c })
-            if (!(in >> v->x >> v->y >> v->z) || !std::isfinite(v->x + v->y + v->z))
+            if (!static_cast<bool>(in >> v->x >> v->y >> v->z) || !std::isfinite(v->x + v->y + v->z))
                 throw std::runtime_error("Invalid pedestrian vertex");
-        if ((kind == 'B' || kind == 'H') && (f.a.x != f.c.x || f.a.z != f.c.z || f.c.y <= f.a.y || glm::distance(f.a, f.b) > 160))
+        if (((kind == 'B') || (kind == 'H')) && !validRailing(f))
             throw std::runtime_error("Invalid pedestrian railing");
         return f;
     }

@@ -12,7 +12,7 @@ Phase numbers refer to the [architecture and verification map](../ARCHITECTURE.m
 
 ## Register a network
 
-[Orion R68–R87](../model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
+[Orion `R68`–`R87`](../model/Orion.sysml) cover optional utility simulation and inspection. Projects supply topology, operating profiles, data sources and controls. The default editor starts empty. The examples assume a project registry named `registry`.
 
 Register a [utility system](../include/orion/Utility.h) from a project extension in either host. This example starts with a litre and moves up to one millilitre per fixed step. The endpoints share the same service key. Intermediate points describe the pipe in world metres.
 
@@ -115,7 +115,7 @@ Orion::GravityDesign sewer = Orion::fitGravity(
     { { { 0, 10, 0 }, 8 }, { { 3, 10, 4 } } }, 0.5, 1, 3, 0.1);
 ```
 
-In this example the recorded inlet invert stays at 8 metres. The five-metre span needs half a metre of fall, so the derived outlet invert is 7.5 metres and the centreline is at 7.75 metres. Inspect `failedSample` and `failedSpan` before using a profile.
+In this example the recorded inlet invert stays at 8 metres. The five-metre span needs half a metre of fall. The derived outlet invert is therefore 7.5 m and the centreline is 7.75 m. Inspect `failedSample` and `failedSpan` before using a profile.
 
 Phase 10 adds [surface drainage](../ARCHITECTURE.md#surface-drainage). Include [Drainage.h](../include/orion/Drainage.h) and supply terrain neighbours that water can cross. This pulse deposits one litre of mobile runoff at inlet 2.
 
@@ -279,7 +279,9 @@ Phase 21 adds [potable network balancing](../ARCHITECTURE.md#potable-network-bal
 
 Inspect `MainPath::hold` before using a route. `NoFeed` means no eligible import was available in the zone. `NoPath` means no permitted directed path reached the site. `Capacity` retains the candidate route and lists inadequate reaches. For each used reach, `MainDesign::peakSlot` gives the earliest zero-based slot with the highest combined demand and refill.
 
-For [a working example](../tests/PotableTests.cpp), see `district()` and `PotableSearch.Limit`. Supply a validated distribution graph with `network.offers` empty. Declare the feeds and internal reserves on `PotablePlan`. Call `balancePotable` with named settings, a schedule and a trial limit. Only a feasible result includes an accepted choice and replay frames. To dispatch a configured plan directly, keep one `PotableSession` across calls to `step`. A missing request override uses the configured demand. An explicit `std::nullopt` records unknown demand.
+For [a working example](../tests/PotableTests.cpp), see `district()` and `PotableSearch.Limit`. Supply a validated distribution graph with `network.offers` empty. Declare the feeds and internal reserves on `PotablePlan`. Call `balancePotable` with named settings, a schedule and a trial limit. Only a feasible result includes an accepted choice and replay frames.
+
+To dispatch a configured plan directly, keep one `PotableSession` across calls to `step`. A missing request override uses the configured demand. An explicit `std::nullopt` records unknown demand.
 
 For a rejected alternative, inspect `PotableAttempt::interval` and the associated site IDs and balance report. The first failing interval is numbered from one. Zero indicates success. In direct dispatch, `PotableFrame::tick` uses zero for a failed solve. Retry from that same opening without advancing the project demand schedule.
 
@@ -289,17 +291,23 @@ Phase 22 adds [foul route review and dispatch](../include/orion/Foul.h). Call `c
 
 `FoulDecision::reviews` keeps one result per candidate key. Check `selected` and `origin` together. A `Feasible` review can lose on cost or key. A `Deferred` lift was skipped because a gravity route passed. If no route passes, inspect `failedReach` and the gravity review where available.
 
-For a commissioned `FoulPlan`, bind every consumer to a foul or combined origin. Receiver zero records a disconnected share. Start one `FoulSession` alongside the supply session. At each tick use `preview(water, input)` to reserve intake against the committed potable frame. Obtain confirmation from the receiving system, then call `step(water, input, receipts)` with the same inputs. Retry a rejected receipt against that same frame. Keep `input.incoming` for independent inflows and leave `input.outletRoom` empty. The session derives the available space from each relief store.
+For a commissioned `FoulPlan`, bind every consumer to a foul or combined origin. Receiver zero records a disconnected share. Start one `FoulSession` alongside the supply session. At each tick use `preview(water, input)` to reserve intake against the committed potable frame. Obtain confirmation from the receiving system, then call `step(water, input, receipts)` with the same inputs.
 
-For example, a site receiving 4 µL against a 10 µL request at an 80% return fraction queues 3 µL with 0.2 µL carried into the next calculation. The 3 µL enters the collection queue on the next tick even if that tick’s demand is unknown. Check `collection.received` for confirmed terminal intake after a successful step.
+Retry a rejected receipt against that same frame. Keep `input.incoming` for independent inflows and leave `input.outletRoom` empty. The session derives the available space from each relief store.
+
+For example, consider a site receiving 4 µL against a 10 µL request at an 80% return fraction. It queues 3 µL and carries 0.2 µL forward. Even when that tick’s demand is unknown, the 3 µL enters the collection queue on the next tick. Check `collection.received` for confirmed terminal intake after a successful step.
 
 The [examples](../tests/FoulTests.cpp) exercise detours, a power trip, shared terminal contention and a synthetic district driven by `PotableSession`. See the [accounting rules](../ARCHITECTURE.md#foul-network-completion) for the distinction between queued returns and confirmed intake.
 
 ## Surface integration
 
-Phase 23 adds [tiled runoff and weather](../include/orion/Surface.h). Give each tile the same grid registration. A square at column 2 and row 3 on a 1,000 mm grid starts at local (2,000, 3,000) mm. Use a pitch of 1 to 65,535 mm and set each sampled patch’s area to the pitch squared in mm². Supply rectangular cover claims in those local coordinates. Split complex outlines before submission. Keep cells without terrain in the mask and omit their storm patches. The [coverage report](../ARCHITECTURE.md#surface-integration) separates unsampled area from sampled ground with unresolved cover.
+Phase 23 adds [tiled runoff and weather](../include/orion/Surface.h). Give each tile the same grid registration. A square at column 2 and row 3 on a 1,000 mm grid starts at local (2,000, 3,000) mm. Use a pitch of 1 to 65,535 mm and set each sampled patch’s area to the pitch squared in mm². Supply rectangular cover claims in those local coordinates.
 
-Construct `SurfaceSession` with the registered plan. All tiles start mounted. Call `mount` with the full set of desired tile IDs and temporarily closed exit IDs. Each call replaces both sets. Provide one `WeatherPulse` per tick, beginning at one unless an elapsed clock offset was supplied. Provide a source, revision and either `EvidenceClass::Surveyed` or `EvidenceClass::Assumed`. Include one depth in nanometres per mounted tile with terrain samples, including zero for a dry tile. Use `step` to inspect the source and cumulative ledger, and `close` to start a new accounting interval without resetting the simulation.
+Split complex outlines before submission. Keep cells without terrain in the mask and omit their storm patches. The [coverage report](../ARCHITECTURE.md#surface-integration) separates unsampled area from sampled ground with unresolved cover.
+
+Construct `SurfaceSession` with the registered plan. All tiles start mounted. Call `mount` with the full set of desired tile IDs and temporarily closed exit IDs. Each call replaces both sets. Provide one `WeatherPulse` per tick, beginning at one unless an elapsed clock offset was supplied.
+
+Provide a source, revision and either `EvidenceClass::Surveyed` or `EvidenceClass::Assumed`. Include one depth in nanometres per mounted tile with terrain samples, including zero for a dry tile. Use `step` to inspect the source and cumulative ledger, and `close` to start a new accounting interval without resetting the simulation.
 
 For example, 1 mm of rain is 1,000,000 nm. On a 1 m² square this adds 1,000,000 µL before losses. Inspect `report().capture` for the device assigned to a contributing cell and `last().ledger.captures` for actual cumulative intake by device. Temporarily closing a device preserves its assignment.
 
@@ -307,15 +315,19 @@ The [surface tests](../tests/SurfaceTests.cpp) show how to withhold a tile, rest
 
 ## Treatment and outlet sizing
 
-Phase 24 adds [Treatment.h](../include/orion/Treatment.h). Use `screenFacilities` with a survey reference or a versioned inference rule per site. A surveyed boundary provides no evidence about installed equipment. Use `sizeTreatment` with simultaneous accepted loads and a compatible catalogue. For example, 4,464 L over 20 available hours needs at least 223.2 L per available hour before reserve. Use `sizeBuffers` to check the order of arrivals, outages and withdrawals across multiple cycles. Express volumes in whole microlitres on a common time grid within each study.
+Phase 24 adds [Treatment.h](../include/orion/Treatment.h). Use `screenFacilities` with a survey reference or a versioned inference rule per site. A surveyed boundary provides no evidence about installed equipment. Use `sizeTreatment` with simultaneous accepted loads and a compatible catalogue. For example, 4,464 L over 20 available hours needs at least 223.2 L per available hour before reserve.
+
+Use `sizeBuffers` to check the order of arrivals, outages and withdrawals across multiple cycles. Express volumes in whole microlitres on a common time grid within each study.
 
 Check `ProcessRating::status` before using the selected key. Only `Sized` selects equipment. `Idle` means no volume is due, `NoDuty` means there is no operating time and `Exhausted` means the catalogue lacks a suitable option. Inspect each buffer’s peak, first overflow and signed change per cycle. A positive change can signal a growing backlog even when the first cycle fits.
 
 A study rating applies to one study slot. Convert it to microlitres per operating tick before configuring a live stage. For example, 223.344 L per hour corresponds to 1,034 µL per tick at 60 Hz. Provide storage for secondary output in the live plan when the recipe diverts any volume.
 
-For dispatch, construct a `TreatmentSession` from typed stores, stages and optional receiver windows. Submit consecutive ticks from one with a receipt for each feed, even when zero. Use `terminalReceipts` for a [collection slot](../include/orion/Collection.h) with one or more contributing paths per reported terminal. Keep the input for retry if a step fails. See the [accounting rules](../ARCHITECTURE.md#treatment-and-outlet-sizing) and [examples](../tests/TreatmentTests.cpp). Projects still own scheduling across sessions.
+For dispatch, construct a `TreatmentSession` from typed stores, stages and optional receiver windows. Submit consecutive ticks from one with a receipt for each feed, even when zero. Use `terminalReceipts` for a [collection slot](../include/orion/Collection.h) with one or more contributing paths per reported terminal. When a step fails, keep the input for retry. See the [accounting rules](../ARCHITECTURE.md#treatment-and-outlet-sizing) and [examples](../tests/TreatmentTests.cpp). Projects still own scheduling across sessions.
 
-For regional pumping use [TransferSession](../include/orion/Transfer.h). Call `bound` before local collection, then `step` with the confirmed slot, station controls and receipt-free treatment input. An empty plan connects collection directly to treatment. For a pumped route, specify well and main evidence, positive storage and delay, station power, link limits and admission limits. Declare external wells in the plan. In each tick omit unknown contributions and submit an explicit zero for a known zero. Record documentary support for an asset’s role separately from the rule used to simulate it. A station name alone establishes no surveyed position.
+For regional pumping use [TransferSession](../include/orion/Transfer.h). Call `bound` before local collection, then `step` with the confirmed slot, station controls and receipt-free treatment input. An empty plan connects collection directly to treatment. For a pumped route, specify well and main evidence, positive storage and delay, station power, link limits and admission limits. Declare external wells in the plan.
+
+In each tick omit unknown contributions and submit an explicit zero for a known zero. Record documentary support for an asset’s role separately from the rule used to simulate it. A station name alone establishes no surveyed position.
 
 Read local admissions from `foul.collection.received` on the continuous frame. Read pumped grants from `stations.received`, pipeline inventory from `stock`, earliest delivery ticks from `transit` and actual plant intake from `treatment.receipts`. For example, an arrival at an empty well on tick 1 can pump on tick 2. With a one-tick delay and enough downstream space, the plant receives it on tick 3 and can process it on tick 4. See [regional accounting](../ARCHITECTURE.md#regional-wastewater-transfers).
 
@@ -323,15 +335,25 @@ Read local admissions from `foul.collection.received` on the continuous frame. R
 
 Phase 25 adds [Continuity.h](../include/orion/Continuity.h). A project supplies a complete local manifest, exact payloads, an independently approved manifest digest and a deterministic reader for its formats. Use `ContinuousStore::install` only after the user selects this candidate. Keep the private manifest local. Use `shareRebuild` to obtain eligible bytes and separately cleared retrieval text, then include the required licences and credits when packaging. Orion does no downloading.
 
-Start each Play context with `store.start()`. Prepare one `ContinuousInput` per logical 1/60 s interval starting with tick one. Set matching weather and treatment ticks and leave treatment receipts empty. Give collection explicit link and intake limits even when closed. Pin a `transfer` payload for regional operation. Omit `confirmations` to use the local collection receipts alone. If you supply a separate check, include every terminal ID and its admitted volume in microlitres, including zeros. The [joint transaction](../ARCHITECTURE.md#continuous-publication) returns a retained frame. Correct rejected input and retry the same tick. Use `pause(true)` to hold state and `restart()` to resume from the original opening.
+Start each Play context with `store.start()`. Prepare one `ContinuousInput` per logical 1/60 s interval starting with tick one. Set matching weather and treatment ticks and leave treatment receipts empty. Give collection explicit link and intake limits even when closed. Pin a `transfer` payload for regional operation.
 
-Use `play.step(input)` for synchronous studies. Interactive systems can call `play.submit(input)` once, then call `play.poll()` on later host ticks. Keep the last committed frame visible until the poll returns true. Advance project demand cursors only after publication. If the worker throws, the poll reports the error once and the same interval can be retried. One session accepts one outstanding interval. Water time can fall behind wall time.
+Omit `confirmations` to use the local collection receipts alone. If you supply a separate check, include every terminal ID and its admitted volume in microlitres, including zeros. The [joint transaction](../ARCHITECTURE.md#continuous-publication) returns a retained frame. Correct rejected input and retry the same tick. Use `pause(true)` to hold state and `restart()` to resume from the original opening.
 
-For a single-tick [manual host step](../include/orion/Simulation.h) with `Step::manual` set, use `play.poll(true)` to finish a pending interval or `play.step(input)` if idle. Keep the water session unpaused for that call. A paused water session rejects submissions and retains pending work on either poll. Restart and destruction wait for outstanding work and discard the result.
+Use `play.step(input)` for synchronous studies. Interactive systems can call `play.submit(input)` once, then call `play.poll()` on later host ticks. Keep the last committed frame visible until the poll returns true. Advance project demand cursors only after publication. If the worker throws, the poll reports the error once and callers can retry the same interval.
 
-For 1 Hz publication, call `play.submitSecond(prepare, workers)` once per second of simulation. The owner supplies the pacing. Call `play.poll()` when publication is due. If work is still pending, poll again on later host ticks before submitting more work. For a manual water second, submit only if idle and use `play.poll(true)` to complete the pending second. The factory runs asynchronously and must return exactly 60 successive `ContinuousInput` records. Capture its inputs by value or retain them until completion. Choose one to eight workers. A failed batch leaves the previous frame intact. Retry all 60 inputs from the same committed state. The last successful frame remains visible until publication. A closing frame with `span == 60` reports the final internal tick and its grants. Use ordinary steps for individual audit records. [Execution details](../ARCHITECTURE.md#one-second-water-publication) describe parallelism and fallback.
+One session accepts one outstanding interval. Water time can fall behind wall time.
 
-Call `store.inspect(key, play, play.current())` to see evidence and a separately scoped stock reading. Refresh this view after each tick, replacement or session change. A retained view describes the frame at selection time. Pass an empty frame for evidence alone. Its source pins include private acquisition metadata. Keep inspection results local. See the [synthetic project](../tests/ContinuityTests.cpp) for the input register, controls and rollback tests.
+For a single-tick [manual host step](../include/orion/Simulation.h) with `Step::manual` set, use `play.poll(true)` to finish a pending interval. When idle, call `play.step(input)`. Keep the water session unpaused for that call. A paused water session rejects submissions and retains pending work on either poll. Restart and destruction wait for outstanding work and discard the result.
+
+For 1 Hz publication, call `play.submitSecond(prepare, workers)` once per second of simulation. The owner supplies the pacing. Call `play.poll()` when publication is due. If work is still pending, poll again on later host ticks before submitting more work. For a manual water second, submit only when idle and use `play.poll(true)` to complete the pending second.
+
+The factory runs asynchronously and must return exactly 60 successive `ContinuousInput` records. Capture its inputs by value or retain them until completion. Choose one to eight workers. A failed batch leaves the previous frame intact. Retry all 60 inputs from the same committed state.
+
+The last successful frame remains visible until publication. A closing frame with `span == 60` reports the final internal tick and its grants. Use ordinary steps for individual audit records. [Execution details](../ARCHITECTURE.md#one-second-water-publication) describe parallelism and fallback.
+
+Call `store.inspect(key, play, play.current())` to see evidence and a separately scoped stock reading. Refresh this view after each tick, replacement or session change. A retained view describes the frame at selection time. Pass an empty frame for evidence alone. Its source pins include private acquisition metadata.
+
+Keep inspection results local. See the [synthetic project](../tests/ContinuityTests.cpp) for the input register, controls and rollback tests.
 
 ## Regional commissioning
 

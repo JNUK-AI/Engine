@@ -11,39 +11,40 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Launch a program for integration checks.
-    /// @details Passes literal arguments to the executable and waits for the child without shell expansion.
-    /// @param binary Executable path.
-    /// @param flag Command-line mode.
-    /// @param path Project or test argument.
-    /// @param samples Optional MSAA argument placed before the mode flag.
-    /// @param suite Optional Python test class to select after the script path.
-    /// @return Child exit code or negative one on launch, wait or abnormal exit failure.
-    int run(std::string binary, std::string flag, std::string path, std::string samples = { }, std::string suite = { })
-    {
-        std::string option = "--msaa";
-        std::vector<char*> args { binary.data() };
-        if (!samples.empty())
-            args.insert(args.end(), { option.data(), samples.data() });
-        args.insert(args.end(), { flag.data(), path.data() });
-        if (!suite.empty())
-            args.push_back(suite.data());
-        args.push_back(nullptr);
-        pid_t pid;
-        if (posix_spawn(&pid, binary.c_str(), nullptr, nullptr, args.data(), environ))
-            return -1;
-        int status;
-        if (waitpid(pid, &status, 0) == pid && WIFEXITED(status))
-            return WEXITSTATUS(status);
+/// @brief Launch a program for integration checks.
+/// @details Passes literal arguments to the executable and waits for the child without shell expansion.
+/// @param binary Executable path.
+/// @param flag Command-line mode.
+/// @param path Project or test argument.
+/// @param samples Optional MSAA argument placed before the mode flag.
+/// @param suite Optional Python test class to select after the script path.
+/// @return Child exit code or negative one on launch, wait or abnormal exit failure.
+int run(std::string binary, std::string flag, std::string path, std::string samples = { }, std::string suite = { })
+{
+    std::string option = "--msaa";
+    std::vector<char*> args { binary.data() };
+    if (!samples.empty())
+        args.insert(args.end(), { option.data(), samples.data() });
+    args.insert(args.end(), { flag.data(), path.data() });
+    if (!suite.empty())
+        args.push_back(suite.data());
+    args.push_back(nullptr);
+    pid_t pid;
+    if (static_cast<bool>(posix_spawn(&pid, binary.c_str(), nullptr, nullptr, args.data(), environ)))
         return -1;
-    }
+    int status = 0;
+    if ((waitpid(pid, &status, 0) == pid) && WIFEXITED(status))
+        return WEXITSTATUS(status);
+    return -1;
+}
 }
 
 /// @brief Exercise editor-to-player handoff.
 /// @details Replays editing gestures, reloads the saved cube and presents the result in the player.
 TEST(Interaction, CreatePlayPickDragUndoRedoSaveAndRun)
 {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-smoke-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path
+        = std::filesystem::temp_directory_path() / ("orion-smoke-" + std::to_string(getpid()) + ".world");
     ASSERT_EQ(run(EDITOR_PATH, "--smoke", path), 0);
     World world = loadProject(path, Registry());
     EXPECT_EQ(run(PLAYER_PATH, "--smoke", path), 0);
@@ -58,7 +59,8 @@ TEST(Interaction, CreatePlayPickDragUndoRedoSaveAndRun)
 /// @details Reject a malformed count before creating a project and pick and drag at two samples.
 TEST(Interaction, SelectMultisamplingAtLaunch)
 {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-msaa-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path
+        = std::filesystem::temp_directory_path() / ("orion-msaa-" + std::to_string(getpid()) + ".world");
     EXPECT_EQ(run(EDITOR_PATH, "--smoke", path, "4x"), 2);
     EXPECT_FALSE(std::filesystem::exists(path));
     EXPECT_EQ(run(EDITOR_PATH, "--smoke", path, "2"), 0);
@@ -69,9 +71,10 @@ TEST(Interaction, SelectMultisamplingAtLaunch)
 /// @details Runs a saved project and verifies a failed launch after removing the file.
 TEST(Standalone, OpenProjectAndRejectMissingFile)
 {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("orion-player-" + std::to_string(getpid()) + ".world");
+    std::filesystem::path path
+        = std::filesystem::temp_directory_path() / ("orion-player-" + std::to_string(getpid()) + ".world");
     World world;
-    Id id = world.create("Mesh");
+    Id id                = world.create("Mesh");
     world.at(id).surface = Registry().surface("Cube");
     world.at(id).scripts.push_back({ "Spin", { { "Degrees per second", 60 } } });
     saveProject(path, world);
@@ -93,7 +96,9 @@ TEST(ModelLaunch, RejectsMultipleProjectsBeforeStartingTheClient)
 /// @details Run Vanguard independently of C++ analysis so failures identify the Python gate.
 TEST(SourceChecks, VerificationPythonMeetsVanguardLimits)
 {
-    EXPECT_EQ(run(VANGUARD_PATH, "code-standards", ORION_ROOT, { }, "--config=" ORION_ROOT "/tests/VerificationTools.toml"), 0);
+    EXPECT_EQ(
+        run(VANGUARD_PATH, "code-standards", ORION_ROOT, { }, "--config=" ORION_ROOT "/tests/VerificationTools.toml"),
+        0);
 }
 
 /// @brief Require complete contracts in the default build.
@@ -133,17 +138,17 @@ TEST(FeatureImport, BuildingsAndVegetation)
 }
 
 namespace {
-    /// @brief Run the matching Python class for a geometry verification suite.
-    /// @details An unknown class fails the test. Exit code 77 indicates missing
-    /// optional geographic packages.
-    void checkGeometry()
-    {
-        const testing::TestInfo* test = testing::UnitTest::GetInstance()->current_test_info();
-        int status = run(PYTHON_PATH, "-B", VALIDATION_FIXTURE, { }, test->test_suite_name());
-        if (status == 77)
-            GTEST_SKIP() << "Install the optional geometry dependencies";
-        EXPECT_EQ(status, 0);
-    }
+/// @brief Run the matching Python class for a geometry verification suite.
+/// @details An unknown class fails the test. Exit code 77 indicates missing
+/// optional geographic packages.
+void checkGeometry()
+{
+    const testing::TestInfo* test = testing::UnitTest::GetInstance()->current_test_info();
+    int status                    = run(PYTHON_PATH, "-B", VALIDATION_FIXTURE, { }, test->test_suite_name());
+    if (status == 77)
+        GTEST_SKIP() << "Install the optional geometry dependencies";
+    EXPECT_EQ(status, 0);
+}
 }
 
 /// @brief Exercise TrafficCalming outside a project map.

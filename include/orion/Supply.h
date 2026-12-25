@@ -17,9 +17,10 @@ struct StorageDesign {
 /// @param refill Nonnegative microlitres per corresponding slot.
 /// @param reserve Protected microlitres.
 /// @return Required capacities including reserve.
-StorageDesign sizeStorage(const std::vector<Microlitres>& demand, const std::vector<Microlitres>& refill, Microlitres reserve);
+StorageDesign sizeStorage(
+    const std::vector<Microlitres>& demand, const std::vector<Microlitres>& refill, Microlitres reserve);
 
-/// @brief Describe one circular bore under the R73 linear resistance law.
+/// @brief Describe one circular bore under the `R73` linear resistance law.
 /// @details Supply resistance for the complete run at the proposed diameter.
 struct PipeOption {
     double diameter; ///< Internal diameter in metres.
@@ -39,11 +40,11 @@ struct BoreLimits {
 /// @brief Return the chosen or retained bore.
 /// @details A failing observation retains its dimensions. Exhaustion yields no option.
 struct BoreDesign {
-    std::optional<PipeOption> option = { }; ///< Evaluated option.
+    std::optional<PipeOption> option   = { }; ///< Evaluated option.
     std::optional<EvidenceClass> basis = { }; ///< Evidence for diameter alone.
-    bool adequate = false; ///< Passes permission, rating, velocity and loss.
-    std::optional<double> velocity = { }; ///< Mean velocity in metres per second.
-    std::optional<double> loss = { }; ///< Design head loss in metres.
+    bool adequate                      = false; ///< Passes permission, rating, velocity and loss.
+    std::optional<double> velocity     = { }; ///< Mean velocity in metres per second.
+    std::optional<double> loss         = { }; ///< Design head loss in metres.
 };
 
 /// @brief Select the smallest adequate permitted bore or check a fixed observation.
@@ -53,14 +54,15 @@ struct BoreDesign {
 /// @param catalogue Unordered diameter options.
 /// @param observed Optional fixed measured diameter with project hydraulic parameters.
 /// @return Retained observation, calculated selection or explicit exhaustion.
-BoreDesign sizeBore(BoreLimits limits, const std::vector<PipeOption>& catalogue, std::optional<PipeOption> observed = { });
+BoreDesign sizeBore(
+    BoreLimits limits, const std::vector<PipeOption>& catalogue, std::optional<PipeOption> observed = { });
 
 /// @brief Describe a passive, boosted or unresolved service proposal.
 /// @details A feasible result with no link means passive service suffices.
 struct BoostDesign {
-    bool feasible = false; ///< Whether all branches can meet their bands.
-    std::optional<UtilityLink> link = { }; ///< Directed copy only when a booster is needed.
-    std::optional<double> gain = { }; ///< Selected positive gain in metres.
+    bool feasible                      = false; ///< Whether all branches can meet their bands.
+    std::optional<UtilityLink> link    = { }; ///< Directed copy only when a booster is needed.
+    std::optional<double> gain         = { }; ///< Selected positive gain in metres.
     std::optional<EvidenceClass> basis = { }; ///< Inferred for generated links.
 };
 
@@ -72,5 +74,6 @@ struct BoostDesign {
 /// @param minimum Minimum installed head gain in metres.
 /// @param maximum Maximum installed head gain in metres.
 /// @return A passive decision, directed pump proposal or unresolved decision.
-BoostDesign selectBoost(const UtilityLink& candidate, const std::vector<DistrictReading>& branches, double minimum, double maximum);
+BoostDesign selectBoost(
+    const UtilityLink& candidate, const std::vector<DistrictReading>& branches, double minimum, double maximum);
 }

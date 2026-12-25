@@ -1,4 +1,4 @@
-"""A partial delivery cannot authorize returns on the full request."""
+"""A partial delivery cannot authorise returns on the full request."""
 
 from z3 import And, Ints
 

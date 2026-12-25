@@ -29,14 +29,14 @@ private:
 /// Only the host thread changes ownership of sample storage.
 class AmbientMixer {
 public:
-    /// @brief Synchronize active loops and playback targets.
+    /// @brief Synchronise active loops and playback targets.
     /// @details Retain the cursor and filter of every unchanged recording.
     /// @param world Borrowed runtime snapshot or null on stop.
     /// @return True when a loop or finite sound needs playback.
     bool sync(const World* world);
 
     /// @brief Mix active loops without allocating on the audio thread.
-    /// @details Limit the sum to the normalized sample range.
+    /// @details Limit the sum to the normalised sample range.
     /// @param output Mono samples at 48 kHz to overwrite.
     void render(std::span<float> output);
 
@@ -78,19 +78,19 @@ private:
 };
 
 /// @brief Own the SDL video session, window and OpenGL context.
-/// @details Keep the host alive and its context current until all graphics and UI resources have been
+/// @details Keep the host alive and its context current until the caller releases all graphics and UI resources
 /// released.
 class Desktop {
 public:
     /// @brief Parse the optional leading MSAA setting shared by the desktop hosts.
     /// @details Consume only a valid --msaa option and its value. No window is required.
     /// @param arguments Command-line arguments after the executable name, advanced on success.
-    /// @return Requested samples, the renderer default if omitted, or no value for invalid input.
+    /// @return If omitted, the renderer default; otherwise requested samples or no value for invalid input.
     static std::optional<int> takeSamples(std::span<char*>& arguments);
 
     /// @brief Create the desktop drawable.
-    /// @details Initializes SDL and a core OpenGL context. Text input starts disabled for gameplay.
-    /// Initialization failures throw std::runtime_error.
+    /// @details Initialises SDL and a core OpenGL context. Text input starts disabled for gameplay.
+    /// Initialisation failures throw std::runtime_error.
     /// @param title Window title as a null-terminated string.
     /// @param hidden Create an invisible drawable for automation.
     explicit Desktop(const char* title, bool hidden = false);
@@ -101,7 +101,7 @@ public:
 
     /// @brief Disallow copying the host.
     /// @details Two owners cannot safely shut down the same SDL session.
-    /// @param other Host whose resources would be shared.
+    /// @param other Source host sharing resources.
     Desktop(const Desktop& other) = delete;
 
     /// @brief Disallow replacing the host by copy.
@@ -136,7 +136,7 @@ public:
     glm::ivec2 size() const;
 
     /// @brief Sample keyboard movement.
-    /// @details WASD controls the horizontal plane and Q and E move vertically. Diagonals are normalized.
+    /// @details WASD controls the horizontal plane and Q and E move vertically. Diagonals are normalised.
     /// @return World-axis direction of length at most one.
     glm::vec3 movement() const;
 
@@ -155,7 +155,7 @@ public:
     /// @return True while the device is playing.
     bool playingAmbience() const;
 
-    /// @brief Sample camera input and synchronize mouse capture and ambient playback.
+    /// @brief Sample camera input and synchronise mouse capture and ambient playback.
     /// @details Focused, running sessions can request relative motion. Each sample consumes the pending mouse
     /// deltas once.
     /// @param seconds Elapsed seconds for arrow-key rotation.
@@ -164,7 +164,7 @@ public:
     /// @return Look displacement in degrees and the current Shift modifier.
     Controls controls(double seconds, const Registry& registry, const Simulation& session);
 
-    /// @brief Synchronize the desktop audio device with the session.
+    /// @brief Synchronise the desktop audio device with the session.
     /// @details Call after a sound-producing update to avoid a frame of latency.
     /// Repeated calls at the same tick leave active cues playing.
     /// @param session Current host session, possibly inactive.
@@ -176,7 +176,7 @@ public:
 
 private:
     /// @brief Change relative mouse mode.
-    /// @details Drops stale deltas on transitions and logs SDL errors so window motion can still be used.
+    /// @details Drops stale deltas on transitions and logs SDL errors to preserve window motion.
     /// @param enabled Whether to capture pointer motion.
     void setMouseLook(bool enabled);
     SDL_AudioDeviceID m_audio { 0 }; ///< Optional playback device.

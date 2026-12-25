@@ -36,17 +36,13 @@ TEST(Modules, ClearFascia)
     EXPECT_EQ(clearBand(2.4f, 4.4f, .5f, { }), 2.4f);
 }
 
-/// @brief Fit a divided sash on a rotated wall and reject invalid subdivisions.
-/// @details Check panel depths, dimensions, outward glass and recovery after rejection.
-TEST(Modules, Elevations)
+/// @brief Verify sash panel positions, outward glass normals and count.
+/// @details Checks each vertex against the expected wall bounds and counts glazed lights.
+/// @param mesh Triangle list produced by the elevation builder.
+/// @param foot Base anchor of the wall segment.
+/// @param glass Tint assigned to glazing vertices.
+static void checkElevationSash(const Mesh& mesh, const glm::vec3& foot, const glm::vec3& glass)
 {
-    const glm::vec3 foot(20, 3, 11), right(0, 0, 1), frame(.1f), glass(.45f);
-    EXPECT_THROW(Elevation(foot, glm::vec3(0, 1, 0)), std::invalid_argument);
-    Elevation wall(foot, right);
-    EXPECT_THROW(wall.grid(frame, glass, { 0, 1, 2, 2 }, { 0, 4 }), std::invalid_argument);
-    EXPECT_TRUE(wall.release()->empty());
-    wall.grid(frame, glass, { 0, 1, 2, 2 }, { 3, 4 });
-    const Mesh mesh = wall.release();
     int lights = 0;
     for (const Vertex& vertex : *mesh) {
         EXPECT_LE(std::abs(vertex.position.z - foot.z), 1.001f);
@@ -59,6 +55,19 @@ TEST(Modules, Elevations)
         }
     }
     EXPECT_EQ(lights, 6 * 3 * 4);
+}
+
+/// @brief Fit a divided sash on a rotated wall and reject invalid subdivisions.
+/// @details Check panel depths, dimensions, outward glass and recovery after rejection.
+TEST(Modules, Elevations)
+{
+    const glm::vec3 foot(20, 3, 11), right(0, 0, 1), frame(.1f), glass(.45f);
+    EXPECT_THROW(Elevation(foot, glm::vec3(0, 1, 0)), std::invalid_argument);
+    Elevation wall(foot, right);
+    EXPECT_THROW(wall.grid(frame, glass, { 0, 1, 2, 2 }, { 0, 4 }), std::invalid_argument);
+    EXPECT_TRUE(wall.release()->empty());
+    wall.grid(frame, glass, { 0, 1, 2, 2 }, { 3, 4 });
+    checkElevationSash(wall.release(), foot, glass);
     EXPECT_THROW(wall.bow(frame, { 0, 0, 2, 3 }, -1, 0), std::invalid_argument);
     EXPECT_THROW(wall.cover(frame, 0, 4, { 3, 4, 0, .1f }), std::invalid_argument);
     EXPECT_THROW(wall.panel(frame, { 0, 0, 1, 1 }, .1f, .2f), std::invalid_argument);
@@ -66,18 +75,19 @@ TEST(Modules, Elevations)
     wall.bow(frame, { 0, 0, 2, 3 }, 1, 0);
     wall.cover(glass, 0, 4, { 3, 4, 3, .1f });
     const Mesh projection = wall.release();
-    bool crown = false, edge = false;
+    bool crown            = false;
+    bool edge             = false;
     for (const Vertex& vertex : *projection) {
         EXPECT_NEAR(glm::length(vertex.normal), 1.f, .001f);
-        if (vertex.tint == frame && vertex.position == glm::vec3(19, 6, 11))
+        if ((vertex.tint == frame) && (vertex.position == glm::vec3(19, 6, 11)))
             crown = true;
-        if (vertex.tint == glass && vertex.position == glm::vec3(17, 7, 13))
+        if ((vertex.tint == glass) && (vertex.position == glm::vec3(17, 7, 13)))
             edge = true;
     }
     EXPECT_TRUE(crown && edge);
     wall.bow(frame, { 0, 0, 4, 3 }, 2, 0, { "ARTS", glass });
     const Mesh labelled = wall.release();
-    int letters = 0;
+    int letters         = 0;
     for (const Vertex& vertex : *labelled) {
         if (vertex.tint == glass) {
             EXPECT_NEAR(glm::length(glm::vec2(vertex.position.x - 20, vertex.position.z - 11)), 2.018f, .001f);
@@ -97,11 +107,12 @@ TEST(Modules, Storefront)
     const glm::vec3 foot(40, 6, 90), right(0, 0, 1);
     EXPECT_THROW(storefront({ foot, right, 1 }, style, "Books"), std::invalid_argument);
     const Mesh mesh = storefront({ foot, right, 6 }, style, "Books & Art");
-    int ink = 0, glass = 0;
+    int ink         = 0;
+    int glass       = 0;
     for (const Vertex& vertex : *mesh) {
         EXPECT_LE(std::abs(vertex.position.z - foot.z), 3.001f);
         EXPECT_LT(vertex.position.x, foot.x);
-        if (vertex.tint == style.ink && vertex.position.y > foot.y + 2.42f) {
+        if ((vertex.tint == style.ink) && (vertex.position.y > foot.y + 2.42f)) {
             EXPECT_LT(vertex.normal.x, -.999f);
             ++ink;
         }
@@ -111,8 +122,9 @@ TEST(Modules, Storefront)
     EXPECT_GT(glass, 4);
     EXPECT_FALSE(Lettering::fitLine("&", 1, .2f).empty());
     StorefrontStyle display = style;
-    for (StorefrontDisplay treatment : { StorefrontDisplay::shelves, StorefrontDisplay::bars, StorefrontDisplay::pendants }) {
-        display.display = treatment;
+    for (StorefrontDisplay treatment :
+        { StorefrontDisplay::shelves, StorefrontDisplay::bars, StorefrontDisplay::pendants }) {
+        display.display     = treatment;
         const Mesh detailed = storefront({ foot, right, 6 }, display, "Books & Art");
         EXPECT_GT(detailed->size(), mesh->size());
         const Mesh preserved = storefront({ foot, right, 6 }, display, "Books & Art", true);
@@ -129,25 +141,22 @@ TEST(Modules, TradeDisplays)
     /// @details Shared by the fixture and storefront style.
     using Display = StorefrontDisplay;
     const glm::vec3 foot(8, 3, 10), right(0, 0, 1);
-    const std::pair<Display, glm::vec3> finishes[] = {
-        { Display::salon, { .64f, .12f, .11f } },
-        { Display::pharmacy, { .04f, .8f, .32f } },
-        { Display::parcels, { .91f, .24f, .33f } },
-        { Display::garments, { .16f, .62f, .68f } },
-        { Display::flowers, { .93f, .42f, .57f } }
-    };
+    const std::pair<Display, glm::vec3> finishes[] = { { Display::salon, { .64f, .12f, .11f } },
+        { Display::pharmacy, { .04f, .8f, .32f } }, { Display::parcels, { .91f, .24f, .33f } },
+        { Display::garments, { .16f, .62f, .68f } }, { Display::flowers, { .93f, .42f, .57f } } };
     for (float width : { 3.f, 9.f }) {
         StorefrontStyle style { { .1f, .2f, .3f }, { 1, 1, 1 }, 1.2f, 1.5f, false };
         const Mesh sign = storefront({ foot, right, width }, style, "Unit", true);
         for (const auto& [display, tint] : finishes) {
-            style.display = display;
+            style.display    = display;
             const Mesh front = storefront({ foot, right, width }, style, "Unit");
-            bool left = false, rightSide = false;
+            bool left        = false;
+            bool rightSide   = false;
             for (const Vertex& vertex : *front) {
                 if (vertex.tint != tint)
                     continue;
                 const glm::vec3 offset = vertex.position - foot;
-                if (display == Display::pharmacy && offset.y > 1.5f) {
+                if ((display == Display::pharmacy) && (offset.y > 1.5f)) {
                     EXPECT_LT(std::abs(offset.z), 1.9f);
                 }
                 EXPECT_GT(std::abs(offset.z), .62f);
@@ -155,8 +164,8 @@ TEST(Modules, TradeDisplays)
                 EXPECT_GT(offset.y, style.sill);
                 EXPECT_LT(offset.y, 1.94f);
                 EXPECT_LT(vertex.normal.x, -.999f);
-                left |= offset.z < 0;
-                rightSide |= offset.z > 0;
+                left      = left || (offset.z < 0);
+                rightSide = rightSide || (offset.z > 0);
             }
             EXPECT_TRUE(left && rightSide);
             EXPECT_EQ(storefront({ foot, right, width }, style, "Unit", true)->size(), sign->size());
@@ -174,17 +183,20 @@ TEST(Modules, FittedNames)
     for (float width : { 1.f, 8.f }) {
         const std::vector<std::array<glm::vec2, 3>> triangles = Lettering::fitLine("King's Hall", width, .2f);
         ASSERT_FALSE(triangles.empty());
-        float left = width, right = -width, top = 0;
+        float left  = width;
+        float right = -width;
+        float top   = 0;
         for (const std::array<glm::vec2, 3>& triangle : triangles) {
             for (glm::vec2 point : triangle) {
-                left = std::min(left, point.x);
+                left  = std::min(left, point.x);
                 right = std::max(right, point.x);
-                top = std::max(top, point.y);
+                top   = std::max(top, point.y);
                 EXPECT_LE(std::abs(point.y), .10001f);
             }
         }
         EXPECT_NEAR(left, -right, .001f);
-        EXPECT_NEAR(width == 1 ? right : top, width == 1 ? .5f : .1f, .001f);
+        const bool unitWidth = orion::exactEqual(width, 1);
+        EXPECT_NEAR(unitWidth ? right : top, unitWidth ? .5f : .1f, .001f);
     }
 }
 
@@ -206,9 +218,10 @@ TEST(Modules, UprightLabel)
 /// @details The ink and background partition the advance, including blank characters.
 TEST(Modules, OutlineLettering)
 {
-    Lettering::Glyph glyph(60, { { 0, 0 }, { 60, 0 }, { 60, 100 }, { 0, 100 } },
-        { { 10, 20 }, { 50, 20 }, { 50, 80 }, { 10, 80 } });
-    float ink = 0, paper = 0;
+    Lettering::Glyph glyph(
+        60, { { 0, 0 }, { 60, 0 }, { 60, 100 }, { 0, 100 } }, { { 10, 20 }, { 50, 20 }, { 50, 80 }, { 10, 80 } });
+    float ink   = 0;
+    float paper = 0;
     glyph.fill([&](glm::vec2 left, glm::vec2 right, float low, float high, bool painted) {
         glm::vec2 widths = right - left;
         (painted ? ink : paper) += .5f * (widths.x + widths.y) * (high - low);
@@ -235,9 +248,7 @@ TEST(Modules, RepeatingMaterial)
     EXPECT_FLOAT_EQ(Texture::noise(-.25f, .125f, 3, 5), Texture::noise(.75f, 1.125f, 3, 5));
     EXPECT_FLOAT_EQ(Texture::noise(0, 0, 2, 2), Texture::grain(0, 0));
     EXPECT_THROW(Texture::noise(0, 0, 0, 1), std::invalid_argument);
-    auto ramp = [](float u, float v) {
-        return Texture::Sample { { 1, .5f, 3 }, .5f, 3 * (u + v), .25f, 1 };
-    };
+    auto ramp        = [](float u, float v) { return Texture::Sample { { 1, .5f, 3 }, .5f, 3 * (u + v), .25f, 1 }; };
     DetailLayer tile = Texture::bake(3, ramp);
     ASSERT_EQ(tile.colour.size(), 9u);
     EXPECT_EQ(tile.colour[0], glm::u8vec4(128, 64, 255, 128));
@@ -253,7 +264,7 @@ TEST(Modules, RepeatingMaterial)
 TEST(Modules, InteriorBake)
 {
     LightBake box { { -2, 2, 4, 10 }, 3, 2 };
-    auto coordinates = [](float x, float y, float z, int) { return glm::vec3(x + 2, y, z); };
+    auto coordinates             = [](float x, float y, float z, int) { return glm::vec3(x + 2, y, z); };
     std::vector<glm::vec3> faces = box.bake(coordinates);
     ASSERT_EQ(faces.size(), 24u);
     EXPECT_EQ(faces[0], glm::vec3(0, .75f, 5.5f));
@@ -263,8 +274,8 @@ TEST(Modules, InteriorBake)
     EXPECT_EQ(faces[16].z, 4);
     EXPECT_EQ(faces[20].z, 10);
     box.bounces = 1;
-    box.floor = glm::vec3(.5f);
-    faces = box.bake([](float, float, float, int face) { return glm::vec3(face == 2 ? 1 : 0); });
+    box.floor   = glm::vec3(.5f);
+    faces       = box.bake([](float, float, float, int face) { return glm::vec3(face == 2 ? 1 : 0); });
     EXPECT_NEAR(faces[12].x, .25f, .0001f);
     box.height = 0;
     EXPECT_THROW(box.bake(coordinates), std::invalid_argument);

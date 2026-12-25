@@ -12,13 +12,14 @@ void Editor::select(Orion::Id id)
 
 void Editor::create(const std::string& kind)
 {
-    m_selected = world().create(kind);
+    m_selected            = world().create(kind);
     Orion::Entity& entity = world().at(m_selected);
     if (kind == "Camera") {
         entity.camera.emplace();
         entity.transform.position = m_view.eye;
-        glm::vec3 forward = glm::normalize(m_view.target - m_view.eye);
-        entity.transform.rotation = glm::degrees(glm::vec3(std::asin(forward.y), std::atan2(-forward.x, -forward.z), 0));
+        glm::vec3 forward         = glm::normalize(m_view.target - m_view.eye);
+        entity.transform.rotation
+            = glm::degrees(glm::vec3(std::asin(forward.y), std::atan2(-forward.x, -forward.z), 0));
     } else if (kind == "Point light") {
         entity.light.emplace();
         entity.transform.position = m_view.target + glm::vec3(0, 2, 0);
@@ -33,7 +34,7 @@ void Editor::create(const std::string& kind)
 
 void Editor::duplicate()
 {
-    if (m_selected) {
+    if (static_cast<bool>(m_selected)) {
         m_selected = world().duplicate(m_selected);
         m_document.commit();
     }
@@ -41,7 +42,7 @@ void Editor::duplicate()
 
 void Editor::erase()
 {
-    if (m_selected) {
+    if (static_cast<bool>(m_selected)) {
         world().erase(m_selected);
         select(0);
         m_document.commit();
@@ -52,15 +53,18 @@ void Editor::erase()
 void Editor::row(Orion::Id id, const std::multimap<Orion::Id, Orion::Id>& children)
 {
     Orion::Entity& entity = world().at(id);
-    int flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen;
-    if (!children.contains(id))
-        flags |= ImGuiTreeNodeFlags_Leaf;
-    if (id == m_selected)
-        flags |= ImGuiTreeNodeFlags_Selected;
+    unsigned flags        = static_cast<unsigned>(ImGuiTreeNodeFlags_SpanAvailWidth)
+        | static_cast<unsigned>(ImGuiTreeNodeFlags_OpenOnArrow) | static_cast<unsigned>(ImGuiTreeNodeFlags_DefaultOpen);
+    if (!children.contains(id)) {
+        flags |= static_cast<unsigned>(ImGuiTreeNodeFlags_Leaf);
+    }
+    if (id == m_selected) {
+        flags |= static_cast<unsigned>(ImGuiTreeNodeFlags_Selected);
+    }
     UI::PushID(static_cast<int>(id));
     if (!entity.enabled)
         UI::PushStyleColor(ImGuiCol_Text, UI::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    bool expanded = UI::TreeNodeEx("##entity", flags, "%s", entity.name.c_str());
+    bool expanded = UI::TreeNodeEx("##entity", static_cast<ImGuiTreeNodeFlags>(flags), "%s", entity.name.c_str());
     if (!entity.enabled)
         UI::PopStyleColor();
     if (UI::IsItemClicked()) {
@@ -80,7 +84,7 @@ void Editor::row(Orion::Id id, const std::multimap<Orion::Id, Orion::Id>& childr
 void Editor::hierarchy()
 {
     if (UI::Begin("Hierarchy")) {
-        UI::BeginDisabled(!m_selected);
+        UI::BeginDisabled(!static_cast<bool>(m_selected));
         if (UI::Button("Duplicate"))
             duplicate();
         UI::SameLine();
@@ -120,7 +124,7 @@ void Editor::palette()
     UI::End();
 }
 
-void Editor::componentMenu(Orion::Entity& entity)
+void Editor::componentMenu(Orion::Entity& entity) const
 {
     if (UI::Button("+  Add component", { -1, 0 }))
         UI::OpenPopup("Components");
@@ -140,7 +144,7 @@ void Editor::componentMenu(Orion::Entity& entity)
     UI::EndPopup();
 }
 
-void Editor::material(Orion::Surface& surface)
+void Editor::material(Orion::Surface& surface) const
 {
     UI::SeparatorText("MESH");
     std::string name = surface.source.empty() ? surface.key : surface.source.filename().string();
@@ -171,7 +175,7 @@ void Editor::scripts(Orion::Entity& entity)
         bool remove = UI::SmallButton("Remove behaviour");
         UI::PopID();
         if (remove) {
-            entity.scripts.erase(entity.scripts.begin() + i);
+            entity.scripts.erase(entity.scripts.begin() + static_cast<long>(i));
             break;
         }
     }
@@ -180,8 +184,8 @@ void Editor::scripts(Orion::Entity& entity)
 void Editor::parentSelector()
 {
     Orion::Id parent = world().parent(m_selected);
-    if (UI::BeginCombo("Parent", parent ? world().at(parent).name.c_str() : "World")) {
-        if (UI::Selectable("World", !parent))
+    if (UI::BeginCombo("Parent", static_cast<bool>(parent) ? world().at(parent).name.c_str() : "World")) {
+        if (UI::Selectable("World", !static_cast<bool>(parent)))
             world().reparent(m_selected, 0);
         for (auto& [id, candidate] : world().entities()) {
             if (id == m_selected)
@@ -195,7 +199,7 @@ void Editor::parentSelector()
     }
 }
 
-void Editor::visualComponents(Orion::Entity& entity)
+void Editor::visualComponents(Orion::Entity& entity) const
 {
     if (entity.surface) {
         material(*entity.surface);
@@ -220,7 +224,7 @@ void Editor::visualComponents(Orion::Entity& entity)
 void Editor::inspector()
 {
     bool visible = UI::Begin("Inspector");
-    if (!visible || !m_selected) {
+    if (!visible || !static_cast<bool>(m_selected)) {
         if (visible)
             UI::TextDisabled("No selection");
         UI::End();

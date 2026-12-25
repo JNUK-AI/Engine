@@ -6,24 +6,24 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Supply a pair of ports at elevations three and four metres.
-    /// @details Each holds one litre with one litre of spare capacity.
-    /// @param reversible Whether negative link volume is permitted.
-    /// @return Independent graph with a single pipe.
-    UtilityGraph pairGraph(bool reversible = false)
-    {
-        return { { { 1, { 0, 3, 0 }, "water", 1000000, 2000000 }, { 2, { 1, 4, 0 }, "water", 1000000, 2000000 } },
-            { { 7, 1, 2, { }, reversible } } };
-    }
+/// @brief Supply a pair of ports at elevations three and four metres.
+/// @details Each holds one litre with one litre of spare capacity.
+/// @param reversible Whether negative link volume is permitted.
+/// @return Independent graph with a single pipe.
+UtilityGraph pairGraph(bool reversible = false)
+{
+    return { { { 1, { 0, 3, 0 }, "water", 1000000, 2000000 }, { 2, { 1, 4, 0 }, "water", 1000000, 2000000 } },
+        { { 7, 1, 2, { }, reversible } } };
+}
 
-    /// @brief Configure a directed pipe between two fixed heads.
-    /// @details Upstream head exceeds downstream head by three metres.
-    /// @param pipe Resistance, rating and device settings.
-    /// @return A fresh hydraulic session.
-    HydraulicNetwork fixture(PipeProfile pipe)
-    {
-        return HydraulicNetwork(pairGraph(), { { 1, { 7 } }, { 2, { 4 } } }, { { 7, pipe } });
-    }
+/// @brief Configure a directed pipe between two fixed heads.
+/// @details Upstream head exceeds downstream head by three metres.
+/// @param pipe Resistance, rating and device settings.
+/// @return A fresh hydraulic session.
+HydraulicNetwork fixture(PipeProfile pipe)
+{
+    return HydraulicNetwork(pairGraph(), { { 1, { 7 } }, { 2, { 4 } } }, { { 7, pipe } });
+}
 }
 
 /// @brief Gate delivery at the pressure threshold including equality.
@@ -34,7 +34,7 @@ TEST(PressureHead, ElevationAndDemand)
     EXPECT_DOUBLE_EQ(water.pressure(1), 5);
     EXPECT_DOUBLE_EQ(water.pressure(2), 4);
     HydraulicCommands commands;
-    commands.demand = { { 1, 300 }, { 2, 500 } };
+    commands.demand              = { { 1, 300 }, { 2, 500 } };
     const HydraulicResult& first = water.step(commands);
     EXPECT_EQ(first.delivery.at(1).accepted, 300);
     EXPECT_EQ(first.delivery.at(2).requested, 500);
@@ -57,7 +57,7 @@ TEST(PipeResistance, SignedRate)
     EXPECT_DOUBLE_EQ(water.step(command).rates.at(7), 1);
     command.heads[1] = 6;
     EXPECT_DOUBLE_EQ(water.step(command).rates.at(7), 2);
-    command.heads[1] = 1;
+    command.heads[1]   = 1;
     Microlitres before = water.stock(1);
     EXPECT_DOUBLE_EQ(water.step(command).rates.at(7), -3);
     EXPECT_EQ(water.last().flow.at(7).accepted, -50000);
@@ -81,7 +81,7 @@ TEST(GravityFlow, Backwater)
     HydraulicCommands command;
     for (double head : { 7., 9., 4. }) {
         command.heads[2] = head;
-        EXPECT_EQ(water.step(command).flow.at(7).accepted, head == 4 ? 50000 : 0);
+        EXPECT_EQ(water.step(command).flow.at(7).accepted, exactEqual(head, 4) ? 50000 : 0);
     }
 }
 
@@ -89,7 +89,7 @@ TEST(GravityFlow, Backwater)
 /// @details Earlier link IDs have priority. Demand does not create space until the next tick.
 TEST(UtilityStorage, CompetingGrants)
 {
-    UtilityGraph graph = pairGraph();
+    UtilityGraph graph      = pairGraph();
     graph.nodes[1].capacity = 1060000;
     graph.links.push_back({ 3, 1, 2, { } });
     HydraulicNetwork water(graph, { { 1, { 7 } }, { 2, { 4 } } }, { { 7, { 1, 3 } }, { 3, { 1, 3 } } });
@@ -116,7 +116,7 @@ TEST(UtilityStorage, DepthAndLimits)
 {
     UtilityGraph graph = pairGraph();
     HydraulicNetwork water(graph, { { 1, { 3, 0, 1 } }, { 2, { 4 } } }, { { 7, { 1, 0 } } });
-    EXPECT_NEAR(water.pressure(1), .001, 1e-12);
+    EXPECT_NEAR(water.pressure(1), 0.001, 1e-12);
     HydraulicCommands drain;
     drain.demand[1] = 1000000;
     water.step(drain);
@@ -134,7 +134,7 @@ TEST(UtilityStorage, DepthAndLimits)
 /// @details Check shutoff, source and sink budgets, empty intake and recovery.
 TEST(PumpTransfer, GainAndRecovery)
 {
-    UtilityGraph graph = pairGraph();
+    UtilityGraph graph     = pairGraph();
     graph.nodes[0].initial = 50;
     HydraulicNetwork water(graph, { { 1, { 3 } }, { 2, { 9 } } }, { { 7, { 1, 3, 1, 5 } } });
     EXPECT_EQ(water.step().flow.at(7).accepted, 0);
@@ -150,7 +150,8 @@ TEST(PumpTransfer, GainAndRecovery)
     command.input[1] = 100000;
     EXPECT_EQ(water.step(command).flow.at(7).accepted, 0);
     EXPECT_EQ(water.step().flow.at(7).accepted, 50000);
-    EXPECT_THROW(HydraulicNetwork(pairGraph(true), { { 1, { 3 } }, { 2, { 4 } } }, { { 7, { 1, 3, 1, 5 } } }), std::invalid_argument);
+    EXPECT_THROW(HydraulicNetwork(pairGraph(true), { { 1, { 3 } }, { 2, { 4 } } }, { { 7, { 1, 3, 1, 5 } } }),
+        std::invalid_argument);
 }
 
 /// @brief Apply openings on step boundaries with atomic recovery.
@@ -184,16 +185,18 @@ TEST(ValveControl, IndependentPlay)
 {
     Registry registry;
     std::vector<Microlitres> received;
-    registry.addSystem("pipes", hydraulicSystem(fixture({ 1, 3 }), [&received](const HydraulicNetwork& water, const Step& tick) {
-        if (!water.last().flow.empty())
-            received.push_back(water.last().flow.at(7).accepted);
-        HydraulicCommands commands;
-        if (tick.time == Step::seconds)
-            commands.openings[7] = 0;
-        return commands;
-    }));
+    registry.addSystem(
+        "pipes", hydraulicSystem(fixture({ 1, 3 }), [&received](const HydraulicNetwork& water, const Step& tick) {
+            if (!water.last().flow.empty())
+                received.push_back(water.last().flow.at(7).accepted);
+            HydraulicCommands commands;
+            if (orion::exactEqual(tick.time, Step::seconds))
+                commands.openings[7] = 0;
+            return commands;
+        }));
     World world;
-    Simulation a, b;
+    Simulation a;
+    Simulation b;
     a.play(world, registry);
     b.play(world, registry);
     a.advance(2 * Step::seconds, { });
@@ -214,15 +217,17 @@ TEST(ValveControl, IndependentPlay)
 TEST(PressureHead, InvalidProfilesAndRequests)
 {
     EXPECT_THROW(HydraulicNetwork(pairGraph(), { }, { }), std::invalid_argument);
-    EXPECT_THROW(HydraulicNetwork(pairGraph(), { { 1, { 3, 0, 0 } }, { 2, { 4 } } }, { { 7, { 1, 3 } } }), std::invalid_argument);
-    EXPECT_THROW(HydraulicNetwork(pairGraph(), { { 1, { 3, -1 } }, { 2, { 4 } } }, { { 7, { 1, 3 } } }), std::invalid_argument);
+    EXPECT_THROW(HydraulicNetwork(pairGraph(), { { 1, { 3, 0, 0 } }, { 2, { 4 } } }, { { 7, { 1, 3 } } }),
+        std::invalid_argument);
+    EXPECT_THROW(
+        HydraulicNetwork(pairGraph(), { { 1, { 3, -1 } }, { 2, { 4 } } }, { { 7, { 1, 3 } } }), std::invalid_argument);
     EXPECT_THROW(fixture({ 1, 3, 1, -1 }), std::invalid_argument);
     EXPECT_THROW(fixture({ 1, std::numeric_limits<double>::max() }), std::overflow_error);
     HydraulicNetwork water = fixture({ 1, 3 });
     HydraulicCommands change;
     change.openings[7] = 0;
-    change.demand[1] = 100;
-    change.input[2] = -1;
+    change.demand[1]   = 100;
+    change.input[2]    = -1;
     EXPECT_THROW(water.step(change), std::invalid_argument);
     change.input.clear();
     change.pumps[7] = { true, true };
@@ -254,7 +259,7 @@ TEST(PipeResistance, ReverseBounds)
 /// @details Test partial sink acceptance, remaining source stock and restart without catch-up.
 TEST(PumpTransfer, DownhillShutoff)
 {
-    UtilityGraph graph = pairGraph();
+    UtilityGraph graph      = pairGraph();
     graph.nodes[1].capacity = 1000021;
     HydraulicNetwork water(graph, { { 1, { 7 } }, { 2, { 4 } } }, { { 7, { 1, 3, 1, 5 } } });
     HydraulicCommands command;

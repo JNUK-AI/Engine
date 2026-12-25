@@ -11,13 +11,13 @@ cmake --build --preset release --target orion-codex
 ./build/release/orion-codex Workshop.world
 ```
 
-The launcher runs the installed Codex CLI with a session-only server configuration. The client starts its own visible editor process. An existing Workshop.world is loaded. A missing file starts empty and is created only on save. The optional project path can contain spaces if quoted. Leave it out for an unsaved session where only the human can choose a save destination.
+The launcher runs the installed Codex CLI with a session-only server configuration. The client starts its own visible editor process. An existing Workshop.world is loaded. A missing file starts empty and is created only on save. When quoted, the optional project path can contain spaces. Leave it out for an unsaved session where only the human can choose a save destination.
 
 Enter a prompt **in Codex**. For example, try the following on an empty project.
 
 > Use the Orion MCP tools. Inspect my project, add a blue cube with Spin at 45 degrees per second, and frame it. Step the preview for 60 ticks and show me the rendered image. Stop the preview and leave the edit unsaved.
 
-You can continue with **“Change the cube to polished copper, show me the result and save the project.”** Watch the editor status bar for the latest tool. Ctrl+Z and Ctrl+Y work on model edits. A batch appears as a single undo entry.
+You can continue with **“Change the cube to polished copper, show the result and save.”** Watch the status bar for the latest tool. Ctrl+Z and Ctrl+Y work on model edits. A batch appears as a single undo entry.
 
 Use `./build/release/orion-codex --check Workshop.world` to inspect the configuration without starting inference. The launcher resolves the editor beside its own binary and passes paths directly to the installed CLI. It relies on that CLI's session configuration flag. No global server registration is written. The client handles sign-in, model selection, tool approval and any provider costs. The engine needs no API key.
 
@@ -84,15 +84,21 @@ For `orion_edit` after an initial inspection returns revision 0, the following d
 }
 ```
 
-Repeat with `dryRun` false to apply. Create requires a name. Update, duplicate and delete require an ID. Parent 0 moves to the root. Duplicate and delete affect the entire branch. Updates preserve omitted fields. Explicit null removes a mesh, light or camera. A supplied behaviour list replaces all attachments. Mesh names and behaviours must already be registered. Use the editor to link external OBJ assets.
+Repeat with `dryRun` false to apply. Create requires a name. Update, duplicate and delete require an ID. Parent 0 moves to the root. Duplicate and delete affect the entire branch.
 
-To check one second of movement reproducibly, call `orion_preview` with `{"action":"step","ticks":60,"movement":[1,0,0]}`. Move interprets input in world axes. A first-person behaviour can use heading-relative motion. For example, in the [carrier project](../projects/Courageous/README.md), `{"action":"step","look":[90,0]}` turns right a quarter turn. Then `{"action":"step","ticks":60,"movement":[0,0,-1],"fast":true}` requests four metres forward. In the same carrier preview, `{"action":"step","actions":1,"ticks":90}` moves the bow doors through half a stroke from an endpoint. Use `"actions":2` for the forward lift, `"actions":4` for the aft lift, or `"actions":6` for both. Use 8 for the nearest wing fold, 16 for forward towing or 32 for aft towing. Omit the mask on subsequent steps to continue travel. Inspect and capture, then stop before editing. Play and resume run continuously, so use step from edit mode for repeatable timing.
+Updates preserve omitted fields. Explicit null removes a mesh, light or camera. A supplied behaviour list replaces all attachments. Callers must register mesh names and behaviours first. Use the editor to link external OBJ assets.
+
+To check one second of movement reproducibly, call `orion_preview` with `{"action":"step","ticks":60,"movement":[1,0,0]}`. Move interprets input in world axes. A first-person behaviour can use heading-relative motion. For example, in the [carrier project](../projects/Courageous/README.md), `{"action":"step","look":[90,0]}` turns right a quarter turn. Then `{"action":"step","ticks":60,"movement":[0,0,-1],"fast":true}` requests four metres forward.
+
+In the same carrier preview, `{"action":"step","actions":1,"ticks":90}` moves the bow doors through half a stroke from an endpoint. Use `"actions":2` for the forward lift, `"actions":4` for the aft lift, or `"actions":6` for both. Use 8 for the nearest wing fold, 16 for forward towing or 32 for aft towing. Omit the mask on subsequent steps to continue travel. Inspect and capture, then stop before editing.
+
+Play and resume run continuously, so use step from edit mode for repeatable timing.
 
 ## Boundaries and failure handling
 
-The transport opens no network port. It accepts one UTF-8 JSON-RPC message per line, with a 256 KiB input limit, a parser depth limit of 32 and a model edit ceiling of 4,096 entities or the existing document size, whichever is larger. No tool accepts arbitrary executable code, shell commands or asset paths. Compiled project extensions are trusted native code and can perform their own operations.
+The transport opens no network port. It accepts one UTF-8 JSON-RPC message per line with a 256 kB limit and parser depth 32. The model edit ceiling is 4,096 entities or the current document size, whichever is larger. No tool accepts arbitrary executable code, shell commands or asset paths. Compiled project extensions are trusted native code and can perform their own operations.
 
-The MCP client receives requested project data and images. A cloud client may forward these to its provider. These restrictions apply to Orion's seven tools. Other client tools, such as a shell, retain their own permissions. Keep client approval settings appropriate to the project.
+The MCP client receives requested project data and images. A cloud client can forward these to its provider. These restrictions apply to Orion's seven tools. Other client tools, such as a shell, retain their own permissions. Keep client approval settings appropriate to the project.
 
 A malformed protocol message produces a JSON-RPC error. Rejected tool operations return `isError` with a diagnostic. Failed edit batches discard their working copy. A failing preview callback stops the simulation. The engine never saves on a model's behalf unless the save tool is called.
 

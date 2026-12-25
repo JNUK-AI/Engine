@@ -1,4 +1,4 @@
-"""Head below required lift cannot authorize a powered transfer."""
+"""Head below required lift cannot authorise a powered transfer."""
 
 from z3 import And, Ints, Not
 

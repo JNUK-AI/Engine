@@ -12,9 +12,9 @@ namespace orion {
 /// @details Unknown fields have no class. Source coverage never extends to sibling attributes.
 enum class EvidenceClass {
     Surveyed = 0, ///< Selected direct observation.
-    Derived = 1, ///< Calculated from parent values.
+    Derived  = 1, ///< Calculated from parent values.
     Inferred = 2, ///< Proposed relationship or feature.
-    Assumed = 3, ///< Parameter supplied by a profile.
+    Assumed  = 3, ///< Parameter supplied by a profile.
 };
 
 /// @brief Describe the expected value representation.
@@ -56,7 +56,7 @@ struct FieldRule {
 };
 
 /// @brief Preserve a direct observation including its source feature.
-/// @details Each dataset and feature may report a given asset field once.
+/// @details Each dataset and feature can report a given asset field once.
 struct SourceObservation {
     FieldKey key; ///< Observed asset and field.
     std::string dataset; ///< Input manifest key.
@@ -72,7 +72,7 @@ struct AttributeEvidence {
     FieldValue value; ///< Selected or generated value.
     std::string units; ///< Units matching the policy.
     std::optional<EvidenceClass> basis; ///< Absent only for unknown values.
-    std::string method = { }; ///< Rule name/version or assumption key.
+    std::string method            = { }; ///< Rule name/version or assumption key.
     std::vector<FieldKey> parents = { }; ///< Direct dependencies.
 };
 
@@ -89,11 +89,15 @@ struct GenerationManifest {
     /// @details Includes the complete dataset key set.
     /// @param other Manifest to check.
     /// @return True for exact agreement.
-    bool operator==(const GenerationManifest& other) const = default;
+    bool operator==(const GenerationManifest& other) const
+    {
+        return (schema == other.schema) && (generator == other.generator) && (seed == other.seed)
+            && (profileDigest == other.profileDigest) && (inputDigests == other.inputDigests);
+    }
 };
 
 /// @brief Supply constraints separately from a candidate.
-/// @details Reserved IDs belong to existing authored assets and cannot be reused.
+/// @details Reserved IDs belong to existing authored assets and callers cannot reuse them.
 struct GenerationPolicy {
     GenerationManifest expected; ///< Required metadata.
     std::map<std::string, FieldRule> fields; ///< Attribute declarations by field name.
@@ -104,9 +108,9 @@ struct GenerationPolicy {
 /// @details The position attribute supplies exactly one world point.
 struct GeneratedPort {
     std::string service; ///< Connection family.
-    Microlitres initial = 0; ///< Opening microlitres.
+    Microlitres initial  = 0; ///< Opening microlitres.
     Microlitres capacity = 0; ///< Maximum microlitres.
-    std::string fluid = { }; ///< Stored class, empty to inherit service.
+    std::string fluid    = { }; ///< Stored class, empty to inherit service.
 };
 
 /// @brief Connect two semantic node keys.
@@ -163,7 +167,10 @@ public:
     /// @brief Inspect the most recent accepted run.
     /// @details Empty before the first successful publication.
     /// @return Independently retained snapshot.
-    GenerationSnapshot current() const { return m_current; }
+    GenerationSnapshot current() const
+    {
+        return m_current;
+    }
 
     /// @brief Validate and optionally persist a new candidate.
     /// @details Throws invalid_argument for invalid input or runtime_error on file failure.

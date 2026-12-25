@@ -38,7 +38,7 @@ struct BaseIdentities {
 std::string encodeOperatingBundle(AssemblySnapshot assembly, std::string_view key, std::string_view payload);
 
 /// @brief Retain immutable opening state.
-/// @details Readers may outlive installation or removal.
+/// @details Readers can outlive installation or removal.
 struct InstalledOperation {
     AssemblySnapshot assembly; ///< Evidence and selection keys.
     std::string bytes; ///< Accepted publication.
@@ -59,7 +59,10 @@ public:
     /// @brief Pause or resume stepping.
     /// @details Paused commands are ignored.
     /// @param paused Desired state.
-    void pause(bool paused) { m_paused = paused; }
+    void pause(bool paused)
+    {
+        m_paused = paused;
+    }
     /// @brief Drop live state.
     /// @details Invalidates completed readings.
     void stop();
@@ -96,10 +99,16 @@ public:
     /// @brief Read the installation.
     /// @details No base data is owned here.
     /// @return Null when detached.
-    OperatingSnapshot current() const { return m_current; }
+    OperatingSnapshot current() const
+    {
+        return m_current;
+    }
     /// @brief Remove the overlay.
     /// @details Existing readers remain valid.
-    void detach() { m_current.reset(); }
+    void detach()
+    {
+        m_current.reset();
+    }
     /// @brief Verify and install a canonical publication.
     /// @details Throws on stale bytes, invalid settings or collisions.
     /// @param bytes Untrusted publication.

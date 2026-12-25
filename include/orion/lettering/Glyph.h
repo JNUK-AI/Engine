@@ -11,7 +11,7 @@
 
 namespace orion::lettering {
 /// @brief Describe a point on a sign outline.
-/// @details The first knot anchors the path. Later knots encode straight or quadratic segments in a 100-unit
+/// @details The first point anchors the path. Later control points encode straight or quadratic segments in a 100-unit
 /// cap height.
 struct Knot {
     float x; ///< Horizontal position or control coordinate.
@@ -34,16 +34,18 @@ struct Edge {
 };
 
 /// @brief Store the outline and advance width of a painted capital.
-/// @details Curves become line segments so each horizontal strip can be tiled exactly once.
+/// @details Curves become line segments so the renderer tiles each horizontal strip once.
 class Glyph {
 public:
     /// @brief Prepare a glyph for scan conversion.
-    /// @details Closes each supplied contour and orders the sweep heights. Throws invalid_argument for invalid widths or nonfinite coordinates.
+    /// @details Closes each supplied contour and orders the sweep heights. Throws invalid_argument for invalid widths
+    /// or nonfinite coordinates.
     /// @param extent Width in glyph units.
     /// @param outside Outer silhouette, empty for a space.
     /// @param inside Optional first interior contour.
     /// @param second Optional second interior contour.
-    Glyph(float extent, std::initializer_list<Knot> outside = { }, std::initializer_list<Knot> inside = { }, std::initializer_list<Knot> second = { });
+    Glyph(float extent, std::initializer_list<Knot> outside = { }, std::initializer_list<Knot> inside = { },
+        std::initializer_list<Knot> second = { });
 
     /// @brief Tile the glyph and its background.
     /// @details An even-odd sweep alternates ink and background at each crossing, preserving the holes in
@@ -51,17 +53,16 @@ public:
     /// @tparam Paint Callable that emits a trapezoid.
     /// @param paint Receives left and right pairs of bottom and top X coordinates, lower and upper heights
     ///     and an ink flag.
-    template <typename Paint>
-    void fill(Paint paint) const
+    template <typename Paint> void fill(Paint paint) const
     {
         std::vector<glm::vec2> cuts;
         float bottom = 0;
         for (float top : m_levels) {
-            if (top == bottom)
+            if ((top <= bottom) && (bottom <= top))
                 continue;
             cuts.clear();
             for (const lettering::Edge& edge : m_edges) {
-                if (edge.low.y <= bottom && edge.high.y >= top)
+                if ((edge.low.y <= bottom) && (edge.high.y >= top))
                     cuts.emplace_back(edge.at(bottom), edge.at(top));
             }
             std::ranges::sort(cuts, { }, [](glm::vec2 cut) { return cut.x + cut.y; });
@@ -70,7 +71,7 @@ public:
             for (glm::vec2 right : cuts) {
                 paint(left, right, bottom, top, ink);
                 left = right;
-                ink = !ink;
+                ink  = !ink;
             }
             paint(left, glm::vec2(width), bottom, top, false);
             bottom = top;

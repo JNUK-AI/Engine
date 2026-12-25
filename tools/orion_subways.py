@@ -5,7 +5,7 @@ import math
 import numpy as np
 import shapely as sh
 from shapely.ops import substring
-from orion_geography import elevation, knots, terrain_vertices
+from orion_geography import elevation, edge_points, terrain_vertices
 
 
 @dataclass(frozen=True)
@@ -341,7 +341,7 @@ def path_opening(arm, paths, edge, levels, terrain):
         if not 0 < trim <= side.length / 2:
             continue
         # Both profiles are linear between grid/diagonal intersections.
-        for v in knots(sh.LineString([tip - direction * trim, tip])):
+        for v in edge_points(sh.LineString([tip - direction * trim, tip])):
             level = height - (height - floor) * ((tip - v) @ direction) / side.length
             if abs(elevation(grid, v) - level) >= profile.drop:
                 break
@@ -468,7 +468,7 @@ class _Mesh:
         self.face(kind, (x, h, z), (u, r, v), (u, k, v))
 
     def rail(self, kind, p, q, levels, height):
-        # One triangle encodes both feet and the top of the first post.
+        # One triangle encodes both bottom corners and the top of the first post.
         a, b = levels
         self.face(kind, (p[0], a, p[1]), (q[0], b, q[1]), (p[0], a + height, p[1]))
 
@@ -477,7 +477,7 @@ class _Mesh:
         for edge in sh.get_parts(poly.boundary - gaps):
             if edge.geom_type != "LineString":
                 continue
-            coords = list(knots(edge))
+            coords = list(edge_points(edge))
             for p, q in zip(coords, coords[1:]):
                 self.retaining(p, q, level)
 
@@ -524,7 +524,7 @@ class _Mesh:
         self.fill("F", landing, lambda p: self.floor)
         self.rim(landing, lambda p: self.floor, sh.union_all(gaps).buffer(0.001))
         # Concrete lintel closes the exposed terrain section over the passage.
-        lintel = list(knots(gaps[0]))
+        lintel = list(edge_points(gaps[0]))
         for p, q in zip(lintel, lintel[1:]):
             self.rail(
                 "B",
@@ -600,11 +600,11 @@ class _Mesh:
                 d = (v - seam) @ direction
                 return level(v) if d < 0 else top + slope * d
 
-            edge = list(knots(sh.LineString([p + offset, seam + offset, toe])))
+            edge = list(edge_points(sh.LineString([p + offset, seam + offset, toe])))
             for u, v in zip(edge, edge[1:]):
                 self.retaining(u, v, side_level)
             boundary = [toe, end + offset, end] if trim else [toe, end]
-            lip = list(knots(sh.LineString(boundary)))
+            lip = list(edge_points(sh.LineString(boundary)))
             self.fill(
                 "F",
                 sh.Polygon([seam, seam + offset, *lip]),
@@ -622,7 +622,7 @@ class _Mesh:
         seam = q - direction * min(1.0, length * 0.5) if not stairs else p
         if not stairs:
             self.fill("F", rectangle(p, seam, width), level)
-        lip = list(knots(sh.LineString([end - width, end + width])))
+        lip = list(edge_points(sh.LineString([end - width, end + width])))
         join = sh.Polygon([seam - width, *lip, seam + width])
 
         def transition(v):
@@ -647,7 +647,7 @@ class _Mesh:
                 if stairs
                 else [p + offset, seam + offset, end + offset]
             )
-            coords = list(knots(edge))
+            coords = list(edge_points(edge))
             for u, v in zip(coords, coords[1:]):
                 self.retaining(u, v, edge_level)
 

@@ -30,27 +30,27 @@ struct WorksPolicy {
 /// @brief Read one stage in the latest successful tick.
 /// @details Volumes are whole microlitres. Shared stock snapshots repeat across devices.
 struct StageSettlement {
-    Microlitres openingFeed = 0; ///< Upstream stock before dispatch.
-    Microlitres closingFeed = 0; ///< Upstream stock after all grants.
+    Microlitres openingFeed    = 0; ///< Upstream stock before dispatch.
+    Microlitres closingFeed    = 0; ///< Upstream stock after all grants.
     Microlitres openingProduct = 0; ///< Downstream stock before dispatch.
     Microlitres closingProduct = 0; ///< Downstream stock after all grants.
-    Microlitres processed = 0; ///< Converted once by this stage.
-    bool onDuty = false; ///< Schedule slot allows operation.
-    bool powered = false; ///< Required power present or unnecessary.
-    bool manualEnabled = false; ///< Operator setting before policy masks.
-    bool recipeEnabled = false; ///< Simulation permission.
+    Microlitres processed      = 0; ///< Converted once by this stage.
+    bool onDuty                = false; ///< Schedule slot allows operation.
+    bool powered               = false; ///< Required power present or unnecessary.
+    bool manualEnabled         = false; ///< Operator setting before policy masks.
+    bool recipeEnabled         = false; ///< Simulation permission.
 };
 
 /// @brief Partition one service's delivery and previous return offer.
 /// @details Whole microlitres except for the residual in ten-thousandths of a microlitre.
 struct ServiceSettlement {
-    Microlitres delivered = 0; ///< Accepted delivery only.
-    Microlitres consumed = 0; ///< Share with no return obligation.
-    Microlitres disconnected = 0; ///< Return share lacking a connected receiver.
-    Microlitres queued = 0; ///< Next tick's offer.
-    Microlitres offered = 0; ///< Previous queue due now.
-    Microlitres accepted = 0; ///< Offer admitted to its receiver.
-    Microlitres rejected = 0; ///< Expired portion of this offer.
+    Microlitres delivered     = 0; ///< Accepted delivery only.
+    Microlitres consumed      = 0; ///< Share with no return obligation.
+    Microlitres disconnected  = 0; ///< Return share lacking a connected receiver.
+    Microlitres queued        = 0; ///< Next tick's offer.
+    Microlitres offered       = 0; ///< Previous queue due now.
+    Microlitres accepted      = 0; ///< Offer admitted to its receiver.
+    Microlitres rejected      = 0; ///< Expired portion of this offer.
     Microlitres fractionCarry = 0; ///< Remainder from zero to 9999.
 };
 
@@ -92,7 +92,7 @@ struct OperationPlan {
     std::map<Id, ReturnRoute> routes; ///< Delayed returns by delivery node.
     std::map<Id, Id> receivers; ///< Outlet ID to receiving boundary ID.
     std::map<Id, Microlitres> limits; ///< Shared release ceiling per boundary per tick.
-    std::uint64_t period = 5184000; ///< Reporting interval in ticks, one day by default.
+    std::uint64_t period             = 5184000; ///< Reporting interval in ticks, one day by default.
     std::optional<WorksPolicy> works = { }; ///< Opt into explicit recipes and release permissions.
 };
 
@@ -108,17 +108,17 @@ struct OperationInput {
 /// @details Opening and closing include every node, persistent surface and pending queue.
 /// All fluxes are unsigned quantities represented within the signed volume range.
 struct OperationLedger {
-    Microlitres opening = 0; ///< Initial stock.
-    Microlitres closing = 0; ///< Final stock.
-    Microlitres imported = 0; ///< Admitted external supply including directly diverted inputs.
-    Microlitres rainfall = 0; ///< Whole rain released from the depth accumulator.
-    Microlitres captured = 0; ///< Legacy R08 inflow from outside the persistent field.
-    Microlitres consumed = 0; ///< Delivery less queued and disconnected shares.
-    Microlitres leaked = 0; ///< Pipe loss.
-    Microlitres infiltrated = 0; ///< Water removed by infiltration.
-    Microlitres exported = 0; ///< Explicit surface boundary exits.
-    Microlitres released = 0; ///< Ordinary discharge and overflow.
-    Microlitres rejected = 0; ///< Expired delayed returns.
+    Microlitres opening      = 0; ///< Initial stock.
+    Microlitres closing      = 0; ///< Final stock.
+    Microlitres imported     = 0; ///< Admitted external supply including directly diverted inputs.
+    Microlitres rainfall     = 0; ///< Whole rain released from the depth accumulator.
+    Microlitres captured     = 0; ///< Legacy R08 inflow from outside the persistent field.
+    Microlitres consumed     = 0; ///< Delivery less queued and disconnected shares.
+    Microlitres leaked       = 0; ///< Pipe loss.
+    Microlitres infiltrated  = 0; ///< Water removed by infiltration.
+    Microlitres exported     = 0; ///< Explicit surface boundary exits.
+    Microlitres released     = 0; ///< Ordinary discharge and overflow.
+    Microlitres rejected     = 0; ///< Expired delayed returns.
     Microlitres disconnected = 0; ///< Unconnected return share leaving the model.
 };
 
@@ -152,17 +152,26 @@ public:
     /// @brief Read the current hydraulic state.
     /// @details Borrowed until session destruction or replacement.
     /// @return Network with last committed grants.
-    const HydraulicNetwork& network() const { return m_network; }
+    const HydraulicNetwork& network() const
+    {
+        return m_network;
+    }
 
     /// @brief Read persistent floodwater.
     /// @details Throws bad_optional_access when no field was supplied.
     /// @return Field borrowed until the next update.
-    const FloodField& field() const { return m_field.value(); }
+    const FloodField& field() const
+    {
+        return m_field.value();
+    }
 
     /// @brief Inspect committed diagnostics.
     /// @details Before the first tick the ledgers contain opening stock and zero flows.
     /// @return Report borrowed until the next update.
-    const OperationReport& last() const { return m_last; }
+    const OperationReport& last() const
+    {
+        return m_last;
+    }
 
     /// @brief Attempt a single tick without a legacy rain snapshot.
     /// @details Same transaction and exceptions as the rain overload.
@@ -174,7 +183,7 @@ public:
     /// @details Hydraulic or field errors propagate. Overflow or failed reconciliation
     /// throws overflow_error or logic_error before replacing either state.
     /// @param input Current requests and weather.
-    /// @param rain Optional legacy R08 source replaced only on successful capture.
+    /// @param rain Optional legacy `R08` source replaced only on successful capture.
     /// @return Report borrowed until the next update.
     const OperationReport& step(const OperationInput& input, std::shared_ptr<const RainField>& rain);
 
@@ -221,7 +230,8 @@ private:
     void prepareWorks(HydraulicCommands& commands);
 
     /// @brief Complete the device and service ledger on the candidate.
-    /// @details Record closing stocks, expired offers and remaining limits. Reject an overdrawn budget with logic_error.
+    /// @details Record closing stocks, expired offers and remaining limits. Reject an overdrawn budget with
+    /// logic_error.
     void finishWorks();
 
     /// @brief Total the stores, flood field and pending offers.
@@ -250,5 +260,7 @@ private:
 /// @param rainEntity Optional owner of the legacy rain field.
 /// @param observer Optional post-commit diagnostics consumer.
 /// @return Stateful system prototype.
-System operationSystem(WaterOperation initial, std::function<OperationInput(const WaterOperation&, const Step&)> planner = { }, std::optional<Id> rainEntity = { }, std::function<void(const WaterOperation&)> observer = { });
+System operationSystem(WaterOperation initial,
+    std::function<OperationInput(const WaterOperation&, const Step&)> planner = { }, std::optional<Id> rainEntity = { },
+    std::function<void(const WaterOperation&)> observer = { });
 }

@@ -4,7 +4,9 @@ Prepare terrain and features outside the [editor and player](../README.md). The 
 
 ## Terrain and validation
 
-Projects can import [orion_geography](../tools/orion_geography.py) from the tools directory to assemble one-metre elevation rasters and grade road corridors. See [the input conventions](../ARCHITECTURE.md#offline-terrain-preparation) and [synthetic examples](../tests/test_terrain.py). [Building, roof and vegetation tools](../ARCHITECTURE.md#offline-feature-preparation) share those coordinate conventions. [Feature fixtures](../tests/test_features.py) show how to supply outlines, roof hints and vegetation masks. The editor and player have no geographic package dependencies. [Geometry validation](../ARCHITECTURE.md#geometry-validation) records repairs, survey confirmations and unresolved issues in JSON. The companion CSV lists just the outstanding issues. The TerrainImport, FeatureImport and Geometry-prefixed integration tests skip when their optional dependencies are absent. To run them after a dev build using the same Python interpreter as CMake, run
+Projects can import [orion_geography](../tools/orion_geography.py) from the tools directory to assemble one-metre elevation rasters and grade road corridors. See [the input conventions](../ARCHITECTURE.md#offline-terrain-preparation) and [synthetic examples](../tests/test_terrain.py). [Building, roof and vegetation tools](../ARCHITECTURE.md#offline-feature-preparation) share those coordinate conventions. [Feature fixtures](../tests/test_features.py) show how to supply outlines, roof hints and vegetation masks. The editor and player have no geographic package dependencies.
+
+[Geometry validation](../ARCHITECTURE.md#geometry-validation) records repairs, survey confirmations and unresolved issues in JSON. The companion CSV lists just the outstanding issues. The TerrainImport, FeatureImport and Geometry-prefixed integration tests skip when their optional dependencies are absent. To run them after a dev build using the same Python interpreter as CMake, run
 
 ```sh
 python3 -m pip install --target build/geo numpy rasterio "shapely>=2.1"

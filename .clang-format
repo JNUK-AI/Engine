@@ -1,2 +1,15 @@
 BasedOnStyle: WebKit
-Standard: c++20
+Standard: Latest
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+PointerAlignment: Left
+ReferenceAlignment: Left
+SortIncludes: CaseSensitive
+NamespaceIndentation: None
+AccessModifierOffset: -4
+AlignConsecutiveAssignments: Consecutive

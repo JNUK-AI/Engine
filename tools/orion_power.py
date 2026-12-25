@@ -174,19 +174,19 @@ def distribution(poles, routes, sites, survey: PowerSurvey, audit):
         rows.append(record)
 
     rows.extend(_conductors(spans, supports, ground, review))
-    yards, units = _stations(sites, limits, review)
-    for row in _equipment(yards, units, roads, clear, review):
+    compounds, units = _stations(sites, limits, review)
+    for row in _equipment(compounds, units, roads, clear, review):
         occupied.append(row.shape)
         rows.append(row)
-    for source, yard in yards:
+    for source, yard in compounds:
         rows.extend(_fence(source, yard, roads, clear, review))
     audit.metrics["electricity"] = dict(Counter(row.kind for row in rows))
     return rows
 
 
 def _stations(sites, limits, review):
-    """Share mapped yards with their transformer, respecting existing enclosures."""
-    yards = []
+    """Share mapped compounds with their transformer, respecting existing enclosures."""
+    compounds = []
     units = []
     for source, kind, shape in sites:
         if not limits.intersects(shape):
@@ -195,20 +195,20 @@ def _stations(sites, limits, review):
             if not shape.is_valid or not limits.covers(shape) or shape.area < 4:
                 review(source, shape.centroid.coords[0], "Unusable station outline.")
                 continue
-            yards.append((source, shape))
+            compounds.append((source, shape))
         else:
             units.append((source, kind, shape))
-    for source, yard in yards:
+    for source, yard in compounds:
         if not any(yard.covers(point) for _, _, point in units):
             units.append((source, "substation", yard.representative_point()))
-    return yards, units
+    return compounds, units
 
 
-def _equipment(yards, units, roads, clear, review):
-    """Orient equipment toward its yard or a nearby road and check its footprint."""
+def _equipment(compounds, units, roads, clear, review):
+    """Orient equipment toward its compound or a nearby road and check its footprint."""
 
     for source, kind, point in units:
-        owners = [yard for _, yard in yards if yard.covers(point)]
+        owners = [yard for _, yard in compounds if yard.covers(point)]
         centre = point.coords[0]
         if len(owners) > 1:
             review(source, centre, "Ambiguous station ownership.")

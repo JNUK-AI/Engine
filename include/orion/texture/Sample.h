@@ -11,7 +11,8 @@ namespace orion::texture {
 float grain(unsigned x, unsigned y);
 
 /// @brief Sample a seamless field of smooth value noise.
-/// @details Wrap the lattice before interpolation to match value and slope at tile boundaries. Throws invalid_argument for invalid dimensions or coordinates.
+/// @details Wrap the lattice before interpolation to match value and slope at tile boundaries. Throws invalid_argument
+/// for invalid dimensions or coordinates.
 /// @param u Horizontal coordinate in tiles.
 /// @param v Vertical coordinate in tiles.
 /// @param columns Horizontal cell count.
@@ -35,7 +36,7 @@ struct Sample {
 /// height differences. Clamps channels to bytes. Throws invalid_argument for
 /// invalid size, missing sampler or nonfinite samples.
 /// @param size Texels along each edge, from 1 to 4096.
-/// @param sample Synchronous callback receiving normalized U and V coordinates.
+/// @param sample Synchronous callback receiving normalised U and V coordinates.
 /// @return Packed layer ready for a DetailMaps library.
 DetailLayer bake(int size, const std::function<Sample(float, float)>& sample);
 }

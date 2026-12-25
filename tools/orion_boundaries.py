@@ -176,12 +176,12 @@ def _connected_shrubs(retained, counts):
     # Preserve the ends of runs, but discard isolated shrubs and pairs left by cuts.
     if retained:
         points = sh.points(np.asarray(retained)[:, :2])
-        ids, neighbors = sh.STRtree(points).query(
+        ids, neighbours = sh.STRtree(points).query(
             points, predicate="dwithin", distance=1.2
         )
         middle = np.bincount(ids) >= 3  # Two neighbours plus the point itself.
         keep = np.zeros(len(points), dtype=bool)
-        keep[neighbors[middle[ids]]] = True
+        keep[neighbours[middle[ids]]] = True
         for valid, site in zip(keep, retained):
             if valid:
                 counts["hedge"] += 1

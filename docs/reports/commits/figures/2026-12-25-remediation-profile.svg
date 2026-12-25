@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 340" width="820" height="340" role="img" aria-labelledby="chart-title">
+  <title id="chart-title">Vanguard v1.3.0 Remediation Findings Profile</title>
+  <rect x="0" y="0" width="820" height="340" fill="#ffffff" rx="8"/>
+  <text x="410" y="30" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#1f2937">Vanguard v1.3.0 Remediation Findings Across Passes</text>
+
+  <!-- Left Panel: Code Standards -->
+  <text x="210" y="58" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#374151">code-standards (Clean Code + MISRA C++:2023)</text>
+  <line x1="65" y1="265" x2="380" y2="265" stroke="#9ca3af" stroke-width="1"/>
+  <line x1="65" y1="80" x2="65" y2="265" stroke="#9ca3af" stroke-width="1"/>
+
+  <!-- Gridlines left -->
+  <line x1="65" y1="220" x2="380" y2="220" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="224" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">1000</text>
+  <line x1="65" y1="175" x2="380" y2="175" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="179" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">2000</text>
+  <line x1="65" y1="130" x2="380" y2="130" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="134" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">3000</text>
+  <line x1="65" y1="85" x2="380" y2="85" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="58" y="89" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">4000</text>
+  <text x="58" y="269" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">0</text>
+
+  <!-- Bars left: scale = 180px per 4000 = 0.045 px/finding -->
+  <rect x="78" y="78.7" width="36" height="186.3" fill="#dc2626" rx="2"/>
+  <text x="96" y="73" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">4141</text>
+  <text x="96" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">Base</text>
+
+  <rect x="129" y="157.3" width="36" height="107.7" fill="#ea580c" rx="2"/>
+  <text x="147" y="152" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">2394</text>
+  <text x="147" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">P2a</text>
+
+  <rect x="180" y="213.4" width="36" height="51.6" fill="#d97706" rx="2"/>
+  <text x="198" y="208" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">1146</text>
+  <text x="198" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">P2b</text>
+
+  <rect x="231" y="233.3" width="36" height="31.7" fill="#ca8a04" rx="2"/>
+  <text x="249" y="228" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">704</text>
+  <text x="249" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">P2c</text>
+
+  <rect x="282" y="263.5" width="36" height="1.5" fill="#2563eb" rx="1"/>
+  <text x="300" y="258" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">34</text>
+  <text x="300" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">P2d</text>
+
+  <rect x="333" y="264" width="36" height="1" fill="#16a34a" rx="1"/>
+  <text x="351" y="258" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="bold" fill="#15803d">0</text>
+  <text x="351" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">Final</text>
+
+  <!-- Right Panel: STE-100 -->
+  <text x="615" y="58" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#374151">ste100 (ASD-STE100 + British English + SI)</text>
+  <line x1="470" y1="265" x2="770" y2="265" stroke="#9ca3af" stroke-width="1"/>
+  <line x1="470" y1="80" x2="470" y2="265" stroke="#9ca3af" stroke-width="1"/>
+
+  <!-- Gridlines right: scale = 180px per 2200 = 0.0818 px/finding -->
+  <line x1="470" y1="224.1" x2="770" y2="224.1" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="463" y="228" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">500</text>
+  <line x1="470" y1="183.2" x2="770" y2="183.2" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="463" y="187" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">1000</text>
+  <line x1="470" y1="142.3" x2="770" y2="142.3" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="463" y="146" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">1500</text>
+  <line x1="470" y1="101.4" x2="770" y2="101.4" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+  <text x="463" y="105" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">2000</text>
+  <text x="463" y="269" text-anchor="end" font-family="sans-serif" font-size="10" fill="#6b7280">0</text>
+
+  <!-- Bars right -->
+  <rect x="495" y="92.0" width="44" height="173.0" fill="#dc2626" rx="2"/>
+  <text x="517" y="86" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">2114</text>
+  <text x="517" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">Base</text>
+
+  <rect x="565" y="233.7" width="44" height="31.3" fill="#d97706" rx="2"/>
+  <text x="587" y="228" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">383</text>
+  <text x="587" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">Stage 1</text>
+
+  <rect x="635" y="263.4" width="44" height="1.6" fill="#2563eb" rx="1"/>
+  <text x="657" y="258" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#111827">19</text>
+  <text x="657" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">Stage 2</text>
+
+  <rect x="705" y="264" width="44" height="1" fill="#16a34a" rx="1"/>
+  <text x="727" y="258" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="bold" fill="#15803d">0</text>
+  <text x="727" y="282" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#4b5563">Final</text>
+
+  <text x="410" y="318" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#6b7280">Source: Vanguard v1.3.0 local gate runs on Orion (0 exemptions, 0 relaxed limits, 208 C++ / 355 Python / 497 STE-100 files)</text>
+</svg>

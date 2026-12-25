@@ -12,13 +12,13 @@
 /// @return One on launch failure or two on invalid usage. Successful execution replaces the process.
 int main(int argc, char** argv)
 try {
-    bool check = argc > 1 && std::string_view(argv[1]) == "--check";
-    int index = check ? 2 : 1;
+    bool check = (argc > 1) && (std::string_view(argv[1]) == "--check");
+    int index  = check ? 2 : 1;
     if (argc > index + 1) {
         std::cerr << "Usage: orion-codex [--check] [project.world]\n";
         return 2;
     }
-    std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe");
+    std::filesystem::path self       = std::filesystem::read_symlink("/proc/self/exe");
     std::array<std::string, 2> flags = Launcher::settings(self, argc > index ? argv[index] : "");
     if (check)
         execlp("codex", "codex", "-c", flags[0].c_str(), "-c", flags[1].c_str(), "mcp", "get", "orion", nullptr);

@@ -29,7 +29,10 @@ public:
     /// @brief Inspect pool capacity.
     /// @details Immutable for the life of the pool.
     /// @return Number of threads.
-    size_t size() const { return m_threads.size(); }
+    size_t size() const
+    {
+        return m_threads.size();
+    }
     /// @brief Compute exactly sixty consecutive ticks.
     /// @details Throw on any failure after draining all submitted jobs.
     /// @param state Disposable opening state, discarded on failure.
@@ -45,7 +48,8 @@ private:
     /// @param frame Frame for the current operation.
     /// @param deliveries Updated deliveries.
     /// @param jobs Updated jobs.
-    void runFixedInterval(PotableSession& water, const std::vector<ContinuousInput>& inputs, ContinuousFrame& frame, IntervalDeliveries& deliveries, std::vector<std::function<void()>>& jobs);
+    void runFixedInterval(PotableSession& water, const std::vector<ContinuousInput>& inputs, ContinuousFrame& frame,
+        IntervalDeliveries& deliveries, std::vector<std::function<void()>>& jobs);
 
     /// @brief Drain a group of independent jobs.
     /// @details The first error in submission order propagates after every worker finishes.

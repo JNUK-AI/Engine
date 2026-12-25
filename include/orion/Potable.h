@@ -19,7 +19,7 @@ struct MainCorridor {
     Id to; ///< Downstream junction.
     std::string fluid; ///< Permitted class.
     uint64_t cost; ///< Positive integer project cost.
-    bool allowed = true; ///< False for exclusions.
+    bool allowed                       = true; ///< False for exclusions.
     std::optional<PipeOption> observed = { }; ///< Independent recorded bore.
 };
 /// @brief Place a simultaneous design profile at a junction.
@@ -59,7 +59,11 @@ struct MainPath {
     /// @details Includes every capacity hold.
     /// @param other Second decision.
     /// @return True for identical decisions.
-    bool operator==(const MainPath& other) const = default;
+    bool operator==(const MainPath& other) const
+    {
+        return (source == other.source) && (edges == other.edges) && (hold == other.hold)
+            && (inadequate == other.inadequate);
+    }
 };
 /// @brief Inspect all candidate routes and shared sizing.
 /// @details Unused edges do not consume capacity.
@@ -85,10 +89,10 @@ struct PotablePlan {
 /// @brief Supply one 60 Hz tick of temporary controls.
 /// @details Omitted overrides revert to the configured schedule each tick.
 struct SupplyInterval {
-    DistributionOutage outage = { }; ///< Current closures and unavailable equipment.
+    DistributionOutage outage                         = { }; ///< Current closures and unavailable equipment.
     std::map<Id, std::optional<Microlitres>> requests = { }; ///< Withdrawals, null means unknown.
-    std::map<Id, Microlitres> offers = { }; ///< Replacement offers subject to the same ceilings.
-    std::map<Id, double> leaks = { }; ///< Per-tick leak rate overrides in litres per second.
+    std::map<Id, Microlitres> offers                  = { }; ///< Replacement offers subject to the same ceilings.
+    std::map<Id, double> leaks                        = { }; ///< Per-tick leak rate overrides in litres per second.
 };
 /// @brief Report committed service or a failed numerical trial.
 /// @details Volumes are microlitres. A failed solve returns only diagnostics with tick zero.
@@ -112,7 +116,10 @@ public:
     /// @brief Inspect source declarations.
     /// @details Availability does not confer survey authority.
     /// @return Original declarations borrowed until replacement or destruction.
-    const std::map<Id, PotableFeed>& feeds() const { return m_feeds; }
+    const std::map<Id, PotableFeed>& feeds() const
+    {
+        return m_feeds;
+    }
     /// @brief Attempt one atomic hydraulic transaction.
     /// @details Invalid controls throw invalid_argument. A failed solve preserves all session state.
     /// @param input Overrides for this tick only.
@@ -134,11 +141,12 @@ private:
     /// @param outage Unavailable network components.
     /// @param commands Control requests for this tick.
     /// @return Isolated supply ports.
-    std::set<Id> prepareSources(const DistributionPlan& d, const SupplyInterval& input, const DistributionOutage& outage, HydraulicCommands& commands) const;
+    std::set<Id> prepareSources(const DistributionPlan& d, const SupplyInterval& input,
+        const DistributionOutage& outage, HydraulicCommands& commands) const;
 
     friend class WaterWorkers;
     /// @brief Validate bindings and register internal sources.
-    /// @details Initializes the remaining budgets once during construction.
+    /// @details Initialises the remaining budgets once during construction.
     /// @return New hydraulic state.
     HydraulicNetwork open();
     PotablePlan m_plan; ///< Original project data.
@@ -156,10 +164,10 @@ struct PotableStorage {
 /// @details Keys are stable project identities. No choice inherits previous changes.
 struct PotableChoice {
     std::string key; ///< Repetition signals a cycle.
-    std::map<Id, double> heads = { }; ///< Base heads in metres.
+    std::map<Id, double> heads           = { }; ///< Base heads in metres.
     std::map<Id, PotableStorage> storage = { }; ///< Internal tank settings.
-    std::map<Id, double> openings = { }; ///< Valve fractions.
-    std::map<Id, double> gains = { }; ///< Existing pump gains in metres.
+    std::map<Id, double> openings        = { }; ///< Valve fractions.
+    std::map<Id, double> gains           = { }; ///< Existing pump gains in metres.
 };
 /// @brief Classify a bounded design search.
 /// @details Only a feasible outcome publishes a choice.
@@ -175,12 +183,12 @@ enum class PotableStatus {
 /// @details Record the first blocking interval without publishing a partial schedule.
 struct PotableAttempt {
     std::string key; ///< Attempted identity.
-    size_t interval = 0; ///< One-based first failure, zero for success.
-    BalanceReport balance = { }; ///< Last numerical status.
-    std::set<Id> pressure = { }; ///< Out-of-band sites.
+    size_t interval        = 0; ///< One-based first failure, zero for success.
+    BalanceReport balance  = { }; ///< Last numerical status.
+    std::set<Id> pressure  = { }; ///< Out-of-band sites.
     std::set<Id> shortfall = { }; ///< Unserved or disconnected positive requests.
-    std::set<Id> depleted = { }; ///< Unmet storage targets.
-    std::set<Id> unknown = { }; ///< Missing requests.
+    std::set<Id> depleted  = { }; ///< Unmet storage targets.
+    std::set<Id> unknown   = { }; ///< Missing requests.
 };
 /// @brief Keep the winning alternative and completed observations.
 /// @details Earlier trials contribute diagnostics only.
@@ -197,5 +205,6 @@ struct PotableSearchResult {
 /// @param schedule Complete operating horizon.
 /// @param limit Maximum number of distinct attempts.
 /// @return Search outcome with diagnostics and no mutation of the caller.
-PotableSearchResult balancePotable(const PotablePlan& plan, const std::vector<PotableChoice>& choices, const std::vector<SupplyInterval>& schedule, size_t limit);
+PotableSearchResult balancePotable(const PotablePlan& plan, const std::vector<PotableChoice>& choices,
+    const std::vector<SupplyInterval>& schedule, size_t limit);
 }

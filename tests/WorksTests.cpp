@@ -4,53 +4,55 @@
 namespace orion::Tests {
 
 namespace {
-    /// @brief Configure a typed three-store trial.
-    /// @details Stock and capacity are in microlitres. Devices and permissions are independent.
-    struct WorksTrial {
-        UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw", 20, 20 }, { 2, { 1, 0, 0 }, "clean", 0, 10 }, { 3, { 2, 0, 0 }, "effluent", 0, 10 } }, { } }; ///< Separate feed, intermediate and final stores.
-        WaterProcesses devices; ///< Typed equipment bindings.
-        OperationPlan plan; ///< Independent simulated permissions and duty.
+/// @brief Configure a typed three-store trial.
+/// @details Stock and capacity are in microlitres. Devices and permissions are independent.
+struct WorksTrial {
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw", 20, 20 }, { 2, { 1, 0, 0 }, "clean", 0, 10 },
+                             { 3, { 2, 0, 0 }, "effluent", 0, 10 } },
+        { } }; ///< Separate feed, intermediate and final stores.
+    WaterProcesses devices; ///< Typed equipment bindings.
+    OperationPlan plan; ///< Independent simulated permissions and duty.
 
-        /// @brief Supply two serial conversions.
-        /// @details The upstream stage has a five microlitre rating per tick.
-        WorksTrial()
-        {
-            devices.stages[4] = { 1, 2, "raw", "clean", 0.0003 };
-            devices.stages[5] = { 2, 3, "clean", "effluent", 1 };
-            plan.works.emplace();
-            plan.works->recipes[4] = { "raw", "clean", true };
-            plan.works->recipes[5] = { "clean", "effluent", true };
-            plan.stages = { { 4, { true } }, { 5, { true } } };
-        }
+    /// @brief Supply two serial conversions.
+    /// @details The upstream stage has a five microlitre rating per tick.
+    WorksTrial()
+    {
+        devices.stages[4] = { 1, 2, "raw", "clean", 0.0003 };
+        devices.stages[5] = { 2, 3, "clean", "effluent", 1 };
+        plan.works.emplace();
+        plan.works->recipes[4] = { "raw", "clean", true };
+        plan.works->recipes[5] = { "clean", "effluent", true };
+        plan.stages            = { { 4, { true } }, { 5, { true } } };
+    }
 
-        /// @brief Compile an isolated session.
-        /// @details Optional field and controls are copied. Each node has one head profile.
-        /// @param field Persistent floodwater if present.
-        /// @return Fresh operation.
-        WaterOperation run(std::optional<FloodField> field = { }) const
-        {
-            std::map<Id, HeadProfile> heads;
-            for (const UtilityNode& node : graph.nodes)
-                heads[node.id] = { node.id == 1 ? 2. : 1. };
-            std::map<Id, PipeProfile> pipes;
-            for (const UtilityLink& link : graph.links)
-                pipes[link.id] = { 1, 0.00012 };
-            return WaterOperation(HydraulicNetwork(graph, heads, pipes, devices), plan, std::move(field));
-        }
+    /// @brief Compile an isolated session.
+    /// @details Optional field and controls are copied. Each node has one head profile.
+    /// @param field Persistent floodwater if present.
+    /// @return Fresh operation.
+    WaterOperation run(std::optional<FloodField> field = { }) const
+    {
+        std::map<Id, HeadProfile> heads;
+        for (const UtilityNode& node : graph.nodes)
+            heads[node.id] = { node.id == 1 ? 2. : 1. };
+        std::map<Id, PipeProfile> pipes;
+        for (const UtilityLink& link : graph.links)
+            pipes[link.id] = { 1, 0.00012 };
+        return WaterOperation(HydraulicNetwork(graph, heads, pipes, devices), plan, std::move(field));
+    }
 
-        /// @brief Add a shared fictional receiving boundary.
-        /// @details Disabled recipes preserve the two opening stores for outlet studies.
-        void outlets()
-        {
-            graph.nodes[1].initial = 10;
-            plan.works->recipes[4].enabled = false;
-            plan.works->recipes[5].enabled = false;
-            devices.outlets[6] = { 2, "clean", 1 };
-            devices.outlets[2] = { 1, "raw", 1, true };
-            plan.receivers = { { 6, 90 }, { 2, 90 } };
-            plan.limits[90] = 5;
-        }
-    };
+    /// @brief Add a shared fictional receiving boundary.
+    /// @details Disabled recipes preserve the two opening stores for outlet studies.
+    void outlets()
+    {
+        graph.nodes[1].initial         = 10;
+        plan.works->recipes[4].enabled = false;
+        plan.works->recipes[5].enabled = false;
+        devices.outlets[6]             = { 2, "clean", 1 };
+        devices.outlets[2]             = { 1, "raw", 1, true };
+        plan.receivers                 = { { 6, 90 }, { 2, 90 } };
+        plan.limits[90]                = 5;
+    }
+};
 }
 
 /// @brief Compile only fully bound stages.
@@ -63,15 +65,15 @@ TEST(WorksRecipes, Types)
     t.plan.works->recipes[5] = { "clean", "wrong", true };
     EXPECT_THROW(t.run(), std::invalid_argument);
     t.plan.works->recipes[5].product = "effluent";
-    t.plan.works->recipes[6] = t.plan.works->recipes[5];
+    t.plan.works->recipes[6]         = t.plan.works->recipes[5];
     EXPECT_THROW(t.run(), std::invalid_argument);
     t.plan.works->recipes.erase(6);
     t.plan.stages.erase(4);
     EXPECT_THROW(t.run(), std::invalid_argument);
-    t.plan.stages[4] = { true };
+    t.plan.stages[4]       = { true };
     t.devices.stages[4].to = 1;
     EXPECT_THROW(t.run(), std::invalid_argument);
-    t.devices.stages[4].to = 2;
+    t.devices.stages[4].to    = 2;
     t.devices.stages[4].rated = 0;
     EXPECT_THROW(t.run(), std::invalid_argument);
     t.devices.stages[4].rated = 1;
@@ -83,11 +85,11 @@ TEST(WorksRecipes, Types)
 TEST(WorksInterlocks, Restore)
 {
     WorksTrial t;
-    t.graph.nodes[1].initial = 1;
+    t.graph.nodes[1].initial         = 1;
     t.plan.works->recipes[5].enabled = false;
-    t.devices.stages[4].power = 10;
-    t.plan.stages[4] = { true, false, true };
-    WaterOperation run = t.run();
+    t.devices.stages[4].power        = 10;
+    t.plan.stages[4]                 = { true, false, true };
+    WaterOperation run               = t.run();
     OperationInput in;
     in.commands.stages[5] = true;
     run.step(in);
@@ -110,10 +112,10 @@ TEST(WorksHeadroom, Shared)
 {
     WorksTrial t;
     t.graph.nodes[1].initial = 10;
-    t.devices.stages[5] = t.devices.stages[4];
+    t.devices.stages[5]      = t.devices.stages[4];
     t.plan.works->recipes[5] = t.plan.works->recipes[4];
     t.graph.nodes[0].initial = 8;
-    WaterOperation run = t.run();
+    WaterOperation run       = t.run();
     OperationInput in;
     in.commands.demand[2] = 7;
     EXPECT_EQ(run.step(in).works.stages.at(4).processed, 0);
@@ -122,7 +124,7 @@ TEST(WorksHeadroom, Shared)
     EXPECT_EQ(run.last().works.stages.at(5).processed, 2);
     EXPECT_EQ(run.network().stock(1), 1);
     t.graph.nodes[1].initial = 0;
-    run = t.run();
+    run                      = t.run();
     EXPECT_EQ(run.step().works.stages.at(5).processed, 3);
 }
 
@@ -131,15 +133,15 @@ TEST(WorksHeadroom, Shared)
 TEST(WorksBuffers, Deferred)
 {
     WorksTrial t;
-    t.plan.stages[4] = { false, true };
+    t.plan.stages[4]     = { false, true };
     t.devices.outlets[8] = { 2, "clean", 1 };
-    t.plan.receivers[8] = 9;
-    t.plan.limits[9] = 10;
+    t.plan.receivers[8]  = 9;
+    t.plan.limits[9]     = 10;
     t.plan.works->authorised.insert(8);
     WaterOperation run = t.run();
     EXPECT_EQ(run.step().works.stages.at(4).closingFeed, 20);
     OperationInput in;
-    in.commands.demand[2] = 1;
+    in.commands.demand[2]   = 1;
     in.commands.releases[8] = 2;
     run.step(in);
     const StageSettlement& report = run.last().works.stages.at(4);
@@ -160,7 +162,7 @@ TEST(ServiceFractions, Shortage)
 {
     WorksTrial t;
     t.outlets();
-    t.plan.routes[1] = { 3, "effluent", 8000 };
+    t.plan.routes[1]              = { 3, "effluent", 8000 };
     t.plan.works->disconnected[1] = 8000;
     EXPECT_THROW(t.run(), std::invalid_argument);
     t.plan.works->disconnected = { { 2, 10001 } };
@@ -178,7 +180,7 @@ TEST(ServiceFractions, Shortage)
     EXPECT_EQ(whole.last().tick.consumed, split.last().total.consumed);
     EXPECT_EQ(whole.last().tick.disconnected, split.last().total.disconnected);
     EXPECT_EQ(whole.last().tick.disconnected, 3);
-    in.commands.demand = { { 2, 100 } };
+    in.commands.demand                 = { { 2, 100 } };
     const ServiceSettlement& shortfall = whole.step(in).works.services.at(2);
     EXPECT_EQ(shortfall.delivered, 6);
     EXPECT_EQ(shortfall.disconnected, 5);
@@ -192,7 +194,7 @@ TEST(ServiceExpiry, Competing)
 {
     WorksTrial t;
     t.outlets();
-    t.plan.routes = { { 1, { 3, "effluent", 10000 } }, { 2, { 3, "effluent", 10000 } } };
+    t.plan.routes      = { { 1, { 3, "effluent", 10000 } }, { 2, { 3, "effluent", 10000 } } };
     WaterOperation run = t.run();
     OperationInput in;
     in.commands.demand = { { 1, 7 }, { 2, 6 } };
@@ -226,8 +228,8 @@ TEST(WorksAuthority, Denied)
     t.plan.works->authorised.clear();
     WaterOperation run = t.run();
     OperationInput in;
-    in.commands.input[1] = 8;
-    in.commands.outlets = { { 2, true }, { 6, true } };
+    in.commands.input[1]    = 8;
+    in.commands.outlets     = { { 2, true }, { 6, true } };
     in.commands.releases[6] = 4;
     EXPECT_EQ(run.step(in).tick.released, 0);
     EXPECT_FALSE(run.last().works.releases.at(6).authorised);
@@ -241,9 +243,9 @@ TEST(WorksReceipts, Classes)
     WorksTrial t;
     t.outlets();
     t.plan.works->authorised = { 2, 6 };
-    WaterOperation run = t.run();
+    WaterOperation run       = t.run();
     OperationInput in;
-    in.commands.input[1] = 7;
+    in.commands.input[1]    = 7;
     in.commands.releases[6] = 3;
     for (int i = 0; i < 2; ++i) {
         const WorksReport& report = run.step(in).works;
@@ -265,27 +267,29 @@ TEST(WorksBalance, Inventory)
     WorksTrial t;
     t.graph.nodes.push_back({ 7, { 3, 0, 0 }, "raw", 0, 20 });
     t.graph.links.push_back({ 8, 1, 7, { } });
-    t.devices.inlets[1] = { { 0, 0 }, 7, "raw", 1, true, { }, 5 };
+    t.devices.inlets[1]  = { { 0, 0 }, 7, "raw", 1, true, { }, 5 };
     t.devices.outlets[9] = { 3, "effluent", 1 };
-    t.plan.receivers[9] = 12;
-    t.plan.limits[12] = 1;
+    t.plan.receivers[9]  = 12;
+    t.plan.limits[12]    = 1;
     t.plan.works->authorised.insert(9);
-    t.plan.routes[2] = { 7, "raw", 5000 };
-    t.plan.period = 2;
+    t.plan.routes[2]              = { 7, "raw", 5000 };
+    t.plan.period                 = 2;
     t.plan.works->disconnected[7] = 10000;
-    WaterOperation run = t.run(FloodField({ { 5, { 0, DrainTarget::Inlet } } }, { }, "raw"));
+    WaterOperation run            = t.run(FloodField({ { 5, { 0, DrainTarget::Inlet } } }, { }, "raw"));
     OperationInput in;
-    in.depths[5] = 3;
-    in.commands.demand[7] = 1;
-    in.commands.demand[2] = 2;
+    in.depths[5]            = 3;
+    in.commands.demand[7]   = 1;
+    in.commands.demand[2]   = 2;
     in.commands.releases[9] = 1;
     for (int i = 0; i < 4; ++i) {
         const OperationReport& report = run.step(in);
-        Microlitres inventory = run.field().volume() + report.pending.at(2);
+        Microlitres inventory         = run.field().volume() + report.pending.at(2);
         for (const UtilityNode& node : t.graph.nodes)
             inventory += run.network().stock(node.id);
         EXPECT_EQ(inventory, report.tick.closing);
-        EXPECT_EQ(report.total.opening + report.total.rainfall, inventory + report.total.consumed + report.total.disconnected + report.total.released + report.total.rejected);
+        EXPECT_EQ(report.total.opening + report.total.rainfall,
+            inventory + report.total.consumed + report.total.disconnected + report.total.released
+                + report.total.rejected);
         EXPECT_EQ(report.period.rainfall, 3 * (1 + i % 2));
     }
     EXPECT_EQ(run.last().total.disconnected, 3);
@@ -301,19 +305,20 @@ TEST(WorksRollback, Weather)
     WorksTrial t;
     t.outlets();
     t.plan.works->authorised.insert(6);
-    t.plan.routes[2] = { 3, "effluent", 8000 };
+    t.plan.routes[2]    = { 3, "effluent", 8000 };
     t.devices.inlets[1] = { { 0, 0 }, 3, "effluent", 1 };
     t.graph.nodes.push_back({ 7, { 3, 0, 0 }, "raw", std::numeric_limits<Microlitres>::max() - 45 });
     WaterOperation run = t.run(FloodField({ { 5, { 0 } } }, { }, "raw"));
     OperationInput in;
     in.commands.demand[2] = 2;
     run.step(in);
-    WaterOperation control = run;
-    auto original = std::make_shared<RainField>();
-    original->cells[0].water = 1;
-    std::shared_ptr<const RainField> rain = original, expected = original;
-    in.commands.releases[6] = 1;
-    in.depths[5] = 8;
+    WaterOperation control                    = run;
+    auto original                             = std::make_shared<RainField>();
+    original->cells[0].water                  = 1;
+    std::shared_ptr<const RainField> rain     = original;
+    std::shared_ptr<const RainField> expected = original;
+    in.commands.releases[6]                   = 1;
+    in.depths[5]                              = 8;
     EXPECT_THROW(run.step(in, rain), std::overflow_error);
     EXPECT_EQ(rain, original);
     EXPECT_EQ(run.field().volume(), 0);
@@ -338,12 +343,12 @@ TEST(ServiceFractions, Maximum)
 {
     constexpr Microlitres maximum = std::numeric_limits<Microlitres>::max();
     WorksTrial t;
-    t.graph.nodes[0].initial = maximum;
-    t.graph.nodes[0].capacity = maximum;
+    t.graph.nodes[0].initial      = maximum;
+    t.graph.nodes[0].capacity     = maximum;
     t.plan.works->disconnected[1] = 9999;
-    WaterOperation run = t.run();
+    WaterOperation run            = t.run();
     OperationInput in;
-    in.commands.demand[1] = maximum;
+    in.commands.demand[1]         = maximum;
     const OperationReport& report = run.step(in);
     EXPECT_EQ(report.tick.consumed, maximum / 10000 + 1);
     EXPECT_EQ(report.tick.disconnected, maximum - report.tick.consumed);
@@ -362,7 +367,7 @@ TEST(WorksAuthority, Legacy)
     t.plan.works->recipes.clear();
     OperationInput in;
     in.commands.releases[6] = 4;
-    WaterOperation strict = t.run();
+    WaterOperation strict   = t.run();
     EXPECT_EQ(strict.step(in).tick.released, 0);
     t.plan.works.reset();
     WaterOperation legacy = t.run();

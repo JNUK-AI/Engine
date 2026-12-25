@@ -36,14 +36,14 @@ private:
 
 /// @brief Specify a straight segment or constant-speed horizontal turn.
 /// @details Initial speed and heading come from the preceding leg. Straight legs
-/// accelerate uniformly and may shift sideways along a cubic transition.
+/// accelerate uniformly and can shift sideways along a cubic transition.
 struct FlightLeg {
     float duration; ///< Positive seconds.
     float speed; ///< Final forward speed in metres per second.
-    float turn = 0; ///< Signed heading change in degrees, positive to the left.
-    float bank = 0; ///< Signed peak roll in degrees.
-    float ease = 0; ///< Seconds easing into and out of bank.
-    float shift = 0; ///< Lateral metres towards the right on a straight.
+    float turn     = 0; ///< Signed heading change in degrees, positive to the left.
+    float bank     = 0; ///< Signed peak roll in degrees.
+    float ease     = 0; ///< Seconds easing into and out of bank.
+    float shift    = 0; ///< Lateral metres towards the right on a straight.
     float distance = 0; ///< Forward metres over which to complete the shift.
 };
 
@@ -54,8 +54,8 @@ struct FlightSample {
     glm::vec3 position { 0 }; ///< Location in metres.
     glm::vec3 velocity { 0 }; ///< Velocity in metres per second.
     float heading = 0; ///< Degrees left from negative Z.
-    float pitch = 0; ///< Nose elevation in degrees.
-    float bank = 0; ///< Degrees about the local positive Z axis.
+    float pitch   = 0; ///< Nose elevation in degrees.
+    float bank    = 0; ///< Degrees about the local positive Z axis.
 
     /// @brief Add a smooth altitude change and its vertical velocity.
     /// @details Accumulate each interval once on a fresh sample. Throws
@@ -130,7 +130,8 @@ public:
     /// @param splash Root effect entity with a unit spray mesh.
     /// @param drift Surface velocity in metres per second.
     /// @return True on the first sample at or below the surface.
-    bool update(World& world, float time, const std::function<float(glm::vec3)>& height, Entity& splash, glm::vec3 drift);
+    bool update(
+        World& world, float time, const std::function<float(glm::vec3)>& height, Entity& splash, glm::vec3 drift);
 
 private:
     Id m_id = 0; ///< Released entity.

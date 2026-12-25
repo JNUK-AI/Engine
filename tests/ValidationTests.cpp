@@ -3,34 +3,38 @@
 
 namespace orion::Tests {
 namespace {
-    /// @brief Make a triangle with a prescribed source and sink.
-    /// @details Six metres of head produce two equal branch flows at junction two.
-    /// @return Independent opening state.
-    HydraulicNetwork triangle()
-    {
-        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 }, { 2, { 1, 0, 0 }, "water", 500000, 1000000 }, { 3, { 2, 0, 0 }, "water", 500000, 1000000 } }, { { 7, 1, 2, { }, true }, { 8, 3, 2, { }, true }, { 9, 1, 3, { }, true } } };
-        return HydraulicNetwork(graph, { { 1, { 6 } }, { 2, { 0 } }, { 3, { 0 } } }, { { 7, { 1, 10 } }, { 8, { 1, 10 } }, { 9, { 2, 10 } } });
-    }
-    /// @brief Build one mixed feature and an unresolved observation.
-    /// @details The survey reference is a transitive parent of the inferred route.
-    /// @return Detached generation evidence.
-    GenerationSnapshot evidence()
-    {
-        auto run = std::make_shared<GenerationRun>();
-        run->outputDigest = "example";
-        run->ids["pipe"] = 8;
-        run->plan.pipes["pipe"] = { "a", "b", true };
-        FieldKey diameter { "pipe", "diameter" }, radius { "pipe", "radius" }, route { "pipe", "route" };
-        run->plan.observations.push_back({ diameter, "survey", "survey-1", 2.0, "m" });
-        run->plan.fields[diameter] = { 2.0, "m", EvidenceClass::Surveyed };
-        run->plan.fields[radius] = { 1.0, "m", EvidenceClass::Derived, "half", { diameter } };
-        run->plan.fields[route] = { GeometryPath { { 0, 0, 0 }, { 1, 0, 0 } }, "m", EvidenceClass::Inferred, "rule-v1", { radius } };
-        FieldKey disputed { "site", "route" };
-        run->plan.fields[disputed] = { };
-        run->plan.observations.push_back({ disputed, "atlas", "site-1", std::string("unknown"), "" });
-        run->review.insert(disputed);
-        return run;
-    }
+/// @brief Make a triangle with a prescribed source and sink.
+/// @details Six metres of head produce two equal branch flows at junction two.
+/// @return Independent opening state.
+HydraulicNetwork triangle()
+{
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 500000, 1000000 }, { 2, { 1, 0, 0 }, "water", 500000, 1000000 },
+                             { 3, { 2, 0, 0 }, "water", 500000, 1000000 } },
+        { { 7, 1, 2, { }, true }, { 8, 3, 2, { }, true }, { 9, 1, 3, { }, true } } };
+    return HydraulicNetwork(
+        graph, { { 1, { 6 } }, { 2, { 0 } }, { 3, { 0 } } }, { { 7, { 1, 10 } }, { 8, { 1, 10 } }, { 9, { 2, 10 } } });
+}
+/// @brief Build one mixed feature and an unresolved observation.
+/// @details The survey reference is a transitive parent of the inferred route.
+/// @return Detached generation evidence.
+GenerationSnapshot evidence()
+{
+    auto run                = std::make_shared<GenerationRun>();
+    run->outputDigest       = "example";
+    run->ids["pipe"]        = 8;
+    run->plan.pipes["pipe"] = { "a", "b", true };
+    FieldKey diameter { "pipe", "diameter" }, radius { "pipe", "radius" }, route { "pipe", "route" };
+    run->plan.observations.push_back({ diameter, "survey", "survey-1", 2.0, "m" });
+    run->plan.fields[diameter] = { 2.0, "m", EvidenceClass::Surveyed };
+    run->plan.fields[radius]   = { 1.0, "m", EvidenceClass::Derived, "half", { diameter } };
+    run->plan.fields[route]
+        = { GeometryPath { { 0, 0, 0 }, { 1, 0, 0 } }, "m", EvidenceClass::Inferred, "rule-v1", { radius } };
+    FieldKey disputed { "site", "route" };
+    run->plan.fields[disputed] = { };
+    run->plan.observations.push_back({ disputed, "atlas", "site-1", std::string("unknown"), "" });
+    run->review.insert(disputed);
+    return run;
+}
 }
 /// @brief Compare the loop with its analytic solution.
 /// @details Two paths carry three litres per second each. Default heads stay prescribed.
@@ -53,8 +57,11 @@ TEST(NetworkBalance, Parallel)
 /// @details Both leaf demands draw from the common trunk.
 TEST(NetworkBalance, Branch)
 {
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "w", 500000, 1000000 }, { 2, { 1, 0, 0 }, "w", 500000, 1000000 }, { 3, { 2, 0, 0 }, "w", 500000, 1000000 }, { 4, { 1, 0, 1 }, "w", 500000, 1000000 } }, { { 1, 1, 2, { }, true }, { 2, 2, 3, { }, true }, { 3, 2, 4, { }, true } } };
-    HydraulicNetwork run(graph, { { 1, { 9 } }, { 2, { 2 } }, { 3, { 1 } }, { 4, { 0 } } }, { { 1, { 1, 10 } }, { 2, { 1, 10 } }, { 3, { 1, 10 } } });
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "w", 500000, 1000000 }, { 2, { 1, 0, 0 }, "w", 500000, 1000000 },
+                             { 3, { 2, 0, 0 }, "w", 500000, 1000000 }, { 4, { 1, 0, 1 }, "w", 500000, 1000000 } },
+        { { 1, 1, 2, { }, true }, { 2, 2, 3, { }, true }, { 3, 2, 4, { }, true } } };
+    HydraulicNetwork run(graph, { { 1, { 9 } }, { 2, { 2 } }, { 3, { 1 } }, { 4, { 0 } } },
+        { { 1, { 1, 10 } }, { 2, { 1, 10 } }, { 3, { 1, 10 } } });
     HydraulicCommands in;
     in.demand = { { 3, 50000 }, { 4, 50000 } };
     BalanceProfile profile { { { 2, 0 }, { 3, 0 }, { 4, 0 } }, 2, 0.0001, 200 };
@@ -75,9 +82,9 @@ TEST(BalanceResiduals, Storage)
     EXPECT_NEAR(run.stock(2), 520000, 1);
     EXPECT_EQ(solution.head.size(), 3u);
     HydraulicCommands in;
-    in.demand[1] = run.stock(1);
-    p.iterations = 1;
-    p.volumeTolerance = 1000000;
+    in.demand[1]         = run.stock(1);
+    p.iterations         = 1;
+    p.volumeTolerance    = 1000000;
     BalanceReport failed = balanceStep(run, p, in);
     EXPECT_EQ(failed.status, SolveStatus::Exhausted);
     EXPECT_TRUE(failed.links.contains(7));
@@ -97,7 +104,7 @@ TEST(SolverLimits, Anchors)
     p.headTolerance = NAN;
     EXPECT_EQ(balanceStep(run, p).status, SolveStatus::Invalid);
     p.headTolerance = 0.0001;
-    p.iterations = 0;
+    p.iterations    = 0;
     EXPECT_EQ(balanceStep(run, p).status, SolveStatus::Invalid);
     p.iterations = 10;
     EXPECT_EQ(balanceStep(run, p).status, SolveStatus::Converged);
@@ -110,7 +117,7 @@ TEST(SolverRollback, Operation)
     plan.routes[1] = { 3, "water", 5000 };
     WaterOperation run(triangle(), plan, FloodField({ { 1, { 0 } } }, { }, "rain"));
     OperationInput in;
-    in.depths[1] = 100;
+    in.depths[1]          = 100;
     in.commands.demand[1] = 40;
     BalanceProfile p { { { 2, 0 } }, 1, 0.0001, 1 };
     BalanceReport failure = balanceStep(run, p, in);
@@ -129,7 +136,8 @@ TEST(SolverRollback, Operation)
 TEST(ScenarioValidation, Violations)
 {
     ScenarioLimits limits { 1., 0, 0, 0, 5, 20, 0 };
-    ScenarioReport report = assessScenario("storm", { { 4, { true, true, 10, 10, 0, 5, 0 } }, { 7, { false, false, 10, 6, 3, 21, -2 } } }, limits);
+    ScenarioReport report = assessScenario(
+        "storm", { { 4, { true, true, 10, 10, 0, 5, 0 } }, { 7, { false, false, 10, 6, 3, 21, -2 } } }, limits);
     EXPECT_EQ(report.status, Verdict::Fail);
     EXPECT_EQ(report.coverage, 0.5);
     EXPECT_EQ(report.unserved, 4);
@@ -160,7 +168,7 @@ TEST(ScenarioLimits, Equality)
     EXPECT_EQ(assessScenario("peak", sites, limits).status, Verdict::Fail);
     EXPECT_EQ(assessScenario("peak", sites, { }).status, Verdict::Unevaluated);
     EXPECT_EQ(assessScenario("peak", { }, limits).status, Verdict::Unevaluated);
-    sites.at(1).served = 10;
+    sites.at(1).served   = 10;
     sites.at(1).pressure = 22;
     limits.minimum.reset();
     EXPECT_EQ(assessScenario("peak", sites, limits).status, Verdict::Fail);
@@ -174,8 +182,8 @@ TEST(GenerationBudgets, Workloads)
     for (int size : { 1, 1000 }) {
         Workload work { "graph-v1", "test machine", 2, 5 };
         std::vector<int> nodes;
-        auto generate = [&] { nodes.assign(size, 0); };
-        auto tick = [&] {
+        auto generate = [&] { nodes.assign(static_cast<unsigned long>(size), 0); };
+        auto tick     = [&] {
             for (int& value : nodes)
                 ++value;
         };
@@ -227,7 +235,7 @@ TEST(EvidenceSelection, Mixed)
 /// @details Inspection has no update or terrain access.
 TEST(InspectionIsolation, Restore)
 {
-    GenerationSnapshot run = evidence();
+    GenerationSnapshot run   = evidence();
     HydraulicNetwork network = triangle();
     network.step();
     std::map<Id, FeaturePick> picks { { 11, { "pipe", "w" } }, { 12, { "site", "w" } } };
@@ -241,7 +249,7 @@ TEST(InspectionIsolation, Restore)
 TEST(DiagnosticTrace, Parents)
 {
     GenerationSnapshot run = evidence();
-    EvidenceTrace trace = selectEvidence(run, { { 1, { "pipe", "w" } } }, "route", { }).at(1);
+    EvidenceTrace trace    = selectEvidence(run, { { 1, { "pipe", "w" } } }, "route", { }).at(1);
     EXPECT_EQ(trace.parents.size(), 2u);
     EXPECT_EQ(trace.observations.at(0).feature, "survey-1");
     EXPECT_EQ(trace.run->outputDigest, "example");
@@ -280,7 +288,7 @@ TEST(SolverLimits, FixedPoint)
     HydraulicNetwork run = triangle();
     BalanceProfile p { { { 2, 0 } } };
     HydraulicCommands in;
-    in.demand[1] = run.stock(1);
+    in.demand[1]         = run.stock(1);
     BalanceReport report = balanceStep(run, p, in);
     EXPECT_EQ(report.status, SolveStatus::Exhausted);
     EXPECT_EQ(report.trials, 1u);

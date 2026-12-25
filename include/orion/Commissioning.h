@@ -38,7 +38,8 @@ using IncidentSamples = std::map<uint64_t, std::map<Id, DistributionReading>>;
 struct IncidentTrace {
     Verdict status = Verdict::Unevaluated; ///< Combined outcome.
     IncidentSamples reference; ///< Undisturbed observations.
-    std::map<uint64_t, std::map<Id, Microlitres>> intake; ///< Treatment receipts by tick and feed after any transfer delay.
+    std::map<uint64_t, std::map<Id, Microlitres>>
+        intake; ///< Treatment receipts by tick and feed after any transfer delay.
     IncidentSamples samples; ///< Challenged observations.
     std::optional<uint64_t> recoveredAt; ///< Start of sustained recovery.
 };
@@ -112,7 +113,7 @@ struct DispatchPoint {
     std::map<Id, Microlitres> grants; ///< Pump discharges.
     std::map<Id, std::optional<bool>> calls; ///< Level latches.
     std::string openingDigest; ///< Candidate identity.
-    uint64_t tick = 0; ///< Absolute committed tick.
+    uint64_t tick      = 0; ///< Absolute committed tick.
     BalanceTick ledger = { }; ///< Class and regional accounts.
     std::map<Id, Microlitres> stocks; ///< Every named physical store.
     std::map<Id, Microlitres> queued; ///< New service returns.
@@ -148,7 +149,7 @@ using DispatchForcing = std::function<std::optional<ContinuousInput>(uint64_t, b
 struct DispatchAudit {
     Verdict status = Verdict::Unevaluated; ///< Endurance outcome.
     std::string openingDigest; ///< Installed manifest identity.
-    uint64_t ticks = 0; ///< Completed matching pairs.
+    uint64_t ticks      = 0; ///< Completed matching pairs.
     uint64_t firstIssue = 0; ///< One-based discrepancy or missing interval.
     std::optional<DispatchPoint> last; ///< Last reconciled closing.
 };
@@ -183,14 +184,16 @@ struct WorkloadPair {
 /// @param load Install the generated opening.
 /// @param forcing Tick-indexed controls including warm-ups.
 /// @return Raw measurements and process identity.
-RegionalTrial measureContinuous(const TrialSpec& spec, const std::function<void()>& generate, const std::function<ContinuousStore()>& load, const std::function<ContinuousInput(uint64_t)>& forcing);
+RegionalTrial measureContinuous(const TrialSpec& spec, const std::function<void()>& generate,
+    const std::function<ContinuousStore()>& load, const std::function<ContinuousInput(uint64_t)>& forcing);
 /// @brief Evaluate both series against one pinned environment.
 /// @details Missing, proxy and malformed populations cannot qualify.
 /// @param policy Expected identities and ceilings.
 /// @param candidate Candidate measurements.
 /// @param stress Independent control measurements.
 /// @return Joint result with original series.
-WorkloadPair qualifyWorkloads(const WorkloadPolicy& policy, std::vector<RegionalTrial> candidate, std::vector<RegionalTrial> stress);
+WorkloadPair qualifyWorkloads(
+    const WorkloadPolicy& policy, std::vector<RegionalTrial> candidate, std::vector<RegionalTrial> stress);
 
 /// @brief Pin the commissioning register and required report identities.
 /// @details All three identity fields must be lowercase SHA-256 digests.
@@ -218,5 +221,6 @@ struct CommissionReview {
 /// @param evidence Mandatory and optional submissions.
 /// @param risks Explicit residual uncertainties.
 /// @return Detached decision with no operational side effects.
-CommissionReview commission(const ContinuousStore& store, const CommissionPolicy& policy, DistrictRegister reported, EvidenceSet evidence, std::set<std::string> risks);
+CommissionReview commission(const ContinuousStore& store, const CommissionPolicy& policy, DistrictRegister reported,
+    EvidenceSet evidence, std::set<std::string> risks);
 }

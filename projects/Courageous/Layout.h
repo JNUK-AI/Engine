@@ -7,12 +7,7 @@ namespace Courageous {
 /// @brief Choose the initial arrangement at process startup.
 /// @details The original walkthrough retains both open ends. The three
 /// hangar studies start below decks and close the gallery deadlights.
-enum class Arrangement {
-    Original,
-    Closed,
-    Bow,
-    Lifts
-};
+enum class Arrangement { Original, Closed, Bow, Lifts };
 
 /// @brief Resolve the common geometry, lighting and walking configuration.
 /// @details Read once so the immutable material library and collision data agree.
@@ -24,46 +19,44 @@ Arrangement arrangement();
 /// flight deck level.
 using Point = glm::vec3;
 
-constexpr float foot = .3048f;
-constexpr float length = 786.75f * foot;
-constexpr float beam = 90.5f * foot;
-constexpr float flightWidth = 92 * foot;
-constexpr float flightFore = -68;
-constexpr float noseLength = 7.5f;
-constexpr float flightAft = flightFore + 576 * foot;
-constexpr float hangarHalf = 25 * foot;
-constexpr float hangarFore = -66;
-constexpr float hangarAft = hangarFore + 550 * foot;
-constexpr float liftLength = 48 * foot;
+constexpr float foot           = .3048f;
+constexpr float length         = 786.75f * foot;
+constexpr float beam           = 90.5f * foot;
+constexpr float flightWidth    = 92 * foot;
+constexpr float flightFore     = -68;
+constexpr float noseLength     = 7.5f;
+constexpr float flightAft      = flightFore + 576 * foot;
+constexpr float hangarHalf     = 25 * foot;
+constexpr float hangarFore     = -66;
+constexpr float hangarAft      = hangarFore + 550 * foot;
+constexpr float liftLength     = 48 * foot;
 constexpr float liftStations[] = { -18, 84.8f };
-constexpr float bridge = 3.2f;
-constexpr float flight = 0;
-constexpr float upper = -5.18f;
-constexpr float lower = -10.36f;
-constexpr float mess = -13.16f;
-constexpr float mainDeck = -16;
-constexpr float gallery = -19;
+constexpr float bridge         = 3.2f;
+constexpr float flight         = 0;
+constexpr float upper          = -5.18f;
+constexpr float lower          = -10.36f;
+constexpr float mess           = -13.16f;
+constexpr float mainDeck       = -16;
+constexpr float gallery        = -19;
 constexpr float machineryFloor = -22.1f;
-constexpr float water = -17;
-constexpr float seaTile = 256; ///< Width and length of the repeating swell field in metres.
-constexpr float eyes = 1.65f;
-constexpr float radius = .3f;
+constexpr float water          = -17;
+constexpr float seaTile        = 256; ///< Width and length of the repeating swell field in metres.
+constexpr float eyes           = 1.65f;
+constexpr float radius         = .3f;
 constexpr Orion::WalkerShape walkerShape { eyes, radius, .09f, 2.35f };
 constexpr float handrailRadius = .037f;
-constexpr float stairHalf = 1.15f;
-constexpr float run = 6;
+constexpr float stairHalf      = 1.15f;
+constexpr float run            = 6;
 
-constexpr float wingRoot = 1.08f;
-constexpr float hingeZ = .62f;
-constexpr Point hinges[] = { { -wingRoot, 0, hingeZ }, { wingRoot, 0, hingeZ } };
+constexpr float wingRoot       = 1.08f;
+constexpr float hingeZ         = .62f;
+constexpr Point hinges[]       = { { -wingRoot, 0, hingeZ }, { wingRoot, 0, hingeZ } };
 constexpr float hangarStands[] = { -38, 68.25f };
 
 // Keep stations in bow-to-stern order on each level so gallery runs can
 // stop short of the unfolded wings of each parked aircraft.
-constexpr Point aircraftPositions[] = {
-    { 5, flight, 20 }, { 0, upper, 6 }, { 0, upper, 43 }, { 0, upper, 56.5f },
-    { 0, lower, -54 }, { 0, lower, 24 }, { 0, lower, 41 }
-};
+constexpr Point aircraftPositions[] = { { 5, flight, 20 }, { 0, upper, 6 }, { 0, upper, 43 }, { 0, upper, 56.5f },
+    { 0, lower, -54 }, { 0, lower, 24 }, { 0, lower, 41 } };
 
 /// @brief Connect two deck landings with a straight stair.
 /// @details The aft station and common run determine the stairwell used by both mesh generation and walking.
@@ -96,7 +89,7 @@ struct StairSigns {
 constexpr Stairs companionway(float x, float aft, LandingLevels levels, StairSigns signs, float halfWidth = stairHalf)
 {
     Orion::StairFlight route { { x, levels.aft, aft }, { x, levels.fore, aft - run }, halfWidth };
-    if (levels.aft == flight || levels.fore == flight)
+    if ((orion::exactEqual(levels.aft, flight)) || (orion::exactEqual(levels.fore, flight)))
         route.railRadius = handrailRadius;
     return { route, signs.name, signs.back };
 }
@@ -104,17 +97,13 @@ constexpr Stairs companionway(float x, float aft, LandingLevels levels, StairSig
 // Fit between the island wall above and the upper gallery frames below.
 constexpr Stairs islandStair = companionway(10.85f, -7, { flight, upper }, { "HANGARS", "FLIGHT" }, .75f);
 constexpr Stairs bridgeStair = companionway(12.5f, -16, { flight, bridge }, { "BRIDGE", "" }, .75f);
-constexpr Stairs stairs[] = {
-    islandStair,
-    companionway(-10, 18, { upper, lower }, { "LOWER", "UPPER" }),
+constexpr Stairs stairs[]    = { islandStair, companionway(-10, 18, { upper, lower }, { "LOWER", "UPPER" }),
     companionway(-10, 8, { lower, mess }, { "MESS", "LOWER" }),
     companionway(-10, -42, { upper, lower }, { "LOWER", "UPPER" }),
     companionway(-10, -52, { lower, mess }, { "MESS", "LOWER" }),
     companionway(-9.7f, -12, { mess, mainDeck }, { "MAIN", "MESS" }),
     companionway(-9.7f, -22, { mainDeck, gallery }, { "DYNAMOS", "MAIN" }),
-    companionway(-9.7f, -32, { gallery, machineryFloor }, { "PLANT", "DYNAMOS" }),
-    bridgeStair
-};
+    companionway(-9.7f, -32, { gallery, machineryFloor }, { "PLANT", "DYNAMOS" }), bridgeStair };
 
 /// @brief Describe ship rectangles using Orion footprints.
 /// @details Minimum Z faces forward and maximum Z faces aft.
@@ -123,25 +112,18 @@ using Orion::Platform;
 
 // Local metres from the bounding-box centre. On the 1935 plan both lifts
 // have a short narrow bow extension and a longer, wider stern extension.
-constexpr Bounds liftSections[] = {
-    { -2.6f, 2.6f, -liftLength / 2, -5.3f },
-    { -6.7f, 6.7f, -5.3f, 3.8f },
-    { -4.1f, 4.1f, 3.8f, liftLength / 2 }
-};
+constexpr Bounds liftSections[]
+    = { { -2.6f, 2.6f, -liftLength / 2, -5.3f }, { -6.7f, 6.7f, -5.3f, 3.8f }, { -4.1f, 4.1f, 3.8f, liftLength / 2 } };
 
 constexpr float doorStation = hangarFore + .24f;
 
 constexpr Orion::SlidingDoor bowDoor { { 0, upper, doorStation }, 4, 3.96f, .12f, 12 };
 // Both strokes share the flush upper sill. Only the lower deck has fixed markings.
-constexpr Orion::Lift aircraftLifts[] = {
-    { { 0, flight, liftStations[0] }, upper, liftSections },
-    { { 0, flight, liftStations[1] }, upper, liftSections }
-};
+constexpr Orion::Lift aircraftLifts[] = { { { 0, flight, liftStations[0] }, upper, liftSections },
+    { { 0, flight, liftStations[1] }, upper, liftSections } };
 
-constexpr Orion::Lift lowerLifts[] = {
-    { { 0, upper, liftStations[0] }, lower, liftSections, .024f },
-    { { 0, upper, liftStations[1] }, lower, liftSections, .024f }
-};
+constexpr Orion::Lift lowerLifts[] = { { { 0, upper, liftStations[0] }, lower, liftSections, .024f },
+    { { 0, upper, liftStations[1] }, lower, liftSections, .024f } };
 
 /// @brief Measure the flying-off deck at a station.
 /// @details The broad launch area narrows more rapidly beyond the forward mounts.
@@ -179,19 +161,15 @@ struct WingPair {
 constexpr float entranceZ = -25;
 constexpr float leafWidth = 1.3f;
 
-constexpr int liftTicks = 300; ///< Five seconds between adjacent decks.
-constexpr Orion::Lift routes[][2] = {
-    { aircraftLifts[0], lowerLifts[0] },
-    { aircraftLifts[1], lowerLifts[1] }
-};
+constexpr int liftTicks           = 300; ///< Five seconds between adjacent decks.
+constexpr Orion::Lift routes[][2] = { { aircraftLifts[0], lowerLifts[0] }, { aircraftLifts[1], lowerLifts[1] } };
 
 /// @brief Constrain a walking camera to the ship.
 /// @details The project records solid footprints alongside visible fittings as it builds the ship.
 struct Passage : Orion::CollisionMap {
-    Orion::LiftRoute hoists[2] {
-        { routes[0], liftTicks, size_t(arrangement() == Arrangement::Lifts) },
-        { routes[1], liftTicks, size_t(arrangement() == Arrangement::Lifts) }
-    }; ///< Forward and aft platforms and their current travel.
+    Orion::LiftRoute hoists[2] { { routes[0], liftTicks, size_t(arrangement() == Arrangement::Lifts) },
+        { routes[1], liftTicks,
+            size_t(arrangement() == Arrangement::Lifts) } }; ///< Forward and aft platforms and their current travel.
     Orion::HingedDoor door { { }, { leafWidth, .15f, 0, 90 }, 2.7f, 3.f, 40 }; ///< Island entrance.
     bool entranceActive = false; ///< True while the authored door is visible.
     std::vector<WingPair> wings; ///< Current aircraft poses shared by walking and camera probes.
@@ -212,7 +190,8 @@ struct Passage : Orion::CollisionMap {
     /// @param entity Runtime camera whose pose is updated.
     /// @param parameters Unused settings required by the behaviour interface.
     /// @param tick Movement, look and speed inputs for this update.
-    void operator()(Orion::Entity& entity, [[maybe_unused]] const Orion::Parameters& parameters, const Orion::Step& tick) const;
+    void operator()(
+        Orion::Entity& entity, [[maybe_unused]] const Orion::Parameters& parameters, const Orion::Step& tick) const;
 
 private:
     /// @brief Obstructed.

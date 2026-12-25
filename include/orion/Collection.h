@@ -33,21 +33,23 @@ enum class ExtensionStatus {
 /// @details Partial paths never leave the search.
 struct CollectorExtension {
     ExtensionStatus status = ExtensionStatus::Unreachable; ///< Search outcome.
-    size_t settled = 0; ///< Distinct settled junctions.
+    size_t settled         = 0; ///< Distinct settled junctions.
     std::vector<Id> path; ///< Ordered reach IDs.
     std::optional<Id> terminal; ///< Admitted receiver on success.
     std::optional<double> cost; ///< Total cost on success.
 };
 
 /// @brief Find a least-cost sanitary extension.
-/// @details Equal labels retain the first predecessor under cost, node and link ordering. Invalid declarations throw invalid_argument and cost overflow throws overflow_error.
+/// @details Equal labels retain the first predecessor under cost, node and link ordering. Invalid declarations throw
+/// invalid_argument and cost overflow throws overflow_error.
 /// @param network Project alternatives.
 /// @param start Disconnected junction.
 /// @param fluid Required class.
 /// @param limit Positive maximum settled nodes, including the terminal.
 /// @param upstream Earlier junctions excluded from the extension.
 /// @return Complete path or reason for failure.
-CollectorExtension extendCollector(const CollectorMap& network, Id start, const std::string& fluid, size_t limit, const std::set<Id>& upstream = { });
+CollectorExtension extendCollector(
+    const CollectorMap& network, Id start, const std::string& fluid, size_t limit, const std::set<Id>& upstream = { });
 
 /// @brief Define a gravity reach without replacing measured dimensions.
 /// @details Sample order follows the intended flow.
@@ -95,14 +97,15 @@ struct GravityReview {
 /// @param limits Project dimensions and fall.
 /// @param nearby Independent traces to check.
 /// @return Fitted profiles and separate findings.
-GravityReview reviewGravity(const std::vector<GravityReach>& reaches, const GravityLimits& limits, const std::vector<WallTrace>& nearby = { });
+GravityReview reviewGravity(
+    const std::vector<GravityReach>& reaches, const GravityLimits& limits, const std::vector<WallTrace>& nearby = { });
 
 /// @brief Declare the first reach as a directed rising main.
 /// @details Uses the authored opening stock and a free receiving head at the receiver elevation.
 struct TransferStation {
     glm::dvec3 outlet; ///< Receiving position in world metres.
     PipeProfile pipe; ///< Hydraulic controls including power and rising main.
-    bool site = false; ///< Site eligibility.
+    bool site     = false; ///< Site eligibility.
     bool receiver = false; ///< Downstream admission permission.
 };
 
@@ -112,7 +115,7 @@ struct CollectionOrigin {
     UtilityNode store; ///< Opening well, also the starting junction.
     std::vector<Id> path; ///< Ordered, permitted reach IDs.
     std::optional<TransferStation> lift = { }; ///< Optional exclusive first-reach lift.
-    std::optional<Id> relief = { }; ///< Explicit surcharge device.
+    std::optional<Id> relief            = { }; ///< Explicit surcharge device.
 };
 
 /// @brief Specify a class-preserving quantity.
@@ -146,14 +149,14 @@ struct CollectionInput {
 struct CollectionBalance {
     std::string fluid; ///< Preserved class.
     Id terminal; ///< Final receiver.
-    Microlitres opening = 0; ///< Available before dispatch.
-    Microlitres admitted = 0; ///< Terminal receipt.
-    Microlitres blocked = 0; ///< Unavailable to equipment.
-    Microlitres excess = 0; ///< Offered but constrained downstream.
-    Microlitres incoming = 0; ///< New returns.
-    Microlitres surcharged = 0; ///< Explicitly routed overflow.
-    Microlitres rejected = 0; ///< Unaccepted returns.
-    Microlitres closing = 0; ///< Pending stock.
+    Microlitres opening           = 0; ///< Available before dispatch.
+    Microlitres admitted          = 0; ///< Terminal receipt.
+    Microlitres blocked           = 0; ///< Unavailable to equipment.
+    Microlitres excess            = 0; ///< Offered but constrained downstream.
+    Microlitres incoming          = 0; ///< New returns.
+    Microlitres surcharged        = 0; ///< Explicitly routed overflow.
+    Microlitres rejected          = 0; ///< Unaccepted returns.
+    Microlitres closing           = 0; ///< Pending stock.
     std::optional<bool> levelCall = { }; ///< Retained pump latch.
 };
 
@@ -177,14 +180,18 @@ public:
     /// @param plan Baseline with authored opening volumes.
     explicit CollectionSession(CollectionPlan plan);
     /// @brief Dispatch and reserve one slot in origin order.
-    /// @details Invalid inputs throw invalid_argument without changing stock or latches. Tick overflow throws overflow_error.
+    /// @details Invalid inputs throw invalid_argument without changing stock or latches. Tick overflow throws
+    /// overflow_error.
     /// @param input Current budgets, arrivals and equipment permissions.
     /// @return Committed result borrowed until the next successful step or destruction.
     const CollectionSlot& step(const CollectionInput& input);
     /// @brief Inspect the retained ledger.
     /// @details Initially empty at tick zero.
     /// @return Borrowed result valid until replacement or destruction.
-    const CollectionSlot& last() const { return m_last; }
+    const CollectionSlot& last() const
+    {
+        return m_last;
+    }
 
 private:
     CollectionPlan m_plan; ///< Validated original plan.

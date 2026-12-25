@@ -18,16 +18,16 @@ find_package(OpenGL REQUIRED)
 add_library(orion_options INTERFACE)
 target_compile_options(orion_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor)
 add_library(orion_core STATIC
-    src/orion/World.cpp src/orion/Simulation.cpp src/orion/Utility.cpp src/orion/UtilityView.cpp src/orion/Hydraulics.cpp src/orion/Mesh.cpp
-    src/orion/Project.cpp src/orion/Frame.cpp src/orion/Generation.cpp src/orion/GenerationFile.cpp src/orion/Routing.cpp src/orion/Supply.cpp src/orion/Sewer.cpp src/orion/Drainage.cpp src/orion/Operation.cpp src/orion/Works.cpp src/orion/OperatingBundle.cpp src/orion/Acceptance.cpp src/orion/Demand.cpp src/orion/Potable.cpp src/orion/Foul.cpp src/orion/Surface.cpp src/orion/Treatment.cpp src/orion/Transfer.cpp src/orion/Continuity.cpp src/orion/WaterInterval.cpp src/orion/Commissioning.cpp src/orion/Validation.cpp src/orion/Assembly.cpp src/orion/Distribution.cpp src/orion/Collection.cpp src/orion/Storm.cpp
+    src/orion/World.cpp src/orion/Simulation.cpp src/orion/Utility.cpp src/orion/UtilityView.cpp src/orion/Hydraulics.cpp src/orion/HydraulicsValidate.cpp src/orion/Mesh.cpp
+    src/orion/Project.cpp src/orion/Frame.cpp src/orion/Generation.cpp src/orion/GenerationFile.cpp src/orion/Routing.cpp src/orion/Supply.cpp src/orion/Sewer.cpp src/orion/Drainage.cpp src/orion/Operation.cpp src/orion/Works.cpp src/orion/OperatingBundle.cpp src/orion/Acceptance.cpp src/orion/Demand.cpp src/orion/Potable.cpp src/orion/Foul.cpp src/orion/Surface.cpp src/orion/Treatment.cpp src/orion/Transfer.cpp src/orion/Continuity.cpp src/orion/WaterInterval.cpp src/orion/Commissioning.cpp src/orion/CommissioningReport.cpp src/orion/Validation.cpp src/orion/Assembly.cpp src/orion/Distribution.cpp src/orion/Collection.cpp src/orion/Storm.cpp
     src/orion/lettering/Glyph.cpp src/orion/Materials.cpp src/orion/texture/Sample.cpp
-    src/orion/Environment.cpp src/orion/Transmission.cpp src/orion/Terrain.cpp src/orion/Character.cpp src/orion/Motion.cpp src/orion/MeshBuilder.cpp src/orion/Navigation.cpp src/orion/Vehicle.cpp)
+    src/orion/Environment.cpp src/orion/EnvironmentRead.cpp src/orion/Transmission.cpp src/orion/Terrain.cpp src/orion/Character.cpp src/orion/Motion.cpp src/orion/MeshBuilder.cpp src/orion/Navigation.cpp src/orion/Vehicle.cpp src/orion/VehicleDynamics.cpp)
 target_compile_features(orion_core PUBLIC cxx_std_23)
 target_include_directories(orion_core PUBLIC include)
 target_link_libraries(orion_core PUBLIC orion_math PRIVATE yaml-cpp::yaml-cpp OpenSSL::Crypto orion_options)
 add_library(Orion::Core ALIAS orion_core)
 
-add_library(orion_graphics STATIC src/orion/graphics/Renderer.cpp src/orion/graphics/Shaders.cpp)
+add_library(orion_graphics STATIC src/orion/graphics/Renderer.cpp src/orion/graphics/Shaders.cpp src/orion/graphics/ShadersLighting.cpp)
 target_link_libraries(orion_graphics PUBLIC orion_core PRIVATE OpenGL::GL orion_options)
 add_library(Orion::Graphics ALIAS orion_graphics)
 
@@ -95,13 +95,13 @@ if(ORION_BUILD_HOSTS)
 endif()
 
 include(cmake/SourceChecks.cmake)
-set(VANGUARD_DIR "${PROJECT_SOURCE_DIR}/../Vanguard" CACHE PATH "Vanguard checkout")
+set(VANGUARD_DIR "${PROJECT_SOURCE_DIR}/tools/vanguard" CACHE PATH "Vanguard checkout")
 add_dependencies(orion_core check-source)
 
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
-    add_executable(core_tests tests/CoreTests.cpp tests/DataTests.cpp tests/ComponentTests.cpp tests/UtilityTests.cpp tests/HydraulicTests.cpp tests/ProcessTests.cpp tests/IncidentTests.cpp tests/GenerationTests.cpp tests/RoutingTests.cpp tests/SupplyTests.cpp tests/SewerTests.cpp tests/DrainageTests.cpp tests/OperationTests.cpp tests/ValidationTests.cpp tests/AssemblyTests.cpp tests/DistributionTests.cpp tests/CollectionTests.cpp tests/StormTests.cpp tests/WorksTests.cpp tests/OperatingBundleTests.cpp tests/AcceptanceTests.cpp tests/DemandTests.cpp tests/PotableTests.cpp tests/FoulTests.cpp tests/SurfaceTests.cpp tests/TreatmentTests.cpp tests/ContinuityTests.cpp tests/CommissioningTests.cpp tests/TransferTests.cpp)
+    add_executable(core_tests tests/CoreTests.cpp tests/CoreMotionTests.cpp tests/CoreVehicleTests.cpp tests/CoreTrafficTests.cpp tests/DataTests.cpp tests/ComponentTests.cpp tests/UtilityTests.cpp tests/HydraulicTests.cpp tests/ProcessTests.cpp tests/IncidentTests.cpp tests/GenerationTests.cpp tests/RoutingTests.cpp tests/SupplyTests.cpp tests/SewerTests.cpp tests/DrainageTests.cpp tests/OperationTests.cpp tests/ValidationTests.cpp tests/AssemblyTests.cpp tests/DistributionTests.cpp tests/CollectionTests.cpp tests/StormTests.cpp tests/WorksTests.cpp tests/OperatingBundleTests.cpp tests/AcceptanceTests.cpp tests/DemandTests.cpp tests/PotableTests.cpp tests/FoulTests.cpp tests/SurfaceTests.cpp tests/TreatmentTests.cpp tests/ContinuityTests.cpp tests/CommissioningTests.cpp tests/TransferTests.cpp)
     target_link_libraries(core_tests PRIVATE orion_core GTest::gtest_main orion_options)
     gtest_discover_tests(core_tests DISCOVERY_MODE PRE_TEST)
     option(ORION_BUILD_DEMO_TESTS "Include regression tests for bundled demonstrations" ON)
@@ -112,7 +112,7 @@ if(BUILD_TESTING)
         add_executable(control_tests tests/ControlTests.cpp tools/Settings.cpp)
         target_link_libraries(control_tests PRIVATE orion_control orion_json project_module GTest::gtest_main orion_options)
         gtest_discover_tests(control_tests DISCOVERY_MODE PRE_TEST)
-        add_executable(graphics_tests tests/GraphicsTests.cpp tests/FrameProbe.cpp)
+        add_executable(graphics_tests tests/GraphicsTests.cpp tests/GraphicsLightingTests.cpp tests/GraphicsAudioTests.cpp tests/GraphicsSkyTests.cpp tests/FrameProbe.cpp)
         target_link_libraries(graphics_tests PRIVATE orion_desktop project_module GTest::gtest_main OpenGL::GL orion_options)
         gtest_discover_tests(graphics_tests DISCOVERY_MODE PRE_TEST)
         add_executable(host_tests tests/HostTests.cpp)
@@ -139,3 +139,11 @@ add_custom_target(api COMMAND "${DOXYGEN}" Doxyfile WORKING_DIRECTORY "${PROJECT
 add_dependencies(api check-source)
 include("${VANGUARD_DIR}/cmake/VanguardGates.cmake")
 vanguard_register_gtest(FORMAL SOURCE_LIST "${manifest}" TARGETS ${trace_targets} DEMO ${demo_target})
+if(BUILD_TESTING)
+    set(_orion_vanguard_cli "${Python3_EXECUTABLE}" -B "${VANGUARD_DIR}/vanguard.py")
+    add_test(NAME webkit_format_check COMMAND ${_orion_vanguard_cli} format "${PROJECT_SOURCE_DIR}" --config "${PROJECT_SOURCE_DIR}/vanguard.toml")
+    add_test(NAME module_dag_check COMMAND ${_orion_vanguard_cli} dag "${PROJECT_SOURCE_DIR}" --config "${PROJECT_SOURCE_DIR}/vanguard.toml")
+    add_test(NAME code_standards_check COMMAND ${_orion_vanguard_cli} code-standards "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}" --config "${PROJECT_SOURCE_DIR}/vanguard.toml")
+    add_test(NAME ste100_style_check COMMAND ${_orion_vanguard_cli} ste100 "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}" --config "${PROJECT_SOURCE_DIR}/vanguard.toml")
+    add_test(NAME commit_report_check COMMAND ${_orion_vanguard_cli} commit-report "${PROJECT_SOURCE_DIR}" --rev HEAD --config "${PROJECT_SOURCE_DIR}/vanguard.toml")
+endif()

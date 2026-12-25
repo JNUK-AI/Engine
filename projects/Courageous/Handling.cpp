@@ -30,34 +30,35 @@ void Handling::bind(Orion::World& world, Orion::Id group)
     Orion::Surface paint = *world.at(group).surface;
     world.at(group).surface.reset();
     auto attach = [&](int index, Orion::Id parent, Point offset) {
-        Orion::Surface part = parts[index];
-        part.color = paint.color;
-        part.metallic = paint.metallic;
-        part.roughness = paint.roughness;
-        Orion::Id id = world.create(part.key);
+        Orion::Surface part = parts[static_cast<unsigned long>(index)];
+        part.color          = paint.color;
+        part.metallic       = paint.metallic;
+        part.roughness      = paint.roughness;
+        Orion::Id id        = world.create(part.key);
         world.reparent(id, parent);
         world.at(id).transform.position = offset;
-        world.at(id).surface = std::move(part);
+        world.at(id).surface            = std::move(part);
         return id;
     };
-    spray = attach(8, 0, Point(0));
+    spray                   = attach(8, 0, Point(0));
     world.at(spray).enabled = false;
     for (Point p : aircraftPositions) {
         Orion::Id body = attach(0, group, p);
-        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)), attach(4, body, propellerHub), attach(7, body, torpedoMount) });
+        planes.push_back({ body, { attach(1, body, hinges[0]), attach(2, body, hinges[1]) }, attach(3, body, Point(0)),
+            attach(4, body, propellerHub), attach(7, body, torpedoMount) });
     }
 }
 
 int Handling::nearest(const Orion::World& world, Point eye) const
 {
-    int best = -1;
+    int best       = -1;
     float distance = length;
     for (int i = 0; i < int(planes.size()); ++i) {
-        Point p = world.at(planes[i].body).transform.position;
+        Point p = world.at(planes[static_cast<unsigned long>(i)].body).transform.position;
         float d = glm::distance(eye, p);
-        if (std::abs(eye.y - eyes - p.y) < .05f && d < distance) {
+        if ((std::abs(eye.y - eyes - p.y) < .05f) && (d < distance)) {
             distance = d;
-            best = i;
+            best     = i;
         }
     }
     return best;
@@ -66,7 +67,7 @@ int Handling::nearest(const Orion::World& world, Point eye) const
 void Handling::selectLiftOccupant(int& selected, int lift) const
 {
     for (int i = 0; i < int(planes.size()); ++i)
-        if (planes[i].aboard == lift)
+        if (planes[static_cast<unsigned long>(i)].aboard == lift)
             selected = i;
 }
 
@@ -74,11 +75,12 @@ bool Handling::clearTowPath(const Orion::World& world, int lift, const Point& p,
 {
     // Never take a shortcut across the other lift, which may move independently.
     float otherStation = liftStations[1 - lift];
-    if (otherStation > std::min(p.z, target.z) && otherStation < std::max(p.z, target.z))
+    if ((otherStation > std::min(p.z, target.z)) && (otherStation < std::max(p.z, target.z)))
         return false;
     for (const Aircraft& other : planes) {
         Point q = world.at(other.body).transform.position;
-        if (other.body != plane.body && std::abs(q.y - p.y) < .05f && q.z > std::min(p.z, target.z) - 11.3f && q.z < std::max(p.z, target.z) + 11.3f)
+        if ((other.body != plane.body) && (std::abs(q.y - p.y) < .05f) && (q.z > std::min(p.z, target.z) - 11.3f)
+            && (q.z < std::max(p.z, target.z) + 11.3f))
             return false;
     }
     return true;
@@ -92,12 +94,14 @@ void Handling::request(const Orion::World& world, int selected, int lift)
     selectLiftOccupant(selected, lift);
     if (selected < 0)
         return;
-    const Aircraft& plane = planes[selected];
-    Point p = world.at(plane.body).transform.position;
-    if (plane.fold != Aircraft::duration || !plane.closing || std::abs(p.y - height) > .04f)
+    const Aircraft& plane = planes[static_cast<unsigned long>(selected)];
+    Point p               = world.at(plane.body).transform.position;
+    if ((plane.fold != Aircraft::duration) || !plane.closing || (std::abs(p.y - height) > .04f))
         return;
     if (plane.aboard == lift)
-        target = height == flight ? Point(0, flight, lift ? 65 : 0) : Point(0, height == upper ? upper : lower, hangarStands[lift]);
+        target = orion::exactEqual(height, flight)
+            ? Point(0, flight, static_cast<bool>(lift) ? 65 : 0)
+            : Point(0, orion::exactEqual(height, upper) ? upper : lower, hangarStands[lift]);
     else {
         if (plane.aboard >= 0)
             return;
@@ -105,17 +109,18 @@ void Handling::request(const Orion::World& world, int selected, int lift)
     }
     if (!clearTowPath(world, lift, p, plane))
         return;
-    towing = selected;
+    towing      = selected;
     destination = lift;
 }
 
 void Handling::requestHandling(Orion::World& world, const Point* eye, unsigned int actions)
 {
-    int selected = eye && (actions & 56) ? nearest(world, *eye) : -1;
-    if ((actions & 8) && selected >= 0 && selected != towing && planes[selected].aboard < 0)
-        planes[selected].closing = !planes[selected].closing;
+    int selected = static_cast<bool>(eye) && static_cast<bool>((actions & 56)) ? nearest(world, *eye) : -1;
+    if (static_cast<bool>((actions & 8)) && (selected >= 0) && (selected != towing)
+        && (planes[static_cast<unsigned long>(selected)].aboard < 0))
+        planes[static_cast<unsigned long>(selected)].closing = !planes[static_cast<unsigned long>(selected)].closing;
     for (int i : { 0, 1 })
-        if (actions & (16u << i))
+        if (static_cast<bool>(actions & (16u << static_cast<unsigned>(i))))
             request(world, selected, i);
 }
 
@@ -123,18 +128,18 @@ void Handling::updateAircraft(Orion::World& world, const Point* eye)
 {
     for (Aircraft& plane : planes) {
         Point& p = world.at(plane.body).transform.position;
-        if (plane.aboard >= 0 && destination != plane.aboard)
+        if ((plane.aboard >= 0) && (destination != plane.aboard))
             p.y = liftHeights[plane.aboard];
-        world.at(plane.crew).enabled = p.y == flight;
+        world.at(plane.crew).enabled = orion::exactEqual(p.y, flight);
         runEngine(world, plane, eye);
         int next = std::clamp(plane.fold + (plane.closing ? 1 : -1), 0, Aircraft::duration);
         if (next == plane.fold)
             continue;
         WingPair proposed { p, foldAngle(next) };
-        if (eye && proposed.blocks(*eye))
+        if (static_cast<bool>(eye) && proposed.blocks(*eye))
             continue;
-        plane.fold = next;
-        float angle = proposed.degrees;
+        plane.fold                                     = next;
+        float angle                                    = proposed.degrees;
         world.at(plane.panels[0]).transform.rotation.y = angle;
         world.at(plane.panels[1]).transform.rotation.y = -angle;
     }
@@ -146,12 +151,13 @@ void Handling::update(Orion::World& world, const Point* eye, unsigned actions)
     updateAircraft(world, eye);
     if (towing < 0)
         return;
-    Aircraft& plane = planes[towing];
-    Point& p = world.at(plane.body).transform.position;
-    float remaining = glm::distance(p, target);
+    Aircraft& plane        = planes[static_cast<unsigned long>(towing)];
+    Point& p               = world.at(plane.body).transform.position;
+    float remaining        = glm::distance(p, target);
     constexpr float stride = 2.f * float(Orion::Step::seconds);
-    Point next = remaining <= stride ? target : glm::mix(p, target, stride / remaining);
-    if (eye && std::abs(eye->y - eyes - next.y) < .05f && std::abs(eye->x - next.x) < 3.95f && eye->z - next.z > -3.4f && eye->z - next.z < 8.5f)
+    Point next             = remaining <= stride ? target : glm::mix(p, target, stride / remaining);
+    if (static_cast<bool>(eye) && (std::abs(eye->y - eyes - next.y) < .05f) && (std::abs(eye->x - next.x) < 3.95f)
+        && (eye->z - next.z > -3.4f) && (eye->z - next.z < 8.5f))
         return;
     p = next;
     if (remaining <= stride) {

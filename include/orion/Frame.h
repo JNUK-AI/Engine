@@ -6,7 +6,7 @@ namespace orion {
 /// @details The default editor camera looks at the origin with positive Y up.
 struct View {
     static constexpr float nearPlane = .03f; ///< Camera near clip distance in metres.
-    static constexpr float farPlane = 2000.f; ///< Camera far clip distance in metres.
+    static constexpr float farPlane  = 2000.f; ///< Camera far clip distance in metres.
 
     /// World-space optical centre.
     glm::vec3 eye { 5, 4, 7 };
@@ -24,7 +24,7 @@ struct View {
     glm::mat4 view() const;
 
     /// @brief Build the OpenGL perspective transform.
-    /// @details The near plane is 0.03 metres. Visible skies may extend the default 2000 metre range.
+    /// @details The near plane is 0.03 metres. Visible skies can extend the default 2000 metre range.
     /// @param aspect Positive drawable width divided by height.
     /// @return Eye-to-clip matrix.
     glm::mat4 projection(float aspect) const;

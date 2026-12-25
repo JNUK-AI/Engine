@@ -19,7 +19,7 @@ void Portholes::plate(Geometry& g, Colour paint, Point fore, Point aft, float to
     strip(fore, aft, y + cut, top);
     Point start = fore;
     for (float z : stations) {
-        if (z <= fore.z || z >= aft.z)
+        if ((z <= fore.z) || (z >= aft.z))
             continue;
         strip(start, at(z - cut), y - cut, y + cut);
         start = at(z + cut);
@@ -32,18 +32,19 @@ void Portholes::fit(Geometry& g, float side, float z, float inside, float outsid
     Point centre(side * inside, y, z);
     Point out(side, 0, 0);
     float depth = outside - inside;
-    float rim = aperture * 1.5f;
+    float rim   = aperture * 1.5f;
     // Three facets per bolt interval keep all eight fasteners on each rim.
     constexpr int segments = 24;
-    auto radial = [](int i) {
+    auto radial            = [](int i) {
         float angle = (i % segments) * glm::two_pi<float>() / segments;
         return Point(0, std::sin(angle), std::cos(angle));
     };
     for (int i = 0; i < segments; ++i) {
         Point a = radial(i), b = radial(i + 1);
         auto band = [&](Paint paint, float x1, float r1, float x2, float r2) {
-            Point p = centre + out * x1, q = centre + out * x2;
-            if (x1 == x2)
+            Point p = centre + out * x1;
+            Point q = centre + out * x2;
+            if (orion::exactEqual(x1, x2))
                 g.quad(paint, p + a * r1, p + b * r1, q + b * r2, q + a * r2);
             else
                 g.curved(paint, { p + a * r1, p + b * r1, q + b * r2, q + a * r2 }, a, b);
@@ -69,7 +70,7 @@ Portholes crewPortholes()
     Portholes row { mess + eyes, .12f, { } };
     for (float z = -65; z < 78; z += 2.5f) {
         // Clear the forward bulkhead and the two changes in hull slope.
-        bool joint = z == -65 || z == -25 || z == 65;
+        bool joint = (orion::exactEqual(z, -65)) || (orion::exactEqual(z, -25)) || (orion::exactEqual(z, 65));
         row.stations.push_back(joint ? z + .5f : z);
     }
     return row;

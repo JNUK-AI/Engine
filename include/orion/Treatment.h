@@ -20,7 +20,10 @@ struct ProcessType {
     /// @details All three fields must match.
     /// @param other Alternative process.
     /// @return Exact compatibility.
-    bool operator==(const ProcessType& other) const = default;
+    bool operator==(const ProcessType& other) const
+    {
+        return (kind == other.kind) && (feed == other.feed) && (product == other.product);
+    }
 };
 /// @brief Supply an independently attributed footprint.
 /// @details Eligibility does not attest to process equipment or throughput.
@@ -110,18 +113,18 @@ ProcessRating sizeTreatment(const DutyStudy& study);
 /// @details Basis points apply sequentially with independent fractional carry.
 struct TreatmentRecipe {
     ProcessType type; ///< Feed and primary output.
-    int lossPoints = 0; ///< Fraction of processed feed lost.
-    int secondaryPoints = 0; ///< Fraction of surviving volume diverted.
+    int lossPoints        = 0; ///< Fraction of processed feed lost.
+    int secondaryPoints   = 0; ///< Fraction of surviving volume diverted.
     std::string secondary = { }; ///< Distinct class required for a positive diversion.
 };
 /// @brief Measure one stage conversion.
 /// @details Whole microlitres except residuals in ten-thousandths.
 struct ConversionGrant {
-    Microlitres processed = 0; ///< Feed debit.
-    Microlitres product = 0; ///< Main product credit.
-    Microlitres loss = 0; ///< Loss in feed class.
-    Microlitres secondary = 0; ///< Secondary output credit.
-    Microlitres lossCarry = 0; ///< Remaining fraction for loss.
+    Microlitres processed      = 0; ///< Feed debit.
+    Microlitres product        = 0; ///< Main product credit.
+    Microlitres loss           = 0; ///< Loss in feed class.
+    Microlitres secondary      = 0; ///< Secondary output credit.
+    Microlitres lossCarry      = 0; ///< Remaining fraction for loss.
     Microlitres secondaryCarry = 0; ///< Remaining fraction for diversion.
 };
 /// @brief Define a chronological storage interval.
@@ -159,7 +162,8 @@ struct BufferStudy {
 /// @param feed Feed opening and proposed limit.
 /// @param product Product opening and proposed limit.
 /// @return Peak storage, first overflows and drift.
-BufferStudy sizeBuffers(const TreatmentRecipe& recipe, const std::vector<BufferSlot>& slots, size_t cycles, BufferLimit feed, BufferLimit product);
+BufferStudy sizeBuffers(const TreatmentRecipe& recipe, const std::vector<BufferSlot>& slots, size_t cycles,
+    BufferLimit feed, BufferLimit product);
 
 /// @brief Configure a commissioned stage.
 /// @details Its duty repeats from tick one independently of outages.
@@ -213,8 +217,8 @@ struct TreatmentInput {
     uint64_t tick; ///< Consecutive from one.
     std::vector<TreatmentReceipt> receipts; ///< Exact feed register including zeroes.
     std::map<Id, Microlitres> releases = { }; ///< Requested opening product by store.
-    std::set<Id> offline = { }; ///< Unavailable stages.
-    std::set<Id> suspended = { }; ///< Suspended receiving boundaries.
+    std::set<Id> offline               = { }; ///< Unavailable stages.
+    std::set<Id> suspended             = { }; ///< Suspended receiving boundaries.
 };
 /// @brief Inspect committed stage and boundary accounts.
 /// @details Amounts are whole microlitres and maps report this tick only.
@@ -237,14 +241,18 @@ public:
     /// @param plan Typed stores, stages and authority.
     explicit TreatmentSession(TreatmentPlan plan);
     /// @brief Commit the next treatment interval.
-    /// @details Invalid acknowledgements throw invalid_argument and excessive aggregates throw overflow_error before commit.
+    /// @details Invalid acknowledgements throw invalid_argument and excessive aggregates throw overflow_error before
+    /// commit.
     /// @param input Complete interval including all intake receipts.
     /// @return Detached committed accounts.
     TreatmentFrame step(const TreatmentInput& input);
     /// @brief Inspect the latest committed interval.
     /// @details Returns the initial stocks at tick zero.
     /// @return Borrowed record until successful step or destruction.
-    const TreatmentFrame& last() const { return m_last; }
+    const TreatmentFrame& last() const
+    {
+        return m_last;
+    }
 
 private:
     TreatmentPlan m_plan; ///< Independent configuration.

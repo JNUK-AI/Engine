@@ -14,7 +14,7 @@ using Colour = glm::vec3;
 /// @return Normalized red, green and blue channels.
 constexpr Colour rgb(unsigned value)
 {
-    return Colour((value >> 16) & 255, (value >> 8) & 255, value & 255) / 255.f;
+    return Colour((value >> 16u) & 255u, (value >> 8u) & 255u, value & 255u) / 255.f;
 }
 
 /// @brief Pair an authored tint with the material underneath it.
@@ -40,14 +40,14 @@ struct Paint {
 };
 
 extern const Paint enamel;
-constexpr Colour grey = rgb(0x94a1a5);
-constexpr Colour pale = rgb(0xd2d6cd);
+constexpr Colour grey  = rgb(0x94a1a5);
+constexpr Colour pale  = rgb(0xd2d6cd);
 constexpr Colour steel = rgb(0x526470);
-constexpr Colour dark = rgb(0x283845);
+constexpr Colour dark  = rgb(0x283845);
 constexpr Colour black = rgb(0x151e27);
 extern const Paint brass;
 constexpr Colour signal = rgb(0xd54a35);
-constexpr Colour white = rgb(0xfff5d6);
+constexpr Colour white  = rgb(0xfff5d6);
 extern const Paint timber;
 constexpr Colour teal = rgb(0x386568);
 

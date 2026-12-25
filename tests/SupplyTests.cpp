@@ -6,32 +6,38 @@
 
 namespace orion::Tests {
 namespace {
-    /// @brief Construct a two-source district.
-    /// @details Sources 1 and 2 share a junction, 4 and 5 are consumers and 6 is isolated.
-    /// @return A session with a closed backup valve and a half-full storage source.
-    HydraulicNetwork district()
-    {
-        UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 1000000000, 2000000000 }, { 2, { 0, 0, 2 }, "water" }, { 3, { 1, 0, 0 }, "water" }, { 4, { 2, 0, 0 }, "water" }, { 5, { 2, 0, 1 }, "water" }, { 6, { 3, 0, 1 }, "water" } },
-            { { 10, 1, 3, { } }, { 11, 2, 3, { } }, { 12, 3, 4, { } }, { 13, 3, 5, { } } } };
-        return HydraulicNetwork(graph, { { 1, { 29, 0, 1, true } }, { 2, { 30, 0, { }, true } }, { 3, { 30 } }, { 4, { 30, 0, { }, { }, true } }, { 5, { 30, 0, { }, { }, true } }, { 6, { 30, 0, { }, { }, true } } },
-            { { 10, { 1, 1 } }, { 11, { 1, 1, 0 } }, { 12, { 1, 1 } }, { 13, { 1, 1 } } });
-    }
+/// @brief Construct a two-source district.
+/// @details Sources 1 and 2 share a junction, 4 and 5 are consumers and 6 is isolated.
+/// @return A session with a closed backup valve and a half-full storage source.
+HydraulicNetwork district()
+{
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "water", 1000000000, 2000000000 }, { 2, { 0, 0, 2 }, "water" },
+                             { 3, { 1, 0, 0 }, "water" }, { 4, { 2, 0, 0 }, "water" }, { 5, { 2, 0, 1 }, "water" },
+                             { 6, { 3, 0, 1 }, "water" } },
+        { { 10, 1, 3, { } }, { 11, 2, 3, { } }, { 12, 3, 4, { } }, { 13, 3, 5, { } } } };
+    return HydraulicNetwork(graph,
+        { { 1, { 29, 0, 1, true } }, { 2, { 30, 0, { }, true } }, { 3, { 30 } }, { 4, { 30, 0, { }, { }, true } },
+            { 5, { 30, 0, { }, { }, true } }, { 6, { 30, 0, { }, { }, true } } },
+        { { 10, { 1, 1 } }, { 11, { 1, 1, 0 } }, { 12, { 1, 1 } }, { 13, { 1, 1 } } });
+}
 
-    /// @brief Obtain one downstream branch reading.
-    /// @details The storage source supplies thirty metres with no design loss.
-    /// @param elevation Ground elevation in metres.
-    /// @return Residual with limits ten to twenty metres.
-    DistrictReading branch(double elevation)
-    {
-        return district().districts({ { 4, { elevation, 10, 20, { { 1, 0 } } } } }).at(4);
-    }
+/// @brief Obtain one downstream branch reading.
+/// @details The storage source supplies thirty metres with no design loss.
+/// @param elevation Ground elevation in metres.
+/// @return Residual with limits ten to twenty metres.
+DistrictReading branch(double elevation)
+{
+    return district().districts({ { 4, { elevation, 10, 20, { { 1, 0 } } } } }).at(4);
+}
 }
 
 /// @brief Reject mixed identities and invalid typed input.
 /// @details A failed batch leaves previously committed storage and reports intact.
 TEST(SupplyBoundaries, TypedOffers)
 {
-    HydraulicNetwork network({ { { 1, { 0, 0, 0 }, "water", 0, 100, "potable" }, { 2, { 1, 0, 0 }, "water", 0, 100, "raw" } }, { } }, { { 1, { 0 } }, { 2, { 0 } } }, { });
+    HydraulicNetwork network(
+        { { { 1, { 0, 0, 0 }, "water", 0, 100, "potable" }, { 2, { 1, 0, 0 }, "water", 0, 100, "raw" } }, { } },
+        { { 1, { 0 } }, { 2, { 0 } } }, { });
     HydraulicCommands commands;
     commands.boundaries[1] = { SupplyKind::Import, "potable", 10, 5, true };
     commands.boundaries[2] = { SupplyKind::Abstraction, "raw", 7, 10, false };
@@ -41,14 +47,14 @@ TEST(SupplyBoundaries, TypedOffers)
     EXPECT_EQ(network.last().origins.at(2), SupplyKind::Abstraction);
     EXPECT_EQ(network.last().input.at(2).rejected(), 7);
     commands.boundaries.at(2).authorised = true;
-    commands.boundaries.at(2).fluid = "potable";
+    commands.boundaries.at(2).fluid      = "potable";
     EXPECT_THROW(network.step(commands), std::invalid_argument);
-    commands.boundaries.at(2).fluid = "raw";
+    commands.boundaries.at(2).fluid   = "raw";
     commands.boundaries.at(2).offered = -1;
     EXPECT_THROW(network.step(commands), std::invalid_argument);
     commands.boundaries.at(2).offered = 7;
-    commands.input[1] = 1;
-    commands.inputClasses[1] = "potable";
+    commands.input[1]                 = 1;
+    commands.inputClasses[1]          = "potable";
     EXPECT_THROW(network.step(commands), std::invalid_argument);
     EXPECT_EQ(network.snapshot()->step, 1u);
     EXPECT_EQ(network.stock(1), 5);
@@ -68,7 +74,7 @@ TEST(SupplyAdmission, OpeningSpace)
     HydraulicNetwork network({ { { 1, { 0, 0, 0 }, "water", 9, 10 } }, { } }, { { 1, { 0 } } }, { }, devices);
     HydraulicCommands commands;
     commands.boundaries[1] = { SupplyKind::Import, "water", 9, 4, true };
-    commands.demand[1] = 6;
+    commands.demand[1]     = 6;
     network.step(commands);
     EXPECT_EQ(network.stock(1), 4);
     EXPECT_EQ(network.last().input.at(1).rejected(), 8);
@@ -91,7 +97,8 @@ TEST(SupplyAdmission, OpeningSpace)
 TEST(PressureDistricts, Connectivity)
 {
     HydraulicNetwork network = district();
-    std::map<Id, PressureSite> sites { { 4, { 10, 10, 20, { { 1, 6 }, { 2, 1 } } } }, { 5, { { }, 10, 20, { { 1, 0 } } } }, { 6, { 0, 10, 20, { { 1, 0 } } } } };
+    std::map<Id, PressureSite> sites { { 4, { 10, 10, 20, { { 1, 6 }, { 2, 1 } } } },
+        { 5, { { }, 10, 20, { { 1, 0 } } } }, { 6, { 0, 10, 20, { { 1, 0 } } } } };
     std::map<Id, DistrictReading> readings = network.districts(sites);
     EXPECT_EQ(readings.at(4).residual, 14);
     EXPECT_EQ(readings.at(5).band, PressureBand::UnknownElevation);
@@ -218,7 +225,9 @@ TEST(DirectedBoost, Pump)
     EXPECT_TRUE(link.reversible);
     EXPECT_FALSE(design.link->reversible);
     EXPECT_EQ(design.basis, EvidenceClass::Inferred);
-    HydraulicNetwork network({ { { 1, { 0, 0, 0 }, "water", 100, 100 }, { 2, { 2, 0, 0 }, "water", 100, 200 } }, { *design.link } }, { { 1, { 1 } }, { 2, { 9 } } }, { { 10, { 1, 1, 1, design.gain } } });
+    HydraulicNetwork network(
+        { { { 1, { 0, 0, 0 }, "water", 100, 100 }, { 2, { 2, 0, 0 }, "water", 100, 200 } }, { *design.link } },
+        { { 1, { 1 } }, { 2, { 9 } } }, { { 10, { 1, 1, 1, design.gain } } });
     HydraulicCommands commands;
     commands.pumps[10] = { false, true };
     EXPECT_EQ(network.step(commands).flow.at(10).accepted, 0);
@@ -273,7 +282,8 @@ TEST(StorageCycles, Enumerate)
             digits /= 3;
             total += demand.back() - refill.back();
         }
-        Microlitres finite = 0, cyclic = 0;
+        Microlitres finite = 0;
+        Microlitres cyclic = 0;
         for (size_t start = 0; start < 3; ++start) {
             Microlitres net = 0;
             for (size_t i = start; i < start + 3; ++i) {
@@ -298,19 +308,24 @@ TEST(StorageCycles, Enumerate)
 /// @details The pump, treatment stage and directed pipe must all support traversal.
 TEST(IsolationDesign, TreatmentAndPower)
 {
-    UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw" }, { 2, { 1, 0, 0 }, "water" }, { 3, { 2, 0, 0 }, "water" }, { 4, { 3, 0, 0 }, "water" } }, { { 10, 2, 3, { } }, { 11, 4, 3, { } } } };
+    UtilityGraph graph { { { 1, { 0, 0, 0 }, "raw" }, { 2, { 1, 0, 0 }, "water" }, { 3, { 2, 0, 0 }, "water" },
+                             { 4, { 3, 0, 0 }, "water" } },
+        { { 10, 2, 3, { } }, { 11, 4, 3, { } } } };
     WaterProcesses devices;
     devices.stages[5] = { 1, 2, "raw", "water", 1, true, 7 };
     PipeProfile pump { 1, 1, 1, 2 };
     pump.power = 8;
-    HydraulicNetwork network(graph, { { 1, { 20, 0, { }, true } }, { 2, { 20 } }, { 3, { 20, 0, { }, { }, true } }, { 4, { 20, 0, { }, { }, true } } }, { { 10, pump }, { 11, { 1, 1 } } }, devices);
+    HydraulicNetwork network(graph,
+        { { 1, { 20, 0, { }, true } }, { 2, { 20 } }, { 3, { 20, 0, { }, { }, true } },
+            { 4, { 20, 0, { }, { }, true } } },
+        { { 10, pump }, { 11, { 1, 1 } } }, devices);
     std::map<Id, bool> power { { 7, true }, { 8, true } };
     EXPECT_EQ(network.isolation({ 10 }, power).affected.at(10), (std::set<Id> { 3 }));
     EXPECT_EQ(network.isolation({ 10 }, power).initial, (std::set<Id> { 4 }));
     EXPECT_TRUE(network.isolation({ 10 }, { { 7, true } }).affected.at(10).empty());
     EXPECT_TRUE(network.isolation({ 10 }, { { 8, true } }).affected.at(10).empty());
     HydraulicCommands commands;
-    commands.power = power;
+    commands.power     = power;
     commands.pumps[10] = { false, true };
     network.step(commands);
     EXPECT_TRUE(network.isolation({ 10 }, power).initial.contains(3));

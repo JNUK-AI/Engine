@@ -27,7 +27,7 @@ struct RoadSurface {
 /// @details One state per car, with a 2.5 m wheelbase. Reset on teleport.
 /// The caller resolves swept contact and clears speed on impact.
 struct VehicleMotion {
-    float speed = 0; ///< Signed longitudinal velocity in m/s, positive forward.
+    float speed    = 0; ///< Signed longitudinal velocity in m/s, positive forward.
     float steering = 0; ///< Front wheel angle in radians, positive right.
 
     /// @brief Advance one fixed tick and update heading and speed.
@@ -71,7 +71,8 @@ struct DeckSpan {
 /// @param tolerance Exclusive vertical reach in metres.
 /// @param inset Required clearance from either side in metres.
 /// @return Deck elevation in metres, or no value outside reachable decks.
-std::optional<float> deckSupport(std::span<const DeckSpan> spans, glm::vec2 position, float current, float tolerance, float inset);
+std::optional<float> deckSupport(
+    std::span<const DeckSpan> spans, glm::vec2 position, float current, float tolerance, float inset);
 
 /// @brief Represent a vertical barrier with rounded ends.
 /// @details Endpoints share world XZ metres. Equal endpoints define a post.
@@ -90,14 +91,15 @@ struct WalkerBarrier {
 /// @param position Probe centre in world XZ metres.
 /// @param floor Lower probe elevation in metres.
 /// @return Unit normal, zero for coincident axes, or nullopt when clear.
-std::optional<glm::vec2> barrierNormal(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor);
+std::optional<glm::vec2> barrierNormal(
+    std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor);
 
 /// @brief Test body clearance at a proposed resting position.
-/// @details Vertical contact at the feet or above the head is allowed.
+/// @details Vertical contact at the soles or above the head is allowed.
 /// @param barriers Nearby barriers borrowed for this query.
 /// @param body Walker dimensions including total clearance height.
 /// @param position Horizontal centre in world XZ metres.
-/// @param floor Elevation at the feet in metres.
+/// @param floor Elevation at the soles in metres.
 /// @return True when at least one solid penetrates the walker.
 bool walkerBlocked(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor);
 
@@ -107,10 +109,11 @@ bool walkerBlocked(std::span<const WalkerBarrier> barriers, WalkerShape body, gl
 /// @param barriers Barriers covering the entire path including slides.
 /// @param body Walker dimensions in metres.
 /// @param position Initial world XZ centre in metres.
-/// @param floor Elevation at the feet in metres.
+/// @param floor Elevation at the soles in metres.
 /// @param travel Requested horizontal displacement in metres.
 /// @return Resolved world XZ centre in metres.
-glm::vec2 slideWalker(std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor, glm::vec2 travel);
+glm::vec2 slideWalker(
+    std::span<const WalkerBarrier> barriers, WalkerShape body, glm::vec2 position, float floor, glm::vec2 travel);
 
 /// @brief Smooth supported elevation changes for one walking camera.
 /// @details Reset on relocation. This state never affects collision or support.
@@ -124,7 +127,7 @@ public:
     float advance(float rise, float speed);
 
 private:
-    float offset = 0; ///< Remaining eye displacement in metres.
+    float offset   = 0; ///< Remaining eye displacement in metres.
     float velocity = 0; ///< Vertical response speed in metres per second.
 };
 
@@ -141,7 +144,10 @@ public:
     /// @brief Query whether vertical travel is active.
     /// @details Remains true at the apex and after overhead contact until landing.
     /// @return True between launch or support loss and touchdown.
-    bool airborne() const { return inAir; }
+    bool airborne() const
+    {
+        return inAir;
+    }
 
     /// @brief Integrate one fixed tick of vertical movement at 9.81 metres per second squared.
     /// @details Grounded steps down within the snap distance follow the floor.
@@ -154,7 +160,7 @@ public:
     float advance(float feet, float support, float snap, float limit = std::numeric_limits<float>::infinity());
 
 private:
-    bool inAir = false; ///< Suppresses ground snap during a jump or fall.
+    bool inAir  = false; ///< Suppresses ground snap during a jump or fall.
     float speed = 0; ///< Downward speed in metres per second.
 };
 
@@ -222,7 +228,7 @@ struct StairFlight {
     float halfWidth; ///< Distance from centreline to either rail in metres.
 
     float maximumRise = .2f; ///< Maximum vertical spacing of adjacent tread tops in metres.
-    float railRadius = 0; ///< Rail thickness from its centre in metres. Zero leaves approaches open.
+    float railRadius  = 0; ///< Rail thickness from its centre in metres. Zero leaves approaches open.
 
     /// @brief Divide the flight into equally spaced treads.
     /// @details Tread centres sample the incline halfway through each interval.
@@ -233,7 +239,7 @@ struct StairFlight {
     /// @details Match elevation as well as width to exclude decks above or below the stairs.
     /// @param floor Ground point below the walker in world metres.
     /// @param approach Extra reach beyond either landing in metres.
-    /// @return True when this flight can support the walker's feet.
+    /// @return True when this flight can support the walker's shoes.
     bool supports(glm::vec3 floor, float approach) const;
 
     /// @brief Sample the walking surface.
@@ -249,7 +255,7 @@ struct StairFlight {
     /// @param x Proposed X in metres.
     /// @param z Proposed Z in metres.
     /// @param shape Walking clearance.
-    /// @return Adjusted eyes, unchanged eyes if blocked, or no result outside the flight.
+    /// @return If blocked, unchanged eyes; otherwise adjusted eyes or no result outside the flight.
     std::optional<glm::vec3> step(glm::vec3 from, float x, float z, WalkerShape shape) const;
 };
 
@@ -274,7 +280,7 @@ public:
 
     /// @brief Read the displacement.
     /// @details Eases in and out while retaining exact endpoints.
-    /// @return Normalized extension from zero to one.
+    /// @return Normalised extension from zero to one.
     float fraction() const;
 
     /// @brief Advance one permitted tick.
@@ -283,7 +289,7 @@ public:
 
     /// @brief Preview a proposed motion.
     /// @details Preserves position and direction.
-    /// @return Normalized extension after one permitted tick.
+    /// @return Normalised extension after one permitted tick.
     float next() const;
 
 private:
@@ -305,14 +311,14 @@ struct SlidingDoor {
     /// @brief Locate a leaf centre.
     /// @details Leaves meet at the sill centre when closed.
     /// @param side Negative one for left or positive one for right.
-    /// @param fraction Normalized opening.
+    /// @param fraction Normalised opening.
     /// @return Leaf position in metres.
     glm::vec3 leaf(float side, float fraction) const;
 
     /// @brief Check passage through the current gap.
     /// @details Only checks walkers on the sill level.
     /// @param eye Proposed eye position in metres.
-    /// @param fraction Normalized opening.
+    /// @param fraction Normalised opening.
     /// @param shape Walking clearance.
     /// @return Whether the walker intersects a closed portion of the passage.
     bool blocks(glm::vec3 eye, float fraction, WalkerShape shape) const;
@@ -326,18 +332,18 @@ struct SlidingDoor {
 };
 
 /// @brief Operate a vertical lift between two floors.
-/// @details The platform may sit slightly above the lower floor when fully descended.
+/// @details The platform can sit slightly above the lower floor when fully descended.
 struct Lift {
     glm::vec3 top; ///< Origin at the upper landing in metres.
     float bottom; ///< Lower floor elevation in metres.
     std::span<const Footprint> sections; ///< Local rectangles whose storage must outlive the lift.
-    float offset = 0; ///< Platform height above the bottom stop in metres.
+    float offset  = 0; ///< Platform height above the bottom stop in metres.
     float contact = .04f; ///< Rider contact tolerance in metres.
     float landing = .05f; ///< Landing interlock tolerance in metres.
 
     /// @brief Locate the platform.
     /// @details Interpolates the two physical stop heights.
-    /// @param fraction Normalized downward travel.
+    /// @param fraction Normalised downward travel.
     /// @return Platform elevation in metres.
     float height(float fraction) const;
 
@@ -351,7 +357,7 @@ struct Lift {
     /// @brief Identify a rider on a moving platform.
     /// @details A walker at a stop can leave freely.
     /// @param eye Eye position in metres.
-    /// @param fraction Normalized downward travel.
+    /// @param fraction Normalised downward travel.
     /// @param shape Walking clearance.
     /// @return True for an embarked walker between stops.
     bool riding(glm::vec3 eye, float fraction, WalkerShape shape) const;
@@ -359,7 +365,7 @@ struct Lift {
     /// @brief Protect an open shaft or insufficient headroom.
     /// @details Applies at both landings, independently of rider motion.
     /// @param eye Proposed eye position in metres.
-    /// @param fraction Normalized downward travel.
+    /// @param fraction Normalised downward travel.
     /// @param shape Walking clearance.
     /// @return Whether to reject the proposed step.
     bool blocks(glm::vec3 eye, float fraction, WalkerShape shape) const;
@@ -380,7 +386,7 @@ public:
     /// @brief Start at a landing with the motor stopped.
     /// @details Throws invalid_argument for empty, disconnected or misaligned
     /// legs, nonpositive duration or invalid starting index. Only the final
-    /// landing may have an offset.
+    /// landing can have an offset.
     /// @param legs Contiguous downward legs sharing the same platform.
     /// @param ticks Duration of each leg in fixed updates.
     /// @param start Zero-based landing index from the top.
@@ -419,7 +425,7 @@ public:
     /// @details Docked passengers can step off.
     /// @param eye Walker eye position in metres.
     /// @param shape Walker dimensions.
-    /// @return True when horizontal movement should be suspended.
+    /// @return True to suspend horizontal movement.
     bool riding(glm::vec3 eye, WalkerShape shape) const;
 
     /// @brief Protect every exposed well along the route.
