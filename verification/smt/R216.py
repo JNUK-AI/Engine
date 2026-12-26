@@ -10,4 +10,5 @@ retained = old
 domain = And(old > 0, new > 0, old != new, detach)
 claim = And(current == 0, retained == old)
 witness = old == 1
-mutant = And(current == 0, current == old)
+# Relax the guard on detach.
+mutant_domain = And(old > 0, new > 0, old != new)

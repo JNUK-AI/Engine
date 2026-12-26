@@ -7,4 +7,5 @@ valid, written = Bools("valid written")
 domain = And(prior != candidate, valid, Not(written))
 claim = If(And(valid, written), candidate, prior) == prior
 witness = prior == 1
-mutant = If(valid, candidate, prior) == prior
+# Relax the guard on Not(written).
+mutant_domain = And(prior != candidate, valid)

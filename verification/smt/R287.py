@@ -7,4 +7,5 @@ tick, committed = Ints("tick committed")
 domain = And(tick >= 0, committed == 0)
 claim = tick + committed == tick
 witness = tick >= 0
-mutant = tick + committed == tick + 1
+# Relax the guard on committed == 0.
+mutant_domain = tick >= 0

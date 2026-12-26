@@ -7,4 +7,5 @@ invert = ground - cover - bore
 domain = And(cover > 0, bore > 0)
 claim = And(ground - (invert + bore) == cover, invert < ground - cover)
 witness = ground > cover + bore
-mutant = ground - ((ground - cover) + bore) == cover
+# Relax the guard on bore > 0.
+mutant_domain = And(cover > 0, bore >= 0)

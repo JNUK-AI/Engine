@@ -7,4 +7,5 @@ head, lift, powered = Ints("head lift powered")
 domain = And(head >= 0, lift > head, powered == 1)
 claim = Not(And(head >= lift, powered == 1))
 witness = head >= 0
-mutant = powered != 1
+# Relax the guard on lift > head.
+mutant_domain = And(head >= 0, lift >= head, powered == 1)

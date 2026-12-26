@@ -7,4 +7,5 @@ pin, actual = Ints("pin actual")
 domain = And(pin >= 0, actual > pin)
 claim = pin != actual
 witness = pin >= 0
-mutant = pin == actual
+# Relax the guard on actual > pin.
+mutant_domain = And(pin >= 0, actual >= pin)

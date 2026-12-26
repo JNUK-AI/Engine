@@ -7,4 +7,5 @@ water, blocked = Ints("water blocked")
 domain = And(water > 0, blocked == 1)
 claim = water * (1 - blocked) == 0
 witness = water >= 0
-mutant = water * (1 - blocked) == water
+# Relax the guard on blocked == 1.
+mutant_domain = water > 0

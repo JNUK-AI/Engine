@@ -7,4 +7,5 @@ water, held = Ints("water held")
 domain = And(water >= held, held > 0)
 claim = water - held < water
 witness = water >= 0
-mutant = water - held == water
+# Relax the guard on held > 0.
+mutant_domain = And(water >= held, held >= 0)

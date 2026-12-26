@@ -7,4 +7,5 @@ amount, error = Ints("amount error")
 domain = And(amount > error, error > 0)
 claim = And(amount + error != amount, amount - error != amount)
 witness = amount >= 0
-mutant = amount + error + amount - error != 2 * amount
+# Relax the guard on error > 0.
+mutant_domain = And(amount > error, error >= 0)

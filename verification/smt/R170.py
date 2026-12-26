@@ -8,4 +8,5 @@ ordinary = Bool("ordinary")
 domain = And(ordinary, feed != product)
 claim = Not(And(ordinary, feed == product))
 witness = feed == 1
-mutant = Not(ordinary)
+# Relax the guard on feed != product.
+mutant_domain = ordinary

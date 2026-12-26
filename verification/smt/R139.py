@@ -7,4 +7,5 @@ opening, receipt = Ints("opening receipt")
 domain = And(opening == 0, receipt > 0)
 claim = If(opening < receipt, opening, receipt) == 0
 witness = receipt == 1
-mutant = opening + receipt == 0
+# Relax the guard on opening == 0.
+mutant_domain = receipt > 0

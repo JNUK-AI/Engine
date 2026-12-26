@@ -7,4 +7,5 @@ gap, minimum = Ints("gap minimum")
 domain = And(gap >= 0, minimum > gap)
 claim = gap < minimum
 witness = gap >= 0
-mutant = gap >= minimum
+# Relax the guard on minimum > gap.
+mutant_domain = And(gap >= 0, minimum >= gap)

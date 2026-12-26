@@ -7,4 +7,5 @@ opening, proposed, valid = Ints("opening proposed valid")
 domain = And(opening > 0, proposed > opening, valid == 0)
 claim = If(valid == 1, proposed, opening) == opening
 witness = opening == 1
-mutant = proposed == opening
+# Relax the guard on valid == 0.
+mutant_domain = And(opening > 0, proposed > opening)

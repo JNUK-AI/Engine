@@ -7,4 +7,5 @@ service, category = Bools("service category")
 domain = And(service, Not(category))
 claim = Not(And(service, category))
 witness = service
-mutant = Not(service)
+# Relax the guard on Not(category).
+mutant_domain = service

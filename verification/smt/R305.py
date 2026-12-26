@@ -6,4 +6,5 @@ opening, arrival, budget = Ints("opening arrival budget")
 domain = And(opening == 0, arrival > 0, budget > 0)
 claim = If(opening < budget, opening, budget) == 0
 witness = And(arrival == 2, budget == 1)
-mutant = If(arrival < budget, arrival, budget) == 0
+# Relax the guard on opening == 0.
+mutant_domain = And(arrival > 0, budget > 0)

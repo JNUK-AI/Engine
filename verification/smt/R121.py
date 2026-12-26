@@ -8,4 +8,5 @@ domain = And(a > 0, b > 0)
 combined = a + b
 claim = And(combined > a, combined > b)
 witness = a == b
-mutant = combined == a
+# Relax the guard on a > 0.
+mutant_domain = And(a >= 0, b > 0)

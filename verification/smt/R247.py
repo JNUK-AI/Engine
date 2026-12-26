@@ -7,4 +7,5 @@ left, right = Ints("left right")
 domain = And(left > 0, right > 0)
 claim = left + right > left
 witness = left >= 0
-mutant = left + right <= left
+# Relax the guard on right > 0.
+mutant_domain = And(left > 0, right >= 0)

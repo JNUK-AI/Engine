@@ -6,4 +6,5 @@ a, b, x, y = Ints("a b x y")
 domain = And(a != b, x == y)
 claim = Not(a == b)
 witness = And(a == 1, b == 2)
-mutant = Not(Or(a == b, x == y))
+# Relax the guard on a != b.
+mutant_domain = x == y

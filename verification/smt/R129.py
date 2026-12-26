@@ -8,4 +8,5 @@ blocked = Bool("blocked")
 domain = And(rain > 0, blocked)
 claim = If(blocked, rain, 0) == rain
 witness = rain == 1
-mutant = rain == 0
+# Relax the guard on blocked.
+mutant_domain = rain > 0

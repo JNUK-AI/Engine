@@ -7,4 +7,5 @@ sample, gap = Ints("sample gap")
 domain = And(sample >= 0, gap > 0)
 claim = sample < sample + gap
 witness = sample >= 0
-mutant = sample == sample + gap
+# Relax the guard on gap > 0.
+mutant_domain = And(sample >= 0, gap >= 0)

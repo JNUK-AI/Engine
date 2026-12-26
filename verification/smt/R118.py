@@ -6,4 +6,5 @@ before, after = Bools("before after")
 domain = And(Not(before), Not(after))
 claim = Not(And(before, Not(after)))
 witness = Not(after)
-mutant = Not(Not(after))
+# Relax the guard on Not(before).
+mutant_domain = Not(after)

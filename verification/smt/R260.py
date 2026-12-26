@@ -7,4 +7,5 @@ left, right, receipt = Ints("left right receipt")
 domain = And(left > 0, right > 0, receipt == left)
 claim = receipt != left + right
 witness = left >= 0
-mutant = receipt == left + right
+# Relax the guard on right > 0.
+mutant_domain = And(left > 0, right >= 0, receipt == left)

@@ -7,4 +7,5 @@ source, child = Ints("source child")
 domain = And(source > 0, child > source)
 claim = If(child != source, source, child) == source
 witness = source == 1
-mutant = child == source
+# Derive the parent from consecutive identifiers.
+mutant = child - 1 == source

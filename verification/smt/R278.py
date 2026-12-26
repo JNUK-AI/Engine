@@ -7,4 +7,5 @@ opening, product = Ints("opening product")
 domain = And(opening >= 0, product > 0)
 claim = opening + 2 * product > opening + product
 witness = opening >= 0
-mutant = opening + 2 * product == opening + product
+# Relax the guard on product > 0.
+mutant_domain = And(opening >= 0, product >= 0)

@@ -22,4 +22,11 @@ domain = And(
 )
 claim = select(0)
 witness = And(viewport == 4, requested == 8)
-mutant = select(1)
+# Relax the guard on field > 0.
+mutant_domain = And(
+    Or(requested == 2, requested == 4, requested == 8),
+    state[0] == viewport,
+    viewport != requested,
+    field >= 0,
+    depth >= 0,
+)

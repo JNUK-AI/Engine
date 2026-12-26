@@ -7,4 +7,5 @@ carry, divisor = Ints("carry divisor")
 domain = And(carry > 0, divisor > carry)
 claim = carry % divisor == carry
 witness = carry >= 0
-mutant = carry % divisor == 0
+# Relax the guard on divisor > carry.
+mutant_domain = And(carry > 0, divisor >= carry)

@@ -11,4 +11,7 @@ Redo == /\ future > 0 /\ past' = past + 1 /\ future' = future - 1
 Next == Commit \/ Undo \/ Redo
 Bound == /\ past \in 0..64 /\ future \in 0..64 /\ past + future <= 64
          /\ branched => future = 0
+vars == <<past, future, branched>>
+\* If commits stop, a fair sequence of undos without redos drains the history.
+Progress == (<>[] [Undo]_vars /\ WF_vars(Undo)) => <>[](past = 0)
 ========================================================================

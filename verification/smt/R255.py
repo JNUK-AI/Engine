@@ -7,4 +7,5 @@ ground, invert, minimum = Ints("ground invert minimum")
 domain = And(ground >= invert, minimum > ground - invert)
 claim = invert > ground - minimum
 witness = ground >= 0
-mutant = invert <= ground - minimum
+# Relax the guard on minimum > ground - invert.
+mutant_domain = And(ground >= invert, minimum >= ground - invert)

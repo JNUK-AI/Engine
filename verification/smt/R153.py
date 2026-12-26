@@ -8,4 +8,5 @@ residual = Function("residual", RealSort(), RealSort())
 domain = And(tolerance >= 0, residual(head) > tolerance, proposed == head)
 claim = And(residual(proposed) > tolerance, residual(proposed) == residual(head))
 witness = tolerance > 0
-mutant = residual(proposed) <= tolerance
+# Relax the guard on residual(head) > tolerance.
+mutant_domain = And(tolerance >= 0, residual(head) >= tolerance, proposed == head)

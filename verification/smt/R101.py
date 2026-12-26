@@ -8,4 +8,5 @@ crossing = Bool("crossing")
 domain = And(a != b, crossing)
 claim = Not(And(crossing, a == b))
 witness = crossing
-mutant = Not(crossing)
+# Relax the guard on a != b.
+mutant_domain = crossing

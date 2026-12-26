@@ -7,4 +7,5 @@ ancestor, parent = Bools("ancestor parent")
 domain = And(ancestor, Not(parent))
 claim = Or(ancestor, parent)
 witness = ancestor
-mutant = parent
+# Relax the guard on ancestor.
+mutant_domain = Not(parent)

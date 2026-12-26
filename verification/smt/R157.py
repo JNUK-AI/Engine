@@ -8,4 +8,5 @@ timeOk = Bool("timeOk")
 domain = And(used > limit, limit > 0, timeOk)
 claim = Not(And(timeOk, used <= limit))
 witness = limit == 1
-mutant = Not(timeOk)
+# Relax the guard on used > limit.
+mutant_domain = And(used >= limit, limit > 0, timeOk)

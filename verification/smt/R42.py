@@ -10,7 +10,7 @@ def partition(cut):
     return (cut - a) + (d - b) == d - a
 
 
-domain = And(a < b, b < c, c < d)
+domain = And(a < b, b <= c, c < d)
 claim = partition(b)
-witness = d - c > c - b
+witness = And(b < c, d - c > c - b)
 mutant = partition(c)

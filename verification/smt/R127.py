@@ -6,4 +6,5 @@ same, compatible, converter = Bools("same compatible converter")
 domain = And(Not(same), compatible, Not(converter))
 claim = Not(Or(same, And(converter, compatible)))
 witness = compatible
-mutant = Not(Or(same, compatible))
+# Relax the guard on Not(same).
+mutant_domain = And(compatible, Not(converter))

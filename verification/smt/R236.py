@@ -7,4 +7,5 @@ known, parents = Ints("known parents")
 domain = And(known >= 0, parents > known)
 claim = parents - known > 0
 witness = known >= 0
-mutant = parents == known
+# Relax the guard on parents > known.
+mutant_domain = And(known >= 0, parents >= known)

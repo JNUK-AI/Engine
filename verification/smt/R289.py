@@ -7,4 +7,5 @@ old, fresh, tick = Ints("old fresh tick")
 domain = And(old >= 0, fresh > old, tick >= 0)
 claim = fresh != old
 witness = old >= 0
-mutant = fresh == old
+# Relax the guard on fresh > old.
+mutant_domain = And(old >= 0, fresh >= old, tick >= 0)

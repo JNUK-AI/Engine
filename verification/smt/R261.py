@@ -7,4 +7,5 @@ opening, inflow = Ints("opening inflow")
 domain = And(opening >= 0, inflow > 0)
 claim = opening + inflow > opening
 witness = opening >= 0
-mutant = opening + inflow == opening
+# Relax the guard on inflow > 0.
+mutant_domain = And(opening >= 0, inflow >= 0)

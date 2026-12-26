@@ -7,4 +7,5 @@ scheduled, failed = Bools("scheduled failed")
 domain = And(scheduled, failed)
 claim = Not(And(scheduled, Not(failed)))
 witness = failed
-mutant = Not(scheduled)
+# Relax the guard on failed.
+mutant_domain = scheduled

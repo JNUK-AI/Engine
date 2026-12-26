@@ -7,4 +7,5 @@ length, grade, start = Reals("length grade start")
 domain = And(length > 0, grade > 0)
 claim = start - length * grade < start
 witness = length == 1
-mutant = start - length * grade >= start
+# Relax the guard on length > 0.
+mutant_domain = And(length >= 0, grade > 0)

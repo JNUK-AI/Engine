@@ -9,4 +9,5 @@ result = If(valid, staged, installed)
 domain = And(installed != staged, Not(valid))
 claim = result == installed
 witness = installed > 0
-mutant = staged == installed
+# Relax the guard on Not(valid).
+mutant_domain = installed != staged

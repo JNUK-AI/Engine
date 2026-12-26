@@ -7,4 +7,5 @@ low, high, head = Ints("low high head")
 domain = And(low >= 0, high >= low, head > high)
 claim = Not(And(low <= head, head <= high))
 witness = low >= 0
-mutant = head <= high
+# Relax the guard on head > high.
+mutant_domain = And(low >= 0, high >= low, head >= high)

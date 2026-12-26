@@ -4,7 +4,7 @@ from z3 import And, Ints
 
 ordinary, spill = Ints("ordinary spill")
 
-domain = And(ordinary >= 0, spill > 0)
+domain = And(ordinary >= 0, spill >= 0)
 claim = ordinary + spill - spill == ordinary
-witness = ordinary > 0
+witness = And(spill > 0, ordinary > 0)
 mutant = ordinary + spill + spill == ordinary + spill

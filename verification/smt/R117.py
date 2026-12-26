@@ -7,4 +7,5 @@ primary, backup, active = Bools("primary backup active")
 domain = And(Not(primary), backup, active)
 claim = And(active, Or(primary, backup))
 witness = backup
-mutant = And(active, primary)
+# Relax the guard on backup.
+mutant_domain = And(Not(primary), active)

@@ -5,7 +5,7 @@ from z3 import And, Ints
 opening,used = Ints("opening used")
 trial = opening-used
 
-domain = And(opening>=used,used>0)
+domain = And(opening>=used,used>=0)
 claim = trial+used==opening
-witness = trial>0
+witness = And(used>0, trial>0)
 mutant = trial==opening

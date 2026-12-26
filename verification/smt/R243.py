@@ -7,4 +7,5 @@ offer = Int("offer")
 domain = And(surveyed, Not(authorised), available, offer > 0)
 claim = If(And(authorised, available), offer, 0) == 0
 witness = available
-mutant = If(And(surveyed, available), offer, 0) == 0
+# Relax the guard on Not(authorised).
+mutant_domain = And(surveyed, available, offer > 0)

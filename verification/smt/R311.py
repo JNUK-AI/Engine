@@ -6,4 +6,5 @@ core, regional = Ints("core regional")
 domain = And(core == 4, regional == 1)
 claim = core + regional == 5
 witness = And(core == 4)
-mutant = core == 5
+# Relax the guard on core == 4.
+mutant_domain = regional == 1

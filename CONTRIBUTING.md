@@ -16,9 +16,19 @@ Use [Vanguard](https://github.com/JNUK-AI/Vanguard.git) with the code-standards 
 
 Run `cmake --build --preset dev --target verify_all` after configuration to check compiled links and run Vanguard’s formal pipeline. CTest also runs `sysml_verify`. The [verification boundary](verification/TCB.md) describes the proved transitions and assumptions. Every requirement needs a distinct `verification/smt/Rnn.py` module. Put the precise model property in both its docstring and the corresponding SysML `proofScope`. Keep the GoogleTest objective in the same verification definition.
 
-Define four Z3 Boolean expressions. The `domain` holds input assumptions and `claim` states the invariant. The `witness` checks a valid case, and `mutant` tests a weakened rule. Vanguard requires no counterexample, a valid witness and a counterexample to the mutant.
+Use the pinned Vanguard driver for four Z3 queries per requirement.
+Keep the scope in the proof module and model identical.
+The checker rejects a counterexample to the claim and requires a valid witness.
+It also requires a failing case and a passing case for the mutation.
 
-Missing evidence, unknown solver results and timeouts fail the gate. The JSON report includes both concrete models and all three `SMT-LIB` queries in each `smt2` record. Pipe a query to `z3 -in -smt2` for independent replay.
+Use `mutant` for a faulty rule within the original domain.
+Use `mutant_domain` to test the original claim after relaxing a specific assumption.
+Retain the original domain and document the relaxed guard.
+Do not add unrelated switches to make a mutant feasible.
+
+Missing evidence, unknown results and timeouts fail verification.
+The report records all four queries in `smt2`, including `mutant_feasible`.
+Replay an individual query with `z3 -in -smt2`.
 
 Run individual obligations through the driver with the pinned interpreter. Running an obligation directly only constructs expressions.
 
@@ -82,7 +92,7 @@ Separate the body from the subject with a blank line. Explain why the change mat
 
 ## Local setup
 
-Run these commands once from the repository root to install Vanguard `v1.3.0`'s Git hooks (`pre-commit`, `commit-msg`, `pre-push`). Also configure the commit editor template.
+Run these commands once from the repository root to install the pinned Vanguard Git hooks (`pre-commit`, `commit-msg`, `pre-push`). Also configure the commit editor template.
 
 ```sh
 git submodule update --init --recursive

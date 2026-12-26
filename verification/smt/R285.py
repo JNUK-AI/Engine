@@ -7,4 +7,5 @@ ancestors, cleared = Ints("ancestors cleared")
 domain = And(ancestors > cleared, cleared >= 0)
 claim = cleared < ancestors
 witness = ancestors >= 0
-mutant = cleared == ancestors
+# Relax the guard on ancestors > cleared.
+mutant_domain = And(ancestors >= cleared, cleared >= 0)

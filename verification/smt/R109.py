@@ -7,4 +7,5 @@ head, elevation, small, large = Reals("head elevation small large")
 domain = And(small >= 0, large > small)
 claim = head - elevation - large < head - elevation - small
 witness = head > elevation
-mutant = head - large >= head - small
+# Relax the guard on large > small.
+mutant_domain = And(small >= 0, large >= small)

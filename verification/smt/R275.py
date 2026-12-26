@@ -7,4 +7,5 @@ load, slots = Ints("load slots")
 domain = And(load > 0, slots > 1, load % slots > 0)
 claim = ((load + slots - 1) / slots) * slots >= load
 witness = load >= 0
-mutant = (load / slots) * slots >= load
+# Relax the guard on slots > 1.
+mutant_domain = And(load > 0, load % slots > 0)

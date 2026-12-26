@@ -7,4 +7,5 @@ samples, overlap = Ints("samples overlap")
 domain = And(samples >= overlap, overlap > 0)
 claim = samples - overlap < samples
 witness = samples >= 0
-mutant = samples - overlap == samples
+# Relax the guard on overlap > 0.
+mutant_domain = And(samples >= overlap, overlap >= 0)

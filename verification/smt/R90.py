@@ -7,4 +7,5 @@ a, b, scale = Reals("a b scale")
 domain = And(a != b, scale > 0)
 claim = a * scale != b * scale
 witness = a < b
-mutant = a * scale == b * scale
+# Relax the guard on scale > 0.
+mutant_domain = And(a != b, scale >= 0)

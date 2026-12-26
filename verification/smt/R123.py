@@ -8,4 +8,5 @@ running = Bool("running")
 domain = And(low < level, level < high, running)
 claim = If(level >= high, True, If(level <= low, False, running))
 witness = running
-mutant = level >= high
+# Relax the guard on low < level.
+mutant_domain = And(low <= level, level < high, running)

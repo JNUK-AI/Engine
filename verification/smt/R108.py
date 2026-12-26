@@ -7,4 +7,5 @@ offer, space = Ints("offer space")
 domain = And(offer > space, space >= 0)
 claim = If(offer < space, offer, space) == space
 witness = space > 0
-mutant = offer == space
+# Relax the guard on offer > space.
+mutant_domain = space >= 0

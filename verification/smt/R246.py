@@ -7,4 +7,5 @@ cost, loop = Ints("cost loop")
 domain = And(cost >= 0, loop > 0)
 claim = cost + loop > cost
 witness = cost >= 0
-mutant = cost + loop <= cost
+# Relax the guard on loop > 0.
+mutant_domain = And(cost >= 0, loop >= 0)

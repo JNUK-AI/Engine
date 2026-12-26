@@ -13,4 +13,6 @@ def clear(offset):
 domain = And(width > 0, margin >= 0)
 claim = clear(width / 2)
 witness = margin > 0
-mutant = clear(0)
+# Place the centre at the margin but omit the sign half-width.
+centre = edge + margin
+mutant = centre - width / 2 >= edge

@@ -7,4 +7,5 @@ rating, peak = Ints("rating peak")
 domain = And(rating >= 0, peak > rating)
 claim = peak - rating > 0
 witness = rating >= 0
-mutant = peak <= rating
+# Relax the guard on peak > rating.
+mutant_domain = And(rating >= 0, peak >= rating)

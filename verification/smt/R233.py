@@ -7,4 +7,5 @@ known, zero, unknown, total = Ints("known zero unknown total")
 domain = And(known >= 0, zero >= 0, unknown > 0, total == known + zero + unknown)
 claim = total > known + zero
 witness = known >= 0
-mutant = total == known + zero
+# Relax the guard on unknown > 0.
+mutant_domain = And(known >= 0, zero >= 0, unknown >= 0, total == known + zero + unknown)

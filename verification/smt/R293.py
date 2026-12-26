@@ -6,4 +6,5 @@ required, direct, substitutes = Ints("required direct substitutes")
 domain = And(direct >= 0, substitutes > 0, required == direct + substitutes)
 claim = direct < required
 witness = And(direct == 7, substitutes == 1)
-mutant = direct + substitutes < required
+# Relax the guard on substitutes > 0.
+mutant_domain = And(direct >= 0, substitutes >= 0, required == direct + substitutes)

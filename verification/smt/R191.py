@@ -9,4 +9,5 @@ result = If(committed, closing, opening)
 domain = And(opening != closing, Not(committed))
 claim = result == opening
 witness = opening > 0
-mutant = closing == opening
+# Relax the guard on Not(committed).
+mutant_domain = opening != closing

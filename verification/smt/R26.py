@@ -14,4 +14,5 @@ def slide(scale):
 domain = And(nx * nx + nz * nz == 1, normal < 0)
 claim = slide(1)
 witness = And(nx == 1, vz != 0)
-mutant = slide(0)
+# Relax the guard on nx * nx + nz * nz == 1.
+mutant_domain = normal < 0

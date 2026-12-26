@@ -7,4 +7,5 @@ blocked, eligible = Ints("blocked eligible")
 domain = And(blocked >= 0, eligible > blocked)
 claim = eligible - blocked > 0
 witness = blocked >= 0
-mutant = eligible == blocked
+# Relax the guard on eligible > blocked.
+mutant_domain = And(blocked >= 0, eligible >= blocked)

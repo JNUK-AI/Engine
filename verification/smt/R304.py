@@ -7,4 +7,5 @@ domain = And(document == 1, rule == 0)
 eligible = And(document >= 0, rule > 0)
 claim = Not(eligible)
 witness = And(document == 1)
-mutant = Not(Or(document > 0, rule > 0))
+# Relax the guard on rule == 0.
+mutant_domain = document == 1

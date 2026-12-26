@@ -15,4 +15,5 @@ def spacing(period):
 domain = And(index >= 0, dash > 0, gap > 0)
 claim = spacing(dash + gap)
 witness = index > 1
-mutant = spacing(dash)
+# Relax the guard on gap > 0.
+mutant_domain = And(index >= 0, dash > 0, gap >= 0)

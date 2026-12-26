@@ -8,4 +8,5 @@ valid = Bool("valid")
 domain = And(old != new, Not(valid))
 claim = If(valid, new, old) == old
 witness = old == 1
-mutant = new == old
+# Relax the guard on Not(valid).
+mutant_domain = old != new

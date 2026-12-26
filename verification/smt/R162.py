@@ -8,4 +8,5 @@ present = Bool("present")
 domain = And(origin != current, present)
 claim = Not(And(present, origin == current))
 witness = origin < current
-mutant = Not(present)
+# Relax the guard on origin != current.
+mutant_domain = present

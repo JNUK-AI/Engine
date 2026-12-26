@@ -7,4 +7,5 @@ domain = And(Not(barrier), footprint, Not(crossing))
 traversable = Not(Or(barrier, footprint, crossing))
 claim = Not(traversable)
 witness = footprint
-mutant = Or(barrier, crossing)
+# Relax the guard on footprint.
+mutant_domain = And(Not(barrier), Not(crossing))

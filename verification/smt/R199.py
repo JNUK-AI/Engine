@@ -5,7 +5,7 @@ from z3 import And, Ints
 opening, returned = Ints("opening returned")
 closing = opening + returned
 
-domain = And(opening >= 0, returned > 0)
+domain = And(opening >= 0, returned >= 0)
 claim = closing - returned == opening
-witness = opening == 0
+witness = And(returned > 0, opening == 0)
 mutant = closing == opening

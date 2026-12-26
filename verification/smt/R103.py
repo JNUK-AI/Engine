@@ -8,4 +8,5 @@ blocked = Bool("blocked")
 domain = And(cheap >= 0, cheap < detour, blocked)
 claim = If(blocked, detour, cheap) == detour
 witness = cheap > 0
-mutant = cheap == detour
+# Relax the guard on blocked.
+mutant_domain = And(cheap >= 0, cheap < detour)

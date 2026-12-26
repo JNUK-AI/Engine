@@ -7,4 +7,5 @@ domain = And(near >= 0, near < demand, demand <= far)
 assigned = If(near >= demand, 0, If(far >= demand, demand, 0))
 claim = And(assigned == demand, far - assigned >= 0)
 witness = far == demand
-mutant = near - demand >= 0
+# Relax the guard on near < demand.
+mutant_domain = And(near >= 0, near <= demand, demand <= far)

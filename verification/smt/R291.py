@@ -7,4 +7,5 @@ prior, proposed, accepted = Ints("prior proposed accepted")
 domain = And(prior >= 0, proposed > prior, accepted == 0)
 claim = If(accepted == 1, proposed, prior) == prior
 witness = prior >= 0
-mutant = prior == proposed
+# Relax the guard on accepted == 0.
+mutant_domain = And(prior >= 0, proposed > prior)

@@ -64,6 +64,18 @@ ordinal_fallback = true
 
 [proofs]
 per_requirement = true
+forbid_orphan_smt = true
+require_smt_solver_checks = true
+forbid_smt_tautology = true
+forbid_vacuous_smt_mutant = true
+forbid_orphan_bmc = true
+require_bmc_component_linkage = true
+require_bmc_symbolic_inputs = true
+forbid_bmc_silent_assume_return = true
+forbid_no_unwinding_assertions = true
+forbid_tla_tautology_invariants = true
+require_all_tla_liveness = true
+min_tla_distinct_states = 2
 smt_dirs = ["verification/smt"]
 tla_dirs = ["verification/tla"]
 bmc_dirs = ["verification/bmc"]
@@ -228,6 +240,8 @@ timeout_s = 120.0
 [sanitisers]
 compiler = "/usr/bin/clang++"
 include_dirs = ["include", "build/dev/vendor/glm-9f3174561fd26904b23f0db5e560971cbf9b3cbda0b280f04d5c379d03bf234c/glm-1.0.1"]
+require_all_fuzz_globs = ["tests/fuzz/*.cpp"]
+require_fuzz_assertions = true
 require_all_globs = ["tests/Core*Tests.cpp", "tests/DataTests.cpp"]
 timeout_s = 180.0
 
@@ -301,7 +315,7 @@ driver = "command"
 cmd = ["ctest", "--test-dir", "{build_dir}", "--output-on-failure", "-R", "^(ModelHost[.]|Modules[.]|MouseLook[.])"]
 env = { SDL_VIDEODRIVER = "offscreen", LIBGL_ALWAYS_SOFTWARE = "1", MESA_SHADER_CACHE_DISABLE = "true", __EGL_VENDOR_LIBRARY_FILENAMES = "/usr/share/glvnd/egl_vendor.d/50_mesa.json" }
 stdout_regex = "100% tests passed, 0 tests failed"
-tests_run = 27
+tests_run_regex = '100% tests passed, 0 tests failed out of (\d+)'
 
 [[testing.gates]]
 id = "system_e2e"
@@ -310,7 +324,7 @@ driver = "command"
 cmd = ["ctest", "--test-dir", "{build_dir}", "--output-on-failure", "-R", "^(Interaction|Standalone)[.]"]
 env = { SDL_VIDEODRIVER = "offscreen", LIBGL_ALWAYS_SOFTWARE = "1", MESA_SHADER_CACHE_DISABLE = "true", __EGL_VENDOR_LIBRARY_FILENAMES = "/usr/share/glvnd/egl_vendor.d/50_mesa.json" }
 stdout_regex = "100% tests passed, 0 tests failed"
-tests_run = 10
+tests_run_regex = '100% tests passed, 0 tests failed out of (\d+)'
 
 [[testing.gates]]
 id = "coverage_core"

@@ -6,4 +6,5 @@ opening, requested, powered = Ints("opening requested powered")
 domain = And(opening >= requested, requested > 0, powered == 0)
 claim = opening - If(powered == 1, requested, 0) == opening
 witness = And(opening == 5, requested == 2)
-mutant = opening - requested == opening
+# Relax the guard on powered == 0.
+mutant_domain = And(opening >= requested, requested > 0)

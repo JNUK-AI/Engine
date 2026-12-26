@@ -6,4 +6,5 @@ cell, port, captured = Ints("cell port captured")
 domain = And(cell > 0, port >= 0, captured == 0)
 claim = cell - captured + port == cell + port
 witness = port == 0
-mutant = port == cell + port
+# Relax the guard on captured == 0.
+mutant_domain = And(cell > 0, port >= 0)

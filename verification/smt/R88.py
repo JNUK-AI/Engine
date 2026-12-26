@@ -12,4 +12,5 @@ claim = And(
     (basis == assumed) == And(default, Not(calculated), Not(proposed)),
 )
 witness = And(default, Not(calculated), Not(proposed))
-mutant = If(location, surveyed, basis) != surveyed
+# Relax the guard on Not(rating).
+mutant_domain = location

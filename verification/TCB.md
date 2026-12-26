@@ -1,5 +1,14 @@
 # Verification boundary
 
+## Proof controls
+
+The SMT driver checks soundness, a concrete witness, a discriminating mutation and mutation feasibility.
+A relaxed guard tests the boundary of an assumption. It does not prove behaviour outside the original domain.
+For an unconditional identity, include a valid limiting case or use a faulty calculation that agrees on some inputs.
+Reject unknown results, orphan proofs and vacuous controls.
+
+TLC must visit at least two distinct states. History exhaustion assumes that only undo and stuttering remain, with weak fairness for undo. It does not assume that users always undo.
+
 ## What the matrix establishes
 
 Each requirement has one machine-checked property in its SysML `proofScope`. The [Z3 modules](smt/) encode those properties manually. A verified row applies to that scope. The solver checks the model under the listed `domain` assumptions. It does not derive the equations from the implementation or verify every clause of the natural-language requirement.

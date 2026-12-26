@@ -7,4 +7,5 @@ expected, actual = Ints("expected actual")
 domain = And(expected >= 0, actual > expected)
 claim = actual != expected
 witness = expected >= 0
-mutant = actual == expected
+# Relax the guard on actual > expected.
+mutant_domain = And(expected >= 0, actual >= expected)

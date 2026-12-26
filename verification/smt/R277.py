@@ -7,4 +7,5 @@ opening, received, processed = Ints("opening received processed")
 domain = And(opening >= 0, received > processed, processed >= 0)
 claim = opening + received - processed > opening
 witness = opening >= 0
-mutant = opening + received - processed == opening
+# Relax the guard on received > processed.
+mutant_domain = And(opening >= 0, received >= processed, processed >= 0)

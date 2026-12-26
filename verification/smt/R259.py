@@ -7,4 +7,5 @@ capacity = Int("capacity")
 domain = capacity > 0
 claim = 2 * capacity > capacity
 witness = capacity >= 0
-mutant = 2 * capacity <= capacity
+# Relax the guard on capacity > 0.
+mutant_domain = capacity >= 0

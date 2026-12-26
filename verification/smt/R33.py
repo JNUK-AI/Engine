@@ -22,4 +22,5 @@ def continuous(slope):
 domain = And(right > left, rise > 0, x >= left, x <= right)
 claim = continuous(2 * rise / (right - left))
 witness = And(x == ridge, base > 0)
-mutant = continuous(rise / (right - left))
+# Relax the guard on right > left.
+mutant_domain = And(right >= left, rise > 0, x >= left, x <= right)

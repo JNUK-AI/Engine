@@ -1,5 +1,7 @@
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <orion/Underpass.h>
@@ -45,15 +47,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* const data, const std:
     fuzz::writePayload(path, data, size);
     try {
         const orion::Underpass layer(path);
-        const bool isCut = layer.cut(0, 0);
-        if (isCut) {
-            const std::optional<float> height = layer.support(glm::vec2(0.5f, 0.5f), 0.0f);
-            if (height.has_value())
-                return 0;
-        }
+        const bool isCut                  = layer.cut(0, 0);
+        const std::optional<float> height = layer.support(glm::vec2(0.5f, 0.5f), 0.0f);
+        if (height.has_value() && !std::isfinite(*height))
+            std::abort();
+        if (isCut != layer.cut(0, 0))
+            std::abort();
     } catch (const std::runtime_error& error) {
         if (error.what()[0] == '\0')
-            return 0;
+            std::abort();
     }
     return 0;
 }

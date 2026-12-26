@@ -7,4 +7,5 @@ category, required = Ints("category required")
 domain = And(category >= 0, required > category)
 claim = If(category == required, 1, 0) == 0
 witness = category >= 0
-mutant = category == required
+# Relax the guard on required > category.
+mutant_domain = And(category >= 0, required >= category)

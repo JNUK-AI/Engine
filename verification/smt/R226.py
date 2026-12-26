@@ -6,4 +6,5 @@ low, high, head = Reals("low high head")
 domain = And(low < high, Or(head == low, head == high))
 claim = And(low <= head, head <= high)
 witness = head == high
-mutant = And(low < head, head < high)
+# Relax the guard on low < high.
+mutant_domain = Or(head == low, head == high)

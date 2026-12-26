@@ -12,4 +12,5 @@ def preserves(surface):
 domain = lip > bottom
 claim = preserves(lip + datum)
 witness = datum != 0
-mutant = preserves(bottom + datum)
+# Leave the lip in the old vertical datum.
+mutant = preserves(lip)

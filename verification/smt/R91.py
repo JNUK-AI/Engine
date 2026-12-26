@@ -12,4 +12,5 @@ def accepted(value):
 
 claim = And(accepted(low), accepted(high), Not(accepted(above)))
 witness = low == 0
-mutant = Not(low <= above)
+# Relax the guard on high < above.
+mutant_domain = And(low < high, high <= above)

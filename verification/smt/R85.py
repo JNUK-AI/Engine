@@ -6,4 +6,5 @@ surface, a, b = Reals("surface a b")
 domain = And(a > b, b > 0)
 claim = surface - a < surface - b
 witness = a == b + 1
-mutant = surface - b < surface - a
+# Relax the guard on a > b.
+mutant_domain = And(a >= b, b > 0)

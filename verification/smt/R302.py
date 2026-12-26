@@ -7,4 +7,5 @@ domain = And(failed > 0, missing > 0)
 verdict = If(failed > 0, -1, If(missing > 0, 0, 1))
 claim = verdict == -1
 witness = And(failed == 1, missing == 1)
-mutant = If(missing > 0, 0, If(failed > 0, -1, 1)) == verdict
+# Relax the guard on failed > 0.
+mutant_domain = And(failed >= 0, missing > 0)

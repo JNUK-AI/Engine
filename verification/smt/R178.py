@@ -7,4 +7,5 @@ opening,refill,demand = Ints("opening refill demand")
 domain = And(opening>=demand,demand>refill,refill>=0)
 claim = opening-demand+refill < opening
 witness = refill>0
-mutant = opening-demand+refill == opening
+# Relax the guard on demand > refill.
+mutant_domain = And(opening >= demand, demand >= refill, refill >= 0)

@@ -7,4 +7,5 @@ a, b = Ints("a b")
 domain = And(a != 0, b == -a)
 claim = Not(And(a == 0, b == 0))
 witness = a == 1
-mutant = a + b != 0
+# Relax the guard on a != 0.
+mutant_domain = b == -a

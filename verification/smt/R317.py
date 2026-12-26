@@ -6,4 +6,5 @@ tick, completed = Ints("tick completed")
 domain = And(tick >= 0, completed > 0, completed < 60)
 claim = If(completed == 60, tick + 60, tick) == tick
 witness = completed == 59
-mutant = tick + completed == tick
+# Relax the guard on completed < 60.
+mutant_domain = And(tick >= 0, completed > 0, completed <= 60)

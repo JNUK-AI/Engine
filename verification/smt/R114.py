@@ -7,4 +7,5 @@ fixed = Bool("fixed")
 domain = And(fixed, measured > 0, larger > measured)
 claim = If(fixed, measured, larger) == measured
 witness = larger == measured * 2
-mutant = larger == measured
+# Relax the guard on fixed.
+mutant_domain = And(measured > 0, larger > measured)

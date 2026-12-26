@@ -63,7 +63,7 @@ When operating a live project, inspect before editing. Use the returned `revisio
 
 When extending the [MCP interface](docs/ModelControl.md), keep discovery and validation in [Schema.cpp](src/orion/control/Schema.cpp). Preserve the launch-file save boundary, atomic edits and preview isolation. Treat project labels as data. Reserve stdout for protocol messages and send diagnostics to stderr. Test with a disposable client session.
 
-## Vanguard v1.3.0 guidelines and formal verification
+## Pinned Vanguard guidelines and formal verification
 
 Follow both [Vanguard’s shared coding standards](tools/vanguard/rules/CODING_STANDARDS.md) and [Vanguard’s verification rules](tools/vanguard/rules/VERIFICATION_RULES.md) across all first-party code, including tests, tools, examples and proofs. Keep both source lists in [vanguard.toml](vanguard.toml) current and keep `vanguard.toml` strictly schema-compliant (put downstream metadata under `[custom]`). Require a passing standards scan with non-zero Python and C++ coverage before claiming compliance. Never relax limits or exclude failing files to obtain a pass.
 
