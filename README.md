@@ -29,7 +29,7 @@ Reusable code lives in Orion. Project-specific assets, regional profiles, permis
 | Walkable worlds, characters and vehicles | Swept walking collision, stairs, sliding and hinged doors, multi-landing lifts, articulated biped stride and headroom-aware camera booms. Includes four-wheel suspension and impact models, kinematic steering, and spline or flight routes. See [Navigation.h](include/orion/Navigation.h), [Character.h](include/orion/Character.h) and [Vehicle.h](include/orion/Vehicle.h). |
 | Offline geography and environment | Python pipelines for elevation mosaics, NW–SE terrain paging, road grading and crossfall repair, bridge decks and pedestrian underpasses. Fits priority junctions, roundabouts, traffic calming, crossings, parcel boundaries, buildings, roofs, vegetation, civic facilities and electricity infrastructure with geometry audits. See [Geography](docs/Geography.md) and [Environment](docs/Environment.md). |
 | Evidence-tracked utility and water networks | Generation records, demand census and daily pulses, potable supply and balancing, gravity and pumped foul collection, storm drainage, treatment works and regional transfers. Supports single-tick inspection, 1 Hz continuous publication with up to eight workers, and regional commissioning checks. See [Water networks](docs/Water.md) and [Continuity.h](include/orion/Continuity.h). |
-| Verification and engineering gates | 317 `SysML` requirements traced to GoogleTest suites and individual Z3 proofs, plus `TLA+` and `ESBMC` history checks. Enforces `ASD-STE100`, WebKit formatting, module directed acyclic graph (DAG) isolation, Clean Code, `MISRA` C++:2023 rules, Doxygen `AST` coverage, `gcov` coverage, `libFuzzer`, `ASan`/`UBSan` and an 11-category testing matrix via the pinned Vanguard revision. See [Verification](docs/Verification.md) and [TCB](verification/TCB.md). |
+| Verification and engineering gates | 327 `SysML` requirements traced to GoogleTest suites and individual Z3 proofs, plus `TLA+` and `ESBMC` history checks. Enforces `ASD-STE100`, WebKit formatting, module directed acyclic graph (DAG) isolation, Clean Code, `MISRA` C++:2023 rules, Doxygen `AST` coverage, `gcov` coverage, `libFuzzer`, `ASan`/`UBSan` and an 11-category testing matrix via the pinned Vanguard revision. See [Verification](docs/Verification.md) and [TCB](verification/TCB.md). |
 
 ## Quick start
 
@@ -82,6 +82,41 @@ The [geography guide](docs/Geography.md) covers elevation mosaics, road grading,
 
 Geometry reports separate automatic repairs from unresolved features that need review. The Python geospatial packages are only needed for offline processing and its tests.
 
+## Physical quantities and Play
+
+Use [Quantity.h](include/orion/Quantity.h) for scalar calculations. The exponent order is metre, kilogram, second, ampere, kelvin, mole and candela.
+For example, divide a `Length` by a `Duration` twice to get an `Acceleration`.
+Convert a Celsius reading with `quantityTemperatureOffsets`. A change of one degree Celsius is `TemperatureDifference{1}`.
+
+Use [Registry](include/orion/Simulation.h) to select local conditions before Play. Both hosts copy these values at the start of each session.
+
+```cpp
+orion::Registry registry;
+registry.selectEnvironment({
+    { "gravity", 9.81, "m/s^2" },
+    { "temperature", 288.15, "K" },
+    { "pressure", 101325, "Pa" },
+    { "humidity", 0.5, "1" }
+});
+```
+
+These are the Earth defaults. Each selection starts from them. Gravity is a non-negative magnitude along negative Y.
+Use finite, non-negative readings. Humidity is a fraction from zero to one.
+
+Unknown fields, duplicate fields, fixed constants and incorrect units raise `std::invalid_argument`. The previous selection stays valid.
+
+Inspect `Simulation::physics()` or `Step::physics`. Pause preserves the snapshot. Stop releases it.
+The registry keeps its selection for future sessions. Use `selectEnvironment({})` to restore Earth defaults.
+No selection changes the saved project or the existing motion rules.
+
+The [catalogue](src/orion/PhysicalConstants.cpp) uses the [seven SI definitions](https://www.bipm.org/en/measurement-units/si-defining-constants)
+and the [2022 gravitational constant and standard uncertainty](https://physics.nist.gov/cuu/Constants/Table/allascii.txt).
+The exact definitions use the ninth edition of the SI Brochure. Binary storage can round their values.
+
+Use `step.clock.physicalClockSubtick(0.25)` for an event one quarter of the way into this tick.
+The result keeps the integer tick and fraction separate. Position one gives the next boundary.
+Each solver can advance its own copy. The simulation advances the shared boundary once per completed tick at 60 Hz.
+
 ## Optional utility networks
 
 Start with a [two-node water network](docs/Water.md#register-a-network) or [generate a candidate](docs/Water.md#evidence-and-network-generation) from project data. Orion tracks source observations and inferred routes separately from simulated readings. Projects supply the data, permissions and operating assumptions.
@@ -110,7 +145,7 @@ ctest --preset headless
 cmake --build --preset dev --target verify_all
 ```
 
-Vanguard checks formatting, module DAG isolation, `ASD-STE100`, Clean Code, `MISRA` C++:2023 rules, Doxygen `AST` coverage, `gcov` coverage, `libFuzzer`, `ASan`/`UBSan` and the 11-category testing matrix. The [`SysML` model](model/Orion.sysml) links 317 active requirements to GoogleTest suites and individual Z3 obligations. `R02` also checks edit history transitions. See the [verification record](docs/Verification.md) and [proof assumptions](verification/TCB.md) for what those checks establish.
+Vanguard checks formatting, module DAG isolation, `ASD-STE100`, Clean Code, `MISRA` C++:2023 rules, Doxygen `AST` coverage, `gcov` coverage, `libFuzzer`, `ASan`/`UBSan` and the 11-category testing matrix. The [`SysML` model](model/Orion.sysml) links 327 active requirements to GoogleTest suites and individual Z3 obligations. `R02` also checks edit history transitions. See the [verification record](docs/Verification.md) and [proof assumptions](verification/TCB.md) for what those checks establish.
 
 [Architecture](ARCHITECTURE.md) · [Design decisions](docs/Design.md) · [Contributing](CONTRIBUTING.md) · [MIT licence](LICENSE)
 

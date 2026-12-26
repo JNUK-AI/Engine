@@ -160,3 +160,23 @@ The digest identifies the inputs and declared processing versions. These checks 
 `R303`–`R314` check bounded scalar examples for inlet exclusivity, documentary separation, opening dispatch, priority, deadlines, space, imports, settlement, pin count, rollback, conservation and outage retention. They assume typed integer volumes, a common tick and validated references. Graph traversal, real equipment behaviour, evidence quality, complete transaction safety and replay remain outside the symbolic proofs. The [transfer tests](../tests/TransferTests.cpp) exercise those code paths, including the `R299` workload count for wells, main inventories, arcs and deliveries. They use fictional inputs. They provide no evidence of real station locations, pumping rates, travel times or regional endurance.
 
 `R315`–`R318` model exact integer timing, independent component sums, rollback after partial progress and a dry store with no outgoing flow. The [runtime tests](../tests/ContinuityTests.cpp) exercise actual dispatch and worker failures. The obligations assume correct service bindings and serialised owner calls. They cannot establish scheduling latency, race freedom or equivalence for all hydraulic graphs.
+
+## Physical quantities and session profiles
+
+- **`R319`** Each signed exponent survives a seven-axis projection and replacement of its own coordinate.
+- **`R320`** An accepted sum has the same exponent on every input axis.
+- **`R321`** Division by the second factor recovers the first exponent after multiplication.
+- **`R322`** The difference of two Celsius points equals their difference in kelvins.
+- **`R323`** Only the measured entry has positive uncertainty in the eight-entry catalogue.
+- **`R324`** A fresh session keeps the selected value when the next selection changes.
+- **`R325`** Downward Earth acceleration reduces vertical speed by 981 centimetres per second in one second.
+- **`R326`** An invalid humidity or unit leaves the selected profile identifier unchanged.
+- **`R327`** Every interior event lies strictly between consecutive tick boundaries.
+- **`R328`** A missing selection returns the Earth identity independent of the previous session.
+
+The arithmetic proofs use integers and rational numbers. Products use an arbitrary coordinate.
+The catalogue proof assumes the order of the eight entries. Runtime tests check numerical values and the sources.
+
+The session model assumes a fair stop for active sessions. It distinguishes Earth and one custom selection.
+The bounded harness checks duplicate field detection for four fields and every valid mask.
+These checks do not prove floating point precision, compiler behaviour or the accuracy of a local climate.

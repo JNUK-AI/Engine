@@ -1462,3 +1462,27 @@ The [regional dimension test](tests/TransferTests.cpp) rejects direct-only count
 **`R301`–`R302`** require independent pins for the candidate, sources, policy and report bytes. Compare reported site and district pairs with the original register and match the site set to the installed supply network. Required scenario keys are `incidents`, `districts` and `endurance`, plus benchmark `workload`. Missing coverage prevents a pass. Mandatory failure takes precedence.
 
 Keep optional results and risks visible. Review never installs a world, changes source rights or promotes inferred infrastructure to surveyed evidence.
+
+## Physical quantities and session profiles
+
+Both hosts use the same core simulation. Each row has one accountable host in the trace. The editor owns Play and the player consumes the same snapshot.
+
+**`R319`** Quantities shall represent all seven SI base dimensions with signed integer exponents. See [`quantityDimensions`](include/orion/Quantity.h).
+
+**`R320`** Arithmetic shall reject addition or subtraction across incompatible dimensions at compile time. See [`quantityAddition`](include/orion/Quantity.h).
+
+**`R321`** Multiplication and division shall derive result dimensions by adding or subtracting corresponding exponents. See [`quantityProducts`](include/orion/Quantity.h).
+
+**`R322`** Temperature conversions shall distinguish absolute temperatures from temperature differences. See [`quantityTemperatureOffsets`](include/orion/Quantity.h).
+
+**`R323`** The constants catalogue shall record each value, SI unit, source edition and uncertainty or exact status. See [`physicalConstantsCatalogue`](src/orion/PhysicalConstants.cpp).
+
+**`R324`** Each Play session shall use one immutable set of universal constants and one validated environment profile. See [`physicalProfileSessionConstants`](src/orion/PhysicalProfile.cpp).
+
+**`R325`** The Earth profile shall default to gravitational acceleration of 9.81 m/s² along negative Y. See [`physicalProfileDefaultGravity`](src/orion/PhysicalProfile.cpp).
+
+**`R326`** Profile validation shall reject non-finite values, incompatible units and invalid physical ranges before replacing session state. See [`physicalProfileProfileValidation`](src/orion/PhysicalProfile.cpp).
+
+**`R327`** Solvers shall synchronise internal time with each 60 Hz tick boundary without rounding event times to whole ticks. See [`physicalClockSubtick`](src/orion/PhysicalClock.cpp).
+
+**`R328`** Orion shall apply Earth defaults to worlds that lack profiles without changing saved data. See [`physicalProfileLegacyLoad`](src/orion/PhysicalProfile.cpp).

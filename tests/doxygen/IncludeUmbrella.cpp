@@ -1,6 +1,6 @@
 /// @file IncludeUmbrella.cpp
 /// @brief Umbrella translation unit covering every public Orion header for Doxygen AST verification.
-/// @details Includes all 48 headers under include/ so Clang dumps declarations with full doc comments.
+/// @details Includes all public headers under include/ so Clang dumps declarations with full doc comments.
 #include <orion/Acceptance.h>
 #include <orion/Assembly.h>
 #include <orion/Character.h>
@@ -26,8 +26,10 @@
 #include <orion/Navigation.h>
 #include <orion/OperatingBundle.h>
 #include <orion/Operation.h>
+#include <orion/PhysicalProfile.h>
 #include <orion/Potable.h>
 #include <orion/Project.h>
+#include <orion/Quantity.h>
 #include <orion/Renderer.h>
 #include <orion/Routing.h>
 #include <orion/Sewer.h>

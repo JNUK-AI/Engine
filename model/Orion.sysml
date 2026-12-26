@@ -12566,4 +12566,286 @@ package OrionDesign {
             runtimeTest = "tests/ContinuityTests.cpp";
         }
     }
+
+    requirement <R319> quantityDimensions {
+        subject system : Orion;
+        doc /* Quantities shall represent all seven SI base dimensions with signed integer exponents. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R319";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy quantityDimensions by player;
+    verification def QuantityDimensions {
+        subject sut : Orion;
+        doc /* Check signed powers for all seven axes. */
+        objective { verify quantityDimensions; }
+        @VerificationTrace {
+            requirementId = "R319";
+            subsystem = "quantityDimensions";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Each signed exponent survives a seven-axis projection and replacement of its own coordinate.";
+            smtProof = "verification/smt/R319.py";
+            component = "include/orion/Quantity.h";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R320> quantityAddition {
+        subject system : Orion;
+        doc /* Arithmetic shall reject addition or subtraction across incompatible dimensions at compile time. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R320";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy quantityAddition by player;
+    verification def QuantityAddition {
+        subject sut : Orion;
+        doc /* Compile a valid sum and reject different dimensions. */
+        objective { verify quantityAddition; }
+        @VerificationTrace {
+            requirementId = "R320";
+            subsystem = "quantityAddition";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An accepted sum has the same exponent on every input axis.";
+            smtProof = "verification/smt/R320.py";
+            component = "include/orion/Quantity.h";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R321> quantityProducts {
+        subject system : Orion;
+        doc /* Multiplication and division shall derive result dimensions by adding or subtracting corresponding exponents. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R321";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy quantityProducts by player;
+    verification def QuantityProducts {
+        subject sut : Orion;
+        doc /* Form acceleration and recover length. */
+        objective { verify quantityProducts; }
+        @VerificationTrace {
+            requirementId = "R321";
+            subsystem = "quantityProducts";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Division by the second factor recovers the first exponent after multiplication.";
+            smtProof = "verification/smt/R321.py";
+            component = "include/orion/Quantity.h";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R322> quantityTemperatureOffsets {
+        subject system : Orion;
+        doc /* Temperature conversions shall distinguish absolute temperatures from temperature differences. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R322";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy quantityTemperatureOffsets by player;
+    verification def QuantityTemperatureOffsets {
+        subject sut : Orion;
+        doc /* Compare the ice point with a one degree interval. */
+        objective { verify quantityTemperatureOffsets; }
+        @VerificationTrace {
+            requirementId = "R322";
+            subsystem = "quantityTemperatureOffsets";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "The difference of two Celsius points equals their difference in kelvins.";
+            smtProof = "verification/smt/R322.py";
+            component = "include/orion/Quantity.h";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R323> physicalConstantsCatalogue {
+        subject system : Orion;
+        doc /* The constants catalogue shall record each value, SI unit, source edition and uncertainty or exact status. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R323";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy physicalConstantsCatalogue by player;
+    verification def PhysicalConstantsCatalogue {
+        subject sut : Orion;
+        doc /* Check seven exact definitions and one measurement. */
+        objective { verify physicalConstantsCatalogue; }
+        @VerificationTrace {
+            requirementId = "R323";
+            subsystem = "physicalConstantsCatalogue";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Only the measured entry has positive uncertainty in the eight-entry catalogue.";
+            smtProof = "verification/smt/R323.py";
+            component = "src/orion/PhysicalConstants.cpp, include/orion/PhysicalProfile.h";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R324> physicalProfileSessionConstants {
+        subject system : Orion;
+        doc /* Each Play session shall use one immutable set of universal constants and one validated environment profile. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R324";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy physicalProfileSessionConstants by editor;
+    verification def PhysicalProfileSessionConstants {
+        subject sut : Orion;
+        doc /* Change a selection across pause and restart. */
+        objective { verify physicalProfileSessionConstants; }
+        @VerificationTrace {
+            requirementId = "R324";
+            subsystem = "physicalProfileSessionConstants";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A fresh session keeps the selected value when the next selection changes.";
+            smtProof = "verification/smt/R324.py";
+            component = "src/orion/PhysicalProfile.cpp, include/orion/PhysicalProfile.h, include/orion/Simulation.h, src/orion/Simulation.cpp";
+            tlaModel = "verification/tla/Profile.tla";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R325> physicalProfileDefaultGravity {
+        subject system : Orion;
+        doc /* The Earth profile shall default to gravitational acceleration of 9.81 m/s² along negative Y. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R325";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy physicalProfileDefaultGravity by player;
+    verification def PhysicalProfileDefaultGravity {
+        subject sut : Orion;
+        doc /* Check the sign and magnitude of gravity. */
+        objective { verify physicalProfileDefaultGravity; }
+        @VerificationTrace {
+            requirementId = "R325";
+            subsystem = "physicalProfileDefaultGravity";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Downward Earth acceleration reduces vertical speed by 981 centimetres per second in one second.";
+            smtProof = "verification/smt/R325.py";
+            component = "src/orion/PhysicalProfile.cpp, include/orion/PhysicalProfile.h";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R326> physicalProfileProfileValidation {
+        subject system : Orion;
+        doc /* Profile validation shall reject non-finite values, incompatible units and invalid physical ranges before replacing session state. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R326";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy physicalProfileProfileValidation by editor;
+    verification def PhysicalProfileProfileValidation {
+        subject sut : Orion;
+        doc /* Reject invalid fields and recover with a valid selection. */
+        objective { verify physicalProfileProfileValidation; }
+        @VerificationTrace {
+            requirementId = "R326";
+            subsystem = "physicalProfileProfileValidation";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "An invalid humidity or unit leaves the selected profile identifier unchanged.";
+            smtProof = "verification/smt/R326.py";
+            component = "src/orion/PhysicalProfile.cpp, include/orion/PhysicalProfile.h, include/orion/Simulation.h, src/orion/Simulation.cpp, src/orion/ProfileFields.h";
+            bmcProof = "verification/bmc/Profile.cpp";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R327> physicalClockSubtick {
+        subject system : Orion;
+        doc /* Solvers shall synchronise internal time with each 60 Hz tick boundary without rounding event times to whole ticks. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R327";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy physicalClockSubtick by editor;
+    verification def PhysicalClockSubtick {
+        subject sut : Orion;
+        doc /* Compare events inside one tick and across an endpoint. */
+        objective { verify physicalClockSubtick; }
+        @VerificationTrace {
+            requirementId = "R327";
+            subsystem = "physicalClockSubtick";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "Every interior event lies strictly between consecutive tick boundaries.";
+            smtProof = "verification/smt/R327.py";
+            component = "src/orion/PhysicalClock.cpp, include/orion/PhysicalProfile.h, include/orion/Simulation.h, src/orion/Simulation.cpp";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
+
+    requirement <R328> physicalProfileLegacyLoad {
+        subject system : Orion;
+        doc /* Orion shall apply Earth defaults to worlds that lack profiles without changing saved data. */
+        @NormativeRef {
+            'standard' = "Orion Architecture";
+            volume = "Physical quantities and session profiles";
+            clause = "R328";
+            normType = "shall";
+            uri = "ARCHITECTURE.md";
+        }
+    }
+    assert satisfy physicalProfileLegacyLoad by player;
+    verification def PhysicalProfileLegacyLoad {
+        subject sut : Orion;
+        doc /* Load an empty project and compare the file bytes. */
+        objective { verify physicalProfileLegacyLoad; }
+        @VerificationTrace {
+            requirementId = "R328";
+            subsystem = "physicalProfileLegacyLoad";
+            status = "verified";
+            targetPhase = "Model invariant";
+            proofScope = "A missing selection returns the Earth identity independent of the previous session.";
+            smtProof = "verification/smt/R328.py";
+            component = "src/orion/PhysicalProfile.cpp, include/orion/PhysicalProfile.h, include/orion/Simulation.h, src/orion/Simulation.cpp";
+            runtimeTest = "tests/CorePhysics001Tests.cpp";
+        }
+    }
 }

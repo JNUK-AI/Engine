@@ -18,6 +18,7 @@ find_package(OpenGL REQUIRED)
 add_library(orion_options INTERFACE)
 target_compile_options(orion_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor)
 add_library(orion_core STATIC
+    src/orion/PhysicalProfile.cpp src/orion/PhysicalClock.cpp src/orion/PhysicalConstants.cpp
     src/orion/World.cpp src/orion/Simulation.cpp src/orion/Utility.cpp src/orion/UtilityView.cpp src/orion/Hydraulics.cpp src/orion/HydraulicsValidate.cpp src/orion/Mesh.cpp
     src/orion/Project.cpp src/orion/Frame.cpp src/orion/Generation.cpp src/orion/GenerationFile.cpp src/orion/Routing.cpp src/orion/Supply.cpp src/orion/Sewer.cpp src/orion/Drainage.cpp src/orion/Operation.cpp src/orion/Works.cpp src/orion/OperatingBundle.cpp src/orion/Acceptance.cpp src/orion/Demand.cpp src/orion/Potable.cpp src/orion/Foul.cpp src/orion/Surface.cpp src/orion/Treatment.cpp src/orion/Transfer.cpp src/orion/Continuity.cpp src/orion/WaterInterval.cpp src/orion/Commissioning.cpp src/orion/CommissioningReport.cpp src/orion/Validation.cpp src/orion/Assembly.cpp src/orion/Distribution.cpp src/orion/Collection.cpp src/orion/Storm.cpp
     src/orion/lettering/Glyph.cpp src/orion/Materials.cpp src/orion/texture/Sample.cpp
@@ -94,6 +95,8 @@ if(ORION_BUILD_HOSTS)
     target_link_libraries(orion_editor_headers PRIVATE orion_desktop orion_control orion_ui)
     add_library(orion_doxygen_umbrella OBJECT EXCLUDE_FROM_ALL tests/doxygen/IncludeUmbrella.cpp)
     target_link_libraries(orion_doxygen_umbrella PRIVATE orion_desktop orion_control orion_json OpenGL::GL)
+    add_library(orion_fuzz_profile OBJECT EXCLUDE_FROM_ALL tests/fuzz/FuzzProfile.cpp)
+    target_link_libraries(orion_fuzz_profile PRIVATE orion_core orion_options)
     add_library(orion_fuzz_underpass OBJECT EXCLUDE_FROM_ALL tests/fuzz/FuzzUnderpass.cpp)
     target_link_libraries(orion_fuzz_underpass PRIVATE orion_core orion_options)
 endif()
@@ -112,7 +115,7 @@ add_dependencies(orion_core check-source)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
-    add_executable(core_tests tests/CoreTests.cpp tests/CoreMotionTests.cpp tests/CoreVehicleTests.cpp tests/CoreTrafficTests.cpp tests/DataTests.cpp tests/ComponentTests.cpp tests/UtilityTests.cpp tests/HydraulicTests.cpp tests/ProcessTests.cpp tests/IncidentTests.cpp tests/GenerationTests.cpp tests/RoutingTests.cpp tests/SupplyTests.cpp tests/SewerTests.cpp tests/DrainageTests.cpp tests/OperationTests.cpp tests/ValidationTests.cpp tests/AssemblyTests.cpp tests/DistributionTests.cpp tests/CollectionTests.cpp tests/StormTests.cpp tests/WorksTests.cpp tests/OperatingBundleTests.cpp tests/AcceptanceTests.cpp tests/DemandTests.cpp tests/PotableTests.cpp tests/FoulTests.cpp tests/SurfaceTests.cpp tests/TreatmentTests.cpp tests/ContinuityTests.cpp tests/CommissioningTests.cpp tests/TransferTests.cpp)
+    add_executable(core_tests tests/CoreTests.cpp tests/CorePhysics001Tests.cpp tests/CoreMotionTests.cpp tests/CoreVehicleTests.cpp tests/CoreTrafficTests.cpp tests/DataTests.cpp tests/ComponentTests.cpp tests/UtilityTests.cpp tests/HydraulicTests.cpp tests/ProcessTests.cpp tests/IncidentTests.cpp tests/GenerationTests.cpp tests/RoutingTests.cpp tests/SupplyTests.cpp tests/SewerTests.cpp tests/DrainageTests.cpp tests/OperationTests.cpp tests/ValidationTests.cpp tests/AssemblyTests.cpp tests/DistributionTests.cpp tests/CollectionTests.cpp tests/StormTests.cpp tests/WorksTests.cpp tests/OperatingBundleTests.cpp tests/AcceptanceTests.cpp tests/DemandTests.cpp tests/PotableTests.cpp tests/FoulTests.cpp tests/SurfaceTests.cpp tests/TreatmentTests.cpp tests/ContinuityTests.cpp tests/CommissioningTests.cpp tests/TransferTests.cpp)
     target_link_libraries(core_tests PRIVATE orion_core GTest::gtest_main orion_options)
     gtest_discover_tests(core_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "unit")
     option(ORION_BUILD_DEMO_TESTS "Include regression tests for bundled demonstrations" ON)

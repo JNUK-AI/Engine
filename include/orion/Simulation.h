@@ -1,5 +1,7 @@
 #pragma once
 #include <functional>
+#include <initializer_list>
+#include <orion/PhysicalProfile.h>
 #include <orion/World.h>
 #include <set>
 
@@ -30,6 +32,8 @@ struct Step {
     Controls controls { };
     glm::vec3 apertures { 0 }; ///< Opening fractions after system dispatch for entity callbacks.
     bool manual = false; ///< Explicit single step requested while paused.
+    PhysicalClock clock { }; ///< Exact boundary for this update.
+    PhysicalProfile physics = physicalProfileDefaultGravity(); ///< Frozen local conditions.
 };
 
 /// @brief Update one runtime entity.
@@ -57,6 +61,16 @@ public:
     /// @details New registries contain a plane, cube, cylinder and sphere. Project registration supplies
     /// behaviours.
     Registry();
+
+    /// @brief Select local conditions for future sessions.
+    /// @details A new batch starts from Earth. Invalid input throws invalid_argument and preserves the prior selection.
+    /// @param settings Up to four distinct local measurements.
+    void selectEnvironment(std::initializer_list<EnvironmentSetting> settings);
+
+    /// @brief Construct the next session snapshot.
+    /// @details An absent selection uses the legacy defaults.
+    /// @return Complete local conditions by value.
+    PhysicalProfile sessionProfile() const;
 
     /// @brief Register an immutable mesh.
     /// @details Throws std::invalid_argument for invalid vertices, incomplete triangles, invalid
@@ -135,6 +149,7 @@ public:
     const std::map<std::string, std::pair<Parameters, Tick>>& behaviours() const;
 
 private:
+    std::optional<PhysicalProfile> m_selection; ///< Validated settings for future sessions.
     std::vector<std::pair<std::string, System>> m_systems; ///< Ordered system prototypes.
     std::map<std::string, Mesh> m_meshes; ///< Shared immutable mesh library.
     std::map<std::string, std::shared_ptr<const DetailMaps>> m_details; ///< Optional tiles by mesh key.
@@ -167,6 +182,11 @@ public:
     /// @brief End the current session.
     /// @details Releases the runtime world, callback instances, pending motion and accumulated time.
     void stop();
+
+    /// @brief Inspect the active physical environment.
+    /// @details Throws bad_optional_access while stopped. Stop invalidates the reference.
+    /// @return Borrowed immutable session snapshot.
+    const PhysicalProfile& physics() const;
 
     /// @brief Suspend or resume updates.
     /// @details Pausing clears pending look input. A stopped session remains stopped.
@@ -219,6 +239,7 @@ private:
     void update(glm::vec3 input, Controls controls);
     unsigned m_pendingActions { 0 }; ///< Coalesced action presses awaiting a fixed tick.
     glm::vec2 m_pendingLook { 0 }; ///< Undispatched angular displacement in degrees.
+    std::optional<PhysicalProfile> m_physics; ///< Immutable during Play.
     std::optional<World> m_world; ///< Disposable runtime copy while active.
 
     /// @brief Reconcile runtime callbacks with the world.

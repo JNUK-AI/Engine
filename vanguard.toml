@@ -251,12 +251,21 @@ source = "tests/fuzz/FuzzUnderpass.cpp"
 flags = ["-std=c++23", "-O1", "-g", "-fsanitize=fuzzer,address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
 run_args = ["-runs=2000", "-max_len=512", "-close_fd_mask=3"]
 
+[[sanitisers.fuzz_targets]]
+name = "fuzz_profile"
+source = "tests/fuzz/FuzzProfile.cpp"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=fuzzer,address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "src/orion/PhysicalProfile.cpp", "src/orion/PhysicalConstants.cpp"]
+run_args = ["-runs=5000", "-max_len=64"]
+
 [[sanitisers.test_suites]]
 name = "sanitiser_core_tests"
 flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
 sources = [
     "src/orion/World.cpp",
     "src/orion/Simulation.cpp",
+    "src/orion/PhysicalProfile.cpp",
+    "src/orion/PhysicalClock.cpp",
+    "src/orion/PhysicalConstants.cpp",
     "src/orion/Mesh.cpp",
     "src/orion/MeshBuilder.cpp",
     "src/orion/Project.cpp",
@@ -274,6 +283,7 @@ sources = [
     "src/orion/lettering/Glyph.cpp",
     "src/orion/texture/Sample.cpp",
     "tests/CoreTests.cpp",
+    "tests/CorePhysics001Tests.cpp",
     "tests/CoreMotionTests.cpp",
     "tests/CoreVehicleTests.cpp",
     "tests/CoreTrafficTests.cpp",
@@ -292,7 +302,7 @@ id = "unit_core"
 category = "unit"
 driver = "ctest"
 label = "unit"
-min_tests = 432
+min_tests = 442
 
 [[testing.gates]]
 id = "unit_python_features"
@@ -343,8 +353,8 @@ id = "performance_core"
 category = "performance"
 driver = "command"
 cmd = ["{build_dir}/core_tests", "--gtest_brief=1"]
-stdout_regex = "\\[  PASSED  \\] 432 tests\\."
-tests_run = 432
+stdout_regex = "\\[  PASSED  \\] 442 tests\\."
+tests_run = 442
 max_wall_s = 15.0
 max_rss_kb = 512000
 
@@ -396,8 +406,8 @@ id = "resilience_core"
 category = "resilience"
 driver = "command"
 cmd = ["{build_dir}/core_tests", "--gtest_brief=1", "--gtest_filter=*Incident*:*Continuity*:*Validation*:*Acceptance*"]
-stdout_regex = "\\[  PASSED  \\] 18 tests\\."
-tests_run = 18
+stdout_regex = "\\[  PASSED  \\] 19 tests\\."
+tests_run = 19
 
 [[testing.gates]]
 id = "usability_cli"
