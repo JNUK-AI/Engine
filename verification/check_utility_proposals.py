@@ -53,11 +53,21 @@ def planned(root, package, prefix, expected):
     return records
 
 
+def promotion_rows(architecture: str) -> list[tuple[str, str, str, str]]:
+    """Read plain or code-formatted identifiers with matching delimiters per cell."""
+    pattern = (
+        r"^\| (`?)(R\d+)\1 \| (`?)(U\d+)\3 "
+        r"[^|\n]*?\[(\w+)\]\((tests/\w+\.cpp)\) \|$"
+    )
+    return [(code, proposal, suite, file) for _, code, _, proposal, suite, file
+            in re.findall(pattern, architecture, re.M)]
+
+
 def engine_plan():
     """Validate the completed promotion map before checking for remaining proposals."""
     architecture = (ROOT / "ARCHITECTURE.md").read_text()
     model = (ROOT / "model/Orion.sysml").read_text()
-    rows = re.findall(r"^\| (R\d+) \| (U\d+) [^|]*?\[(\w+)\]\((tests/\w+\.cpp)\) \|$", architecture, re.M)
+    rows = promotion_rows(architecture)
     require(len(rows) == 231 and {r[0] for r in rows} == {f"R{i}" for i in range(88, 319)}, "Active generation IDs")
     require({r[1] for r in rows} == {f"U{i:02}" for i in range(1, 117)}, "Promoted proposals")
     for code, proposal, suite, file in rows:
