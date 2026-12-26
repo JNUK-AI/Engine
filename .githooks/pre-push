@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Git runs client hooks at the worktree root. Use the build selected in vanguard.toml.
+set -euo pipefail
+paths=build/dev/pre-push.paths
+if [[ ! -r "$paths" ]] || ! mapfile -t tools <"$paths" ||
+    [[ ${#tools[@]} != 2 || ! -x "${tools[0]}" || ! -f "${tools[1]}" ]]; then
+    echo 'Missing Orion verification tools. Run cmake --preset dev with a Python environment containing NumPy and Shapely.' >&2
+    exit 1
+fi
+export PYTHONDONTWRITEBYTECODE=1
+exec "${tools[0]}" "${tools[1]}" hook-run pre-push "$PWD"

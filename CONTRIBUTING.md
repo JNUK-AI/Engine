@@ -86,11 +86,16 @@ Run these commands once from the repository root to install Vanguard `v1.3.0`'s 
 
 ```sh
 git submodule update --init --recursive
-python3 tools/vanguard/vanguard.py install-hooks .
+cmake --preset dev
+cmake --build --preset dev --target install-hooks
 git config --local commit.template .gitmessage
 ```
 
-The installed hooks dispatch `python3 tools/vanguard/vanguard.py hook-run <hook>` using the `[hooks]` policy in [vanguard.toml](vanguard.toml). Use the Vanguard CLI commands directly during development:
+The hooks use the `[hooks]` policy in [vanguard.toml](vanguard.toml). The installation target installs Vanguard’s hooks and then copies Orion’s pre-push launcher. Run it again to update an existing installation.
+
+The pre-push hook reads the Python and Vanguard paths from `build/dev/pre-push.paths`. CMake refreshes this file whenever you configure the dev preset. Select a Python environment with NumPy and Shapely for the feature tests. For example, run `cmake --preset dev -DPython3_EXECUTABLE=/path/to/venv/bin/python`. You can then push from any shell without activating that environment.
+
+Use the Vanguard CLI commands directly during development.
 
 ```sh
 python3 tools/vanguard/vanguard.py format .

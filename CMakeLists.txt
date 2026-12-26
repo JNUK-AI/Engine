@@ -100,6 +100,13 @@ endif()
 
 include(cmake/SourceChecks.cmake)
 set(VANGUARD_DIR "${PROJECT_SOURCE_DIR}/tools/vanguard" CACHE PATH "Vanguard checkout")
+# Refresh the hook inputs on reconfiguration, including changes to a virtual environment.
+file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/pre-push.paths"
+    CONTENT "${Python3_EXECUTABLE}\n${VANGUARD_DIR}/vanguard.py\n")
+add_custom_target(install-hooks
+    COMMAND "${Python3_EXECUTABLE}" -B "${VANGUARD_DIR}/vanguard.py" install-hooks .
+    COMMAND "${CMAKE_COMMAND}" -E copy .githooks/pre-push .git/hooks/pre-push
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
 add_dependencies(orion_core check-source)
 
 if(BUILD_TESTING)
@@ -146,6 +153,8 @@ include("${VANGUARD_DIR}/cmake/VanguardGates.cmake")
 vanguard_register_gtest(FORMAL SOURCE_LIST "${manifest}" TARGETS ${trace_targets} DEMO ${demo_target})
 if(BUILD_TESTING)
     set(_orion_vanguard_cli "${Python3_EXECUTABLE}" -B "${VANGUARD_DIR}/vanguard.py")
+    add_test(NAME Design.PrePush COMMAND bash "${PROJECT_SOURCE_DIR}/tests/PrePush.sh"
+        "${PROJECT_SOURCE_DIR}/.githooks/pre-push" "${Python3_EXECUTABLE}")
     add_test(NAME Design.UtilityProposals COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/verification/test_utility_proposals.py")
     add_test(NAME webkit_format_check COMMAND ${_orion_vanguard_cli} format "${PROJECT_SOURCE_DIR}" --config "${PROJECT_SOURCE_DIR}/vanguard.toml" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     add_test(NAME module_dag_check COMMAND ${_orion_vanguard_cli} dag "${PROJECT_SOURCE_DIR}" --config "${PROJECT_SOURCE_DIR}/vanguard.toml" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
